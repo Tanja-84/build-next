@@ -1,0 +1,134 @@
+# Build-Next — корневой CMake. Одна сборка для native (gcc/clang/MSVC) и web (emcmake).
+# Быстрый старт — HANDBOOK §8 или:
+#   cmake --workflow --preset native     # configure + build + test (native debug)
+#   cmake --workflow --preset web        # то же для WebAssembly (нужен EMSDK)
+cmake_minimum_required(VERSION 3.25)
+project(BuildNext VERSION 0.1.0 DESCRIPTION "Build-class retro engine" LANGUAGES C)
+
+# Стандарт C11 без GNU-расширений задаётся на НАШИ цели в bn_apply_flags (cmake/BnCompilerFlags.cmake),
+# а не глобально: зависимости (SDL3 под Emscripten использует EM_ASM) собираются со своими настройками.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
+include(BnCompilerFlags)
+include(BnEmbed)
+
+option(BN_BUILD_APP   "Build the SDL3 application (SDL3 берётся из системы или FetchContent)" ON)
+option(BN_BUILD_TESTS "Build unit tests" ON)
+
+set(BN_GEN_DIR "${CMAKE_BINARY_DIR}/gen")
+file(MAKE_DIRECTORY "${BN_GEN_DIR}")
+
+# ---------------------------------------------------------------------------
+# Генератор таблицы синусов (ADR-0004): собирается и запускается при сборке.
+# В web-сборке он компилируется в JS и исполняется через node (эмулятор Emscripten).
+# ---------------------------------------------------------------------------
+add_executable(bn_sintab_gen tools/sintab_gen/sintab_gen.c src/core/bn_sintab_gen.c src/core/bn_hash.c)
+target_include_directories(bn_sintab_gen PRIVATE src)
+bn_apply_flags(bn_sintab_gen)
+if(EMSCRIPTEN)
+  target_link_options(bn_sintab_gen PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1)
+endif()
+add_custom_command(
+  OUTPUT "${BN_GEN_DIR}/bn_sintab_data.c"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:bn_sintab_gen> "${BN_GEN_DIR}/bn_sintab_data.c"
+  DEPENDS bn_sintab_gen
+  COMMENT "Generating sine table (ADR-0004)"
+  VERBATIM)
+
+# ---------------------------------------------------------------------------
+# Детерминированное ядро и симуляция: без float, без системных вызовов (HANDBOOK §6).
+# ---------------------------------------------------------------------------
+add_library(bn_core STATIC
+  src/core/bn_clock.c
+  src/core/bn_hash.c
+  src/core/bn_rng.c
+  src/core/bn_sintab_gen.c
+  "${BN_GEN_DIR}/bn_sintab_data.c")
+target_include_directories(bn_core PUBLIC src)
+bn_apply_flags(bn_core)
+bn_apply_sanitizers(bn_core)
+
+add_library(bn_sim STATIC src/sim/bn_sim.c)
+target_link_libraries(bn_sim PUBLIC bn_core)
+bn_apply_flags(bn_sim)
+bn_apply_sanitizers(bn_sim)
+
+# Программный рендер SW8: только CPU, тестируется побайтно (ADR-0005).
+add_library(bn_sw8 STATIC
+  src/render/palette.c
+  src/render/sw8/sw8_testcard.c)
+target_link_libraries(bn_sw8 PUBLIC bn_core)
+bn_apply_flags(bn_sw8)
+bn_apply_sanitizers(bn_sw8)
+
+# ---------------------------------------------------------------------------
+# Приложение: платформа SDL3 + вывод через OpenGL 3.3 core / WebGL2.
+# ---------------------------------------------------------------------------
+if(BN_BUILD_APP)
+  include(BnSDL3)
+
+  bn_embed_text("${BN_GEN_DIR}/bn_shader_present_vert.c" bn_shader_present_vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present.vert")
+  bn_embed_text("${BN_GEN_DIR}/bn_shader_present_frag.c" bn_shader_present_frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present.frag")
+
+  add_library(bn_present STATIC
+    src/render/bn_gl.c
+    src/render/present.c
+    "${BN_GEN_DIR}/bn_shader_present_vert.c"
+    "${BN_GEN_DIR}/bn_shader_present_frag.c")
+  target_link_libraries(bn_present PUBLIC bn_core)
+  bn_apply_flags(bn_present)
+
+  add_executable(build_next
+    src/platform/main_loop.c
+    src/platform/plat_sdl.c
+    $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
+  target_link_libraries(build_next PRIVATE bn_present bn_sw8 bn_sim bn_core ${BN_SDL3_TARGET})
+  bn_apply_flags(build_next)
+  bn_apply_sanitizers(build_next)
+
+  if(EMSCRIPTEN)
+    set_target_properties(build_next PROPERTIES SUFFIX ".html")
+    target_link_options(build_next PRIVATE
+      -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
+      -sSTACK_SIZE=1MB                     # по умолчанию с 3.1.27 всего 64 КБ (ERRATA E-13)
+      -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
+      -sENVIRONMENT=web
+      "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+    set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+      target_link_options(build_next PRIVATE -sASSERTIONS=2 -gsource-map)
+    endif()
+  endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# Тесты: одни и те же исполняемые файлы нативно и под node (wasm) —
+# константы-эталоны в тестах проверяют совпадение native = wasm.
+# ---------------------------------------------------------------------------
+if(BN_BUILD_TESTS)
+  enable_testing()
+
+  add_test(NAME sim_purity
+           COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
+
+  foreach(t fixed angle rng clock sim sw8)
+    add_executable(test_${t} tests/unit/test_${t}.c)
+    target_include_directories(test_${t} PRIVATE tests src)
+    target_link_libraries(test_${t} PRIVATE bn_sw8 bn_sim bn_core)
+    bn_apply_flags(test_${t})
+    bn_apply_sanitizers(test_${t})
+    if(EMSCRIPTEN)
+      target_link_options(test_${t} PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sSTACK_SIZE=1MB)
+    elseif(NOT MSVC)
+      target_link_libraries(test_${t} PRIVATE m)
+    endif()
+    add_test(NAME unit_${t} COMMAND test_${t})
+  endforeach()
+
+  # Критерий приёмки M0 «ровно 60 тиков в секунду» на реальных часах (native, без окна).
+  if(BN_BUILD_APP AND NOT EMSCRIPTEN)
+    add_test(NAME app_headless_tickrate COMMAND build_next --headless --seconds 3 --expect-tps 60)
+  endif()
+endif()

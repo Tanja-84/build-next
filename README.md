@@ -1,0 +1,29 @@
+# Build-Next
+
+Собственный ретро-движок класса Build (2.5D-секторы и порталы, палитровая эстетика
+1996–2004) на C11 для native и WebAssembly. Цель — оригинальная ретро-игра.
+
+**Начните с [`HANDBOOK.md`](HANDBOOK.md)**, это главная точка входа. История и решения —
+в [`DEVLOG.md`](DEVLOG.md).
+
+| Документ | Что внутри |
+|---|---|
+| [HANDBOOK.md](HANDBOOK.md) | Что где лежит, статус, инварианты, как безопасно менять |
+| [DEVLOG.md](DEVLOG.md) | Дневник разработки |
+| [docs/spec/build-next-spec-v2.html](docs/spec/build-next-spec-v2.html) | Действующая спецификация (открыть в браузере) |
+| [docs/research/BUILD-REFERENCE.md](docs/research/BUILD-REFERENCE.md) | Как устроены Build и Duke3D, проверено по коду |
+| [docs/research/SOURCES.md](docs/research/SOURCES.md) | Библиография |
+| [docs/research/ERRATA-v1.md](docs/research/ERRATA-v1.md) | Исправления к спецификации v1 |
+| [docs/adr/](docs/adr/README.md) | Архитектурные решения |
+
+Статус: **веха M0 завершена**: сборка native и WebAssembly, детерминированное ядро, симуляция 60 Гц,
+программный 8-битный кадр с палитрой в шейдере (OpenGL 3.3 / WebGL2). Следующая веха — M1 «Мир и карты».
+
+Быстрый старт (подробно — HANDBOOK §8):
+
+```bash
+scripts/build_all.sh
+```
+
+Build Engine — © Ken Silverman. Duke Nukem 3D — © 3D Realms / Gearbox. Проект с ними не
+связан, их код и ассеты не использует (см. ADR-0001).
