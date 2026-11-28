@@ -6,10 +6,10 @@
 >
 > | | |
 > |---|---|
-> | Версия HANDBOOK | 1.2 |
+> | Версия HANDBOOK | 1.3 |
 > | Последнее обновление | 2026-11-28 |
-> | Фаза проекта | **M1 завершена** (мир, карты BNMAP, импорт MAP v7, валидатор, вид сверху) в ветке `m1-world-maps`. Следующая — **M2 «SW8: стены, полы, порталы»** |
-> | Последняя запись DEVLOG | [#004 — 2026-11-28](DEVLOG.md#004) |
+> | Фаза проекта | **M2 завершена** (SW8: фронтенд видимости, стены, полы, порталы, свободная камера, golden-кадры) в ветке `m2-sw8-render`. Следующая — **M3 «SW8, часть 2: наклоны, небо, спрайты, маски, зеркала»** |
+> | Последняя запись DEVLOG | [#005 — 2026-11-28](DEVLOG.md#005) |
 
 ---
 
@@ -70,16 +70,18 @@
 | Спецификация движка | ✅ v2 (заменяет v1) | `docs/spec/build-next-spec-v2.html` |
 | Архитектурные решения | ✅ ADR-0001…0007 приняты (DEVLOG #002) | `docs/adr/` |
 | Сборка native + web, пресеты, «одна кнопка» | ✅ M0 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `scripts/build_all.sh` |
-| Git и GitHub | ✅ приватный `github.com/Tanja-84/build-next`: `main` (M0), ветка `m1-world-maps` (M1) | — |
+| Git и GitHub | ✅ приватный `github.com/Tanja-84/build-next`: `main` (M1), ветка `m2-sw8-render` (M2) | — |
 | CI (GitHub Actions) | ✅ работает: core gcc/clang, native (ASan/UBSan + Xvfb), web (node + Chromium), macOS и Windows (experimental) | `.github/workflows/ci.yml` |
 | Детерминированное ядро: fixed-point, углы, sintab, ГПСЧ, хэш, часы | ✅ M0 | `src/core/`, `tools/sintab_gen/` |
 | Симуляция | 🟡 каркас: тик, ГПСЧ, свёртка ввода, хэш (мира ещё нет) | `src/sim/` |
 | Мир и карты: структуры, списки спрайтов, геометрия, BNMAP, MAP v7, валидатор, тестовые карты | ✅ M1 | `src/world/`, `docs/formats/BNMAP.md` |
 | Инструмент карт `bnmaptool` | ✅ M1 | `tools/bnmaptool/` |
-| Рендер SW8 | 🟡 тестовый кадр M0 и вид карты сверху M1 (стены и полы в 3D — M2) | `src/render/sw8/` |
+| Фронтенд видимости (bunches, wallfront, порядок «спереди назад») | ✅ M2 | `src/render/vis/` |
+| Рендер SW8 | 🟡 M2: стены, ступени порталов, полы и потолки, туман, небо-заглушка; тестовый кадр M0, вид сверху M1. Точные наклоны, спрайты, маски, зеркала — M3 | `src/render/sw8/` |
+| Тайлы и палитра | 🟡 процедурные тестовые тайлы и палитра (свои ассеты — M3) | `src/render/sw8/sw8_tiles.c`, `src/render/palette.c` |
 | Вывод на экран (R8 + палитра в шейдере, 4:3) | ✅ M0: GL 3.3 core и WebGL2 | `src/render/present.c`, `shaders/` |
-| Платформа: SDL3, главный цикл 60 Гц, web-оболочка | ✅ M0 (ввода игрока ещё нет) | `src/platform/`, `web/shell.html` |
-| Тесты | ✅ 12 native / 11 wasm + браузерный smoke | `tests/` |
+| Платформа: SDL3, главный цикл 60 Гц, web-оболочка | ✅ M0–M2: свободная камера (клавиатура, мышь, pointer lock); игрок с коллизиями — M4 | `src/platform/`, `web/shell.html` |
+| Тесты | ✅ 13 native / 12 wasm + браузерный smoke; golden-кадры 3D и «без дыр» | `tests/` |
 | Ассеты игры | ⬜ | `assets/` (появится) |
 
 Легенда: ✅ готово · 🟡 в работе или ждёт решения · ⬜ не начато.
@@ -97,17 +99,17 @@ build-next/
 ├── DEVLOG.md                   ← дневник разработки (хронология, решения, «почему»)
 ├── README.md                   ← короткая витрина: что это и куда смотреть
 ├── CLAUDE.md                   ← инструкции для новых сессий Claude (загружается автоматически)
-├── CMakeLists.txt              ← единая сборка native + web (цели: bn_core, bn_sim, bn_sw8, bn_present, build_next, тесты)
+├── CMakeLists.txt              ← единая сборка native + web (цели: bn_core, bn_sim, bn_world, bn_vis, bn_sw8, bn_present, build_next, bnmaptool, renderbench, тесты)
 ├── CMakePresets.json           ← пресеты: core-only, native-debug/-release, web-release/-debug; workflow: core, native, web
 ├── .github/workflows/ci.yml    ← CI: core (gcc+clang), native (ASan/UBSan + Xvfb), web (node + Chromium), experimental
 ├── cmake/
 │   ├── BnCompilerFlags.cmake   ← C11, предупреждения, -ffp-contract=off, BN_WERROR, BN_SANITIZE
 │   ├── BnSDL3.cmake            ← SDL3: системный или FetchContent (тег release-3.4.20)
 │   ├── BnEmbed.cmake, BnEmbedRun.cmake ← встраивание шейдеров в бинарник как C-строк
-│   └── BnSimPurity.cmake       ← тест «чистоты»: нет float/double, rand/time, SDL_, emscripten_ в core/sim/world/script
+│   └── BnSimPurity.cmake       ← тест «чистоты»: нет float/double, rand/time, SDL_, emscripten_ в core/sim/world/script и render/sw8, render/vis
 ├── src/
 │   ├── core/                   ← ДЕТЕРМИНИРОВАННО, без float (проверяется тестом sim_purity)
-│   │   ├── bn_fixed.h          ← mulscale/dmulscale/divscale/scale, isqrt64, границы мира
+│   │   ├── bn_fixed.h          ← mulscale/dmulscale/divscale/scale, isqrt64, muldiv64 (128 бит), границы мира
 │   │   ├── bn_angle.h          ← углы BAM uint32, bn_sin/bn_cos (Q30), lerp, Build ↔ BAM
 │   │   ├── bn_sintab_gen.[ch]  ← целочисленный генератор таблицы синусов (используют tools/ и тесты)
 │   │   ├── bn_rng.[ch]         ← PCG32
@@ -122,26 +124,32 @@ build-next/
 │   │   ├── bn_testmaps.h, testmaps.c       ← синтетические карты testbed / overlap / grid:N
 │   │   ├── bn_map_validate.h, map_validate.c ← инварианты, ошибки/предупреждения, починка порталов
 │   │   └── bn_map_io.h, map_bnmap.c, map_v7.c ← BNMAP, JSONL-дамп, импорт/экспорт MAP v7/v8
-│   ├── render/
+│   ├── render/                 ← sw8/ и vis/ ДЕТЕРМИНИРОВАННЫ (кадр native = wasm, проверяет sim_purity)
+│   │   ├── vis/bn_camera.h     ← камера и проекция (90°, пиксель 1:1,2, Y-shearing через horiz)
+│   │   ├── vis/bn_vis.h, vis.c ← фронтенд: стены → камера (Q8), ближняя плоскость, bunches, wallfront, порядок
 │   │   ├── sw8/sw8.h, sw8_testcard.c ← 8-битный кадр и тестовая таблица M0 (CPU, побайтно тестируется)
-│   │   ├── sw8/sw8_map2d.[ch]  ← вид карты сверху (как 2D-режим редактора Build), зонд, подсветка
+│   │   ├── sw8/sw8_render.[ch] ← 3D-бэкенд: umost/dmost, стены и ступени по колонкам, полы строками, туман, небо
+│   │   ├── sw8/sw8_tiles.[ch]  ← процедурные тестовые тайлы (по столбцам, как ART) и таблица теней 32×256
+│   │   ├── sw8/sw8_map2d.[ch]  ← вид карты сверху (как 2D-режим редактора Build), камера, подсветка
 │   │   ├── palette.[ch]        ← палитра 256×RGB, тестовая палитра M0
 │   │   ├── bn_gl.[ch]          ← свой загрузчик GL (36 функций): native GL 3.3 core / web WebGL2
 │   │   └── present.[ch]        ← вывод: кадр R8 + палитра RGBA 256×1 → шейдер, 4:3, сканлайны
 │   └── platform/
-│       ├── bn_platform.h, plat_sdl.c ← SDL3: окно, GL-контекст, события, время
-│       ├── main_loop.c         ← main(), bn_frame(): часы → симуляция → SW8 → present; аргументы CLI
-│       ├── bn_app.h            ← диагностика (tick, tps, fps, dropped, hash)
+│       ├── bn_platform.h, plat_sdl.c ← SDL3: окно, GL-контекст, события, клавиши, мышь (захват), время
+│       ├── main_loop.c         ← main(), bn_frame(): часы → симуляция → SW8 → present; свободная камера, виды (F3), CLI
+│       ├── bn_app.h            ← диагностика (tick, tps, fps, dropped, hash, вид, камера, время 3D-кадра)
 │       └── plat_web.c          ← экспорт диагностики в JS (Module._bn_debug_*) — только web
 ├── shaders/present.vert, present.frag ← GLSL (общее подмножество ES 3.00 / 3.30; #version добавляется в коде)
 ├── tools/sintab_gen/           ← генерирует build/<preset>/gen/bn_sintab_data.c при сборке
 ├── tools/bnmaptool/            ← info / validate / dump / import / export / convert / gen для карт
+├── tools/renderbench/          ← мс на 3D-кадр SW8 и выгрузка кадра в PPM (native и node)
 ├── tests/
 │   ├── bn_test.h               ← мини-фреймворк (BN_CHECK…)
 │   ├── unit/test_{fixed,angle,rng,clock,sim,sw8}.c ← unit-тесты M0; эталонные хэши = native и wasm
 │   ├── unit/test_{world,geom,mapio,validate}.c     ← M1: списки, геометрия, форматы + fuzz, валидатор
-│   └── web/smoke.cjs           ← приёмочный тест в Chromium (Playwright): 60 тиков/с, без ошибок
-├── web/shell.html              ← web-оболочка (canvas 4:3, статус, fullscreen)
+│   ├── unit/test_render.c      ← M2: фронтенд, тайлы/тени, 10 golden-кадров 3D, «без дыр» на 600 камерах
+│   └── web/smoke.cjs           ← приёмочный тест в Chromium (Playwright): 60 тиков/с, без ошибок, W двигает камеру
+├── web/shell.html              ← web-оболочка (canvas 4:3, статус, время 3D-кадра, pointer lock по клику, fullscreen)
 ├── scripts/build_all.sh        ← «одна кнопка»: core + native + web + smoke
 └── docs/                       (+ docs/formats/BNMAP.md — спецификация формата карт)
     ├── spec/
@@ -166,7 +174,7 @@ build-next/
 │   ├── core/       + bn_arena.c, bn_log.c, bn_math.c (по мере надобности)
 │   ├── sim/        tick.c, interp.c, physics.c (clipmove…), effects.c (SE/ST), actors.c, player.c
 │   ├── script/     vm.c (CON-подобный DSL или Lua, решение будет в ADR)
-│   ├── render/     vis.c (общий фронтенд), sw8/ (программный бэкенд), gl/ (GPU-бэкенд), present.c
+│   ├── render/     gl/ (GPU-бэкенд поверх того же vis/), sw8/ (спрайты, маски — M3)
 │   ├── audio/      sound.c (miniaudio), music.c
 │   ├── net/        lockstep.c, transport_*.c
 │   ├── ui/         hud.c, menu.c, console.c
@@ -262,6 +270,11 @@ build-next/
 8. Всё состояние симуляции сериализуемо одним блоком (`bn_sim_state`): сохранения, хэш
    синхронизации, будущий rollback.
 
+**Рендер:**
+8a. SW8 и фронтенд видимости (`src/render/sw8`, `src/render/vis`) целочисленные: тот же
+   кадр на native и wasm, golden-хэши в `tests/unit/test_render.c`. Правило центра пикселя
+   для колонок и строк не менять без пересмотра теста «без дыр».
+
 **Форматы:**
 9. Все файлы little-endian, со своей версией. Изменение формата — новая версия, чтение
    старой версии сохраняется (или пишется конвертер) и фиксируется в DEVLOG.
@@ -294,7 +307,8 @@ build-next/
 |---|---|---|
 | Поменять поле в `bn_sector/wall/sprite` | ADR-0006, `docs/formats/BNMAP.md` §8, схемы в `src/world/map_bnmap.c`, `map_v7.c` | Новое поле — в схему с умолчанием (версия не меняется). Смена типа — новое имя поля. Обновить импорт v7, валидатор и эталонные хэши `test_mapio.c` |
 | Поменять геометрию в коде (редактор, эффекты) | `bn_geom.h` | После правки XY — `bn_world_rebuild_derived()`. Портальные пары — через `bn_mb_link_portals` или вручную симметрично; проверка — `bn_map_validate` |
-| Ускорить рендер | `tests/golden`, ADR-0005 | SW8 обязан давать **тот же кадр**. Если оптимизация меняет пиксели — это изменение поведения, а не оптимизация |
+| Ускорить рендер | `tests/unit/test_render.c`, `tools/renderbench`, ADR-0005 | SW8 обязан давать **тот же кадр**: golden-хэши не должны измениться. Если оптимизация меняет пиксели — это изменение поведения, а не оптимизация. Порядок перебора bunches влияет на кадр в неоднозначных случаях |
+| Поменять масштаб текстур, туман, привязку | `sw8_render.c` (комментарий в шапке), DEVLOG #005, BUILD-REFERENCE §5.4 | Меняются все golden-кадры — обновить `k_golden[]` отдельным коммитом с записью в DEVLOG |
 | Добавить эффект сектора (SE) | BUILD-REFERENCE §7.5, `src/sim/effects.c` | Эффект двигает геометрию → нужны `pushmove` для объектов, интерполяция и сброс кэша мешей GPU |
 | Поменять частоту тика | ADR-0003 | Ломает демо, сеть и все константы «за тик» |
 | Добавить библиотеку | ADR-0001, §10 «Зависимости» | Только разрешительные лицензии. Записать в таблицу зависимостей |
@@ -359,7 +373,10 @@ node) → smoke в Chromium (если установлен playwright). Част
 
 ### 8.4 Запуск
 
-Native — окно 960×720 (F2 — сканлайны, F11 или Alt+Enter — полный экран, Esc — выход):
+Native — окно 960×720, по умолчанию 3D-вид testbed. Управление: WASD и стрелки — движение и
+поворот, мышь — обзор (клик захватывает, Esc отпускает), E/пробел и Q/C — вверх и вниз,
+PgUp/PgDn — наклон взгляда, Home — горизонт, Shift — быстрее; F2 — сканлайны, F3 — вид
+(3D → карта → тестовый кадр), F11 или Alt+Enter — полный экран, Esc без захвата — выход:
 
 ```bash
 ./build/native-debug/build_next
@@ -372,7 +389,14 @@ Native без окна, проверка темпа (так же работае�
 ```
 
 Прочие аргументы: `--seconds N`, `--screenshot F.ppm` (снимок того, что вывел GL; нужен
-`--seconds`), `--size WxH`, `--no-vsync`.
+`--seconds`), `--size WxH`, `--no-vsync`, `--view 3d|map|card`,
+`--cam x,y,z,ang,horiz` (единицы мира, z ×16 и вниз, угол Build 0…2047).
+
+Замер 3D-рендера и кадр в PPM без окна (в web-сборке — `node build/web-release/renderbench.js …`):
+
+```bash
+./build/native-release/renderbench --testmap grid:16 --cam -7680,-7680,-10240,224,0 --frames 300 --out frame.ppm
+```
 
 Web — раздать каталог сборки любым статическим сервером и открыть `build_next.html`:
 
@@ -389,8 +413,8 @@ node tests/web/smoke.cjs build/web-release 5 smoke.png
 ### 8.5 Карты (M1)
 
 Приложение: `--testmap testbed|overlap|grid:N` (по умолчанию testbed), `--map файл`
-(BNMAP или MAP v7/v8, только native), `--view map|card`. F3 переключает вид. Web:
-`build_next.html?map=grid:24&view=map`.
+(BNMAP или MAP v7/v8, только native), `--view 3d|map|card`. F3 переключает вид. Web:
+`build_next.html?map=grid:24&view=map` или `?map=testbed&cam=3000,4300,-6144,1700,80`.
 
 ```bash
 ./build/native-debug/build_next --map путь/к/карте.map
