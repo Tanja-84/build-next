@@ -13,9 +13,9 @@
 #include "core/bn_hash.h"
 #include "core/bn_rng.h"
 
-#define BN_TESTBED_BNMAP_FNV UINT64_C(0x8e70340bd4a6536e)
-#define BN_TESTBED_JSONL_FNV UINT64_C(0x6d0b401911436754)
-#define BN_GRID24_BNMAP_FNV  UINT64_C(0x1154df01b96cb60b)
+#define BN_TESTBED_BNMAP_FNV UINT64_C(0x2539a45cb3f05008)
+#define BN_TESTBED_JSONL_FNV UINT64_C(0x202f56792ca86a2c)
+#define BN_GRID24_BNMAP_FNV  UINT64_C(0x39358d246c2c440b)
 
 static uint64_t hash_buf(const bn_wbuf *b) { return bn_hash_bytes(BN_HASH_INIT, b->data, b->size); }
 

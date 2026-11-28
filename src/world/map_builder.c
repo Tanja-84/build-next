@@ -1,4 +1,5 @@
 #include "bn_map_builder.h"
+#include "core/bn_fixed.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,8 +49,15 @@ int bn_mb_add_loop(bn_world *w, const bn_point *pts, int32_t n)
         wl->point2 = k + 1 < n ? first + k + 1 : first;
         wl->nextwall = wl->nextsector = -1;
         wl->portal = -1;
-        wl->xrepeat = 8;
         wl->yrepeat = 8;
+    }
+    /* xrepeat по длине стены: xrepeat·8 текселей на стену → 8 единиц на тексель, как
+     * при yrepeat 8 по вертикали (квадратные тексели; M2, sw8_render.c). */
+    for (int32_t k = 0; k < n; ++k) {
+        bn_wall *wl = &w->walls[first + k];
+        const bn_wall *nx = &w->walls[wl->point2];
+        int32_t len = bn_length2d(nx->x - wl->x, nx->y - wl->y);
+        wl->xrepeat = (uint8_t)bn_clamp32((len + 32) / 64, 1, 255);
     }
     w->numwalls += n;
     sec->wallnum += n;

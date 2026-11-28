@@ -24,6 +24,19 @@ static int add_sprite(bn_world *w, bn_coord x, bn_coord y, bn_coord z, uint32_t 
     return 0;
 }
 
+/* Текстура всех стен сектора начиная со стены first (контуры подряд). */
+static void set_wall_pics(bn_world *w, int32_t s, int32_t first, int32_t picnum)
+{
+    const bn_sector *sec = &w->sectors[s];
+    for (int32_t i = sec->wallptr + first; i < sec->wallptr + sec->wallnum; ++i) w->walls[i].picnum = picnum;
+}
+
+static void set_planes(bn_world *w, int32_t s, int32_t floor_pic, int32_t ceil_pic)
+{
+    w->sectors[s].floor.picnum = floor_pic;
+    w->sectors[s].ceiling.picnum = ceil_pic;
+}
+
 static int build_testbed(bn_world *w)
 {
     /* Комнаты 2048×2048, проёмы шириной 256. Порядок точек — как удобно: билдер сам
@@ -42,25 +55,36 @@ static int build_testbed(bn_world *w)
     /* A: колонна-остров */
     if ((s = bn_mb_begin_sector(w, ROOM_CEIL, 0)) < 0) return -1;
     if (bn_mb_add_loop(w, room_a, 6) || bn_mb_add_loop(w, pillar, 4)) return -1;
-    w->sectors[s].floor.picnum = 1;  w->sectors[s].ceiling.picnum = 2;
+    set_planes(w, s, 1, 2);
+    set_wall_pics(w, s, 6, 8);                       /* колонна — тестовый тайл «F» */
     /* проём A–B */
     if ((s = bn_mb_begin_sector(w, DOOR_CEIL, 0)) < 0 || bn_mb_add_loop(w, door_ab, 4)) return -1;
+    set_planes(w, s, 7, 7);
+    set_wall_pics(w, s, 0, 7);
     /* B: наклонный пол (heinum 512 ≈ 7°: у дальней стены пол ниже на 4096) */
     if ((s = bn_mb_begin_sector(w, ROOM_CEIL, 0)) < 0 || bn_mb_add_loop(w, room_b, 10)) return -1;
     w->sectors[s].floor.stat |= BN_PLANE_SLOPED;
     w->sectors[s].floor.heinum = 512;
-    w->sectors[s].floor.picnum = 3;
+    set_planes(w, s, 3, 2);
+    set_wall_pics(w, s, 0, 5);
     w->sectors[s].lotag = 0;
     /* проём B–C */
     if ((s = bn_mb_begin_sector(w, DOOR_CEIL, 0)) < 0 || bn_mb_add_loop(w, door_bc, 4)) return -1;
+    set_planes(w, s, 7, 7);
+    set_wall_pics(w, s, 0, 7);
     /* C: ступень вверх, потолок ниже */
     if ((s = bn_mb_begin_sector(w, ROOM_CEIL - 1024, -1024)) < 0 || bn_mb_add_loop(w, room_c, 6)) return -1;
+    set_planes(w, s, 1, 2);
+    set_wall_pics(w, s, 0, 6);
     w->sectors[s].floor.shade = 8;
     w->sectors[s].visibility = 16;
     /* проём B–D (у нижней стены B пол наклонного сектора на 4096 ниже) */
     if ((s = bn_mb_begin_sector(w, DOOR_CEIL + 4096, 4096)) < 0 || bn_mb_add_loop(w, door_bd, 4)) return -1;
+    set_planes(w, s, 7, 7);
+    set_wall_pics(w, s, 0, 7);
     /* D: небо */
     if ((s = bn_mb_begin_sector(w, -32768, 4096)) < 0 || bn_mb_add_loop(w, room_d, 6)) return -1;
+    set_planes(w, s, 5, 4);
     w->sectors[s].ceiling.stat |= BN_PLANE_PARALLAX;
     w->sectors[s].ceiling.picnum = 4;
 
@@ -87,11 +111,17 @@ static int build_testbed(bn_world *w)
 static int build_overlap(bn_world *w)
 {
     /* нижний «этаж» */
-    if (bn_mb_begin_sector(w, -8192, 0) < 0 || bn_mb_add_rect(w, 0, 0, 1024, 1024)) return -1;
+    int32_t s;
+    if ((s = bn_mb_begin_sector(w, -8192, 0)) < 0 || bn_mb_add_rect(w, 0, 0, 1024, 1024)) return -1;
+    set_planes(w, s, 1, 2);
+    set_wall_pics(w, s, 0, 5);
     /* верхний «этаж» с тем же контуром (не связан: рёбра одинаково направлены) */
-    if (bn_mb_begin_sector(w, -24576, -16384) < 0 || bn_mb_add_rect(w, 0, 0, 1024, 1024)) return -1;
+    if ((s = bn_mb_begin_sector(w, -24576, -16384)) < 0 || bn_mb_add_rect(w, 0, 0, 1024, 1024)) return -1;
+    set_planes(w, s, 3, 7);
+    set_wall_pics(w, s, 0, 6);
     /* обычный соседний сектор справа, связан с нижним «этажом» */
-    if (bn_mb_begin_sector(w, -8192, 0) < 0 || bn_mb_add_rect(w, 1024, 0, 2048, 1024)) return -1;
+    if ((s = bn_mb_begin_sector(w, -8192, 0)) < 0 || bn_mb_add_rect(w, 1024, 0, 2048, 1024)) return -1;
+    set_planes(w, s, 1, 2);
     int32_t amb = 0;
     int32_t linked = bn_mb_link_portals(w, &amb);
     /* ребро x=1024 есть у обоих «этажей»: кандидатов два, связывается первый (нижний) */
@@ -116,6 +146,7 @@ static int build_grid(bn_world *w, int32_t n)
             if (s < 0) return -1;
             bn_coord x0 = origin + i * cell, y0 = origin + j * cell;
             if (bn_mb_add_rect(w, x0, y0, x0 + cell, y0 + cell)) return -1;
+            set_planes(w, s, 1, 2);
             w->sectors[s].floor.shade = (int8_t)bn_rng_range(&r, 0, 12);
         }
     int32_t amb = 0;
