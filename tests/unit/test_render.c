@@ -1,7 +1,7 @@
 /*
  * test_render.c — 3D-рендер SW8 (M2, ADR-0005):
  *   - фронтенд bn_vis: bunches, wallfront;
- *   - тайлы и таблица теней: эталонные хэши;
+ *   - тайлы: эталонный хэш (палитру и таблицы проверяет test_pal.c);
  *   - golden-кадры: 10 камер на testbed / overlap / grid, хэш кадра 640×400 совпадает
  *     побайтно на native и wasm;
  *   - «без дыр»: на случайных камерах внутри карты каждый пиксель закрашен.
@@ -23,8 +23,7 @@
 #include "world/bn_testmaps.h"
 #include "world/bn_world.h"
 
-#define BN_TILES_FNV    UINT64_C(0x60b7de986b80b58a)
-#define BN_SHADETAB_FNV UINT64_C(0x1aa13775a1acecf9)
+#define BN_TILES_FNV    UINT64_C(0xf4d7f3da903b58ce)
 
 typedef struct {
     bn_testmap_id map;
@@ -35,23 +34,22 @@ typedef struct {
 
 /* Камеры: x, y, z (z ×16, вниз), угол Build, horiz. Подписи — что должно быть в кадре. */
 static const golden_cam k_golden[] = {
-    { BN_TESTMAP_TESTBED, 0,   200,  200, -10240,  256,    0, UINT64_C(0x522f122cc0052ee5) }, /* A: колонна «F», пол, потолок */
-    { BN_TESTMAP_TESTBED, 0,  1800, 1024, -10240,    0,    0, UINT64_C(0x24d22c109e199c0f) }, /* A → проём AB → B → C */
-    { BN_TESTMAP_TESTBED, 0,  3000, 1024,  -8192,    0,    0, UINT64_C(0xb8bc4e4467e5e8e7) }, /* B: наклон, ступень в C */
-    { BN_TESTMAP_TESTBED, 0,  3584,  700,  -8192,  512, -100, UINT64_C(0x3eb1ae1d271bc9d5) }, /* B: взгляд вниз на наклон */
-    { BN_TESTMAP_TESTBED, 0,  3000, 4300,  -6144, 1700,   80, UINT64_C(0xaff339fcf827582d) }, /* D: небо, взгляд вверх */
-    { BN_TESTMAP_TESTBED, 0,  6500, 1024, -11264, 1024,    0, UINT64_C(0xc6f2d907882fd1a5) }, /* C: туман (visibility 16) */
-    { BN_TESTMAP_OVERLAP, 0,   512,  512,  -4096,    0,    0, UINT64_C(0x8f5c0d7b79181279) }, /* нижний «этаж» → сосед */
-    { BN_TESTMAP_OVERLAP, 0,   512,  512, -20000,    0,    0, UINT64_C(0xbd30dccfa1fae157) }, /* верхний «этаж» (тот же контур) */
-    { BN_TESTMAP_GRID,   16, -7680, -7680, -10240,  224,    0, UINT64_C(0xb6645b68a1f4345f) }, /* сетка 16×16 по диагонали */
-    { BN_TESTMAP_GRID,   16,     0,   100, -10240, 1100,   40, UINT64_C(0x4b7757ac31710c3a) }, /* сетка, наклон взгляда */
+    { BN_TESTMAP_TESTBED, 0,   200,  200, -10240,  256,    0, UINT64_C(0xf6388baa57254050) }, /* A: колонна «F», пол, потолок */
+    { BN_TESTMAP_TESTBED, 0,  1800, 1024, -10240,    0,    0, UINT64_C(0x816640f874643074) }, /* A → проём AB → B → C */
+    { BN_TESTMAP_TESTBED, 0,  3000, 1024,  -8192,    0,    0, UINT64_C(0xd349bf8f4eb19d76) }, /* B: наклон, ступень в C */
+    { BN_TESTMAP_TESTBED, 0,  3584,  700,  -8192,  512, -100, UINT64_C(0xb1a60b548dded970) }, /* B: взгляд вниз на наклон */
+    { BN_TESTMAP_TESTBED, 0,  3000, 4300,  -6144, 1700,   80, UINT64_C(0x6911a5793376086e) }, /* D: небо, взгляд вверх */
+    { BN_TESTMAP_TESTBED, 0,  6500, 1024, -11264, 1024,    0, UINT64_C(0x792b29be3b2fc14e) }, /* C: туман (visibility 16) */
+    { BN_TESTMAP_OVERLAP, 0,   512,  512,  -4096,    0,    0, UINT64_C(0x58e78127ae756e11) }, /* нижний «этаж» → сосед */
+    { BN_TESTMAP_OVERLAP, 0,   512,  512, -20000,    0,    0, UINT64_C(0x21e7bca4fd564710) }, /* верхний «этаж» (тот же контур) */
+    { BN_TESTMAP_GRID,   16, -7680, -7680, -10240,  224,    0, UINT64_C(0x6ea6b28eed856841) }, /* сетка 16×16 по диагонали */
+    { BN_TESTMAP_GRID,   16,     0,   100, -10240, 1100,   40, UINT64_C(0x0ce67fb17d67c15d) }, /* сетка, наклон взгляда */
 };
 #define NGOLDEN ((int32_t)(sizeof k_golden / sizeof k_golden[0]))
 
 static bn_vis       g_vis;           /* ~1 МБ — не на стеке */
 static bn_tileset   g_ts;
-static bn_shadetab  g_st;
-static bn_palette   g_pal;
+static bn_paldata   g_pd;
 
 static uint64_t frame_hash(const bn_frame8 *f)
 {
@@ -161,22 +159,16 @@ static void test_tiles(void)
         size_t n = (size_t)1 << (t->wlog + t->hlog);
         h = bn_hash_u32(h, t->wlog);
         h = bn_hash_u32(h, t->hlog);
+        h = bn_hash_u32(h, t->flags);
+        h = bn_hash_u32(h, (uint32_t)(int32_t)t->xoff);
+        h = bn_hash_u32(h, (uint32_t)(int32_t)t->yoff);
         h = bn_hash_bytes(h, t->data, n);
-        for (size_t k = 0; k < n; ++k) has255 |= t->data[k] == BN_COLOR_TRANSPARENT;
+        if (!(t->flags & BN_TILE_MASKED))
+            for (size_t k = 0; k < n; ++k) has255 |= t->data[k] == BN_COLOR_TRANSPARENT;
     }
     printf("tiles FNV-1a64 = 0x%016llx\n", (unsigned long long)h);
     BN_CHECK_EQ_U64(h, BN_TILES_FNV);
-    BN_CHECK(!has255);                      /* 255 — маркер дыр в test_no_holes */
-    uint64_t hs = bn_hash_bytes(BN_HASH_INIT, g_st.t, sizeof g_st.t);
-    printf("shadetab FNV-1a64 = 0x%016llx\n", (unsigned long long)hs);
-    BN_CHECK_EQ_U64(hs, BN_SHADETAB_FNV);
-    /* тень 0 — тождество, fullbright не темнеет, 255 остаётся прозрачным */
-    for (int i = 0; i < 240; ++i) BN_CHECK_EQ_I64(g_st.t[0][i], i);
-    for (int s = 0; s < BN_SHADES; ++s) {
-        BN_CHECK_EQ_I64(g_st.t[s][245], 245);
-        BN_CHECK_EQ_I64(g_st.t[s][255], 255);
-        BN_CHECK(g_st.t[s][17] != 255);
-    }
+    BN_CHECK(!has255);    /* 255 — только в тайлах с BN_TILE_MASKED (маркер дыр в test_no_holes) */
 }
 
 /* ---- golden-кадры ---- */
@@ -283,10 +275,9 @@ static void no_holes_on(bn_sw8_renderer *r, bn_frame8 *f, bn_testmap_id id, int3
 
 int main(void)
 {
-    bn_palette_make_test(&g_pal);
+    bn_pal_make_base(&g_pd);
     BN_CHECK(bn_tileset_make_test(&g_ts) == 0);
-    bn_shadetab_make(&g_st, &g_pal);
-    bn_sw8_renderer *r = bn_sw8_renderer_create(&g_ts, &g_st);
+    bn_sw8_renderer *r = bn_sw8_renderer_create(&g_ts, &g_pd);
     BN_CHECK(r != NULL);
     bn_frame8 f;
     f.width = BN_SW8_DEFAULT_W;

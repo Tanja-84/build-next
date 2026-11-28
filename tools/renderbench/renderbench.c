@@ -24,6 +24,7 @@
 #include "render/sw8/sw8.h"
 #include "render/sw8/sw8_render.h"
 #include "render/sw8/sw8_tiles.h"
+#include "render/sw8/sw8_pal.h"
 #include "world/bn_geom.h"
 #include "world/bn_map_io.h"
 #include "world/bn_testmaps.h"
@@ -111,13 +112,11 @@ int main(int argc, char **argv)
         }
     }
 
-    bn_palette pal;
-    bn_palette_make_test(&pal);
+    static bn_paldata pd;
+    bn_pal_make_base(&pd);
     bn_tileset ts;
-    static bn_shadetab st;
     if (bn_tileset_make_test(&ts)) return 1;
-    bn_shadetab_make(&st, &pal);
-    bn_sw8_renderer *r = bn_sw8_renderer_create(&ts, &st);
+    bn_sw8_renderer *r = bn_sw8_renderer_create(&ts, &pd);
     uint8_t *pix = (uint8_t *)malloc((size_t)W * (size_t)H);
     if (!r || !pix) return 1;
     bn_frame8 fr = { pix, W, H, W };
@@ -152,7 +151,7 @@ int main(int argc, char **argv)
         }
         best_sum += best;
         if (k == 0 && out) {
-            if (!write_ppm(out, &fr, &pal)) { fprintf(stderr, "cannot write %s\n", out); return 1; }
+            if (!write_ppm(out, &fr, &pd.pal)) { fprintf(stderr, "cannot write %s\n", out); return 1; }
             printf("wrote %s\n", out);
         }
         if (turn > 1)

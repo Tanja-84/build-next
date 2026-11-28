@@ -42,6 +42,7 @@
 #include "render/sw8/sw8_map2d.h"
 #include "render/sw8/sw8_render.h"
 #include "render/sw8/sw8_tiles.h"
+#include "render/sw8/sw8_pal.h"
 #include "render/vis/bn_camera.h"
 #include "world/bn_world.h"
 #include "world/bn_geom.h"
@@ -89,7 +90,8 @@ static struct {
     int32_t       view;             /* VIEW_* (F3) */
     /* 3D (M2) */
     bn_tileset    tiles;
-    bn_shadetab   shades;
+    bn_paldata   *paldata;          /* базовая палитра и таблицы 3D-вида (M3) */
+    int32_t       shown_pal;        /* какая палитра сейчас загружена в present: 0 — тестовая, 1 — базовая */
     bn_sw8_renderer *renderer;
     bn_camera     cam, cam_prev;    /* свободная камера: текущий и прошлый тик */
     uint32_t      keys;
@@ -146,15 +148,18 @@ static int write_ppm(const char *path, const uint8_t *rgb, int32_t w, int32_t h,
     return 1;
 }
 
+static const bn_palette *view_palette(void);
+
 static void dump_sw8_frame(const char *path)
 {
+    const bn_palette *pal = view_palette();
     size_t n = (size_t)g.frame.width * (size_t)g.frame.height;
     uint8_t *rgb = (uint8_t *)malloc(n * 3u);
     if (!rgb) return;
     for (int32_t y = 0; y < g.frame.height; ++y)
         for (int32_t x = 0; x < g.frame.width; ++x) {
             uint8_t idx = g.frame.pixels[y * g.frame.pitch + x];
-            memcpy(rgb + ((size_t)y * (size_t)g.frame.width + (size_t)x) * 3u, g.pal.rgb[idx], 3);
+            memcpy(rgb + ((size_t)y * (size_t)g.frame.width + (size_t)x) * 3u, pal->rgb[idx], 3);
         }
     write_ppm(path, rgb, g.frame.width, g.frame.height, 0);
     free(rgb);
@@ -341,6 +346,21 @@ static void render_3d_view(void)
     hud_text(220, g.frame.height - 16, line);
 }
 
+/* 3D-вид рисуется в базовой палитре (M3), карта и тестовый кадр — в тестовой палитре M0. */
+static const bn_palette *view_palette(void)
+{
+    return (g.view == VIEW_3D && g.renderer) ? &g.paldata->pal : &g.pal;
+}
+
+static void sync_palette(void)
+{
+    int32_t want = view_palette() == &g.pal ? 0 : 1;
+    if (g.present && want != g.shown_pal) {
+        bn_present_set_palette(g.present, view_palette());
+        g.shown_pal = want;
+    }
+}
+
 static void render_frame(void)
 {
     if (g.view == VIEW_3D && g.world && g.renderer) { render_3d_view(); return; }
@@ -408,6 +428,7 @@ static void bn_frame(void)
     if (!g.args.headless && g.present) {
         int32_t w, h;
         render_frame();
+        sync_palette();
         bn_plat_drawable_size(&w, &h);
         bn_present_frame(g.present, &g.frame, w, h);
         if (g.args.screenshot && g.args.seconds && now - g.run_start_ns >= (uint64_t)g.args.seconds * NS_PER_SEC)
@@ -567,9 +588,11 @@ int main(int argc, char **argv)
     if (!load_world()) return 1;
     g.view = g.args.view;
     bn_palette_make_test(&g.pal);
+    g.paldata = (bn_paldata *)malloc(sizeof *g.paldata);
+    if (!g.paldata) return 1;
+    bn_pal_make_base(g.paldata);
     if (bn_tileset_make_test(&g.tiles)) return 1;
-    bn_shadetab_make(&g.shades, &g.pal);
-    g.renderer = bn_sw8_renderer_create(&g.tiles, &g.shades);
+    g.renderer = bn_sw8_renderer_create(&g.tiles, g.paldata);
     if (!g.renderer) return 1;
     memset(&g.cam, 0, sizeof g.cam);
     if (g.args.have_cam) {
@@ -604,7 +627,7 @@ int main(int argc, char **argv)
         printf("[bn] GL: %s | %s\n", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
         g.present = bn_present_create(g.frame.width, g.frame.height);
         if (!g.present) return 1;
-        bn_present_set_palette(g.present, &g.pal);
+        g.shown_pal = -1;
 
         /* Прогрев: драйверы (и WebGL) компилируют шейдеры и выделяют текстуры при
          * первой отрисовке. Это может занять сотни миллисекунд, и без прогрева часы
@@ -612,6 +635,7 @@ int main(int argc, char **argv)
         for (int i = 0; i < 2; ++i) {
             int32_t w, h;
             render_frame();
+            sync_palette();
             bn_plat_drawable_size(&w, &h);
             bn_present_frame(g.present, &g.frame, w, h);
             bn_plat_swap();
@@ -633,6 +657,7 @@ int main(int argc, char **argv)
     bn_present_destroy(g.present);
     bn_sw8_renderer_destroy(g.renderer);
     bn_tileset_free(&g.tiles);
+    free(g.paldata);
     bn_world_destroy(g.world);
     free(g.frame.pixels);
     bn_plat_shutdown();

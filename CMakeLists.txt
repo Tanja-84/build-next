@@ -80,6 +80,7 @@ add_library(bn_sw8 STATIC
   src/render/palette.c
   src/render/sw8/sw8_testcard.c
   src/render/sw8/sw8_map2d.c
+  src/render/sw8/sw8_pal.c
   src/render/sw8/sw8_tiles.c
   src/render/sw8/sw8_render.c)
 target_link_libraries(bn_sw8 PUBLIC bn_vis bn_world bn_core)
@@ -93,6 +94,15 @@ bn_apply_flags(bnmaptool)
 bn_apply_sanitizers(bnmaptool)
 if(EMSCRIPTEN)
   target_link_options(bnmaptool PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1)
+endif()
+
+# Палитра и таблицы SW8 в файл .bnpal и картинку-образец (M3).
+add_executable(palgen tools/palgen/palgen.c)
+target_link_libraries(palgen PRIVATE bn_sw8 bn_core)
+bn_apply_flags(palgen)
+bn_apply_sanitizers(palgen)
+if(EMSCRIPTEN)
+  target_link_options(palgen PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
 endif()
 
 # Замер 3D-рендера SW8 и выгрузка кадров (M2).
@@ -155,7 +165,7 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate render)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate pal render)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_core)

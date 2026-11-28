@@ -10,100 +10,136 @@ static uint32_t hash2(uint32_t x, uint32_t y, uint32_t seed)
     return h;
 }
 
-static uint8_t ramp(int r, int s)
+/* Гладкий периодический шум 0..255: решётка с шагом cell, период period по u. */
+static int32_t smooth_noise(int32_t u, int32_t cell, int32_t period, uint32_t seed)
 {
-    if (s < 0) s = 0;
-    if (s > 15) s = 15;
-    return (uint8_t)(r * 16 + s);
+    int32_t i0 = u / cell, f = u % cell;
+    int32_t n = period / cell;
+    int32_t a = (int32_t)(hash2((uint32_t)(i0 % n), 0, seed) & 255u);
+    int32_t b = (int32_t)(hash2((uint32_t)((i0 + 1) % n), 0, seed) & 255u);
+    return a + (b - a) * f / cell;
 }
 
-typedef uint8_t (*tile_fn)(int u, int v);
+#define P(ramp, s) bn_pal_index(BN_RAMP_##ramp, (s))
 
-static uint8_t t_brick(int u, int v)
+typedef uint8_t (*tile_fn)(int32_t u, int32_t v);
+
+static uint8_t t_brick(int32_t u, int32_t v)
 {
-    int row = v / 16, off = (row & 1) ? 16 : 0;
-    int bu = (u + off) & 31, bv = v & 15;
-    if (bu < 2 || bv < 2) return ramp(0, 6 + (int)(hash2((uint32_t)u, (uint32_t)v, 1) & 1));   /* шов */
-    int brick = ((u + off) / 32) + row * 3;
-    return ramp(1, 8 + (int)(hash2((uint32_t)brick, 0, 2) % 4) + (int)(hash2((uint32_t)u, (uint32_t)v, 3) % 3) - 1);
+    int32_t row = v / 16, off = (row & 1) ? 16 : 0;
+    int32_t bu = (u + off) & 31, bv = v & 15;
+    if (bu < 2 || bv < 2) return P(CONCRETE, 7 + (int32_t)(hash2((uint32_t)u, (uint32_t)v, 1) & 1));   /* шов */
+    int32_t brick = ((u + off) / 32) + row * 3;
+    return P(BRICK, 8 + (int32_t)(hash2((uint32_t)brick, 0, 2) % 4) + (int32_t)(hash2((uint32_t)u, (uint32_t)v, 3) % 3) - 1);
 }
 
-static uint8_t t_floor(int u, int v)
+static uint8_t t_floor(int32_t u, int32_t v)
 {
-    if ((u & 31) == 0 || (v & 31) == 0) return ramp(12, 4);
-    int tile = (u / 32) + (v / 32) * 2;
-    return ramp(12, 9 + (int)(tile & 1) * 2 + (int)(hash2((uint32_t)u, (uint32_t)v, 4) % 2));
+    if ((u & 31) == 0 || (v & 31) == 0) return P(WOOD, 3);
+    int32_t tile = (u / 32) + (v / 32) * 2;
+    return P(WOOD, 8 + (tile & 1) * 2 + (int32_t)(hash2((uint32_t)u, (uint32_t)v, 4) % 2));
 }
 
-static uint8_t t_ceiling(int u, int v)
+static uint8_t t_ceiling(int32_t u, int32_t v)
 {
-    if ((u & 15) == 0 || (v & 15) == 0) return ramp(14, 6);
-    return ramp(14, 10 + (int)(hash2((uint32_t)u, (uint32_t)v, 5) % 2));
+    if ((u & 15) == 0 || (v & 15) == 0) return P(STEEL, 5);
+    return P(STEEL, 10 + (int32_t)(hash2((uint32_t)u, (uint32_t)v, 5) % 2));
 }
 
-static uint8_t t_moss(int u, int v)
+static uint8_t t_moss(int32_t u, int32_t v)
 {
     uint32_t h = hash2((uint32_t)u / 2, (uint32_t)v / 2, 6);
-    return ramp(5, 6 + (int)(h % 6));
+    return P(GREEN, 6 + (int32_t)(h % 6));
 }
 
-static uint8_t t_sky(int u, int v)
+/* Небо 256×128: строка 64 — горизонт. Сверху вниз: глубокая синева → светлая дымка,
+ * облака, силуэт гор (период 256 по u, без шва), ниже горизонта — тёмная дымка. */
+static uint8_t t_sky(int32_t u, int32_t v)
 {
-    (void)u;
-    return ramp(7, 15 - v / 6);
+    int32_t ridge = 40 + smooth_noise(u, 32, 256, 21) / 16 + smooth_noise(u, 8, 256, 22) / 48;
+    if (v >= 64) return P(STEEL, 3 - (v - 64) / 24);
+    if (v >= ridge) return P(PURPLE, 3 + (int32_t)((hash2((uint32_t)u / 3, (uint32_t)v / 3, 23) & 1)) + (v - ridge) / 10);
+    int32_t cloud = smooth_noise(u, 32, 256, 24) + smooth_noise(u, 16, 256, 25) / 2 - (v - 24) * (v - 24) / 4;
+    if (v > 10 && v < 38 && cloud > 230) return P(GRAY, 13 + (cloud > 270));
+    return P(SKY, 6 + v / 8);
 }
 
-static uint8_t t_concrete(int u, int v)
+static uint8_t t_concrete(int32_t u, int32_t v)
 {
     uint32_t h = hash2((uint32_t)u, (uint32_t)v, 7);
-    int crack = ((u * 3 + v) % 61) == 0;
-    return ramp(0, crack ? 5 : 9 + (int)(h % 3));
+    int32_t crack = ((u * 3 + v) % 61) == 0;
+    return P(CONCRETE, crack ? 5 : 9 + (int32_t)(h % 3));
 }
 
-static uint8_t t_planks(int u, int v)
+static uint8_t t_planks(int32_t u, int32_t v)
 {
-    int plank = u / 16;
-    if ((u & 15) == 0) return ramp(12, 3);
-    int grain = (int)(hash2((uint32_t)plank, (uint32_t)v / 4, 8) % 3);
-    return ramp(11, 7 + grain + (plank & 1));
+    int32_t plank = u / 16;
+    if ((u & 15) == 0) return P(WOOD, 2);
+    int32_t grain = (int32_t)(hash2((uint32_t)plank, (uint32_t)v / 4, 8) % 3);
+    return P(WOOD, 7 + grain + (plank & 1));
 }
 
-static uint8_t t_metal(int u, int v)
+static uint8_t t_metal(int32_t u, int32_t v)
 {
-    int cu = u & 31, cv = v & 31;
-    if ((cu == 4 || cu == 27) && (cv == 4 || cv == 27)) return ramp(14, 15);   /* заклёпки */
-    if (cu == 0 || cv == 0) return ramp(14, 5);
-    return ramp(14, 9 + ((u + v) & 1));
+    int32_t cu = u & 31, cv = v & 31;
+    if ((cu == 4 || cu == 27) && (cv == 4 || cv == 27)) return P(METAL, 15);   /* заклёпки */
+    if (cu == 0 || cv == 0) return P(METAL, 5);
+    return P(METAL, 9 + ((u + v) & 1));
 }
 
 /* Тайл «F»: несимметричный знак — по нему видно отражения и поворот текстуры.
  * Буква F идёт сверху вниз по v и слева направо по u. */
-static uint8_t t_letter_f(int u, int v)
+static uint8_t t_letter_f(int32_t u, int32_t v)
 {
-    int in_stem = u >= 16 && u < 24 && v >= 8 && v < 56;
-    int in_top  = u >= 16 && u < 48 && v >= 8 && v < 16;
-    int in_mid  = u >= 16 && u < 40 && v >= 28 && v < 36;
-    if (in_stem || in_top || in_mid) return BN_TC_WHITE;
-    if (u == 0 || v == 0) return ramp(3, 12);                                    /* рамка: левый и верхний край */
-    return ramp(8, 6 + ((u / 8 + v / 8) & 1) * 2);
+    int32_t in_stem = u >= 16 && u < 24 && v >= 8 && v < 56;
+    int32_t in_top  = u >= 16 && u < 48 && v >= 8 && v < 16;
+    int32_t in_mid  = u >= 16 && u < 40 && v >= 28 && v < 36;
+    if (in_stem || in_top || in_mid) return P(GRAY, 15);
+    if (u == 0 || v == 0) return P(GOLD, 12);                                    /* рамка: левый и верхний край */
+    return P(STEEL, 6 + ((u / 8 + v / 8) & 1) * 2);
 }
+
+typedef struct {
+    tile_fn  fn;
+    uint8_t  wlog, hlog;
+    uint16_t flags;
+    int8_t   xoff, yoff;
+} tile_def;
+
+static const tile_def k_tiles[] = {
+    { t_brick,    6, 6, 0, 0, 0 },
+    { t_floor,    6, 6, 0, 0, 0 },
+    { t_ceiling,  6, 6, 0, 0, 0 },
+    { t_moss,     6, 6, 0, 0, 0 },
+    { t_sky,      8, 7, 0, 0, 0 },
+    { t_concrete, 6, 6, 0, 0, 0 },
+    { t_planks,   6, 6, 0, 0, 0 },
+    { t_metal,    6, 6, 0, 0, 0 },
+    { t_letter_f, 6, 6, 0, 0, 0 },
+};
 
 int bn_tileset_make_test(bn_tileset *ts)
 {
-    static const tile_fn fns[] = { t_brick, t_floor, t_ceiling, t_moss, t_sky, t_concrete, t_planks, t_metal, t_letter_f };
-    const int n = (int)(sizeof fns / sizeof fns[0]);
-    const int wlog = 6, hlog = 6;                                            /* 64×64 */
+    const int32_t n = (int32_t)(sizeof k_tiles / sizeof k_tiles[0]);
+    size_t total = 0;
+    for (int32_t i = 0; i < n; ++i) total += (size_t)1 << (k_tiles[i].wlog + k_tiles[i].hlog);
     memset(ts, 0, sizeof *ts);
-    ts->storage = (uint8_t *)malloc((size_t)n << (wlog + hlog));
+    ts->storage = (uint8_t *)malloc(total);
     if (!ts->storage) return -1;
-    for (int i = 0; i < n; ++i) {
+    size_t at = 0;
+    for (int32_t i = 0; i < n; ++i) {
+        const tile_def *d = &k_tiles[i];
         bn_tile *t = &ts->tiles[i];
-        t->wlog = (uint8_t)wlog;
-        t->hlog = (uint8_t)hlog;
-        t->data = ts->storage + ((size_t)i << (wlog + hlog));
-        for (int u = 0; u < (1 << wlog); ++u)
-            for (int v = 0; v < (1 << hlog); ++v)
-                t->data[(u << hlog) | v] = fns[i](u, v);
+        t->wlog = d->wlog;
+        t->hlog = d->hlog;
+        t->flags = d->flags;
+        t->xoff = d->xoff;
+        t->yoff = d->yoff;
+        t->data = ts->storage + at;
+        at += (size_t)1 << (d->wlog + d->hlog);
+        for (int32_t u = 0; u < (1 << d->wlog); ++u)
+            for (int32_t v = 0; v < (1 << d->hlog); ++v)
+                t->data[(u << d->hlog) | v] = d->fn(u, v);
     }
     ts->count = n;
     return 0;
@@ -113,23 +149,4 @@ void bn_tileset_free(bn_tileset *ts)
 {
     free(ts->storage);
     memset(ts, 0, sizeof *ts);
-}
-
-void bn_shadetab_make(bn_shadetab *st, const bn_palette *pal)
-{
-    for (int s = 0; s < BN_SHADES; ++s) {
-        for (int c = 0; c < 256; ++c) {
-            if (c >= BN_TC_ACCENT) { st->t[s][c] = (uint8_t)c; continue; }   /* fullbright и 255 (прозрачный) */
-            int k = BN_SHADES - s;                                                       /* 32..1 */
-            int r = pal->rgb[c][0] * k / BN_SHADES, g = pal->rgb[c][1] * k / BN_SHADES, b = pal->rgb[c][2] * k / BN_SHADES;
-            int best = 0;
-            int32_t bestd = INT32_MAX;
-            for (int j = 0; j < BN_TC_ACCENT; ++j) {        /* только рампы: не уходим в «светящиеся» */
-                int dr = pal->rgb[j][0] - r, dg = pal->rgb[j][1] - g, db = pal->rgb[j][2] - b;
-                int32_t d = dr * dr * 3 + dg * dg * 4 + db * db * 2;   /* грубый перцептивный вес */
-                if (d < bestd) { bestd = d; best = j; }
-            }
-            st->t[s][c] = (uint8_t)best;
-        }
-    }
 }

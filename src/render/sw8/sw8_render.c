@@ -13,7 +13,7 @@
 
 struct bn_sw8_renderer {
     const bn_tileset  *ts;
-    const bn_shadetab *st;
+    const bn_paldata  *pd;
     const bn_world    *w;
     const bn_camera   *cam;
     bn_frame8         *f;
@@ -27,12 +27,12 @@ struct bn_sw8_renderer {
     bn_vis  vis;                     /* ~1 МБ: поэтому рендерер живёт в куче */
 };
 
-bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_shadetab *st)
+bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *pd)
 {
     bn_sw8_renderer *r = (bn_sw8_renderer *)calloc(1, sizeof(*r));
     if (!r) return NULL;
     r->ts = ts;
-    r->st = st;
+    r->pd = pd;
     return r;
 }
 
@@ -52,13 +52,12 @@ static int32_t vis_factor(uint8_t visibility)
     return v + 16;
 }
 
-/* Таблица тени для базовой тени и глубины: +1 тень на каждые 256 единиц при factor 16. */
-static const uint8_t *shade_tab(const bn_sw8_renderer *r, int32_t shade, int64_t depth_q8, int32_t factor)
+/* Таблица (перекраска pal, тень): базовая тень + 1 на каждые 256 единиц глубины при factor 16. */
+static const uint8_t *shade_tab(const bn_sw8_renderer *r, int32_t pal, int32_t shade, int64_t depth_q8, int32_t factor)
 {
     int64_t s = shade + (((depth_q8 >> BN_VIS_Q) * factor) >> 12);
-    if (s < 0) s = 0;
-    if (s > BN_SHADES - 1) s = BN_SHADES - 1;
-    return r->st->t[s];
+    if (s > BN_PAL_SHADES - 1) s = BN_PAL_SHADES - 1;
+    return bn_pal_lookup(r->pd, pal, (int32_t)s);
 }
 
 /* ---- проекция высот ---- */
@@ -121,8 +120,7 @@ static void draw_sky_column(bn_sw8_renderer *r, int32_t x, int32_t y0, int32_t y
                  (uint32_t)(((2 * (int64_t)x + 1 - 2 * (int64_t)r->view.cx) * ((int64_t)1 << 28)) / r->view.focal);
     uint32_t u = (a >> 23) & ((1u << t->wlog) - 1u);
     const uint8_t *col = t->data + ((size_t)u << t->hlog);
-    int32_t sh = pl->shade < 0 ? 0 : (pl->shade > BN_SHADES - 1 ? BN_SHADES - 1 : pl->shade);
-    const uint8_t *tab = r->st->t[sh];
+    const uint8_t *tab = bn_pal_lookup(r->pd, pl->pal, pl->shade);
     int64_t dv = ((int64_t)th << 16) / r->view.h;
     int64_t v = ((int64_t)th << 15) + ((2 * (int64_t)y0 + 1 - 2 * (int64_t)r->view.horizon) * dv) / 2;
     const int32_t pitch = r->f->pitch;
@@ -219,7 +217,7 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
         if (solid) {
             if (mt <= mb) {
                 up.u = wall_u(up.tile, hit.t_q16, wl->xrepeat, up_src->xpan, up_src->cstat);
-                up.shade = shade_tab(r, up_src->shade, d, factor);
+                up.shade = shade_tab(r, up_src->pal, up_src->shade, d, factor);
                 draw_wall_column(r, x, mt, mb, &up, zpr);
             }
             close_column(r, x);
@@ -235,7 +233,7 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
             if (both_csky) draw_sky_column(r, x, mt, ub, &sec->ceiling);
             else {
                 up.u = wall_u(up.tile, hit.t_q16, wl->xrepeat, up_src->xpan, up_src->cstat);
-                up.shade = shade_tab(r, up_src->shade, d, factor);
+                up.shade = shade_tab(r, up_src->pal, up_src->shade, d, factor);
                 draw_wall_column(r, x, mt, ub, &up, zpr);
             }
         }
@@ -246,7 +244,7 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
             if (both_fsky) draw_sky_column(r, x, lt, mb, &sec->floor);
             else {
                 lo.u = wall_u(lo.tile, hit.t_q16, wl->xrepeat, lo_src->xpan, lo_src->cstat);
-                lo.shade = shade_tab(r, lo_src->shade, d, factor);
+                lo.shade = shade_tab(r, lo_src->pal, lo_src->shade, d, factor);
                 draw_wall_column(r, x, lt, mb, &lo, zpr);
             }
         }
@@ -267,7 +265,7 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
 typedef struct {
     const bn_tile *tile;
     bn_coord       pz;          /* высота плоскости под/над камерой (наклон в M2 — плоско) */
-    int32_t        shade, factor;
+    int32_t        shade, factor, pal;
     uint16_t       stat, xpan, ypan;
 } plane_ctx;
 
@@ -304,7 +302,7 @@ static void draw_span(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, int32_
     const uint32_t umask = (1u << t->wlog) - 1u, vmask = (1u << t->hlog) - 1u;
     const int hl = t->hlog;
     const uint8_t *data = t->data;
-    const uint8_t *tab = shade_tab(r, pc->shade, d, pc->factor);
+    const uint8_t *tab = shade_tab(r, pc->pal, pc->shade, d, pc->factor);
     uint8_t *dst = r->f->pixels + (size_t)y * (size_t)r->f->pitch + (size_t)xa;
     for (int32_t x = xa; x <= xb; ++x) {
         uint32_t u = (uint32_t)(tu >> 16) & umask, v = (uint32_t)(tv >> 16) & vmask;
@@ -353,6 +351,7 @@ static void plane_setup(const bn_sw8_renderer *r, int32_t s, const bn_plane *pl,
     pc->tile = bn_tileset_get(r->ts, pl->picnum);
     pc->pz = bn_plane_z_at(r->w, s, pl, r->cam->x, r->cam->y);
     pc->shade = pl->shade;
+    pc->pal = pl->pal;
     pc->factor = vis_factor(r->w->sectors[s].visibility);
     pc->stat = pl->stat;
     pc->xpan = pl->xpan;
