@@ -75,6 +75,7 @@ static struct {
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
+    int64_t       last_sim_q16;     /* время симуляции на этом кадре: (tick << 16) + alpha */
     uint64_t      win_start_ns;     /* начало текущего секундного окна */
     int32_t       win_start_alpha;  /* доля тика на начале окна, Q16 */
     uint32_t      win_ticks, win_frames;
@@ -91,6 +92,8 @@ void bn_app_get_stats(bn_app_stats *out)
     out->frames   = g.frames;
     out->dropped  = g.clock.dropped;
     out->sim_hash = bn_sim_hash(&g.sim);
+    out->sim_q16  = g.last_sim_q16;
+    out->clock_ns = g.last_clock_ns;
 }
 
 static uint32_t rate_rounded(uint32_t count, uint64_t elapsed_ns)
@@ -249,6 +252,7 @@ static void bn_frame(void)
         bn_clock_consume(&g.clock);
         g.win_ticks++;
     }
+    g.last_sim_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
 
     if (!g.args.headless && g.present) {
         int32_t w, h;

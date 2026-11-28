@@ -7,7 +7,11 @@
  * Поднимает статический HTTP-сервер для <build-dir>, открывает build_next.html в
  * Chromium (Playwright) и проверяет:
  *   - страница без ошибок JS и WebGL;
- *   - темп симуляции ровно 60 тиков/с (по логам движка и по Module._bn_debug_tick);
+ *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
+ *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
+ *     Счётчик тиков меняется только раз в кадр, поэтому при низком FPS (на CI-раннере с
+ *     SwiftShader 20–30 fps) замер «тики / performance.now()» квантуется на ±1 кадр.
+ *     Это ошибка замера, а не движка, поэтому основной критерий без квантования;
  *   - защита от «спирали смерти» не сработала (dropped == 0).
  * Нужен пакет playwright с установленным Chromium (npx playwright install chromium).
  */
@@ -51,9 +55,11 @@ function serve() {
 
   await page.goto(url);
   await page.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 0, null, { timeout: 30000 });
-  const t0 = await page.evaluate(() => ({ tick: Module._bn_debug_tick(), now: performance.now() }));
+  const t0 = await page.evaluate(() => ({ tick: Module._bn_debug_tick(), now: performance.now(),
+                                           sim: Module._bn_debug_sim_ticks(), clk: Module._bn_debug_clock_seconds() }));
   await page.waitForTimeout(seconds * 1000);
   const t1 = await page.evaluate(() => ({ tick: Module._bn_debug_tick(), now: performance.now(),
+                                           sim: Module._bn_debug_sim_ticks(), clk: Module._bn_debug_clock_seconds(),
                                            tps: Module._bn_debug_tps(), fps: Module._bn_debug_fps(),
                                            dropped: Module._bn_debug_dropped() }));
   if (shot) await page.screenshot({ path: shot });
@@ -61,15 +67,19 @@ function serve() {
   srv.close();
 
   const elapsed = (t1.now - t0.now) / 1000;
-  const measured = (t1.tick - t0.tick) / elapsed;
+  const measured = (t1.tick - t0.tick) / elapsed;              /* справочно: квантуется кадрами */
+  const precise = (t1.sim - t0.sim) / (t1.clk - t0.clk);      /* без квантования */
   const engineTps = logs.filter(l => /^\[bn\] t=\d+s/.test(l)).map(l => Number(/tps=(\d+)/.exec(l)[1]));
   console.log(logs.filter(l => l.startsWith('[bn]')).join('\n'));
-  console.log(`measured: ${(t1.tick - t0.tick)} ticks in ${elapsed.toFixed(3)} s = ${measured.toFixed(2)} tps; ` +
-              `engine tps=${t1.tps} fps=${t1.fps} dropped=${t1.dropped}`);
+  console.log(`measured: ${(t1.tick - t0.tick)} ticks in ${elapsed.toFixed(3)} s = ${measured.toFixed(2)} tps (frame-quantized); ` +
+              `precise ${precise.toFixed(3)} tps; engine tps=${t1.tps} fps=${t1.fps} dropped=${t1.dropped}`);
 
   const fail = [];
   if (errors.length) fail.push('errors:\n  ' + errors.join('\n  '));
-  if (Math.abs(measured - 60) > 0.5) fail.push(`measured tps ${measured.toFixed(2)} != 60`);
+  if (Math.abs(precise - 60) > 0.05) fail.push(`precise tps ${precise.toFixed(3)} != 60`);
+  /* грубая независимая проверка по performance.now(): допуск — два кадра тиков на интервал */
+  const quant = 2 * 60 / Math.max(t1.fps, 1) / elapsed;
+  if (Math.abs(measured - 60) > 0.5 + quant) fail.push(`measured tps ${measured.toFixed(2)} != 60 (±${(0.5 + quant).toFixed(2)})`);
   if (engineTps.length < seconds - 1 || engineTps.some(v => v !== 60)) fail.push(`engine per-second tps not all 60: [${engineTps}]`);
   if (t1.dropped !== 0) fail.push(`dropped ticks: ${t1.dropped}`);
   if (fail.length) { console.error('SMOKE FAIL\n' + fail.join('\n')); process.exit(1); }

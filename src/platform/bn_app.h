@@ -11,6 +11,8 @@ typedef struct {
     uint32_t frames;      /* всего кадров */
     uint32_t dropped;     /* шагов, отброшенных защитой от «спирали смерти» */
     uint64_t sim_hash;    /* хэш состояния симуляции */
+    int64_t  sim_q16;     /* время симуляции последнего кадра: (tick << 16) + alpha */
+    uint64_t clock_ns;    /* время часов того же кадра (монотонное) */
 } bn_app_stats;
 
 void bn_app_get_stats(bn_app_stats *out);
