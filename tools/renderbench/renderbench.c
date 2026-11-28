@@ -2,11 +2,12 @@
  * renderbench — замер 3D-рендера SW8 и выгрузка кадров (M2, spec v2 §7).
  *
  *   renderbench [--testmap NAME | --map FILE] [--size WxH] [--cam x,y,z,ang,horiz]
- *               [--frames N] [--turn K] [--out F.ppm]
+ *               [--frames N] [--turn K] [--out F.ppm] [--tilesheet F.ppm]
  *
  * Камера: x, y, z — единицы мира (z ×16, ось вниз), ang — угол Build 0..2047, horiz —
  * сдвиг горизонта в пикселях. Без --cam — точка старта карты.
  * --turn K: K направлений по кругу из той же точки (кадр для --out — первое направление).
+ * --tilesheet: все тайлы набора на одном листе (прозрачное — шахматкой) и выход.
  * Печатает среднее и лучшее время кадра в мс и статистику фронтенда.
  * Время: clock_gettime(CLOCK_MONOTONIC) (в wasm — performance.now(), доли мс), на MSVC —
  * timespec_get. Инструмент не входит в детерминированный код.
@@ -73,7 +74,7 @@ static int write_ppm(const char *path, const bn_frame8 *fr, const bn_palette *pa
 
 int main(int argc, char **argv)
 {
-    const char *testmap = "testbed", *map_path = NULL, *out = NULL;
+    const char *testmap = "testbed", *map_path = NULL, *out = NULL, *sheet = NULL;
     int32_t W = BN_SW8_DEFAULT_W, H = BN_SW8_DEFAULT_H, frames = 100, turn = 1;
     int have_cam = 0;
     long cx = 0, cy = 0, cz = 0, cang = 0, chz = 0;
@@ -82,6 +83,7 @@ int main(int argc, char **argv)
         if (!strcmp(s, "--testmap") && v)      { testmap = v; ++i; }
         else if (!strcmp(s, "--map") && v)    { map_path = v; ++i; }
         else if (!strcmp(s, "--out") && v)    { out = v; ++i; }
+        else if (!strcmp(s, "--tilesheet") && v) { sheet = v; ++i; }
         else if (!strcmp(s, "--frames") && v) { frames = atoi(v); ++i; }
         else if (!strcmp(s, "--turn") && v)   { turn = atoi(v); ++i; }
         else if (!strcmp(s, "--size") && v)   { if (sscanf(v, "%dx%d", &W, &H) != 2) return 2; ++i; }
@@ -116,6 +118,27 @@ int main(int argc, char **argv)
     bn_pal_make_base(&pd);
     bn_tileset ts;
     if (bn_tileset_make_test(&ts)) return 1;
+    if (sheet) {
+        /* лист 8 × N ячеек 136×136, тайл в масштабе 1:1 */
+        const int32_t cols = 8, cell = 136, rows = (ts.count + cols - 1) / cols;
+        bn_frame8 sh = { (uint8_t *)malloc((size_t)cols * cell * (size_t)rows * cell), cols * cell, rows * cell, cols * cell };
+        if (!sh.pixels) return 1;
+        memset(sh.pixels, bn_pal_index(BN_RAMP_EARTH, 2), (size_t)sh.pitch * (size_t)sh.height);
+        for (int32_t i = 0; i < ts.count; ++i) {
+            const bn_tile *t = &ts.tiles[i];
+            const int32_t ox = (i % cols) * cell + 4, oy = (i / cols) * cell + 4;
+            for (int32_t u = 0; u < (1 << t->wlog) && u < cell - 8; ++u)
+                for (int32_t v = 0; v < (1 << t->hlog) && v < cell - 8; ++v) {
+                    uint8_t c = t->data[(u << t->hlog) | v];
+                    if (c == BN_PAL_TRANSPARENT) c = (((u >> 2) + (v >> 2)) & 1) ? bn_pal_index(BN_RAMP_GRAY, 5) : bn_pal_index(BN_RAMP_GRAY, 7);
+                    sh.pixels[(oy + v) * sh.pitch + ox + u] = c;
+                }
+        }
+        int ok = write_ppm(sheet, &sh, &pd.pal);
+        free(sh.pixels);
+        printf("%s %s (%d tiles)\n", ok ? "wrote" : "cannot write", sheet, (int)ts.count);
+        return ok ? 0 : 1;
+    }
     bn_sw8_renderer *r = bn_sw8_renderer_create(&ts, &pd);
     uint8_t *pix = (uint8_t *)malloc((size_t)W * (size_t)H);
     if (!r || !pix) return 1;
@@ -161,9 +184,9 @@ int main(int argc, char **argv)
     }
     printf("frame: avg %.3f ms, best %.3f ms (%d dir x %d frames)\n",
            (double)total / 1e6 / (double)(frames * turn), (double)best_sum / 1e6 / (double)turn, (int)turn, (int)frames);
-    printf("stats: sectors=%d bunches=%d walls=%d wall_columns=%d spans=%d open=%d overflow=%d\n",
+    printf("stats: sectors=%d bunches=%d walls=%d wall_columns=%d spans=%d sprites=%d masks=%d open=%d overflow=%d\n",
            (int)sts.sectors, (int)sts.bunches, (int)sts.walls, (int)sts.wall_columns, (int)sts.spans,
-           (int)sts.open_columns, (int)sts.overflow);
+           (int)sts.sprites, (int)sts.masks, (int)sts.open_columns, (int)sts.overflow);
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&ts);
     free(pix);

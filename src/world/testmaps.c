@@ -161,6 +161,146 @@ static int build_grid(bn_world *w, int32_t n)
     return 0;
 }
 
+/* ---- SHOWCASE (M3) ---- */
+
+/* Номера тайлов (render/sw8/sw8_tiles.h, BN_PIC_*): мир не зависит от рендера, поэтому
+ * здесь — только числа. */
+enum { PIC_BRICK = 0, PIC_FLOOR = 1, PIC_CEIL = 2, PIC_MOSS = 3, PIC_SKY = 4, PIC_CONCRETE = 5,
+       PIC_PLANKS = 6, PIC_METAL = 7, PIC_F = 8, PIC_GRATE = 9, PIC_GLASS = 10, PIC_MIRROR = 11,
+       PIC_POSTER = 12, PIC_RUG = 13, PIC_LAMP = 14, PIC_BARREL = 15, PIC_SENTRY = 16, PIC_TREE = 21 };
+
+/* Стена сектора s с концами (x1,y1)–(x2,y2) в любом направлении, −1 — нет. */
+static int32_t find_sector_wall(const bn_world *w, int32_t s, bn_coord x1, bn_coord y1, bn_coord x2, bn_coord y2)
+{
+    const bn_sector *sec = &w->sectors[s];
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+        const bn_wall *a = &w->walls[i], *b = &w->walls[a->point2];
+        if ((a->x == x1 && a->y == y1 && b->x == x2 && b->y == y2) || (a->x == x2 && a->y == y2 && b->x == x1 && b->y == y1))
+            return i;
+    }
+    return -1;
+}
+
+/* Задать стене (и её паре по ту сторону портала) cstat, picnum и overpicnum. */
+static int set_wall(bn_world *w, int32_t s, bn_coord x1, bn_coord y1, bn_coord x2, bn_coord y2,
+                    uint16_t cstat, int32_t picnum, int32_t overpicnum, int both_sides)
+{
+    int32_t i = find_sector_wall(w, s, x1, y1, x2, y2);
+    if (i < 0) return -1;
+    w->walls[i].cstat = cstat;
+    w->walls[i].picnum = picnum;
+    w->walls[i].overpicnum = overpicnum;
+    if (both_sides && w->walls[i].nextwall >= 0) {
+        bn_wall *o = &w->walls[w->walls[i].nextwall];
+        o->cstat = cstat;
+        o->overpicnum = overpicnum;
+    }
+    return 0;
+}
+
+static int add_sprite_r(bn_world *w, bn_coord x, bn_coord y, bn_coord z, uint32_t cstat, int32_t picnum,
+                        uint32_t ang_build, uint8_t repeat, int8_t shade, uint8_t pal)
+{
+    int32_t sect = bn_updatesector(w, x, y, -1);
+    int32_t i = sect >= 0 ? bn_sprite_insert(w, sect, 0) : -1;
+    if (i < 0) return -1;
+    bn_sprite *sp = &w->sprites[i];
+    sp->x = x; sp->y = y; sp->z = z;
+    sp->cstat = (uint16_t)cstat;
+    sp->picnum = picnum;
+    sp->ang = bn_angle_from_build((int32_t)ang_build);
+    sp->clipdist = 32;
+    sp->xrepeat = sp->yrepeat = repeat;
+    sp->shade = shade;
+    sp->pal = pal;
+    return 0;
+}
+
+static int build_showcase(bn_world *w)
+{
+    int32_t s;
+    /* двор 4096×4096 под небом: стены 1024 единиц, в северной стене — три проёма в дом */
+    static const bn_point yard[] = { {0,0},{1024,0},{1536,0},{2560,0},{3072,0},{4096,0},{4096,4096},
+                                     {0,4096},{0,2304},{0,1792} };
+    static const bn_point ramp[] = { {2560,1536},{3584,1536},{3584,2560},{2560,2560} };
+    static const bn_point pav[]  = { {512,1536},{1536,1536},{1536,2560},{512,2560} };
+    static const bn_point house[] = { {1024,-2048},{1536,-2048},{2560,-2048},{3072,-2048},{3072,0},{2560,0},
+                                      {1536,0},{1024,0} };
+    static const bn_point door[] = { {-256,1792},{0,1792},{0,2304},{-256,2304} };
+    static const bn_point hall[] = { {-2304,1024},{-1792,1024},{-768,1024},{-256,1024},{-256,1792},
+                                     {-256,2304},{-256,3072},{-768,3072},{-1792,3072},{-2304,3072} };
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0) return -1;                       /* 0: двор */
+    if (bn_mb_add_loop(w, yard, 10) || bn_mb_add_loop(w, ramp, 4) || bn_mb_add_loop(w, pav, 4)) return -1;
+    set_planes(w, s, PIC_CONCRETE, PIC_SKY);
+    w->sectors[s].ceiling.stat |= BN_PLANE_PARALLAX;
+    set_wall_pics(w, s, 0, PIC_BRICK);
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0 || bn_mb_add_loop(w, ramp, 4)) return -1;   /* 1: пандус */
+    set_planes(w, s, PIC_F, PIC_SKY);
+    w->sectors[s].ceiling.stat |= BN_PLANE_PARALLAX;
+    w->sectors[s].floor.stat |= BN_PLANE_SLOPED | BN_PLANE_ALIGN;
+    w->sectors[s].floor.heinum = -1536;
+    set_wall_pics(w, s, 0, PIC_CONCRETE);
+    if ((s = bn_mb_begin_sector(w, -9216, 0)) < 0 || bn_mb_add_loop(w, pav, 4)) return -1;    /* 2: навес */
+    set_planes(w, s, PIC_FLOOR, PIC_F);
+    w->sectors[s].floor.pal = 3;                                                      /* «тревога» */
+    w->sectors[s].ceiling.stat |= BN_PLANE_SLOPED | BN_PLANE_ALIGN;
+    w->sectors[s].ceiling.heinum = 1024;
+    set_wall_pics(w, s, 0, PIC_METAL);
+    if ((s = bn_mb_begin_sector(w, -12288, 0)) < 0 || bn_mb_add_loop(w, house, 8)) return -1; /* 3: дом */
+    set_planes(w, s, PIC_PLANKS, PIC_CEIL);
+    set_wall_pics(w, s, 0, PIC_METAL);
+    if ((s = bn_mb_begin_sector(w, -10240, 0)) < 0 || bn_mb_add_loop(w, door, 4)) return -1;  /* 4: проход */
+    set_planes(w, s, PIC_METAL, PIC_METAL);
+    set_wall_pics(w, s, 0, PIC_METAL);
+    if ((s = bn_mb_begin_sector(w, -12288, 0)) < 0 || bn_mb_add_loop(w, hall, 10)) return -1; /* 5: зал зеркал */
+    set_planes(w, s, PIC_CONCRETE, PIC_CEIL);
+    set_wall_pics(w, s, 0, PIC_PLANKS);
+    w->sectors[s].visibility = 8;
+
+    int32_t amb = 0;
+    if (bn_mb_link_portals(w, &amb) != 13 || amb != 0) return -1;
+    if (bn_world_rebuild_derived(w)) return -1;
+
+    /* решётка, стекло (полупрозрачно), зеркала */
+    if (set_wall(w, 0, 1024, 0, 1536, 0, BN_WALL_MASKED | BN_WALL_BLOCK, PIC_BRICK, PIC_GRATE, 1)) return -1;
+    if (set_wall(w, 0, 1536, 0, 2560, 0, BN_WALL_MASKED | BN_WALL_TRANS | BN_WALL_BLOCK, PIC_BRICK, PIC_GLASS, 1)) return -1;
+    if (set_wall(w, 3, 1536, -2048, 2560, -2048, BN_WALL_BLOCK, PIC_MIRROR, 0, 0)) return -1;
+    if (set_wall(w, 5, -1792, 1024, -768, 1024, BN_WALL_BLOCK, PIC_MIRROR, 0, 0)) return -1;
+    if (set_wall(w, 5, -1792, 3072, -768, 3072, BN_WALL_BLOCK, PIC_MIRROR, 0, 0)) return -1;
+
+    /* спрайты: деревья, фонари, бочки (одна полупрозрачная), три «часовых» в разные стороны,
+     * красный «часовой» (перекраска 1), коврики на полу, двусторонний и односторонний плакаты */
+    const uint32_t F = BN_SPR_TYPE_FACE, WS = BN_SPR_TYPE_WALL, FS = BN_SPR_TYPE_FLOOR;
+    if (add_sprite_r(w, 400, 3700, 0, F, PIC_TREE, 0, 32, 0, 0) ||
+        add_sprite_r(w, 3700, 3700, 0, F, PIC_TREE, 0, 32, 2, 0) ||
+        add_sprite_r(w, 3700, 600, 0, F, PIC_TREE, 0, 28, 0, 0) ||
+        add_sprite_r(w, 2048, 3300, 0, F, PIC_LAMP, 0, 32, 0, 0) ||
+        add_sprite_r(w, 3300, 1000, 0, F, PIC_LAMP, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1700, 3000, 0, F, PIC_BARREL, 0, 24, 0, 0) ||
+        add_sprite_r(w, 1900, 3050, 0, F | BN_SPR_TRANS, PIC_BARREL, 0, 24, 0, 0) ||
+        add_sprite_r(w, 1000, 3400, 0, F, PIC_SENTRY, 0, 24, 0, 0) ||
+        add_sprite_r(w, 1300, 3400, 0, F, PIC_SENTRY, 512, 24, 0, 0) ||
+        add_sprite_r(w, 1600, 3400, 0, F, PIC_SENTRY, 1024, 24, 0, 0) ||
+        add_sprite_r(w, 2600, 3400, 0, F, PIC_SENTRY, 1536, 24, 0, 1) ||
+        add_sprite_r(w, 2048, 2048, 0, FS, PIC_RUG, 1536, 32, 0, 0) ||
+        add_sprite_r(w, 3000, 3000, 0, FS | BN_SPR_TRANS, PIC_RUG, 0, 24, 0, 0) ||
+        add_sprite_r(w, 900, 700, 0, WS, PIC_POSTER, 512, 32, 0, 0) ||
+        add_sprite_r(w, 3064, -1024, -1024, WS | BN_SPR_ONESIDED, PIC_POSTER, 1024, 24, 0, 0) ||
+        add_sprite_r(w, 2048, -1024, 0, F, PIC_SENTRY, 512, 24, 0, 0) ||
+        add_sprite_r(w, 1300, -1700, 0, F, PIC_LAMP, 0, 32, 0, 0) ||
+        add_sprite_r(w, 2700, -500, 0, F | BN_SPR_TRANS, PIC_BARREL, 0, 24, 0, 0) ||
+        add_sprite_r(w, -1280, 2048, 0, F, PIC_SENTRY, 1536, 24, 0, 0) ||
+        add_sprite_r(w, -2000, 1400, 0, F, PIC_LAMP, 0, 32, 0, 0))
+        return -1;
+
+    w->start.x = 2048;
+    w->start.y = 3800;
+    w->start.z = -8192;
+    w->start.ang = bn_angle_from_build(1536);
+    w->start.sector = bn_updatesector(w, w->start.x, w->start.y, -1);
+    return w->start.sector >= 0 ? 0 : -1;
+}
+
 int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
 {
     bn_world_clear(w);
@@ -169,6 +309,7 @@ int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
     case BN_TESTMAP_TESTBED: rc = build_testbed(w); break;
     case BN_TESTMAP_OVERLAP: rc = build_overlap(w); break;
     case BN_TESTMAP_GRID:    rc = build_grid(w, param); break;
+    case BN_TESTMAP_SHOWCASE: rc = build_showcase(w); break;
     default:                 rc = -1; break;
     }
     if (rc) bn_world_clear(w);
@@ -180,6 +321,7 @@ int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param)
     *param = 0;
     if (!strcmp(name, "testbed")) { *id = BN_TESTMAP_TESTBED; return 0; }
     if (!strcmp(name, "overlap")) { *id = BN_TESTMAP_OVERLAP; return 0; }
+    if (!strcmp(name, "showcase")) { *id = BN_TESTMAP_SHOWCASE; return 0; }
     if (!strncmp(name, "grid", 4)) {
         *id = BN_TESTMAP_GRID;
         *param = 16;

@@ -133,7 +133,7 @@ void bn_vis_scan_sector(bn_vis *v, int32_t s)
     const bn_world *w = v->w;
     if (s < 0 || s >= w->numsectors || bn_vis_is_scanned(v, s)) return;
     v->scanned[s >> 3] |= (uint8_t)(1u << (s & 7));
-    v->sectors_scanned++;
+    v->scanned_list[v->sectors_scanned++] = s;
 
     const bn_sector *sec = &w->sectors[s];
     int32_t a = sec->wallptr, end = sec->wallptr + sec->wallnum;
@@ -176,43 +176,49 @@ void bn_vis_scan_sector(bn_vis *v, int32_t s)
     }
 }
 
-/* Сторона точки (x, y) относительно направленной стены, координаты относительно камеры. */
-static int64_t side_of(const bn_vis *v, int32_t wi, int64_t x, int64_t y)
+/* Сторона точки (x, y) относительно направленного отрезка (ax, ay) → (bx, by). */
+static int64_t side_seg(int64_t ax, int64_t ay, int64_t bx, int64_t by, int64_t x, int64_t y)
 {
-    const bn_wall *a = &v->w->walls[wi], *b = &v->w->walls[a->point2];
-    int64_t ax = (int64_t)a->x - v->cam->x, ay = (int64_t)a->y - v->cam->y;
-    int64_t bx = (int64_t)b->x - v->cam->x, by = (int64_t)b->y - v->cam->y;
     return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-}
-
-static void rel(const bn_vis *v, int32_t wi, int64_t *ax, int64_t *ay, int64_t *bx, int64_t *by)
-{
-    const bn_wall *a = &v->w->walls[wi], *b = &v->w->walls[a->point2];
-    *ax = (int64_t)a->x - v->cam->x; *ay = (int64_t)a->y - v->cam->y;
-    *bx = (int64_t)b->x - v->cam->x; *by = (int64_t)b->y - v->cam->y;
 }
 
 static int sgn(int64_t x) { return (x > 0) - (x < 0); }
 
+int bn_vis_segfront(const bn_vis *v, int64_t ax1, int64_t ay1, int64_t bx1, int64_t by1,
+                    int64_t ax2, int64_t ay2, int64_t bx2, int64_t by2)
+{
+    /* всё относительно камеры (камера — начало координат) */
+    const int64_t cx = v->cam->x, cy = v->cam->y;
+    ax1 -= cx; ay1 -= cy; bx1 -= cx; by1 -= cy;
+    ax2 -= cx; ay2 -= cy; bx2 -= cx; by2 -= cy;
+    int cam1 = sgn(side_seg(ax1, ay1, bx1, by1, 0, 0));
+    int s1 = sgn(side_seg(ax1, ay1, bx1, by1, ax2, ay2)) * cam1, s2 = sgn(side_seg(ax1, ay1, bx1, by1, bx2, by2)) * cam1;
+    if (s1 >= 0 && s2 >= 0 && (s1 | s2)) return 0;      /* B целиком со стороны камеры от линии A */
+    if (s1 <= 0 && s2 <= 0 && (s1 | s2)) return 1;      /* B целиком за линией A */
+    int cam2 = sgn(side_seg(ax2, ay2, bx2, by2, 0, 0));
+    int t1 = sgn(side_seg(ax2, ay2, bx2, by2, ax1, ay1)) * cam2, t2 = sgn(side_seg(ax2, ay2, bx2, by2, bx1, by1)) * cam2;
+    if (t1 >= 0 && t2 >= 0 && (t1 | t2)) return 1;      /* A целиком со стороны камеры от линии B */
+    if (t1 <= 0 && t2 <= 0 && (t1 | t2)) return 0;
+    /* отрезки пересекаются или коллинеарны: сравнить глубины середин */
+    int64_t f1, r1, f2, r2;
+    to_cam(v, (bn_coord)(cx + (ax1 + bx1) / 2), (bn_coord)(cy + (ay1 + by1) / 2), &f1, &r1);
+    to_cam(v, (bn_coord)(cx + (ax2 + bx2) / 2), (bn_coord)(cy + (ay2 + by2) / 2), &f2, &r2);
+    return f1 <= f2;
+}
+
 int bn_vis_wallfront(const bn_vis *v, int32_t wa, int32_t wb)
 {
-    /* Камера в начале координат; для лицевых стен камера «справа», side(камера) > 0. */
-    int64_t ax1, ay1, bx1, by1, ax2, ay2, bx2, by2;
-    rel(v, wa, &ax1, &ay1, &bx1, &by1);
-    rel(v, wb, &ax2, &ay2, &bx2, &by2);
-    int cam1 = sgn(side_of(v, wa, 0, 0));
-    int s1 = sgn(side_of(v, wa, ax2, ay2)) * cam1, s2 = sgn(side_of(v, wa, bx2, by2)) * cam1;
-    if (s1 >= 0 && s2 >= 0 && (s1 | s2)) return 0;      /* b целиком со стороны камеры от линии a */
-    if (s1 <= 0 && s2 <= 0 && (s1 | s2)) return 1;      /* b целиком за линией a */
-    int cam2 = sgn(side_of(v, wb, 0, 0));
-    int t1 = sgn(side_of(v, wb, ax1, ay1)) * cam2, t2 = sgn(side_of(v, wb, bx1, by1)) * cam2;
-    if (t1 >= 0 && t2 >= 0 && (t1 | t2)) return 1;      /* a целиком со стороны камеры от линии b */
-    if (t1 <= 0 && t2 <= 0 && (t1 | t2)) return 0;
-    /* стены пересекаются или коллинеарны: сравнить глубины середин */
-    int64_t f1, r1, f2, r2;
-    to_cam(v, (bn_coord)(v->cam->x + (ax1 + bx1) / 2), (bn_coord)(v->cam->y + (ay1 + by1) / 2), &f1, &r1);
-    to_cam(v, (bn_coord)(v->cam->x + (ax2 + bx2) / 2), (bn_coord)(v->cam->y + (ay2 + by2) / 2), &f2, &r2);
-    return f1 <= f2;
+    const bn_wall *a1 = &v->w->walls[wa], *b1 = &v->w->walls[a1->point2];
+    const bn_wall *a2 = &v->w->walls[wb], *b2 = &v->w->walls[a2->point2];
+    return bn_vis_segfront(v, a1->x, a1->y, b1->x, b1->y, a2->x, a2->y, b2->x, b2->y);
+}
+
+int bn_vis_point_in_front(const bn_vis *v, int32_t wi, int64_t px, int64_t py)
+{
+    const bn_wall *a = &v->w->walls[wi], *b = &v->w->walls[a->point2];
+    int64_t cs = side_seg(a->x, a->y, b->x, b->y, v->cam->x, v->cam->y);
+    int64_t ps = side_seg(a->x, a->y, b->x, b->y, px, py);
+    return ps == 0 || sgn(ps) == sgn(cs);
 }
 
 /* Стена bunch, накрывающая столбец x (bunch монотонен по X). */

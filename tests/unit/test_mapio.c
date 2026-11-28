@@ -200,6 +200,7 @@ int main(void)
     test_bnmap_roundtrip(w, w2, BN_TESTMAP_TESTBED, 0, BN_TESTBED_BNMAP_FNV, "testbed");
     test_bnmap_roundtrip(w, w2, BN_TESTMAP_OVERLAP, 0, 0, "overlap");
     test_bnmap_roundtrip(w, w2, BN_TESTMAP_GRID, 24, BN_GRID24_BNMAP_FNV, "grid:24");
+    test_bnmap_roundtrip(w, w2, BN_TESTMAP_SHOWCASE, 0, 0, "showcase");
     test_sprite_compaction_and_owner(w, w2);
     test_forward_compat(w, w2);
     test_rejects_bad_input(w, w2);

@@ -1,32 +1,7 @@
 /* sw8_render.c — бэкенд SW8: стены по колонкам, полы и потолки строками, небо. */
-#include "sw8_render.h"
-#include "render/vis/bn_vis.h"
-#include "core/bn_fixed.h"
-#include "world/bn_geom.h"
+#include "sw8_internal.h"
 #include <stdlib.h>
 #include <string.h>
-
-/* «Бесконечная» глубина строки у горизонта (Q8, 2^28 единиц): тень там максимальная. */
-#define FAR_Q8 ((int64_t)1 << 36)
-/* Ограничение экранного смещения (Q16) до сложения, чтобы не переполнить int64. */
-#define YOFF_LIMIT ((int64_t)1 << 40)
-
-struct bn_sw8_renderer {
-    const bn_tileset  *ts;
-    const bn_paldata  *pd;
-    const bn_world    *w;
-    const bn_camera   *cam;
-    bn_frame8         *f;
-    bn_view            view;
-    int64_t            fy16;         /* focal_y_q16 · 16: Z-единицы → экранные строки */
-    int32_t            open;         /* открытых колонок */
-    bn_sw8_stats       stats;
-    int32_t umost[BN_SW8_MAXW], dmost[BN_SW8_MAXW];
-    int32_t ctop[BN_SW8_MAXW], cbot[BN_SW8_MAXW], ftop[BN_SW8_MAXW], fbot[BN_SW8_MAXW];
-    int32_t spanstart[BN_SW8_MAXH];
-    uint32_t col_ang[BN_SW8_MAXW];   /* угол центра колонки относительно взгляда (BAM) */
-    bn_vis  vis;                     /* ~1 МБ: поэтому рендерер живёт в куче */
-};
 
 bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *pd)
 {
@@ -40,39 +15,6 @@ bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *
 void bn_sw8_renderer_destroy(bn_sw8_renderer *r)
 {
     free(r);
-}
-
-/* ---- тень ---- */
-
-/* Множитель «тумана» сектора: 0 → 16 (обычный), 1..239 → сильнее, 240..255 → слабее
- * (как знаковая visibility в Build). */
-static int32_t vis_factor(uint8_t visibility)
-{
-    int32_t v = visibility;
-    if (v >= 240) v -= 256;
-    return v + 16;
-}
-
-/* Таблица (перекраска pal, тень): базовая тень + 1 на каждые 256 единиц глубины при factor 16. */
-static const uint8_t *shade_tab(const bn_sw8_renderer *r, int32_t pal, int32_t shade, int64_t depth_q8, int32_t factor)
-{
-    int64_t s = shade + (((depth_q8 >> BN_VIS_Q) * factor) >> 12);
-    if (s > BN_PAL_SHADES - 1) s = BN_PAL_SHADES - 1;
-    return bn_pal_lookup(r->pd, pal, (int32_t)s);
-}
-
-/* ---- проекция высот ---- */
-
-/* Первая строка, центр которой не выше линии высоты z на глубине d (правило центра). */
-static int32_t row_of_z(const bn_sw8_renderer *r, bn_coord z, int64_t d_q8)
-{
-    int64_t off = bn_muldiv64((int64_t)z - r->cam->z, r->fy16, d_q8);
-    if (off > YOFF_LIMIT) off = YOFF_LIMIT;
-    if (off < -YOFF_LIMIT) off = -YOFF_LIMIT;
-    int64_t c = (((int64_t)r->view.horizon << 16) + off + 32767) >> 16;
-    if (c < -1) c = -1;
-    if (c > r->view.h + 1) c = r->view.h + 1;
-    return (int32_t)c;
 }
 
 /* ---- колонки ---- */
@@ -147,16 +89,32 @@ static void close_column(bn_sw8_renderer *r, int32_t x)
     r->open--;
 }
 
-static int32_t wall_u(const bn_tile *t, int32_t t_q16, uint8_t xrepeat, uint16_t xpan, uint16_t cstat)
+
+/* Силуэт стены: окно колонок [umost, dmost] после неё (закрытая колонка — пусто).
+ * По силуэтам второй проход обрезает спрайты, а маскированная стена рисуется в своём проёме. */
+static int32_t record_silhouette(bn_sw8_renderer *r, int32_t vwi)
 {
-    /* xrepeat · 8 текселей на всю длину стены (как в Build), xpan — 8.8 текселя */
-    int64_t u = ((((int64_t)t_q16 * xrepeat * 8 * 256) >> 16) + xpan) >> 8;
-    if (cstat & BN_WALL_XFLIP) u = ~u;
-    return (int32_t)(u & ((1 << t->wlog) - 1));
+    const bn_vis_wall *vw = &r->vis.walls[vwi];
+    const int32_t n = vw->x2 - vw->x1 + 1;
+    if (r->nsils >= BN_SW8_MAXSILS || r->sil_used + n > BN_SW8_SILPOOL) { r->stats.overflow = 1; return -1; }
+    bn_sw8_sil *sl = &r->sils[r->nsils];
+    sl->vwall = vwi;
+    sl->x1 = vw->x1;
+    sl->x2 = vw->x2;
+    sl->off = r->sil_used;
+    for (int32_t k = 0; k < n; ++k) {
+        int32_t t = r->umost[vw->x1 + k], b = r->dmost[vw->x1 + k];
+        if (t > b) { t = 1; b = 0; }
+        r->sil_top[sl->off + k] = (int16_t)t;
+        r->sil_bot[sl->off + k] = (int16_t)b;
+    }
+    r->sil_used += n;
+    return r->nsils++;
 }
 
-static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
+static void draw_wall(bn_sw8_renderer *r, int32_t vwi)
 {
+    const bn_vis_wall *vw = &r->vis.walls[vwi];
     const bn_world  *w = r->w;
     const bn_wall   *wl = &w->walls[vw->wall];
     const bn_sector *sec = &w->sectors[vw->sector];
@@ -167,7 +125,7 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
     const int        fsky = (sec->floor.stat & BN_PLANE_PARALLAX) != 0;
     const int        both_csky = nsec && csky && (nsec->ceiling.stat & BN_PLANE_PARALLAX);
     const int        both_fsky = nsec && fsky && (nsec->floor.stat & BN_PLANE_PARALLAX);
-    const int32_t    factor = vis_factor(sec->visibility);
+    const int32_t    factor = bn_sw8i_vis_factor(sec->visibility);
     const int        align = (wl->cstat & BN_WALL_ALIGN_BOTTOM) != 0;
 
     /* верх (или вся глухая стена) */
@@ -203,7 +161,7 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
         const int64_t d = hit.depth_q8;
         const bn_coord cz = bn_plane_z_at(w, vw->sector, &sec->ceiling, hit.px, hit.py);
         const bn_coord fz = bn_plane_z_at(w, vw->sector, &sec->floor, hit.px, hit.py);
-        const int32_t cy = row_of_z(r, cz, d), fy = row_of_z(r, fz, d);
+        const int32_t cy = bn_sw8i_row_of_z(r, cz, d), fy = bn_sw8i_row_of_z(r, fz, d);
 
         /* потолок [um, cb], пол [ft, dm], между ними — стена или окно портала [mt, mb] */
         const int32_t cb = bn_min32(cy - 1, dm);
@@ -221,8 +179,8 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
 
         if (solid) {
             if (mt <= mb) {
-                up.u = wall_u(up.tile, hit.t_q16, wl->xrepeat, up_src->xpan, up_src->cstat);
-                up.shade = shade_tab(r, up_src->pal, up_src->shade, d, factor);
+                up.u = bn_sw8i_wall_u(up.tile, hit.t_q16, wl->xrepeat, up_src->xpan, up_src->cstat);
+                up.shade = bn_sw8i_shade(r, up_src->pal, up_src->shade, d, factor);
                 draw_wall_column(r, x, mt, mb, &up, zpr);
             }
             close_column(r, x);
@@ -231,14 +189,14 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
 
         const bn_coord ncz = bn_plane_z_at(w, ns, &nsec->ceiling, hit.px, hit.py);
         const bn_coord nfz = bn_plane_z_at(w, ns, &nsec->floor, hit.px, hit.py);
-        const int32_t ncy = row_of_z(r, ncz, d), nfy = row_of_z(r, nfz, d);
+        const int32_t ncy = bn_sw8i_row_of_z(r, ncz, d), nfy = bn_sw8i_row_of_z(r, nfz, d);
         /* верхняя ступень [mt, ub] */
         const int32_t ub = bn_min32(ncy - 1, mb);
         if (ub >= mt) {
             if (both_csky) draw_sky_column(r, x, mt, ub, &sec->ceiling);
             else {
-                up.u = wall_u(up.tile, hit.t_q16, wl->xrepeat, up_src->xpan, up_src->cstat);
-                up.shade = shade_tab(r, up_src->pal, up_src->shade, d, factor);
+                up.u = bn_sw8i_wall_u(up.tile, hit.t_q16, wl->xrepeat, up_src->xpan, up_src->cstat);
+                up.shade = bn_sw8i_shade(r, up_src->pal, up_src->shade, d, factor);
                 draw_wall_column(r, x, mt, ub, &up, zpr);
             }
         }
@@ -248,8 +206,8 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
         if (lt <= mb) {
             if (both_fsky) draw_sky_column(r, x, lt, mb, &sec->floor);
             else {
-                lo.u = wall_u(lo.tile, hit.t_q16, wl->xrepeat, lo_src->xpan, lo_src->cstat);
-                lo.shade = shade_tab(r, lo_src->pal, lo_src->shade, d, factor);
+                lo.u = bn_sw8i_wall_u(lo.tile, hit.t_q16, wl->xrepeat, lo_src->xpan, lo_src->cstat);
+                lo.shade = bn_sw8i_shade(r, lo_src->pal, lo_src->shade, d, factor);
                 draw_wall_column(r, x, lt, mb, &lo, zpr);
             }
         }
@@ -263,6 +221,11 @@ static void draw_wall(bn_sw8_renderer *r, const bn_vis_wall *vw)
         }
     }
     if (!solid && any_open) bn_vis_scan_sector(&r->vis, ns);
+    int32_t sil = record_silhouette(r, vwi);
+    if (sil >= 0 && !solid && (wl->cstat & BN_WALL_MASKED) && any_open) {
+        if (r->nmasks < BN_SW8_MAXMASKS) r->masks[r->nmasks++] = sil;
+        else r->stats.overflow = 1;
+    }
 }
 
 /* ---- полы и потолки ---- */
@@ -306,7 +269,7 @@ static void draw_span_flat(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, i
     const int64_t dz = (int64_t)pc->pz - r->cam->z;
     /* глубина строки: dz/16 · focal_y / ((y + ½) − horizon), Q8 */
     int64_t d = bn_muldiv64(dz, vw->focal_y_q16, 2048 * den);
-    if (d <= 0 || d > FAR_Q8) d = FAR_Q8;               /* луч не пересекает плоскость */
+    if (d <= 0 || d > BN_SW8_FAR_Q8) d = BN_SW8_FAR_Q8;               /* луч не пересекает плоскость */
     if (d < BN_VIS_NEAR) d = BN_VIS_NEAR;
 
     /* мировая точка центра пикселя xa и шаг на пиксель (Q16 единиц мира) */
@@ -329,7 +292,7 @@ static void draw_span_flat(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, i
     const uint32_t umask = (1u << t->wlog) - 1u, vmask = (1u << t->hlog) - 1u;
     const int hl = t->hlog;
     const uint8_t *data = t->data;
-    const uint8_t *tab = shade_tab(r, pc->pal, pc->shade, d, pc->factor);
+    const uint8_t *tab = bn_sw8i_shade(r, pc->pal, pc->shade, d, pc->factor);
     uint8_t *dst = r->f->pixels + (size_t)y * (size_t)r->f->pitch + (size_t)xa;
     for (int32_t x = xa; x <= xb; ++x) {
         uint32_t u = (uint32_t)(tu >> 16) & umask, v = (uint32_t)(tv >> 16) & vmask;
@@ -364,8 +327,8 @@ static void draw_span_slope(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, 
     const int64_t pu = (int64_t)pc->xpan << 8, pv = (int64_t)pc->ypan << 8;
     uint8_t *dst = r->f->pixels + (size_t)y * (size_t)r->f->pitch + (size_t)xa;
     for (int32_t x = xa; x <= xb; ++x) {
-        int64_t d = den != 0 ? bn_muldiv64(dz0, F << 24, den) : FAR_Q8;
-        if (d <= 0 || d > FAR_Q8) d = FAR_Q8;
+        int64_t d = den != 0 ? bn_muldiv64(dz0, F << 24, den) : BN_SW8_FAR_Q8;
+        if (d <= 0 || d > BN_SW8_FAR_Q8) d = BN_SW8_FAR_Q8;
         if (d < BN_VIS_NEAR) d = BN_VIS_NEAR;
         const int64_t rr = (d * X) / F;
         int64_t tu, tv;
@@ -373,7 +336,7 @@ static void draw_span_slope(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, 
                   camy + ((d * vw->sin_q16 + rr * vw->cos_q16) >> BN_VIS_Q), &tu, &tv);
         tu += pu;
         tv += pv;
-        const uint8_t *tab = shade_tab(r, pc->pal, pc->shade, d, pc->factor);
+        const uint8_t *tab = bn_sw8i_shade(r, pc->pal, pc->shade, d, pc->factor);
         *dst++ = tab[data[(((uint32_t)(tu >> 16) & umask) << hl) | ((uint32_t)(tv >> 16) & vmask)]];
         X += 2;
         den += dden;
@@ -429,7 +392,7 @@ static void plane_setup(const bn_sw8_renderer *r, int32_t s, const bn_plane *pl,
     pc->pz = bn_plane_z_at(w, s, pl, r->cam->x, r->cam->y);
     pc->shade = pl->shade;
     pc->pal = pl->pal;
-    pc->factor = vis_factor(sec->visibility);
+    pc->factor = bn_sw8i_vis_factor(sec->visibility);
     pc->stat = pl->stat;
     pc->xpan = pl->xpan;
     pc->ypan = pl->ypan;
@@ -472,7 +435,7 @@ static void draw_bunch(bn_sw8_renderer *r, int32_t bi)
         r->ctop[x] = 1; r->cbot[x] = 0;
         r->ftop[x] = 1; r->fbot[x] = 0;
     }
-    for (int32_t i = first; i >= 0; i = v->walls[i].next) draw_wall(r, &v->walls[i]);
+    for (int32_t i = first; i >= 0; i = v->walls[i].next) draw_wall(r, i);
 
     const bn_sector *sec = &r->w->sectors[s];
     plane_ctx pc;
@@ -507,6 +470,7 @@ void bn_sw8_render_view(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w,
         r->col_ang[x] = bn_atan2(2 * (int64_t)x + 1 - 2 * (int64_t)r->view.cx, 2 * (int64_t)r->view.focal);
     }
     r->open = W;
+    r->nsils = r->sil_used = r->nmasks = r->nvspr = 0;
 
     if (cam->sector >= 0 && cam->sector < w->numsectors && W > 0 && H > 0) {
         bn_vis_begin(&r->vis, w, cam, &r->view);
@@ -517,6 +481,7 @@ void bn_sw8_render_view(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w,
             draw_bunch(r, b);
             bn_vis_kill(&r->vis, b);
         }
+        bn_sw8i_draw_masks(r);
         r->stats.sectors = r->vis.sectors_scanned;
         r->stats.walls = r->vis.nwalls;
         r->stats.overflow = r->vis.overflow;

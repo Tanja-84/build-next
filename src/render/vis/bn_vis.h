@@ -50,6 +50,7 @@ typedef struct {
     int32_t          live[BN_VIS_MAXBUNCHES];      /* плотный список живых bunches (порядок — по созданию, */
     int32_t          live_pos[BN_VIS_MAXBUNCHES];  /*  удаление сдвигом: перебор детерминирован) */
     uint8_t          scanned[(BN_MAXSECTORS + 7) / 8];
+    int32_t          scanned_list[BN_MAXSECTORS];   /* просканированные секторы по порядку */
     int32_t          sectors_scanned;
     int32_t          overflow;           /* не хватило места: часть стен пропущена */
 } bn_vis;
@@ -68,7 +69,12 @@ int32_t bn_vis_pick_closest(bn_vis *v);     /* индекс живого bunch �
 void    bn_vis_kill(bn_vis *v, int32_t bunch);
 void    bn_vis_column_hit(const bn_vis *v, const bn_vis_wall *vw, int32_t x, bn_vis_hit *hit);
 
-/* Для тестов: 1 — стена a спереди b, 0 — b спереди a (концы — индексы стен мира). */
+/* 1 — стена a спереди b, 0 — b спереди a (индексы стен мира). */
 int     bn_vis_wallfront(const bn_vis *v, int32_t wall_a, int32_t wall_b);
+/* То же для произвольных отрезков A и B в мировых координатах (спрайты-стены). */
+int     bn_vis_segfront(const bn_vis *v, int64_t ax1, int64_t ay1, int64_t bx1, int64_t by1,
+                        int64_t ax2, int64_t ay2, int64_t bx2, int64_t by2);
+/* Точка (px, py) на той же стороне прямой стены wi, что и камера (или на прямой). */
+int     bn_vis_point_in_front(const bn_vis *v, int32_t wi, int64_t px, int64_t py);
 
 #endif /* BN_VIS_H */

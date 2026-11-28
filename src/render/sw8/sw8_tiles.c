@@ -99,6 +99,151 @@ static uint8_t t_letter_f(int32_t u, int32_t v)
     return P(STEEL, 6 + ((u / 8 + v / 8) & 1) * 2);
 }
 
+#define T BN_PAL_TRANSPARENT
+
+static int32_t sq(int32_t v) { return v * v; }
+static int32_t in_circle(int32_t u, int32_t v, int32_t cu, int32_t cv, int32_t rad)
+{
+    return sq(u - cu) + sq(v - cv) <= sq(rad);
+}
+
+/* Решётка: прутья 4 px через 16 px, рамка; между прутьями — прозрачно. */
+static uint8_t t_grate(int32_t u, int32_t v)
+{
+    int32_t bu = (u + 2) & 15, bv = (v + 2) & 15;
+    if (u < 2 || v < 2 || u > 61 || v > 61) return P(METAL, 6);
+    if (bu < 4) return P(METAL, 8 + (bu == 1));
+    if (bv < 4) return P(METAL, 7 + (bv == 1));
+    return T;
+}
+
+/* Стекло: светлая бирюза с бликами и рамкой (рисуется полупрозрачным). */
+static uint8_t t_glass(int32_t u, int32_t v)
+{
+    if (u < 3 || v < 3 || u > 60 || v > 60) return P(METAL, 5);
+    int32_t streak = ((u + v) & 31) < 3 || ((u + v + 9) & 63) < 2;
+    return streak ? P(TEAL, 15) : P(TEAL, 11 + (int32_t)(hash2((uint32_t)u / 8, (uint32_t)v / 8, 31) & 1));
+}
+
+/* Зеркало: серебристый градиент (видно, только если зеркала выключены). */
+static uint8_t t_mirror(int32_t u, int32_t v)
+{
+    (void)u;
+    return P(METAL, 11 + v / 22);
+}
+
+/* Плакат: срезанные углы, фиолетовый фон, золотая стрелка вверх и «строки текста». */
+static uint8_t t_poster(int32_t u, int32_t v)
+{
+    if (u + v < 8 || (63 - u) + v < 8 || u + (63 - v) < 6 || (63 - u) + (63 - v) < 6) return T;
+    if (u < 2 || v < 2 || u > 61 || v > 61) return P(GRAY, 14);
+    int32_t head = v >= 8 && v < 26 && (u - 32 < (v - 8)) && (32 - u < (v - 8));
+    int32_t shaft = v >= 26 && v < 42 && u >= 26 && u < 38;
+    if (head || shaft) return P(GOLD, 13);
+    if (v >= 48 && v < 51 && u >= 10 && u < 54) return P(GRAY, 12);
+    if (v >= 54 && v < 57 && u >= 10 && u < 40) return P(GRAY, 12);
+    return P(PURPLE, 6 + ((u / 4 + v / 4) & 1));
+}
+
+/* Коврик: круг с кольцами, вне круга прозрачно; «верх» отмечен золотым треугольником. */
+static uint8_t t_rug(int32_t u, int32_t v)
+{
+    int32_t d2 = sq(u - 32) + sq(v - 32);
+    if (d2 > 30 * 30) return T;
+    if (v < 14 && v > 6 && (u - 32 < v - 6) && (32 - u < v - 6)) return P(GOLD, 14);
+    int32_t ring = 0;
+    while ((ring + 1) * (ring + 1) * 36 <= d2) ++ring;
+    return (ring & 1) ? P(BRICK, 7) : P(GOLD, 9);
+}
+
+/* Фонарь 32×64: светящаяся лампа (fullbright), столб, основание. */
+static uint8_t t_lamp(int32_t u, int32_t v)
+{
+    if (in_circle(u, v, 16, 10, 4)) return (uint8_t)BN_PAL_FULLBRIGHT;            /* белый центр */
+    if (in_circle(u, v, 16, 10, 8)) return (uint8_t)(BN_PAL_FULLBRIGHT + 1);      /* тёплый ореол */
+    if (v >= 17 && v < 58 && u >= 14 && u < 18) return P(METAL, 7 + (u == 15));
+    if (v >= 58 && u >= 8 && u < 24) return P(METAL, 5 + (v & 1));
+    return T;
+}
+
+/* Бочка 32×64: цилиндр (ярче посередине), обручи, верхняя крышка. */
+static uint8_t t_barrel(int32_t u, int32_t v)
+{
+    if (u < 3 || u > 28 || v < 18) return T;
+    if (v < 24) return in_circle(u * 2, v * 6, 32, 126, 26) ? P(ORANGE, 4) : T;
+    int32_t lit = 13 - sq(u - 13) / 16;
+    if (v == 30 || v == 31 || v == 52 || v == 53) return P(METAL, lit - 3);
+    return P(ORANGE, lit - (int32_t)(hash2((uint32_t)u, (uint32_t)v, 33) & 1));
+}
+
+/* «Часовой» 64×64, 5 кадров: 0 — анфас, 1 — ¾ анфас (смотрит вправо), 2 — профиль вправо,
+ * 3 — ¾ спины, 4 — спина. Красные «глаза» и ствол показывают, куда он смотрит. */
+static uint8_t sentry(int32_t frame, int32_t u, int32_t v)
+{
+    static const int32_t half_w[5] = { 16, 14, 10, 14, 16 };      /* полуширина корпуса */
+    const int32_t hw = half_w[frame];
+    const int32_t body = v >= 22 && v < 60 && u >= 32 - hw && u < 32 + hw;
+    const int32_t head = in_circle(u, v, 32, 14, 9);
+    const int32_t legs = v >= 56 && ((u >= 24 && u < 30) || (u >= 34 && u < 40));
+    if (frame <= 2) {                                               /* лицо видно */
+        static const int32_t eye_l[3] = { 27, 31, 37 }, eye_r[3] = { 37, 39, 99 };
+        if (in_circle(u, v, eye_l[frame], 13, 2) || in_circle(u, v, eye_r[frame], 13, 2))
+            return (uint8_t)(BN_PAL_FULLBRIGHT + 3);
+        if (frame >= 1 && v >= 32 && v < 37 && u >= 32 + hw - 2 && u < 32 + hw + 4 * frame + 6) return P(METAL, 4);
+    } else if (body && u >= 26 - (frame == 3) * 4 && u < 38 - (frame == 3) * 4 && v >= 26 && v < 46) {
+        return P(KHAKI, 5);                                         /* ранец */
+    }
+    if (frame == 0 && in_circle(u, v, 32, 38, 3)) return (uint8_t)(BN_PAL_FULLBRIGHT + 9);   /* огонёк на груди */
+    if (head) return P(STEEL, 10 - (u > 34) * 2);
+    if (body) return P(STEEL, 9 - (u > 32 + hw / 2) * 2 + (v < 25));
+    if (legs) return P(STEEL, 5);
+    return T;
+}
+static uint8_t t_sentry0(int32_t u, int32_t v) { return sentry(0, u, v); }
+static uint8_t t_sentry1(int32_t u, int32_t v) { return sentry(1, u, v); }
+static uint8_t t_sentry2(int32_t u, int32_t v) { return sentry(2, u, v); }
+static uint8_t t_sentry3(int32_t u, int32_t v) { return sentry(3, u, v); }
+static uint8_t t_sentry4(int32_t u, int32_t v) { return sentry(4, u, v); }
+
+/* Дерево 64×128: крона из кругов с «шумом» освещения, ствол. */
+static uint8_t t_tree(int32_t u, int32_t v)
+{
+    if (v >= 84 && u >= 28 && u < 36) return P(WOOD, 4 + (u == 30) + (int32_t)(hash2(0, (uint32_t)v / 3, 34) & 1));
+    int32_t crown = in_circle(u, v, 32, 54, 28) || in_circle(u, v, 18, 68, 15) || in_circle(u, v, 46, 68, 15) ||
+                    in_circle(u, v, 32, 28, 20);
+    if (!crown) return T;
+    int32_t light = 9 - (u + v) / 32 + (int32_t)(hash2((uint32_t)u / 3, (uint32_t)v / 3, 35) % 3);
+    return P(GREEN, light);
+}
+
+/* Прицел 16×16: светящийся крест с пустым центром. */
+static uint8_t t_crosshair(int32_t u, int32_t v)
+{
+    int32_t on = ((u == 7 || u == 8) && (v < 6 || v > 9)) || ((v == 7 || v == 8) && (u < 6 || u > 9));
+    return on ? (uint8_t)BN_PAL_FULLBRIGHT : T;
+}
+
+/* Экран 128×128 «нет сигнала»: цветные полосы и шум (камера перезаписывает его). */
+static uint8_t t_viewscreen(int32_t u, int32_t v)
+{
+    if (v < 80) {
+        static const int32_t bars[8] = { BN_RAMP_GRAY, BN_RAMP_GOLD, BN_RAMP_TEAL, BN_RAMP_GREEN,
+                                         BN_RAMP_PURPLE, BN_RAMP_BRICK, BN_RAMP_SKY, BN_RAMP_EARTH };
+        return bn_pal_index(bars[u / 16], 13);
+    }
+    return P(GRAY, 3 + (int32_t)(hash2((uint32_t)u, (uint32_t)v, 36) % 10));
+}
+
+/* Панель HUD 128×32: тёмная плашка с рамкой и тремя индикаторами. */
+static uint8_t t_hud_panel(int32_t u, int32_t v)
+{
+    if (u < 2 || v < 2 || u > 125 || v > 29) return P(METAL, 12);
+    if (v >= 10 && v < 22 && u >= 8 && u < 40) return (uint8_t)(BN_PAL_FULLBRIGHT + 4);
+    if (v >= 10 && v < 22 && u >= 48 && u < 80) return (uint8_t)(BN_PAL_FULLBRIGHT + 10);
+    if (v >= 10 && v < 22 && u >= 88 && u < 120) return (uint8_t)(BN_PAL_FULLBRIGHT + 5);
+    return P(EARTH, 3);
+}
+
 typedef struct {
     tile_fn  fn;
     uint8_t  wlog, hlog;
@@ -116,11 +261,28 @@ static const tile_def k_tiles[] = {
     { t_planks,   6, 6, 0, 0, 0 },
     { t_metal,    6, 6, 0, 0, 0 },
     { t_letter_f, 6, 6, 0, 0, 0 },
+    { t_grate,       6, 6, BN_TILE_MASKED, 0, 0 },
+    { t_glass,       6, 6, 0, 0, 0 },
+    { t_mirror,      6, 6, BN_TILE_MIRROR, 0, 0 },
+    { t_poster,      6, 6, BN_TILE_MASKED, 0, 0 },
+    { t_rug,         6, 6, BN_TILE_MASKED, 0, 0 },
+    { t_lamp,        5, 6, BN_TILE_MASKED, 0, 0 },
+    { t_barrel,      5, 6, BN_TILE_MASKED, 0, 0 },
+    { t_sentry0,     6, 6, BN_TILE_MASKED | BN_TILE_ROT5, 0, 0 },
+    { t_sentry1,     6, 6, BN_TILE_MASKED, 0, 0 },
+    { t_sentry2,     6, 6, BN_TILE_MASKED, 0, 0 },
+    { t_sentry3,     6, 6, BN_TILE_MASKED, 0, 0 },
+    { t_sentry4,     6, 6, BN_TILE_MASKED, 0, 0 },
+    { t_tree,        6, 7, BN_TILE_MASKED, 0, 0 },
+    { t_crosshair,   4, 4, BN_TILE_MASKED, 0, 0 },
+    { t_viewscreen,  7, 7, 0, 0, 0 },
+    { t_hud_panel,   7, 5, 0, 0, 0 },
 };
 
 int bn_tileset_make_test(bn_tileset *ts)
 {
     const int32_t n = (int32_t)(sizeof k_tiles / sizeof k_tiles[0]);
+    _Static_assert(sizeof k_tiles / sizeof k_tiles[0] == BN_PIC_COUNT, "k_tiles и BN_PIC_* расходятся");
     size_t total = 0;
     for (int32_t i = 0; i < n; ++i) total += (size_t)1 << (k_tiles[i].wlog + k_tiles[i].hlog);
     memset(ts, 0, sizeof *ts);

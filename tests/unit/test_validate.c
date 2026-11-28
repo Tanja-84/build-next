@@ -29,7 +29,7 @@ int main(void)
 
     /* эталон: тестовые карты без ошибок и предупреждений */
     bn_val_report r;
-    for (int id = 0; id < 3; ++id) {
+    for (int id = 0; id < 4; ++id) {      /* testbed, overlap, grid:10, showcase */
         BN_CHECK_EQ_I64(bn_testmap_build(w, (bn_testmap_id)id, 10), 0);
         BN_CHECK_EQ_I64(bn_map_validate(w, &r), 0);
         BN_CHECK_EQ_I64(r.warnings, 0);

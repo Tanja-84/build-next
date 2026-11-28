@@ -23,7 +23,7 @@
 #include "world/bn_testmaps.h"
 #include "world/bn_world.h"
 
-#define BN_TILES_FNV    UINT64_C(0xf4d7f3da903b58ce)
+#define BN_TILES_FNV    UINT64_C(0x2f381b600660a426)
 
 typedef struct {
     bn_testmap_id map;
@@ -34,16 +34,25 @@ typedef struct {
 
 /* Камеры: x, y, z (z ×16, вниз), угол Build, horiz. Подписи — что должно быть в кадре. */
 static const golden_cam k_golden[] = {
-    { BN_TESTMAP_TESTBED, 0,   200,  200, -10240,  256,    0, UINT64_C(0x5b795372c280b275) }, /* A: колонна «F», пол, потолок */
-    { BN_TESTMAP_TESTBED, 0,  1800, 1024, -10240,    0,    0, UINT64_C(0xfbdc0469626f50b3) }, /* A → проём AB → B → C */
-    { BN_TESTMAP_TESTBED, 0,  3000, 1024,  -8192,    0,    0, UINT64_C(0x012c143b6c94456b) }, /* B: наклон, ступень в C */
-    { BN_TESTMAP_TESTBED, 0,  3584,  700,  -8192,  512, -100, UINT64_C(0x2b66c861e4e07599) }, /* B: взгляд вниз на наклон */
-    { BN_TESTMAP_TESTBED, 0,  3000, 4300,  -6144, 1700,   80, UINT64_C(0xb46a7a9a5a38a5d9) }, /* D: небо, взгляд вверх */
-    { BN_TESTMAP_TESTBED, 0,  6500, 1024, -11264, 1024,    0, UINT64_C(0x65649d3fb08d9ff4) }, /* C: туман (visibility 16) */
+    { BN_TESTMAP_TESTBED, 0,   200,  200, -10240,  256,    0, UINT64_C(0xb3645b265c3c5831) }, /* A: колонна «F», пол, потолок */
+    { BN_TESTMAP_TESTBED, 0,  1800, 1024, -10240,    0,    0, UINT64_C(0x9ab497951eb0ea8b) }, /* A → проём AB → B → C */
+    { BN_TESTMAP_TESTBED, 0,  3000, 1024,  -8192,    0,    0, UINT64_C(0x304e37a416e721f5) }, /* B: наклон, ступень в C */
+    { BN_TESTMAP_TESTBED, 0,  3584,  700,  -8192,  512, -100, UINT64_C(0x3f57bb97f355cedb) }, /* B: взгляд вниз на наклон */
+    { BN_TESTMAP_TESTBED, 0,  3000, 4300,  -6144, 1700,   80, UINT64_C(0xe373bd6f4fd40c07) }, /* D: небо, взгляд вверх */
+    { BN_TESTMAP_TESTBED, 0,  6500, 1024, -11264, 1024,    0, UINT64_C(0x4ee6e215dbf2bb4b) }, /* C: туман (visibility 16) */
     { BN_TESTMAP_OVERLAP, 0,   512,  512,  -4096,    0,    0, UINT64_C(0x58e78127ae756e11) }, /* нижний «этаж» → сосед */
     { BN_TESTMAP_OVERLAP, 0,   512,  512, -20000,    0,    0, UINT64_C(0x21e7bca4fd564710) }, /* верхний «этаж» (тот же контур) */
     { BN_TESTMAP_GRID,   16, -7680, -7680, -10240,  224,    0, UINT64_C(0x6ea6b28eed856841) }, /* сетка 16×16 по диагонали */
     { BN_TESTMAP_GRID,   16,     0,   100, -10240, 1100,   40, UINT64_C(0x0ce67fb17d67c15d) }, /* сетка, наклон взгляда */
+    /* M3: «витрина» — небо, спрайты всех типов, маски, прозрачность, наклоны */
+    { BN_TESTMAP_SHOWCASE, 0, 2048, 3800,  -8192, 1536,    0, UINT64_C(0xba88181f8e563c2b) }, /* старт: фонарь, бочки, навес */
+    { BN_TESTMAP_SHOWCASE, 0, 2048, 1200,  -8192, 1536,   20, UINT64_C(0xdde170d7bc183aff) }, /* решётка, стекло, проём */
+    { BN_TESTMAP_SHOWCASE, 0,  600, 3900,  -8192, 1792,    0, UINT64_C(0xa37891af68087f84) }, /* «часовые» в 3 ракурсах */
+    { BN_TESTMAP_SHOWCASE, 0, 3300, 3600,  -6144, 1280,  -40, UINT64_C(0x40160b4ddce1d346) }, /* красный, коврики */
+    { BN_TESTMAP_SHOWCASE, 0, 2048, -300,  -8192, 1536,    0, UINT64_C(0x3e9f6db7f915f9bf) }, /* дом: зеркало, плакат */
+    { BN_TESTMAP_SHOWCASE, 0, -600, 2048,  -8192, 1024,    0, UINT64_C(0xe8f4e75ff0f47c36) }, /* зал зеркал */
+    { BN_TESTMAP_SHOWCASE, 0, 1024, 2048,  -4000,    0,  100, UINT64_C(0xfba672701476f788) }, /* под наклонным навесом */
+    { BN_TESTMAP_SHOWCASE, 0, 2300, 2048, -12000,    0, -150, UINT64_C(0x7d585cc569d807d2) }, /* пандус: наклон + ALIGN */
 };
 #define NGOLDEN ((int32_t)(sizeof k_golden / sizeof k_golden[0]))
 
@@ -150,6 +159,25 @@ static void test_vis_wallfront(void)
 
 /* ---- тайлы и тени ---- */
 
+/* Кадр «8 направлений»: 0 — анфас, 4 — спина, 5–7 — отражённые 3–1; границы секторов по 45°. */
+static void test_rot_frames(void)
+{
+    int fl;
+    const bn_angle a = bn_angle_from_build(300);
+    BN_CHECK_EQ_I64(bn_tile_rot_frame(a, a, &fl), 0);            BN_CHECK_EQ_I64(fl, 0);
+    BN_CHECK_EQ_I64(bn_tile_rot_frame(a + BN_ANG_90, a, &fl), 2); BN_CHECK_EQ_I64(fl, 0);
+    BN_CHECK_EQ_I64(bn_tile_rot_frame(a + BN_ANG_180, a, &fl), 4); BN_CHECK_EQ_I64(fl, 0);
+    BN_CHECK_EQ_I64(bn_tile_rot_frame(a + BN_ANG_270, a, &fl), 2); BN_CHECK_EQ_I64(fl, 1);
+    BN_CHECK_EQ_I64(bn_tile_rot_frame(a - 0x0FFFFFFFu, a, &fl), 0);   /* чуть меньше 22,5° — ещё анфас */
+    BN_CHECK_EQ_I64(bn_tile_rot_frame(a + 0x10000000u, a, &fl), 1);   /* ровно 22,5° — уже кадр 1 */
+    BN_CHECK_EQ_I64(bn_tile_rot_frame(a - 0x10000001u, a, &fl), 1); BN_CHECK_EQ_I64(fl, 1);
+    for (uint32_t k = 0; k < 8; ++k) {
+        int32_t f = bn_tile_rot_frame(a + k * 0x20000000u, a, &fl);
+        BN_CHECK_EQ_I64(f, k <= 4 ? (int32_t)k : (int32_t)(8 - k));
+        BN_CHECK_EQ_I64(fl, k > 4);
+    }
+}
+
 static void test_tiles(void)
 {
     uint64_t h = BN_HASH_INIT;
@@ -186,8 +214,9 @@ static void test_golden(bn_sw8_renderer *r, bn_frame8 *f)
         bn_sw8_stats st;
         bn_sw8_render_view(r, f, w, &c, NULL, &st);
         uint64_t h = frame_hash(f);
-        printf("golden %d: sector=%d sectors=%d bunches=%d spans=%d FNV=0x%016llx\n", (int)i, (int)c.sector,
-               (int)st.sectors, (int)st.bunches, (int)st.spans, (unsigned long long)h);
+        printf("golden %d: sector=%d sectors=%d bunches=%d spans=%d sprites=%d masks=%d FNV=0x%016llx\n", (int)i,
+               (int)c.sector, (int)st.sectors, (int)st.bunches, (int)st.spans, (int)st.sprites, (int)st.masks,
+               (unsigned long long)h);
         BN_CHECK_EQ_I64(st.open_columns, 0);
         BN_CHECK_EQ_I64(st.overflow, 0);
         BN_CHECK_EQ_U64(h, g->fnv);
@@ -290,10 +319,12 @@ int main(void)
     BN_RUN(test_vis_room);
     BN_RUN(test_vis_wallfront);
     BN_RUN(test_tiles);
+    BN_RUN(test_rot_frames);
     test_golden(r, &f);
     no_holes_on(r, &f, BN_TESTMAP_TESTBED, 0, 300, 1);
     no_holes_on(r, &f, BN_TESTMAP_GRID, 12, 200, 2);
     no_holes_on(r, &f, BN_TESTMAP_OVERLAP, 0, 100, 3);
+    no_holes_on(r, &f, BN_TESTMAP_SHOWCASE, 0, 200, 4);
 
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&g_ts);
