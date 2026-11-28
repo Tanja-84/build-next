@@ -86,4 +86,47 @@ static inline int32_t bn_length2d(int32_t dx, int32_t dy)
     return (int32_t)bn_isqrt64(sq);
 }
 
+/* ---- 128-битные промежуточные значения без __int128 (переносимо, включая MSVC) ---- */
+typedef struct { uint64_t hi, lo; } bn_u128;
+
+static inline bn_u128 bn_umul64(uint64_t a, uint64_t b)
+{
+    uint64_t a0 = (uint32_t)a, a1 = a >> 32, b0 = (uint32_t)b, b1 = b >> 32;
+    uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    uint64_t mid = (p00 >> 32) + (uint32_t)p01 + (uint32_t)p10;
+    bn_u128 r;
+    r.lo = (mid << 32) | (uint32_t)p00;
+    r.hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    return r;
+}
+
+/* n / d, d > 0. Если частное не помещается в 64 бита — UINT64_MAX (насыщение). */
+static inline uint64_t bn_udiv128(bn_u128 n, uint64_t d)
+{
+    if (n.hi >= d) return UINT64_MAX;
+    uint64_t q = 0, r = n.hi;
+    for (int i = 63; i >= 0; --i) {
+        uint64_t carry = r >> 63;
+        r = (r << 1) | ((n.lo >> i) & 1u);
+        q <<= 1;
+        if (carry || r >= d) { r -= d; q |= 1u; }
+    }
+    return q;
+}
+
+/* a·b/c с округлением к нулю и точным 128-битным промежуточным произведением.
+ * c != 0. Результат насыщается до ±INT64_MAX. */
+static inline int64_t bn_muldiv64(int64_t a, int64_t b, int64_t c)
+{
+    int neg = (a < 0) ^ (b < 0) ^ (c < 0);
+    uint64_t ua = a < 0 ? (uint64_t)0 - (uint64_t)a : (uint64_t)a;
+    uint64_t ub = b < 0 ? (uint64_t)0 - (uint64_t)b : (uint64_t)b;
+    uint64_t uc = c < 0 ? (uint64_t)0 - (uint64_t)c : (uint64_t)c;
+    bn_u128 p = bn_umul64(ua, ub);
+    /* быстрый путь: произведение помещается в 64 бита — то же точное частное */
+    uint64_t q = p.hi == 0 ? p.lo / uc : bn_udiv128(p, uc);
+    if (q > (uint64_t)INT64_MAX) q = (uint64_t)INT64_MAX;
+    return neg ? -(int64_t)q : (int64_t)q;
+}
+
 #endif /* BN_FIXED_H */

@@ -68,12 +68,21 @@ target_link_libraries(bn_world PUBLIC bn_core)
 bn_apply_flags(bn_world)
 bn_apply_sanitizers(bn_world)
 
+# Фронтенд видимости (M2): общий для SW8 и будущего GPU-бэкенда (spec v2 §4.1).
+add_library(bn_vis STATIC
+  src/render/vis/vis.c)
+target_link_libraries(bn_vis PUBLIC bn_world bn_core)
+bn_apply_flags(bn_vis)
+bn_apply_sanitizers(bn_vis)
+
 # Программный рендер SW8: только CPU, тестируется побайтно (ADR-0005).
 add_library(bn_sw8 STATIC
   src/render/palette.c
   src/render/sw8/sw8_testcard.c
-  src/render/sw8/sw8_map2d.c)
-target_link_libraries(bn_sw8 PUBLIC bn_world bn_core)
+  src/render/sw8/sw8_map2d.c
+  src/render/sw8/sw8_tiles.c
+  src/render/sw8/sw8_render.c)
+target_link_libraries(bn_sw8 PUBLIC bn_vis bn_world bn_core)
 bn_apply_flags(bn_sw8)
 bn_apply_sanitizers(bn_sw8)
 
@@ -84,6 +93,15 @@ bn_apply_flags(bnmaptool)
 bn_apply_sanitizers(bnmaptool)
 if(EMSCRIPTEN)
   target_link_options(bnmaptool PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1)
+endif()
+
+# Замер 3D-рендера SW8 и выгрузка кадров (M2).
+add_executable(renderbench tools/renderbench/renderbench.c)
+target_link_libraries(renderbench PRIVATE bn_sw8 bn_vis bn_world bn_core)
+bn_apply_flags(renderbench)
+bn_apply_sanitizers(renderbench)
+if(EMSCRIPTEN)
+  target_link_options(renderbench PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -137,7 +155,7 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate render)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_core)

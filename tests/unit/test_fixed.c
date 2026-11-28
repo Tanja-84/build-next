@@ -56,6 +56,25 @@ static void test_clamp(void)
     BN_CHECK_EQ_I64(bn_abs32(-131072), 131072);
 }
 
+static void test_muldiv64(void)
+{
+    /* сверка с точной арифметикой на значениях, где int64-произведение переполнилось бы */
+    BN_CHECK_EQ_I64(bn_muldiv64(INT64_C(1) << 40, INT64_C(1) << 40, INT64_C(1) << 41), INT64_C(1) << 39);
+    BN_CHECK_EQ_I64(bn_muldiv64(-(INT64_C(1) << 40), INT64_C(3) << 30, INT64_C(1) << 35), -(INT64_C(3) << 35));
+    /* произведение ≈1,2e23 > 2^63; эталон посчитан точной арифметикой (Python) */
+    BN_CHECK_EQ_I64(bn_muldiv64(INT64_C(123456789012), INT64_C(987654321098), INT64_C(1000000007)), INT64_C(121932630283057));
+    BN_CHECK_EQ_I64(bn_muldiv64(7, 3, 2), 10);            /* к нулю */
+    BN_CHECK_EQ_I64(bn_muldiv64(-7, 3, 2), -10);
+    BN_CHECK_EQ_I64(bn_muldiv64(INT64_MAX, 4, 2), INT64_MAX);   /* насыщение */
+    bn_u128 p = bn_umul64(UINT64_MAX, UINT64_MAX);
+    BN_CHECK_EQ_U64(p.hi, UINT64_MAX - 1);
+    BN_CHECK_EQ_U64(p.lo, 1);
+    /* совпадение с int64 там, где переполнения нет */
+    for (int64_t a = -1000003; a <= 1000003; a += 99991)
+        for (int64_t b = -77777; b <= 77777; b += 7919)
+            BN_CHECK_EQ_I64(bn_muldiv64(a, b, 97), a * b / 97);
+}
+
 int main(void)
 {
     BN_RUN(test_mulscale);
@@ -63,5 +82,6 @@ int main(void)
     BN_RUN(test_divscale);
     BN_RUN(test_isqrt);
     BN_RUN(test_clamp);
+    BN_RUN(test_muldiv64);
     BN_TEST_MAIN_END();
 }

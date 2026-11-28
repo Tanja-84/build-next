@@ -1,0 +1,59 @@
+/*
+ * sw8_render.h — 3D-вид программного рендера SW8 (M2, ADR-0005, spec v2 §4.1–4.2).
+ *
+ * Фронтенд bn_vis выдаёт bunches «спереди назад», бэкенд рисует их по колонкам:
+ *   - окклюзия: для каждой колонки открытый диапазон строк [umost, dmost];
+ *   - глухая стена — текстурированная колонка, после неё колонка закрыта;
+ *   - портал — верхняя и нижняя «ступени», окно сужается, сосед сканируется;
+ *   - пол и потолок — диапазоны колонок переводятся в горизонтальные строки
+ *     с точной перспективой (одна глубина и одна тень на строку);
+ *   - небо (BN_PLANE_PARALLAX) — цилиндрическая заглушка по тайлу неба.
+ * Всё целочисленное: кадр побайтно одинаков на native и wasm (golden-тесты).
+ *
+ * Привязка текстур по вертикали совпадает с Build (jfbuild/src/engine.c, drawalls(),
+ * см. BUILD-REFERENCE §5.4): глухая — к своему потолку, с cstat bit 2 — к своему полу;
+ * верхняя ступень — к потолку соседа, с bit 2 — к своему потолку; нижняя — к полу соседа,
+ * с bit 2 — к своему потолку. Стена с bit 5 (односторонняя) рисуется глухой (overpicnum).
+ *
+ * Наклонные полы и потолки в M2 закрашиваются полностью (границы считаются по реальной
+ * высоте плоскости в каждой колонке), но текстура на них кладётся как на плоские.
+ */
+#ifndef BN_SW8_RENDER_H
+#define BN_SW8_RENDER_H
+
+#include <stdint.h>
+#include "sw8.h"
+#include "sw8_tiles.h"
+#include "render/vis/bn_camera.h"
+#include "world/bn_world.h"
+
+#define BN_SW8_MAXW 2048
+#define BN_SW8_MAXH 2048
+
+typedef struct {
+    int32_t no_clear;       /* не заливать кадр перед рисованием (тест «без дыр») */
+    uint8_t clear_color;
+} bn_sw8_opts;
+
+typedef struct {
+    int32_t sectors;        /* просканировано секторов */
+    int32_t bunches;        /* нарисовано bunches */
+    int32_t walls;          /* стен-кандидатов в кадре */
+    int32_t wall_columns;   /* нарисовано колонок стен (включая ступени) */
+    int32_t spans;          /* строк полов и потолков */
+    int32_t open_columns;   /* колонок, оставшихся открытыми (0 — кадр закрыт) */
+    int32_t overflow;       /* переполнение массивов фронтенда */
+} bn_sw8_stats;
+
+typedef struct bn_sw8_renderer bn_sw8_renderer;
+
+/* Тайлы и таблица теней должны жить дольше рендерера. NULL при нехватке памяти. */
+bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_shadetab *st);
+void             bn_sw8_renderer_destroy(bn_sw8_renderer *r);
+
+/* Нарисовать вид из камеры. cam->sector — сектор камеры (−1: кадр только заливается).
+ * Размер кадра — до BN_SW8_MAXW × BN_SW8_MAXH. opts и stats могут быть NULL. */
+void bn_sw8_render_view(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w,
+                        const bn_camera *cam, const bn_sw8_opts *opts, bn_sw8_stats *stats);
+
+#endif /* BN_SW8_RENDER_H */
