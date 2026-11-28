@@ -7,6 +7,8 @@ function(bn_apply_flags target)
   set_target_properties(${target} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /utf-8 /fp:precise)
+    # fopen/sscanf/strncpy — стандартный C; «безопасные» *_s-варианты MSVC непереносимы
+    target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
     if(BN_WERROR)
       target_compile_options(${target} PRIVATE /WX)
     endif()

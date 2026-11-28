@@ -9,6 +9,7 @@
  */
 #include "bn_map_io.h"
 #include "bn_geom.h"
+#include <stdio.h>
 #include <string.h>
 
 #define V7_MAXSECTORS 1024
@@ -20,7 +21,7 @@
 
 static void set_msg(bn_mapio_info *info, const char *m)
 {
-    if (info) { strncpy(info->message, m, sizeof info->message - 1); info->message[sizeof info->message - 1] = 0; }
+    if (info) snprintf(info->message, sizeof info->message, "%s", m);
 }
 
 static void read_plane_part1(bn_rbuf *r, bn_plane *p)   /* picnum, heinum */

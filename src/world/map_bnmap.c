@@ -10,6 +10,7 @@
 #include "bn_map_io.h"
 #include "bn_geom.h"
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -240,7 +241,7 @@ bn_mapio_status bn_bnmap_write(const bn_world *w, bn_wbuf *out)
 
 static void fail_msg(bn_mapio_info *info, const char *msg)
 {
-    if (info) { strncpy(info->message, msg, sizeof info->message - 1); info->message[sizeof info->message - 1] = 0; }
+    if (info) snprintf(info->message, sizeof info->message, "%s", msg);
 }
 
 /* Прочитать табличный чанк в count записей (base, stride). max — допустимый count. */
