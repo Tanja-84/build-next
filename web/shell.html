@@ -31,11 +31,18 @@
     <span>tps <b id="tps">—</b></span>
     <span>fps <b id="fps">—</b></span>
     <button id="fs" type="button">Fullscreen</button>
-    <span>F2 — сканлайны</span>
+    <span>F2 — сканлайны · F3 — вид</span>
   </div>
   <script>
     var Module = {
       canvas: document.getElementById('canvas'),
+      /* ?map=testbed|overlap|grid:N и ?view=map|card → аргументы main() */
+      arguments: (function () {
+        var q = new URLSearchParams(location.search), a = [];
+        if (q.get('map')) a.push('--testmap', q.get('map'));
+        if (q.get('view')) a.push('--view', q.get('view'));
+        return a;
+      })(),
       print: function (t) { console.log(t); },
       printErr: function (t) { console.error(t); },
       setStatus: function (t) { if (t) document.getElementById('status').textContent = t; },

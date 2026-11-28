@@ -13,6 +13,10 @@
  *   --screenshot F.ppm     записать то, что реально вывел GL (проверка present)
  *   --size WxH             размер окна (по умолчанию 960x720)
  *   --no-vsync             без вертикальной синхронизации
+ *   --map F                карта: BNMAP или MAP v7/v8 (Build) — только native
+ *   --testmap NAME         синтетическая карта: testbed (по умолчанию) | overlap | grid[:N]
+ *   --view map|card        начальный вид: карта сверху (по умолчанию) или тестовый кадр M0
+ * Клавиши: F2 — сканлайны, F3 — вид, F11/Alt+Enter — полный экран, Esc — выход (native).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +30,12 @@
 #include "render/present.h"
 #include "render/sw8/sw8.h"
 #include "render/bn_gl.h"
+#include "render/sw8/sw8_map2d.h"
+#include "world/bn_world.h"
+#include "world/bn_geom.h"
+#include "world/bn_map_io.h"
+#include "world/bn_map_validate.h"
+#include "world/bn_testmaps.h"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
@@ -41,6 +51,9 @@ typedef struct {
     const char *screenshot;
     int32_t     win_w, win_h;
     int32_t     vsync;
+    const char *map_path;
+    const char *testmap;
+    int32_t     view_card;
 } bn_args;
 
 static struct {
@@ -54,6 +67,11 @@ static struct {
     int32_t       running;
     int32_t       scanlines;
     int32_t       fullscreen;
+    /* мир (M1) */
+    bn_world     *world;
+    char          map_label[40];
+    int32_t       view_map;
+    int32_t       probe_sector;     /* состояние отображения, не симуляции */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      win_start_ns;     /* начало текущего секундного окна */
@@ -120,8 +138,61 @@ static void screenshot_gl(const char *path)
     free(rgb);
 }
 
+static void fmt_num(char *out, const char *label, int64_t v)
+{
+    /* "LABEL 123" без printf: SW8-шрифт понимает только заглавные буквы и цифры */
+    char tmp[24];
+    int n = 0;
+    uint64_t u = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
+    do { tmp[n++] = (char)('0' + (int)(u % 10u)); u /= 10u; } while (u);
+    if (v < 0) tmp[n++] = '-';
+    size_t l = strlen(label);
+    memcpy(out, label, l);
+    for (int i = 0; i < n; ++i) out[l + (size_t)i] = tmp[n - 1 - i];
+    out[l + (size_t)n] = 0;
+}
+
+/* Вид карты сверху: вписанная карта, «зонд» по фигуре Лиссажу с интерполяцией,
+ * подсветка сектора под зондом (bn_updatesector с подсказкой — когерентность кадров). */
+static void render_map_view(void)
+{
+    const bn_world *w = g.world;
+    bn_sw8_fill_rect(&g.frame, 0, 0, g.frame.width, g.frame.height, (uint8_t)(14 * 16 + 1));
+    bn_map2d_view v;
+    bn_map2d_fit(w, &g.frame, 28, &v);
+
+    int64_t t_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
+    bn_angle ax = (bn_angle)(((uint64_t)t_q16 * UINT64_C(7158278)) >> 16);    /* круг за 10 с */
+    bn_angle ay = (bn_angle)(((uint64_t)t_q16 * UINT64_C(10226261)) >> 16);   /* круг за 7 с */
+    int64_t cx = ((int64_t)w->map_bbox.x0 + w->map_bbox.x1) / 2, cy = ((int64_t)w->map_bbox.y0 + w->map_bbox.y1) / 2;
+    int64_t rx = ((int64_t)w->map_bbox.x1 - w->map_bbox.x0) * 45 / 100;
+    int64_t ry = ((int64_t)w->map_bbox.y1 - w->map_bbox.y0) * 45 / 100;
+    v.probe_x = (bn_coord)(cx + ((rx * bn_cos_lerp(ax)) >> 30));
+    v.probe_y = (bn_coord)(cy + ((ry * bn_sin_lerp(ay)) >> 30));
+    v.show_probe = 1;
+    g.probe_sector = bn_updatesector(w, v.probe_x, v.probe_y, g.probe_sector);
+    v.highlight_sector = g.probe_sector;
+    bn_sw8_map2d(&g.frame, w, &v);
+
+    char line[48];
+    bn_sw8_text(&g.frame, 8, 6, 2, BN_TC_WHITE, g.map_label);
+    fmt_num(line, "SECTORS ", w->numsectors);
+    bn_sw8_text(&g.frame, 8, g.frame.height - 30, 2, (uint8_t)(0 * 16 + 12), line);
+    fmt_num(line, "WALLS ", w->numwalls);
+    bn_sw8_text(&g.frame, 150, g.frame.height - 30, 2, (uint8_t)(0 * 16 + 12), line);
+    fmt_num(line, "SPRITES ", w->sprites_used);
+    bn_sw8_text(&g.frame, 270, g.frame.height - 30, 2, (uint8_t)(0 * 16 + 12), line);
+    fmt_num(line, "PROBE SECTOR ", g.probe_sector);
+    bn_sw8_text(&g.frame, 8, g.frame.height - 14, 2, (uint8_t)(3 * 16 + 15), line);
+    fmt_num(line, "TPS ", g.tps);
+    bn_sw8_text(&g.frame, 470, g.frame.height - 14, 2, (uint8_t)(5 * 16 + 15), line);
+    fmt_num(line, "FPS ", g.fps);
+    bn_sw8_text(&g.frame, 560, g.frame.height - 14, 2, (uint8_t)(7 * 16 + 15), line);
+}
+
 static void render_frame(void)
 {
+    if (g.view_map && g.world) { render_map_view(); return; }
     bn_testcard_params tp;
     tp.tick      = g.sim.tick;
     tp.alpha_q16 = bn_clock_alpha_q16(&g.clock);
@@ -158,6 +229,7 @@ static void bn_frame(void)
     bn_plat_poll(&ev);
     if (ev.quit) g.running = 0;
     if (ev.toggle_fullscreen) { g.fullscreen = !g.fullscreen; bn_plat_set_fullscreen(g.fullscreen); }
+    if (ev.toggle_view) g.view_map = !g.view_map;
     if (ev.toggle_scanlines && g.present) {
         g.scanlines = g.scanlines ? 0 : 60;
         bn_present_set_scanlines(g.present, g.scanlines);
@@ -216,6 +288,74 @@ static void bn_frame(void)
 #endif
 }
 
+static uint8_t *read_file(const char *path, size_t *size)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    size_t cap = 1 << 16, n = 0;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    while (buf) {
+        n += fread(buf + n, 1, cap - n, f);
+        if (n < cap) break;
+        uint8_t *nb = (uint8_t *)realloc(buf, cap * 2);
+        if (!nb) { free(buf); buf = NULL; break; }
+        buf = nb;
+        cap *= 2;
+    }
+    fclose(f);
+    *size = n;
+    return buf;
+}
+
+/* Загрузить карту (файл или синтетическую), проверить валидатором. */
+static int load_world(void)
+{
+    g.world = bn_world_create();
+    if (!g.world) { fprintf(stderr, "[bn] out of memory (world)\n"); return 0; }
+    const char *label;
+    if (g.args.map_path) {
+        size_t size = 0;
+        uint8_t *data = read_file(g.args.map_path, &size);
+        if (!data) { fprintf(stderr, "[bn] cannot read %s\n", g.args.map_path); return 0; }
+        bn_mapio_info info;
+        bn_mapio_status st = bn_map_read_any(g.world, data, size, &info);
+        free(data);
+        if (st != BN_MAPIO_OK) {
+            fprintf(stderr, "[bn] %s: %s (%s)\n", g.args.map_path, bn_mapio_status_name(st), info.message);
+            return 0;
+        }
+        label = strrchr(g.args.map_path, '/');
+        label = label ? label + 1 : g.args.map_path;
+    } else {
+        bn_testmap_id id;
+        int32_t param;
+        label = g.args.testmap ? g.args.testmap : "testbed";
+        if (bn_testmap_parse(label, &id, &param) || bn_testmap_build(g.world, id, param)) {
+            fprintf(stderr, "[bn] unknown test map: %s\n", label);
+            return 0;
+        }
+    }
+    size_t k = 0;
+    for (; label[k] && k + 1 < sizeof g.map_label; ++k) {
+        char c = label[k];
+        g.map_label[k] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+    }
+    g.map_label[k] = 0;
+    g.probe_sector = -1;
+
+    bn_val_report r;
+    bn_map_validate(g.world, &r);
+    printf("[bn] map %s: sectors=%d walls=%d sprites=%d, validate: %d error(s) %d warning(s)\n", label,
+           (int)g.world->numsectors, (int)g.world->numwalls, (int)g.world->sprites_used, (int)r.errors, (int)r.warnings);
+    for (int32_t i = 0; i < r.stored && i < 5; ++i)
+        printf("[bn]   %s %s\n", r.issues[i].level == BN_VAL_ERROR ? "ERROR" : "warn ", r.issues[i].msg);
+#if !defined(NDEBUG)
+    /* debug-сборка: карта с ошибками инвариантов не загружается (HANDBOOK §6) */
+    if (r.errors) { fprintf(stderr, "[bn] map has invariant errors (debug build refuses it)\n"); return 0; }
+#endif
+    return 1;
+}
+
 static int parse_args(int argc, char **argv, bn_args *a)
 {
     memset(a, 0, sizeof *a);
@@ -231,6 +371,9 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--expect-tps") && v)   { a->expect_tps = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--dump-frame") && v)   { a->dump_frame = v; ++i; }
         else if (!strcmp(s, "--screenshot") && v)   { a->screenshot = v; ++i; }
+        else if (!strcmp(s, "--map") && v)          { a->map_path = v; ++i; }
+        else if (!strcmp(s, "--testmap") && v)      { a->testmap = v; ++i; }
+        else if (!strcmp(s, "--view") && v)         { a->view_card = !strcmp(v, "card"); if (strcmp(v, "card") && strcmp(v, "map")) return 0; ++i; }
         else if (!strcmp(s, "--size") && v)         { if (sscanf(v, "%dx%d", &a->win_w, &a->win_h) != 2) return 0; ++i; }
         else { fprintf(stderr, "[bn] unknown or incomplete argument: %s\n", s); return 0; }
     }
@@ -249,6 +392,8 @@ int main(int argc, char **argv)
     bn_sim_init(&g.sim, UINT64_C(0xB0175EED), 1);
     memset(g.inputs, 0, sizeof g.inputs);
 
+    if (!load_world()) return 1;
+    g.view_map = !g.args.view_card;
     bn_palette_make_test(&g.pal);
     g.frame.width  = BN_SW8_DEFAULT_W;
     g.frame.height = BN_SW8_DEFAULT_H;
@@ -292,6 +437,7 @@ int main(int argc, char **argv)
     }
     finish();
     bn_present_destroy(g.present);
+    bn_world_destroy(g.world);
     free(g.frame.pixels);
     bn_plat_shutdown();
 #endif

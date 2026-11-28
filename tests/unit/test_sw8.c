@@ -7,8 +7,13 @@
 #include "render/sw8/sw8.h"
 #include "render/palette.h"
 #include "core/bn_hash.h"
+#include "render/sw8/sw8_map2d.h"
+#include "world/bn_world.h"
+#include "world/bn_geom.h"
+#include "world/bn_testmaps.h"
 
 #define BN_TESTCARD_FNV UINT64_C(0x618d64ba82432b89)
+#define BN_MAP2D_TESTBED_FNV UINT64_C(0xf243defbaf0209ae)
 #define BN_PALETTE_FNV  UINT64_C(0x7c3370b8b1847292)
 
 static bn_frame8 make_frame(void)
@@ -75,10 +80,37 @@ static void test_interpolation_moves_bar(void)
     free(b.pixels);
 }
 
+static void test_map2d_golden(void)
+{
+    bn_world *w = bn_world_create();
+    bn_frame8 f = make_frame();
+    BN_CHECK(w && f.pixels);
+    if (!w || !f.pixels) { bn_world_destroy(w); free(f.pixels); return; }
+    BN_CHECK_EQ_I64(bn_testmap_build(w, BN_TESTMAP_TESTBED, 0), 0);
+    bn_map2d_view v;
+    bn_map2d_fit(w, &f, 28, &v);
+    v.show_probe = 1;
+    v.probe_x = 3584;
+    v.probe_y = 3584;
+    v.highlight_sector = bn_updatesector(w, v.probe_x, v.probe_y, -1);
+    BN_CHECK_EQ_I64(v.highlight_sector, 6);
+    bn_sw8_map2d(&f, w, &v);
+    uint64_t h = frame_hash(&f);
+    printf("map2d testbed FNV-1a64 = 0x%016llx\n", (unsigned long long)h);
+    BN_CHECK_EQ_U64(h, BN_MAP2D_TESTBED_FNV);
+    /* 6 стен-порталов из 3 проёмов видны красными: хотя бы по несколько пикселей */
+    int32_t red = 0;
+    for (int32_t i = 0; i < f.width * f.height; ++i) red += f.pixels[i] == (uint8_t)(1 * 16 + 11);
+    BN_CHECK(red >= 6 * 8);
+    bn_world_destroy(w);
+    free(f.pixels);
+}
+
 int main(void)
 {
     BN_RUN(test_palette);
     BN_RUN(test_golden_testcard);
     BN_RUN(test_interpolation_moves_bar);
+    BN_RUN(test_map2d_golden);
     BN_TEST_MAIN_END();
 }

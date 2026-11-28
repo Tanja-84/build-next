@@ -93,6 +93,7 @@ void bn_plat_poll(bn_plat_events *ev)
             if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                 ev->toggle_fullscreen = 1;
             if (e.key.key == SDLK_F2) ev->toggle_scanlines = 1;
+            if (e.key.key == SDLK_F3) ev->toggle_view = 1;
             break;
         default:
             break;

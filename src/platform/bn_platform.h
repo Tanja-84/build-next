@@ -18,6 +18,7 @@ typedef struct {
     int32_t quit;
     int32_t toggle_fullscreen;
     int32_t toggle_scanlines;
+    int32_t toggle_view;        /* F3: вид карты ↔ тестовый кадр */
 } bn_plat_events;
 
 int      bn_plat_init(const bn_plat_config *cfg);

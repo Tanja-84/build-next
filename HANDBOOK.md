@@ -6,10 +6,10 @@
 >
 > | | |
 > |---|---|
-> | Версия HANDBOOK | 1.1 |
+> | Версия HANDBOOK | 1.2 |
 > | Последнее обновление | 2026-11-28 |
-> | Фаза проекта | **M0 завершена** (фундамент: сборка native+web, детерминированное ядро, 60 Гц, SW8 → WebGL2). Следующая — **M1 «Мир и карты»** |
-> | Последняя запись DEVLOG | [#003 — 2026-11-28](DEVLOG.md#003) |
+> | Фаза проекта | **M1 завершена** (мир, карты BNMAP, импорт MAP v7, валидатор, вид сверху) в ветке `m1-world-maps`. Следующая — **M2 «SW8: стены, полы, порталы»** |
+> | Последняя запись DEVLOG | [#004 — 2026-11-28](DEVLOG.md#004) |
 
 ---
 
@@ -70,14 +70,16 @@
 | Спецификация движка | ✅ v2 (заменяет v1) | `docs/spec/build-next-spec-v2.html` |
 | Архитектурные решения | ✅ ADR-0001…0007 приняты (DEVLOG #002) | `docs/adr/` |
 | Сборка native + web, пресеты, «одна кнопка» | ✅ M0 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `scripts/build_all.sh` |
-| CI (GitHub Actions) | 🟡 написан, на GitHub ещё не запускался (нет репозитория) | `.github/workflows/ci.yml` |
+| Git | ✅ локальный репозиторий: `main` (M0), ветка `m1-world-maps` (M1) | — |
+| GitHub и CI | 🟡 ждёт пустой репозиторий на GitHub (сессия не может его создать). CI написан, ещё не запускался | `.github/workflows/ci.yml` |
 | Детерминированное ядро: fixed-point, углы, sintab, ГПСЧ, хэш, часы | ✅ M0 | `src/core/`, `tools/sintab_gen/` |
 | Симуляция | 🟡 каркас: тик, ГПСЧ, свёртка ввода, хэш (мира ещё нет) | `src/sim/` |
-| Мир и карты (структуры, BNMAP, валидатор) | ⬜ M1 | `src/world/` (появится) |
-| Рендер SW8 | 🟡 тестовый кадр M0 (стены и полы — M2) | `src/render/sw8/` |
+| Мир и карты: структуры, списки спрайтов, геометрия, BNMAP, MAP v7, валидатор, тестовые карты | ✅ M1 | `src/world/`, `docs/formats/BNMAP.md` |
+| Инструмент карт `bnmaptool` | ✅ M1 | `tools/bnmaptool/` |
+| Рендер SW8 | 🟡 тестовый кадр M0 и вид карты сверху M1 (стены и полы в 3D — M2) | `src/render/sw8/` |
 | Вывод на экран (R8 + палитра в шейдере, 4:3) | ✅ M0: GL 3.3 core и WebGL2 | `src/render/present.c`, `shaders/` |
 | Платформа: SDL3, главный цикл 60 Гц, web-оболочка | ✅ M0 (ввода игрока ещё нет) | `src/platform/`, `web/shell.html` |
-| Тесты | ✅ 8 native / 7 wasm + браузерный smoke | `tests/` |
+| Тесты | ✅ 12 native / 11 wasm + браузерный smoke | `tests/` |
 | Ассеты игры | ⬜ | `assets/` (появится) |
 
 Легенда: ✅ готово · 🟡 в работе или ждёт решения · ⬜ не начато.
@@ -109,11 +111,20 @@ build-next/
 │   │   ├── bn_angle.h          ← углы BAM uint32, bn_sin/bn_cos (Q30), lerp, Build ↔ BAM
 │   │   ├── bn_sintab_gen.[ch]  ← целочисленный генератор таблицы синусов (используют tools/ и тесты)
 │   │   ├── bn_rng.[ch]         ← PCG32
+│   │   ├── bn_buf.[ch]         ← буферы сериализации (little-endian, «залипающие» ошибки)
 │   │   ├── bn_hash.[ch]        ← FNV-1a 64 (хэши состояния и эталонов)
 │   │   └── bn_clock.[ch]       ← фиксированный шаг: 60 Гц без дрейфа, alpha, защита от «спирали»
 │   ├── sim/                    ← ДЕТЕРМИНИРОВАННО: bn_sim.[ch] (состояние, тик, хэш), bn_input.h
+│   ├── world/                  ← ДЕТЕРМИНИРОВАННО (M1)
+│   │   ├── bn_world.h, world.c ← секторы/стены/спрайты/порталы, лимиты, флаги cstat, списки спрайтов
+│   │   ├── bn_geom.h, geom.c   ← inside, updatesector(+z, сетка), высоты наклонов, производные данные
+│   │   ├── bn_map_builder.h, map_builder.c ← построение секторов из точек, сшивка порталов
+│   │   ├── bn_testmaps.h, testmaps.c       ← синтетические карты testbed / overlap / grid:N
+│   │   ├── bn_map_validate.h, map_validate.c ← инварианты, ошибки/предупреждения, починка порталов
+│   │   └── bn_map_io.h, map_bnmap.c, map_v7.c ← BNMAP, JSONL-дамп, импорт/экспорт MAP v7/v8
 │   ├── render/
 │   │   ├── sw8/sw8.h, sw8_testcard.c ← 8-битный кадр и тестовая таблица M0 (CPU, побайтно тестируется)
+│   │   ├── sw8/sw8_map2d.[ch]  ← вид карты сверху (как 2D-режим редактора Build), зонд, подсветка
 │   │   ├── palette.[ch]        ← палитра 256×RGB, тестовая палитра M0
 │   │   ├── bn_gl.[ch]          ← свой загрузчик GL (36 функций): native GL 3.3 core / web WebGL2
 │   │   └── present.[ch]        ← вывод: кадр R8 + палитра RGBA 256×1 → шейдер, 4:3, сканлайны
@@ -124,13 +135,15 @@ build-next/
 │       └── plat_web.c          ← экспорт диагностики в JS (Module._bn_debug_*) — только web
 ├── shaders/present.vert, present.frag ← GLSL (общее подмножество ES 3.00 / 3.30; #version добавляется в коде)
 ├── tools/sintab_gen/           ← генерирует build/<preset>/gen/bn_sintab_data.c при сборке
+├── tools/bnmaptool/            ← info / validate / dump / import / export / convert / gen для карт
 ├── tests/
 │   ├── bn_test.h               ← мини-фреймворк (BN_CHECK…)
-│   ├── unit/test_{fixed,angle,rng,clock,sim,sw8}.c ← unit-тесты; эталонные хэши = native и wasm
+│   ├── unit/test_{fixed,angle,rng,clock,sim,sw8}.c ← unit-тесты M0; эталонные хэши = native и wasm
+│   ├── unit/test_{world,geom,mapio,validate}.c     ← M1: списки, геометрия, форматы + fuzz, валидатор
 │   └── web/smoke.cjs           ← приёмочный тест в Chromium (Playwright): 60 тиков/с, без ошибок
 ├── web/shell.html              ← web-оболочка (canvas 4:3, статус, fullscreen)
 ├── scripts/build_all.sh        ← «одна кнопка»: core + native + web + smoke
-└── docs/
+└── docs/                       (+ docs/formats/BNMAP.md — спецификация формата карт)
     ├── spec/
     │   ├── build-next-spec-v2.html          ← ДЕЙСТВУЮЩАЯ спецификация (откройте в браузере)
     │   └── build-next-spec-v1-original.html ← исходная v1 автора проекта, только для истории
@@ -151,7 +164,6 @@ build-next/
 ├── cmake/                      # toolchain-обвязка, флаги профилей debug/release/web
 ├── src/
 │   ├── core/       + bn_arena.c, bn_log.c, bn_math.c (по мере надобности)
-│   ├── world/      bn_world.h (структуры), world.c (списки спрайтов), map_bnmap.c, map_validate.c
 │   ├── sim/        tick.c, interp.c, physics.c (clipmove…), effects.c (SE/ST), actors.c, player.c
 │   ├── script/     vm.c (CON-подобный DSL или Lua, решение будет в ADR)
 │   ├── render/     vis.c (общий фронтенд), sw8/ (программный бэкенд), gl/ (GPU-бэкенд), present.c
@@ -213,6 +225,9 @@ build-next/
 | **TROR / YAX** | «True Room Over Room»: пол или потолок одного сектора — портал в другой. Многоэтажность. |
 | **Неевклидовы секторы** | Пересекающиеся в пространстве секторы, которые не видны одновременно. |
 | **Lockstep** | Сетевая модель: все узлы обмениваются только вводом и детерминированно считают одно и то же. |
+| **BNMAP** | Свой формат карт: чанки, поля по именам (SoA), версии. Спецификация — `docs/formats/BNMAP.md`. |
+| **Производные данные** | wall→sector, bbox секторов, сетка поиска: пересчитываются `bn_world_rebuild_derived()`, не сохраняются. |
+| **Вырожденный сектор** | Сектор нулевой площади (2 стены или точки на одной прямой). Бывает в картах Build, валидатор выдаёт предупреждение. |
 | **Golden-тест** | Сравнение кадра с эталонным изображением, побайтно для SW8. |
 | **Clean-room** | Реализация по описанию поведения, без копирования чужого кода. |
 
@@ -220,14 +235,22 @@ build-next/
 
 ## 6. Инварианты (нарушать нельзя)
 
-**Мир:**
-1. Стены сектора непрерывны в массиве: `wallptr … wallptr+wallnum-1`.
-2. Внешний контур обходится по часовой стрелке, «острова» — против (в экранной системе с Y вниз).
-   Все контуры замкнуты через `point2`.
+**Мир** (проверяет `bn_map_validate`, `src/world/map_validate.c`):
+1. Стены сектора непрерывны в массиве, **секторы разбивают массив стен по порядку**:
+   `sector[0].wallptr = 0`, `sector[i+1].wallptr = sector[i].wallptr + sector[i].wallnum`,
+   сумма `wallnum` = `numwalls`.
+2. Контуры сектора идут подряд: `point2 = i+1`, у последней стены контура — первая стена
+   контура. Ровно один внешний контур обходится по часовой стрелке (в координатах Build с
+   Y вниз удвоенная площадь > 0), «острова» — против (< 0). Вырожденные контуры (меньше 3
+   стен или нулевая площадь) допустимы как **предупреждение**: они встречаются в картах
+   Build, и движок их не видит.
 3. Портал симметричен: `wall[w].nextwall == v ⇔ wall[v].nextwall == w`, и геометрия
    совпадает в обратном направлении.
 4. Спрайт всегда состоит в списках своего `sectnum` и `statnum`. Меняются эти поля только
-   через API (`bn_sprite_set_sector/statnum`).
+   через API (`bn_sprite_insert/delete/change_sect/change_stat/set_pos`), проверка —
+   `bn_world_check_lists()`.
+4a. После любой правки геометрии XY вызывается `bn_world_rebuild_derived()` (wall→sector,
+   bbox, сетка поиска). Без этого `bn_updatesector` работает по устаревшим данным.
 5. `bn_map_validate()` должен проходить на любой сохраняемой карте.
 
 **Симуляция:**
@@ -269,7 +292,8 @@ build-next/
 
 | Хочу… | Сначала посмотрите | Подводный камень |
 |---|---|---|
-| Поменять поле в `bn_sector/wall/sprite` | ADR-0006, `map_bnmap.c`, сериализацию `bn_sim_state` | Нужно поднять версию BNMAP и формата сохранений, обновить валидатор и импорт MAP v7 |
+| Поменять поле в `bn_sector/wall/sprite` | ADR-0006, `docs/formats/BNMAP.md` §8, схемы в `src/world/map_bnmap.c`, `map_v7.c` | Новое поле — в схему с умолчанием (версия не меняется). Смена типа — новое имя поля. Обновить импорт v7, валидатор и эталонные хэши `test_mapio.c` |
+| Поменять геометрию в коде (редактор, эффекты) | `bn_geom.h` | После правки XY — `bn_world_rebuild_derived()`. Портальные пары — через `bn_mb_link_portals` или вручную симметрично; проверка — `bn_map_validate` |
 | Ускорить рендер | `tests/golden`, ADR-0005 | SW8 обязан давать **тот же кадр**. Если оптимизация меняет пиксели — это изменение поведения, а не оптимизация |
 | Добавить эффект сектора (SE) | BUILD-REFERENCE §7.5, `src/sim/effects.c` | Эффект двигает геометрию → нужны `pushmove` для объектов, интерполяция и сброс кэша мешей GPU |
 | Поменять частоту тика | ADR-0003 | Ломает демо, сеть и все константы «за тик» |
@@ -362,7 +386,31 @@ python3 -m http.server -d build/web-release 8080
 node tests/web/smoke.cjs build/web-release 5 smoke.png
 ```
 
-### 8.5 Флаги web-линковки (`CMakeLists.txt`)
+### 8.5 Карты (M1)
+
+Приложение: `--testmap testbed|overlap|grid:N` (по умолчанию testbed), `--map файл`
+(BNMAP или MAP v7/v8, только native), `--view map|card`. F3 переключает вид. Web:
+`build_next.html?map=grid:24&view=map`.
+
+```bash
+./build/native-debug/build_next --map путь/к/карте.map
+```
+
+Инструмент (собирается во всех пресетах):
+
+```bash
+./build/core-only/bnmaptool gen testbed testbed.bnmap
+```
+
+```bash
+./build/core-only/bnmaptool import E1L1.MAP e1l1.bnmap --repair
+```
+
+Остальные команды: `info`, `validate` (код возврата 1 при ошибках), `dump` (JSONL),
+`export` (в MAP v7/v8), `convert`. Формат — `docs/formats/BNMAP.md`. Карты Duke3D и других
+игр не кладите в репозиторий (ADR-0001).
+
+### 8.6 Флаги web-линковки (`CMakeLists.txt`)
 
 `-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2`, `-sSTACK_SIZE=1MB` (по умолчанию с 3.1.27
 всего 64 КБ!), `-sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB`, `-sENVIRONMENT=web`,
@@ -433,7 +481,9 @@ Playwright (Apache-2.0, только для smoke-теста).
 ## 12. Открытые вопросы (нужны решения автора проекта)
 
 1. ~~Подтвердить ADR-0001…0007~~ — приняты 2026-11-28 (DEVLOG #002).
-   **Git-репозиторий:** заводим на GitHub? Без него не работает CI (`.github/workflows/ci.yml`).
+   **GitHub:** автор проекта решил завести репозиторий (DEVLOG #004). Облачная сессия Claude не
+   может создать его сама: нужен пустой репозиторий `build-next` на github.com, после чего
+   сессия подключит его (add_repo) и отправит `main` и `m1-world-maps`.
 2. **Название и сеттинг игры.** От них зависят палитра, набор тайлов и тон.
 3. **Лицензия движка** (MIT, Zlib, GPL, закрытый код). Пока решение не принято, ADR-0001
    оставляет все варианты открытыми.
