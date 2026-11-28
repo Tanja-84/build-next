@@ -40,6 +40,7 @@ add_custom_command(
 # Детерминированное ядро и симуляция: без float, без системных вызовов (HANDBOOK §6).
 # ---------------------------------------------------------------------------
 add_library(bn_core STATIC
+  src/core/bn_buf.c
   src/core/bn_clock.c
   src/core/bn_hash.c
   src/core/bn_rng.c
@@ -54,13 +55,36 @@ target_link_libraries(bn_sim PUBLIC bn_core)
 bn_apply_flags(bn_sim)
 bn_apply_sanitizers(bn_sim)
 
+# Мир и карты (M1): структуры, списки спрайтов, геометрия, BNMAP, MAP v7, валидатор.
+add_library(bn_world STATIC
+  src/world/world.c
+  src/world/geom.c
+  src/world/map_builder.c
+  src/world/testmaps.c
+  src/world/map_validate.c
+  src/world/map_bnmap.c
+  src/world/map_v7.c)
+target_link_libraries(bn_world PUBLIC bn_core)
+bn_apply_flags(bn_world)
+bn_apply_sanitizers(bn_world)
+
 # Программный рендер SW8: только CPU, тестируется побайтно (ADR-0005).
 add_library(bn_sw8 STATIC
   src/render/palette.c
-  src/render/sw8/sw8_testcard.c)
-target_link_libraries(bn_sw8 PUBLIC bn_core)
+  src/render/sw8/sw8_testcard.c
+  src/render/sw8/sw8_map2d.c)
+target_link_libraries(bn_sw8 PUBLIC bn_world bn_core)
 bn_apply_flags(bn_sw8)
 bn_apply_sanitizers(bn_sw8)
+
+# Инструмент карт (M1): info/validate/dump/import/export/gen. В web-сборке — для node.
+add_executable(bnmaptool tools/bnmaptool/bnmaptool.c)
+target_link_libraries(bnmaptool PRIVATE bn_world bn_core)
+bn_apply_flags(bnmaptool)
+bn_apply_sanitizers(bnmaptool)
+if(EMSCRIPTEN)
+  target_link_options(bnmaptool PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1)
+endif()
 
 # ---------------------------------------------------------------------------
 # Приложение: платформа SDL3 + вывод через OpenGL 3.3 core / WebGL2.
@@ -83,7 +107,7 @@ if(BN_BUILD_APP)
     src/platform/main_loop.c
     src/platform/plat_sdl.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
-  target_link_libraries(build_next PRIVATE bn_present bn_sw8 bn_sim bn_core ${BN_SDL3_TARGET})
+  target_link_libraries(build_next PRIVATE bn_present bn_sw8 bn_world bn_sim bn_core ${BN_SDL3_TARGET})
   bn_apply_flags(build_next)
   bn_apply_sanitizers(build_next)
 
@@ -113,14 +137,14 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_sw8 bn_sim bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
-      target_link_options(test_${t} PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sSTACK_SIZE=1MB)
+      target_link_options(test_${t} PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sSTACK_SIZE=1MB -sALLOW_MEMORY_GROWTH=1)
     elseif(NOT MSVC)
       target_link_libraries(test_${t} PRIVATE m)
     endif()
