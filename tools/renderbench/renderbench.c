@@ -158,6 +158,8 @@ int main(int argc, char **argv)
     printf("camera %d,%d,%d ang=%u sector=%d size %dx%d\n", (int)cam.x, (int)cam.y, (int)cam.z,
            (unsigned)(cam.ang >> 21), (int)cam.sector, (int)W, (int)H);
 
+    int32_t ncams = bn_sw8_update_viewscreens(r, &ts, w);
+    if (ncams) printf("viewscreens: %d camera(s) rendered into tiles\n", (int)ncams);
     uint64_t total = 0, best_sum = 0;
     bn_sw8_stats sts;
     memset(&sts, 0, sizeof sts);
@@ -184,9 +186,9 @@ int main(int argc, char **argv)
     }
     printf("frame: avg %.3f ms, best %.3f ms (%d dir x %d frames)\n",
            (double)total / 1e6 / (double)(frames * turn), (double)best_sum / 1e6 / (double)turn, (int)turn, (int)frames);
-    printf("stats: sectors=%d bunches=%d walls=%d wall_columns=%d spans=%d sprites=%d masks=%d open=%d overflow=%d\n",
+    printf("stats: sectors=%d bunches=%d walls=%d wall_columns=%d spans=%d sprites=%d masks=%d mirrors=%d depth=%d open=%d overflow=%d\n",
            (int)sts.sectors, (int)sts.bunches, (int)sts.walls, (int)sts.wall_columns, (int)sts.spans,
-           (int)sts.sprites, (int)sts.masks, (int)sts.open_columns, (int)sts.overflow);
+           (int)sts.sprites, (int)sts.masks, (int)sts.mirrors, (int)sts.mirror_depth, (int)sts.open_columns, (int)sts.overflow);
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&ts);
     free(pix);

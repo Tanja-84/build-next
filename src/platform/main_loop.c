@@ -17,9 +17,13 @@
  *   --testmap NAME         синтетическая карта: testbed (по умолчанию) | overlap | grid[:N]
  *   --view 3d|map|card     начальный вид: 3D (по умолчанию), карта сверху, тестовый кадр M0
  *   --cam x,y,z,ang,horiz  начальная камера (единицы мира, угол Build 0..2047)
+ *   --tilt                 начать с наклоном экрана (как клавиша T)
  * Клавиши: WASD/стрелки — движение и поворот, мышь — обзор (клик — захват), E/пробел и
  * Q/C — вверх/вниз, PgUp/PgDn — наклон взгляда, Home — горизонт, Shift — быстрее;
- * F2 — сканлайны, F3 — вид, F11/Alt+Enter — полный экран, Esc — отпустить мышь / выход.
+ * F2 — сканлайны, F3 — вид, T — наклон экрана, F11/Alt+Enter — полный экран,
+ * Esc — отпустить мышь / выход.
+ * HUD (M3): прицел и панель — через bn_sw8_rotatesprite; экраны камер наблюдения
+ * (спрайты lotag 101) перерисовываются каждый кадр перед 3D-видом.
  *
  * Свободная камера (M2) — состояние приложения, не симуляции: она не влияет на хэш sim.
  * Игрок с коллизиями и вводом через bn_input появится в M4. Камера шагает с тиком
@@ -43,6 +47,7 @@
 #include "render/sw8/sw8_render.h"
 #include "render/sw8/sw8_tiles.h"
 #include "render/sw8/sw8_pal.h"
+#include "render/sw8/sw8_hud.h"
 #include "render/vis/bn_camera.h"
 #include "world/bn_world.h"
 #include "world/bn_geom.h"
@@ -69,6 +74,7 @@ typedef struct {
     int32_t     view;           /* VIEW_* */
     int32_t     have_cam;
     long        cam[5];         /* x, y, z, угол Build, horiz */
+    int32_t     tilt;           /* --tilt: начать с наклоном экрана */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -99,6 +105,8 @@ static struct {
     uint64_t      render_ns_win;    /* время 3D-рендера за секундное окно */
     uint32_t      render_n_win;
     uint32_t      render_us;        /* среднее время 3D-кадра за прошлую секунду, мкс */
+    int32_t       tilt_on;          /* T: наклон экрана */
+    uint8_t      *tilt_pixels;      /* кадр 3D-вида до поворота */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
@@ -332,9 +340,29 @@ static void render_3d_view(void)
     c.sector = s >= 0 ? s : g.cam.sector;
 
     uint64_t t0 = bn_plat_time_ns();
-    bn_sw8_render_view(g.renderer, &g.frame, g.world, &c, NULL, &g.rstats);
+    bn_sw8_update_viewscreens(g.renderer, &g.tiles, g.world);
+    if (g.tilt_on && g.tilt_pixels) {
+        /* наклон: вид в отдельный кадр, затем поворот с запасом по масштабу (углы не видны) */
+        bn_frame8 tf = { g.tilt_pixels, g.frame.width, g.frame.height, g.frame.width };
+        bn_sw8_render_view(g.renderer, &tf, g.world, &c, NULL, &g.rstats);
+        int64_t t_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
+        bn_angle osc = (bn_angle)(((uint64_t)t_q16 * UINT64_C(23860929)) >> 16);    /* период 3 с */
+        bn_angle tilt = (bn_angle)(((int64_t)bn_sin_lerp(osc) * (int64_t)(BN_ANG_90 / 15)) >> 30);   /* ±6° */
+        bn_sw8_fill_rect(&g.frame, 0, 0, g.frame.width, g.frame.height, 0);
+        bn_sw8_src src = bn_sw8_src_frame(&tf);
+        bn_sw8_rotatesprite(&g.frame, &src, g.paldata, g.frame.width << 15, g.frame.height << 15, 75366, tilt,
+                            0, 0, BN_RS_NOSCALE | BN_RS_NOSHADE | BN_RS_NOMASK, NULL);
+    } else {
+        bn_sw8_render_view(g.renderer, &g.frame, g.world, &c, NULL, &g.rstats);
+    }
     g.render_ns_win += bn_plat_time_ns() - t0;
     g.render_n_win++;
+
+    /* HUD: прицел в центре и панель справа внизу (виртуальный экран 320×200) */
+    bn_sw8_src cross = bn_sw8_src_tile(&g.tiles.tiles[BN_PIC_CROSSHAIR]);
+    bn_sw8_src panel = bn_sw8_src_tile(&g.tiles.tiles[BN_PIC_HUD_PANEL]);
+    bn_sw8_rotatesprite(&g.frame, &cross, g.paldata, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
+    bn_sw8_rotatesprite(&g.frame, &panel, g.paldata, 252 << 16, 182 << 16, 65536, 0, 0, 0, BN_RS_TRANS | BN_RS_TRANS_REV, NULL);
 
     char line[48];
     hud_text(6, 6, g.map_label);
@@ -404,6 +432,7 @@ static void bn_frame(void)
     if (ev.quit) g.running = 0;
     if (ev.toggle_fullscreen) { g.fullscreen = !g.fullscreen; bn_plat_set_fullscreen(g.fullscreen); }
     if (ev.toggle_view) g.view = (g.view + 1) % VIEW_COUNT;
+    if (ev.toggle_tilt) g.tilt_on = !g.tilt_on;
     g.keys = ev.keys;
     cam_mouse(ev.mouse_dx, ev.mouse_dy);
     if (ev.toggle_scanlines && g.present) {
@@ -562,6 +591,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
             else return 0;
             ++i;
         }
+        else if (!strcmp(s, "--tilt"))                a->tilt = 1;
         else if (!strcmp(s, "--cam") && v) {
             if (sscanf(v, "%ld,%ld,%ld,%ld,%ld", &a->cam[0], &a->cam[1], &a->cam[2], &a->cam[3], &a->cam[4]) != 5) return 0;
             a->have_cam = 1;
@@ -578,7 +608,7 @@ int main(int argc, char **argv)
 {
     if (!parse_args(argc, argv, &g.args)) return 2;
 
-    bn_plat_config cfg = { "Build-Next M2", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
+    bn_plat_config cfg = { "Build-Next M3", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
     if (!bn_plat_init(&cfg)) return 1;
 
     bn_clock_init(&g.clock, BN_SIM_HZ, BN_MAX_STEPS_PER_FRAME);
@@ -587,6 +617,7 @@ int main(int argc, char **argv)
 
     if (!load_world()) return 1;
     g.view = g.args.view;
+    g.tilt_on = g.args.tilt;
     bn_palette_make_test(&g.pal);
     g.paldata = (bn_paldata *)malloc(sizeof *g.paldata);
     if (!g.paldata) return 1;
@@ -594,6 +625,7 @@ int main(int argc, char **argv)
     if (bn_tileset_make_test(&g.tiles)) return 1;
     g.renderer = bn_sw8_renderer_create(&g.tiles, g.paldata);
     if (!g.renderer) return 1;
+    g.tilt_pixels = (uint8_t *)malloc((size_t)BN_SW8_DEFAULT_W * BN_SW8_DEFAULT_H);
     memset(&g.cam, 0, sizeof g.cam);
     if (g.args.have_cam) {
         g.cam.x = (bn_coord)g.args.cam[0];
@@ -641,7 +673,7 @@ int main(int argc, char **argv)
             bn_plat_swap();
         }
     }
-    printf("[bn] Build-Next M2: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
+    printf("[bn] Build-Next M3: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
            BN_SIM_HZ, BN_CLOCK_HZ, (int)g.frame.width, (int)g.frame.height,
            g.args.headless ? "headless" : (bn_plat_is_web() ? "WebGL2" : "OpenGL 3.3"));
 
@@ -658,6 +690,7 @@ int main(int argc, char **argv)
     bn_sw8_renderer_destroy(g.renderer);
     bn_tileset_free(&g.tiles);
     free(g.paldata);
+    free(g.tilt_pixels);
     bn_world_destroy(g.world);
     free(g.frame.pixels);
     bn_plat_shutdown();

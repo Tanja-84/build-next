@@ -9,7 +9,10 @@
  *     с точной перспективой (одна глубина и одна тень на строку);
  *   - наклонные пол и потолок — точная перспектива на каждый пиксель (1/глубина линейна по
  *     экрану), выравнивание по первой стене (BN_PLANE_ALIGN) с растяжением вдоль наклона;
- *   - небо (BN_PLANE_PARALLAX) — цилиндр: тайл 4 раза по кругу, угол колонки точный.
+ *   - небо (BN_PLANE_PARALLAX) — цилиндр: тайл 4 раза по кругу, угол колонки точный;
+ *   - зеркала (тайл с BN_TILE_MIRROR на глухой стене) — вид отражённой камеры в окно
+ *     стены, рекурсия до глубины 2 (зеркало в зеркале);
+ *   - второй проход (sw8_masks.c): спрайты и маскированные стены «сзади вперёд».
  * Всё целочисленное: кадр побайтно одинаков на native и wasm (golden-тесты).
  *
  * Привязка текстур по вертикали совпадает с Build (jfbuild/src/engine.c, drawalls(),
@@ -44,6 +47,8 @@ typedef struct {
     int32_t spans;          /* строк полов и потолков */
     int32_t sprites;        /* нарисовано спрайтов */
     int32_t masks;          /* нарисовано маскированных стен */
+    int32_t mirrors;        /* видов в зеркалах (вместе с вложенными) */
+    int32_t mirror_depth;   /* наибольшая глубина зеркал в кадре */
     int32_t open_columns;   /* колонок, оставшихся открытыми (0 — кадр закрыт) */
     int32_t overflow;       /* переполнение массивов фронтенда */
 } bn_sw8_stats;
@@ -58,5 +63,14 @@ void             bn_sw8_renderer_destroy(bn_sw8_renderer *r);
  * Размер кадра — до BN_SW8_MAXW × BN_SW8_MAXH. opts и stats могут быть NULL. */
 void bn_sw8_render_view(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w,
                         const bn_camera *cam, const bn_sw8_opts *opts, bn_sw8_stats *stats);
+
+/* «Камера в тайл» (как setviewtotile в Build): вид из cam рисуется в тайл t (пиксель 1:1)
+ * и дальше используется как обычная текстура. Вызывать вне bn_sw8_render_view. 0 — успех. */
+int bn_sw8_render_to_tile(bn_sw8_renderer *r, bn_tile *t, const bn_world *w, const bn_camera *cam);
+
+/* Камеры наблюдения: спрайт с lotag BN_LOTAG_VIEWCAM — камера (x, y, z, ang), hitag —
+ * номер тайла-экрана. Перерисовать все такие тайлы. Возвращает число камер. */
+#define BN_LOTAG_VIEWCAM 101
+int32_t bn_sw8_update_viewscreens(bn_sw8_renderer *r, bn_tileset *ts, const bn_world *w);
 
 #endif /* BN_SW8_RENDER_H */

@@ -17,12 +17,15 @@
 #include "render/sw8/sw8.h"
 #include "render/sw8/sw8_render.h"
 #include "render/sw8/sw8_tiles.h"
+#include "render/sw8/sw8_hud.h"
 #include "render/vis/bn_vis.h"
 #include "world/bn_geom.h"
 #include "world/bn_map_builder.h"
 #include "world/bn_testmaps.h"
 #include "world/bn_world.h"
 
+#define BN_HUD_FNV      UINT64_C(0x0b00a40459e9dea7)
+#define BN_TILT_FNV     UINT64_C(0x38fb9a608e82a58b)
 #define BN_TILES_FNV    UINT64_C(0x2f381b600660a426)
 
 typedef struct {
@@ -45,12 +48,12 @@ static const golden_cam k_golden[] = {
     { BN_TESTMAP_GRID,   16, -7680, -7680, -10240,  224,    0, UINT64_C(0x6ea6b28eed856841) }, /* сетка 16×16 по диагонали */
     { BN_TESTMAP_GRID,   16,     0,   100, -10240, 1100,   40, UINT64_C(0x0ce67fb17d67c15d) }, /* сетка, наклон взгляда */
     /* M3: «витрина» — небо, спрайты всех типов, маски, прозрачность, наклоны */
-    { BN_TESTMAP_SHOWCASE, 0, 2048, 3800,  -8192, 1536,    0, UINT64_C(0xba88181f8e563c2b) }, /* старт: фонарь, бочки, навес */
-    { BN_TESTMAP_SHOWCASE, 0, 2048, 1200,  -8192, 1536,   20, UINT64_C(0xdde170d7bc183aff) }, /* решётка, стекло, проём */
+    { BN_TESTMAP_SHOWCASE, 0, 2048, 3800,  -8192, 1536,    0, UINT64_C(0xcd99ecf2822b0494) }, /* старт: фонарь, бочки, навес */
+    { BN_TESTMAP_SHOWCASE, 0, 2048, 1200,  -8192, 1536,   20, UINT64_C(0x59a706b3360b36ab) }, /* решётка, стекло, проём */
     { BN_TESTMAP_SHOWCASE, 0,  600, 3900,  -8192, 1792,    0, UINT64_C(0xa37891af68087f84) }, /* «часовые» в 3 ракурсах */
-    { BN_TESTMAP_SHOWCASE, 0, 3300, 3600,  -6144, 1280,  -40, UINT64_C(0x40160b4ddce1d346) }, /* красный, коврики */
-    { BN_TESTMAP_SHOWCASE, 0, 2048, -300,  -8192, 1536,    0, UINT64_C(0x3e9f6db7f915f9bf) }, /* дом: зеркало, плакат */
-    { BN_TESTMAP_SHOWCASE, 0, -600, 2048,  -8192, 1024,    0, UINT64_C(0xe8f4e75ff0f47c36) }, /* зал зеркал */
+    { BN_TESTMAP_SHOWCASE, 0, 3300, 3600,  -6144, 1280,  -40, UINT64_C(0x6b53c604dc2867d0) }, /* красный, коврики */
+    { BN_TESTMAP_SHOWCASE, 0, 2048, -300,  -8192, 1536,    0, UINT64_C(0x64f5d90ae3e17d94) }, /* дом: зеркало, плакат */
+    { BN_TESTMAP_SHOWCASE, 0, -600, 2048,  -8192, 1024,    0, UINT64_C(0xe77bc6d1a441c6d1) }, /* зал зеркал */
     { BN_TESTMAP_SHOWCASE, 0, 1024, 2048,  -4000,    0,  100, UINT64_C(0xfba672701476f788) }, /* под наклонным навесом */
     { BN_TESTMAP_SHOWCASE, 0, 2300, 2048, -12000,    0, -150, UINT64_C(0x7d585cc569d807d2) }, /* пандус: наклон + ALIGN */
 };
@@ -211,6 +214,7 @@ static void test_golden(bn_sw8_renderer *r, bn_frame8 *f)
         BN_CHECK(bn_testmap_build(w, g->map, g->param) == 0);
         bn_camera c = make_cam(w, g->x, g->y, g->z, g->ang_build, g->horiz);
         BN_CHECK(c.sector >= 0);
+        bn_sw8_update_viewscreens(r, &g_ts, w);
         bn_sw8_stats st;
         bn_sw8_render_view(r, f, w, &c, NULL, &st);
         uint64_t h = frame_hash(f);
@@ -232,6 +236,124 @@ static void test_golden(bn_sw8_renderer *r, bn_frame8 *f)
     bn_sw8_render_view(r, f, w, &lo, NULL, &sl);
     BN_CHECK_EQ_I64(su.sectors, 1);
     BN_CHECK_EQ_I64(sl.sectors, 2);
+    bn_world_destroy(w);
+}
+
+/* ---- зеркала, камера в тайл, HUD, наклон (M3) ---- */
+
+static void test_mirrors(bn_sw8_renderer *r, bn_frame8 *f)
+{
+    bn_world *w = bn_world_create();
+    BN_CHECK(w && bn_testmap_build(w, BN_TESTMAP_SHOWCASE, 0) == 0);
+    if (!w) return;
+    /* зал: два зеркала друг напротив друга → зеркало в зеркале, глубина 2 */
+    bn_camera c = make_cam(w, -1280, 2800, -8192, 1536, 0);
+    bn_sw8_stats st;
+    bn_sw8_render_view(r, f, w, &c, NULL, &st);
+    printf("mirrors: hall views=%d depth=%d\n", (int)st.mirrors, (int)st.mirror_depth);
+    BN_CHECK_EQ_I64(st.mirror_depth, 2);
+    BN_CHECK(st.mirrors >= 2);
+    BN_CHECK_EQ_I64(st.open_columns, 0);
+    /* одно зеркало в доме: глубина 1 */
+    c = make_cam(w, 2048, -1000, -8192, 1536, 0);
+    bn_sw8_render_view(r, f, w, &c, NULL, &st);
+    BN_CHECK_EQ_I64(st.mirror_depth, 1);
+    BN_CHECK_EQ_I64(st.mirrors, 1);
+    /* без зеркал в кадре: 0 */
+    c = make_cam(w, 2048, 3800, -8192, 512, 0);
+    bn_sw8_render_view(r, f, w, &c, NULL, &st);
+    BN_CHECK_EQ_I64(st.mirrors, 0);
+
+    /* камера в тайл: экран перерисован, в нём нет прозрачных пикселей */
+    bn_tile *scr = &g_ts.tiles[BN_PIC_VIEWSCREEN];
+    const size_t n = (size_t)1 << (scr->wlog + scr->hlog);
+    uint64_t before = bn_hash_bytes(BN_HASH_INIT, scr->data, n);
+    for (size_t k = 0; k < n; ++k) scr->data[k] = 0;
+    BN_CHECK_EQ_I64(bn_sw8_update_viewscreens(r, &g_ts, w), 1);
+    uint64_t after = bn_hash_bytes(BN_HASH_INIT, scr->data, n);
+    int has255 = 0, nonzero = 0;
+    for (size_t k = 0; k < n; ++k) { has255 |= scr->data[k] == 255; nonzero += scr->data[k] != 0; }
+    BN_CHECK(!has255);
+    BN_CHECK(nonzero > (int)(n / 2));
+    BN_CHECK(after != BN_HASH_INIT);
+    (void)before;
+    bn_world_destroy(w);
+}
+
+static void test_rotatesprite(bn_frame8 *f)
+{
+    /* 1:1 без поворота, левый верхний угол: пиксели = тексели (тень 0 — тождество) */
+    const bn_tile *t = &g_ts.tiles[BN_PIC_TEST_F];
+    bn_sw8_src src = bn_sw8_src_tile(t);
+    memset(f->pixels, 0, (size_t)f->pitch * (size_t)f->height);
+    bn_sw8_rotatesprite(f, &src, &g_pd, 10 << 16, 20 << 16, 65536, 0, 0, 0, BN_RS_NOSCALE | BN_RS_TOPLEFT, NULL);
+    int bad = 0;
+    for (int32_t u = 0; u < 64; ++u)
+        for (int32_t v = 0; v < 64; ++v) bad += f->pixels[(20 + v) * f->pitch + 10 + u] != t->data[(u << 6) | v];
+    BN_CHECK_EQ_I64(bad, 0);
+    BN_CHECK_EQ_I64(f->pixels[19 * f->pitch + 10], 0);       /* за пределами — не тронуто */
+    BN_CHECK_EQ_I64(f->pixels[20 * f->pitch + 74], 0);
+    /* масштаб 2 в виртуальных координатах на 640×400: тексель = 2×2 пикселя */
+    memset(f->pixels, 0, (size_t)f->pitch * (size_t)f->height);
+    bn_sw8_rotatesprite(f, &src, &g_pd, 0, 0, 65536, 0, 0, 0, BN_RS_TOPLEFT, NULL);
+    bad = 0;
+    for (int32_t y = 0; y < 128; ++y)
+        for (int32_t x = 0; x < 128; ++x) bad += f->pixels[y * f->pitch + x] != t->data[((x / 2) << 6) | (y / 2)];
+    BN_CHECK_EQ_I64(bad, 0);
+    /* поворот на 90° на кадре с квадратным пикселем (400×300 → 4:3): тексель (u, v) уходит в
+     * точку, повёрнутую по часовой стрелке вокруг центра */
+    uint8_t *sq = (uint8_t *)calloc(400 * 300, 1);
+    BN_CHECK(sq != NULL);
+    if (!sq) return;
+    bn_frame8 g = { sq, 400, 300, 400 };
+    bn_sw8_rotatesprite(&g, &src, &g_pd, 200 << 16, 150 << 16, 65536, BN_ANG_90, 0, 0, BN_RS_NOSCALE, NULL);
+    bad = 0;
+    for (int32_t v = 0; v < 64; ++v)
+        for (int32_t u = 0; u < 64; ++u) {
+            /* смещение текселя от центра (u−31,5; v−31,5) после поворота на 90° по часовой: (−dv, du) */
+            int32_t x = 200 - (v - 32) - 1, y = 150 + (u - 32);
+            bad += sq[y * 400 + x] != t->data[(u << 6) | v];
+        }
+    BN_CHECK_EQ_I64(bad, 0);
+    free(sq);
+}
+
+/* HUD поверх кадра витрины и наклон экрана: эталонные хэши (native = wasm). */
+static void test_hud_and_tilt(bn_sw8_renderer *r, bn_frame8 *f)
+{
+    bn_world *w = bn_world_create();
+    BN_CHECK(w && bn_testmap_build(w, BN_TESTMAP_SHOWCASE, 0) == 0);
+    if (!w) return;
+    bn_sw8_update_viewscreens(r, &g_ts, w);
+    bn_camera c = make_cam(w, 2048, 3800, -8192, 1536, 0);
+    uint8_t *buf = (uint8_t *)malloc((size_t)f->pitch * (size_t)f->height);
+    BN_CHECK(buf != NULL);
+    if (!buf) { bn_world_destroy(w); return; }
+    bn_frame8 tf = { buf, f->width, f->height, f->pitch };
+    bn_sw8_render_view(r, &tf, w, &c, NULL, NULL);
+    /* наклон 8° с масштабом 1,15 */
+    memset(f->pixels, 0, (size_t)f->pitch * (size_t)f->height);
+    bn_sw8_src fs = bn_sw8_src_frame(&tf);
+    bn_sw8_rotatesprite(f, &fs, &g_pd, f->width << 15, f->height << 15, 75366, (bn_angle)(BN_ANG_90 / 90 * 8), 0, 0,
+                        BN_RS_NOSCALE | BN_RS_NOSHADE | BN_RS_NOMASK, NULL);
+    uint64_t ht = frame_hash(f);
+    int32_t black = 0;
+    for (int32_t k = 0; k < f->pitch * f->height; ++k) black += f->pixels[k] == 0;
+    printf("tilt FNV=0x%016llx black=%d\n", (unsigned long long)ht, (int)black);
+    BN_CHECK_EQ_U64(ht, BN_TILT_FNV);
+    BN_CHECK(black < f->pitch * f->height / 50);       /* масштаб 1,15 прячет углы почти целиком */
+    /* HUD: прицел, полупрозрачная панель, повёрнутый «F» с перекраской */
+    bn_sw8_src cross = bn_sw8_src_tile(&g_ts.tiles[BN_PIC_CROSSHAIR]);
+    bn_sw8_src panel = bn_sw8_src_tile(&g_ts.tiles[BN_PIC_HUD_PANEL]);
+    bn_sw8_src ff = bn_sw8_src_tile(&g_ts.tiles[BN_PIC_TEST_F]);
+    bn_sw8_rotatesprite(f, &cross, &g_pd, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
+    bn_sw8_rotatesprite(f, &panel, &g_pd, 252 << 16, 182 << 16, 65536, 0, 0, 0, BN_RS_TRANS | BN_RS_TRANS_REV, NULL);
+    bn_sw8_rect clip = { 0, 0, 200, 150 };
+    bn_sw8_rotatesprite(f, &ff, &g_pd, 40 << 16, 40 << 16, 49152, BN_ANG_90 / 3, 4, BN_REMAP_GRAY, BN_RS_XFLIP, &clip);
+    uint64_t hh = frame_hash(f);
+    printf("hud FNV=0x%016llx\n", (unsigned long long)hh);
+    BN_CHECK_EQ_U64(hh, BN_HUD_FNV);
+    free(buf);
     bn_world_destroy(w);
 }
 
@@ -321,6 +443,9 @@ int main(void)
     BN_RUN(test_tiles);
     BN_RUN(test_rot_frames);
     test_golden(r, &f);
+    test_mirrors(r, &f);
+    test_rotatesprite(&f);
+    test_hud_and_tilt(r, &f);
     no_holes_on(r, &f, BN_TESTMAP_TESTBED, 0, 300, 1);
     no_holes_on(r, &f, BN_TESTMAP_GRID, 12, 200, 2);
     no_holes_on(r, &f, BN_TESTMAP_OVERLAP, 0, 100, 3);

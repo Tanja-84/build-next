@@ -29,6 +29,8 @@
 #define BN_SW8_SILPOOL     (1 << 18)   /* колонок во всех силуэтах */
 #define BN_SW8_MAXMASKS    2048        /* маскированных стен за кадр */
 #define BN_SW8_MAXVSPR     4096        /* видимых спрайтов за кадр */
+#define BN_SW8_MAXMIRRORS  16          /* зеркальных стен за кадр (на уровень) */
+#define BN_SW8_MIRROR_DEPTH 2          /* глубина рекурсии зеркал (зеркало в зеркале — 2) */
 
 typedef struct {
     int32_t vwall;            /* индекс в vis.walls */
@@ -64,6 +66,14 @@ struct bn_sw8_renderer {
     int32_t    nmasks;
     bn_sw8_vspr vspr[BN_SW8_MAXVSPR];
     int32_t     nvspr;
+    /* зеркала: строки стены по колонкам (в sil_top/sil_bot), рисуются после твёрдого прохода */
+    bn_sw8_sil  mirrors[BN_SW8_MAXMIRRORS];
+    int32_t     nmirrors;
+    int32_t     depth;                  /* 0 — основной вид, 1.. — вид в зеркале */
+    int32_t     square_pixels;          /* рендер в тайл: пиксель 1:1 */
+    struct bn_sw8_renderer *child;      /* рендерер следующего уровня зеркал (лениво) */
+    uint8_t    *scratch;                /* кадр для вида в зеркале */
+    size_t      scratch_size;
     bn_vis  vis;                     /* ~1 МБ: поэтому рендерер живёт в куче */
 };
 

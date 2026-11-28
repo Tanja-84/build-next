@@ -84,7 +84,8 @@ add_library(bn_sw8 STATIC
   src/render/sw8/sw8_pal.c
   src/render/sw8/sw8_tiles.c
   src/render/sw8/sw8_render.c
-  src/render/sw8/sw8_masks.c)
+  src/render/sw8/sw8_masks.c
+  src/render/sw8/sw8_hud.c)
 target_link_libraries(bn_sw8 PUBLIC bn_vis bn_world bn_core)
 bn_apply_flags(bn_sw8)
 bn_apply_sanitizers(bn_sw8)

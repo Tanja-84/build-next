@@ -167,7 +167,8 @@ static int build_grid(bn_world *w, int32_t n)
  * здесь — только числа. */
 enum { PIC_BRICK = 0, PIC_FLOOR = 1, PIC_CEIL = 2, PIC_MOSS = 3, PIC_SKY = 4, PIC_CONCRETE = 5,
        PIC_PLANKS = 6, PIC_METAL = 7, PIC_F = 8, PIC_GRATE = 9, PIC_GLASS = 10, PIC_MIRROR = 11,
-       PIC_POSTER = 12, PIC_RUG = 13, PIC_LAMP = 14, PIC_BARREL = 15, PIC_SENTRY = 16, PIC_TREE = 21 };
+       PIC_POSTER = 12, PIC_RUG = 13, PIC_LAMP = 14, PIC_BARREL = 15, PIC_SENTRY = 16, PIC_TREE = 21,
+       PIC_VIEWSCREEN = 23 };
 
 /* Стена сектора s с концами (x1,y1)–(x2,y2) в любом направлении, −1 — нет. */
 static int32_t find_sector_wall(const bn_world *w, int32_t s, bn_coord x1, bn_coord y1, bn_coord x2, bn_coord y2)
@@ -290,8 +291,16 @@ static int build_showcase(bn_world *w)
         add_sprite_r(w, 1300, -1700, 0, F, PIC_LAMP, 0, 32, 0, 0) ||
         add_sprite_r(w, 2700, -500, 0, F | BN_SPR_TRANS, PIC_BARREL, 0, 24, 0, 0) ||
         add_sprite_r(w, -1280, 2048, 0, F, PIC_SENTRY, 1536, 24, 0, 0) ||
-        add_sprite_r(w, -2000, 1400, 0, F, PIC_LAMP, 0, 32, 0, 0))
+        add_sprite_r(w, -2000, 1400, 0, F, PIC_LAMP, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1032, -1024, -2048, WS | BN_SPR_ONESIDED, PIC_VIEWSCREEN, 0, 16, 0, 0) ||
+        add_sprite_r(w, 3900, 3900, -12000, F | BN_SPR_INVISIBLE, PIC_LAMP, 1280, 32, 0, 0))
         return -1;
+    /* камера наблюдения (lotag 101, hitag — тайл-экран): последний спрайт */
+    for (int32_t i = 0; i < w->sprite_hiwater; ++i)
+        if (bn_sprite_is_used(w, i) && w->sprites[i].x == 3900 && w->sprites[i].y == 3900) {
+            w->sprites[i].lotag = 101;
+            w->sprites[i].hitag = PIC_VIEWSCREEN;
+        }
 
     w->start.x = 2048;
     w->start.y = 3800;
