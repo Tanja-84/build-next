@@ -74,6 +74,7 @@ static struct {
     int32_t       probe_sector;     /* состояние отображения, не симуляции */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
+    uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
     uint64_t      win_start_ns;     /* начало текущего секундного окна */
     int32_t       win_start_alpha;  /* доля тика на начале окна, Q16 */
     uint32_t      win_ticks, win_frames;
@@ -204,8 +205,10 @@ static void render_frame(void)
 
 static void finish(void)
 {
-    uint64_t now = bn_plat_time_ns();
-    uint64_t elapsed = now - g.run_start_ns;
+    /* Интервал — до последнего кадра, учтённого часами, а не до «сейчас»: иначе в замер
+     * попадает работа после цикла (скриншот, запись файла), и тиков «не хватает»
+     * (CI 2026-11-28: glReadPixels на llvmpipe+ASan ≈40 мс → diff=-2). */
+    uint64_t elapsed = g.last_clock_ns - g.run_start_ns;
     /* Ожидаемое число шагов за прошедшее время; отклонение больше 1 — ошибка часов. */
     uint64_t expect_ticks = elapsed * BN_SIM_HZ / NS_PER_SEC;
     int64_t  diff = (int64_t)g.sim.tick - (int64_t)expect_ticks;
@@ -238,6 +241,7 @@ static void bn_frame(void)
     uint64_t now = bn_plat_time_ns();
     if (!g.clock.started) { g.run_start_ns = now; g.win_start_ns = now; g.win_start_alpha = 0; }
     int32_t due = bn_clock_steps_due(&g.clock, now);
+    g.last_clock_ns = now;
     for (int32_t i = 0; i < due; ++i) {
         /* M0: ввода игрока ещё нет. Пустой ввод проходит через тот же путь, что и в будущем
          * (lockstep: bn_net_exchange → bn_sim_tick). */

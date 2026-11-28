@@ -70,8 +70,8 @@
 | Спецификация движка | ✅ v2 (заменяет v1) | `docs/spec/build-next-spec-v2.html` |
 | Архитектурные решения | ✅ ADR-0001…0007 приняты (DEVLOG #002) | `docs/adr/` |
 | Сборка native + web, пресеты, «одна кнопка» | ✅ M0 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `scripts/build_all.sh` |
-| Git | ✅ локальный репозиторий: `main` (M0), ветка `m1-world-maps` (M1) | — |
-| GitHub и CI | 🟡 ждёт пустой репозиторий на GitHub (сессия не может его создать). CI написан, ещё не запускался | `.github/workflows/ci.yml` |
+| Git и GitHub | ✅ приватный `github.com/Tanja-84/build-next`: `main` (M0), ветка `m1-world-maps` (M1) | — |
+| CI (GitHub Actions) | ✅ работает: core gcc/clang, native (ASan/UBSan + Xvfb), web (node + Chromium), macOS и Windows (experimental) | `.github/workflows/ci.yml` |
 | Детерминированное ядро: fixed-point, углы, sintab, ГПСЧ, хэш, часы | ✅ M0 | `src/core/`, `tools/sintab_gen/` |
 | Симуляция | 🟡 каркас: тик, ГПСЧ, свёртка ввода, хэш (мира ещё нет) | `src/sim/` |
 | Мир и карты: структуры, списки спрайтов, геометрия, BNMAP, MAP v7, валидатор, тестовые карты | ✅ M1 | `src/world/`, `docs/formats/BNMAP.md` |
@@ -481,9 +481,8 @@ Playwright (Apache-2.0, только для smoke-теста).
 ## 12. Открытые вопросы (нужны решения автора проекта)
 
 1. ~~Подтвердить ADR-0001…0007~~ — приняты 2026-11-28 (DEVLOG #002).
-   **GitHub:** автор проекта решил завести репозиторий (DEVLOG #004). Облачная сессия Claude не
-   может создать его сама: нужен пустой репозиторий `build-next` на github.com, после чего
-   сессия подключит его (add_repo) и отправит `main` и `m1-world-maps`.
+   ~~Репозиторий на GitHub~~ — `Tanja-84/build-next`, приватный (DEVLOG #004).
+   **Слияние `m1-world-maps` → `main`:** сделать после зелёного CI ветки (по команде автора).
 2. **Название и сеттинг игры.** От них зависят палитра, набор тайлов и тон.
 3. **Лицензия движка** (MIT, Zlib, GPL, закрытый код). Пока решение не принято, ADR-0001
    оставляет все варианты открытыми.
