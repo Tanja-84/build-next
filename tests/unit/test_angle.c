@@ -101,8 +101,38 @@ static void test_lerp(void)
     BN_CHECK(v > bn_sintab[100] && v < bn_sintab[101]);
 }
 
+static int64_t bam_err(bn_angle a, bn_angle b)
+{
+    int32_t d = (int32_t)(a - b);
+    return d < 0 ? -(int64_t)d : d;
+}
+
+static void test_atan2(void)
+{
+    BN_CHECK_EQ_U64(bn_atan2(0, 0), 0);
+    BN_CHECK(bam_err(bn_atan2(0, 5), BN_ANG_0) <= 4);
+    BN_CHECK(bam_err(bn_atan2(7, 0), BN_ANG_90) <= 4);
+    BN_CHECK(bam_err(bn_atan2(0, -3), BN_ANG_180) <= 4);
+    BN_CHECK(bam_err(bn_atan2(-9, 0), BN_ANG_270) <= 4);
+    BN_CHECK(bam_err(bn_atan2(1000, 1000), 0x20000000u) <= 4);
+    BN_CHECK(bam_err(bn_atan2(-1, -1), 0xA0000000u) <= 4);
+    /* крайние значения не переполняются */
+    BN_CHECK(bam_err(bn_atan2(INT64_C(1) << 40, -(INT64_C(1) << 40)), 0x60000000u) <= 4);
+    BN_CHECK(bam_err(bn_atan2(1, INT64_C(1) << 50), 0) <= 4);
+    /* обратная функция к (cos, sin): ошибка — единицы BAM (лимит — точность таблицы синусов) */
+    int64_t worst = 0;
+    for (uint32_t k = 0; k < 4096; ++k) {
+        bn_angle a = k * 1048573u + 12345u;
+        int64_t e = bam_err(bn_atan2(bn_sin_lerp(a), bn_cos_lerp(a)), a);
+        if (e > worst) worst = e;
+    }
+    printf("atan2 worst error: %lld BAM\n", (long long)worst);
+    BN_CHECK(worst <= 256);
+}
+
 int main(void)
 {
+    BN_RUN(test_atan2);
     BN_RUN(test_table_matches_generator);
     BN_RUN(test_exact_points);
     BN_RUN(test_symmetry);

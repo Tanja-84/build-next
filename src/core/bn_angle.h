@@ -74,4 +74,8 @@ static inline int32_t bn_angle_to_build(bn_angle a)
 static inline uint16_t bn_angle_to_u16(bn_angle a)    { return (uint16_t)(a >> 16); }
 static inline bn_angle bn_angle_from_u16(uint16_t q)  { return (bn_angle)q << 16; }
 
+/* Угол направления (dx, dy) в BAM: (cos, sin) результата сонаправлен (dx, dy).
+ * Для (0, 0) — 0. Целочисленный CORDIC (bn_atan.c), точность — единицы BAM. */
+bn_angle bn_atan2(int64_t dy, int64_t dx);
+
 #endif /* BN_ANGLE_H */

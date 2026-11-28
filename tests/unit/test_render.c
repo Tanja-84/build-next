@@ -34,12 +34,12 @@ typedef struct {
 
 /* Камеры: x, y, z (z ×16, вниз), угол Build, horiz. Подписи — что должно быть в кадре. */
 static const golden_cam k_golden[] = {
-    { BN_TESTMAP_TESTBED, 0,   200,  200, -10240,  256,    0, UINT64_C(0xf6388baa57254050) }, /* A: колонна «F», пол, потолок */
-    { BN_TESTMAP_TESTBED, 0,  1800, 1024, -10240,    0,    0, UINT64_C(0x816640f874643074) }, /* A → проём AB → B → C */
-    { BN_TESTMAP_TESTBED, 0,  3000, 1024,  -8192,    0,    0, UINT64_C(0xd349bf8f4eb19d76) }, /* B: наклон, ступень в C */
-    { BN_TESTMAP_TESTBED, 0,  3584,  700,  -8192,  512, -100, UINT64_C(0xb1a60b548dded970) }, /* B: взгляд вниз на наклон */
-    { BN_TESTMAP_TESTBED, 0,  3000, 4300,  -6144, 1700,   80, UINT64_C(0x6911a5793376086e) }, /* D: небо, взгляд вверх */
-    { BN_TESTMAP_TESTBED, 0,  6500, 1024, -11264, 1024,    0, UINT64_C(0x792b29be3b2fc14e) }, /* C: туман (visibility 16) */
+    { BN_TESTMAP_TESTBED, 0,   200,  200, -10240,  256,    0, UINT64_C(0x5b795372c280b275) }, /* A: колонна «F», пол, потолок */
+    { BN_TESTMAP_TESTBED, 0,  1800, 1024, -10240,    0,    0, UINT64_C(0xfbdc0469626f50b3) }, /* A → проём AB → B → C */
+    { BN_TESTMAP_TESTBED, 0,  3000, 1024,  -8192,    0,    0, UINT64_C(0x012c143b6c94456b) }, /* B: наклон, ступень в C */
+    { BN_TESTMAP_TESTBED, 0,  3584,  700,  -8192,  512, -100, UINT64_C(0x2b66c861e4e07599) }, /* B: взгляд вниз на наклон */
+    { BN_TESTMAP_TESTBED, 0,  3000, 4300,  -6144, 1700,   80, UINT64_C(0xb46a7a9a5a38a5d9) }, /* D: небо, взгляд вверх */
+    { BN_TESTMAP_TESTBED, 0,  6500, 1024, -11264, 1024,    0, UINT64_C(0x65649d3fb08d9ff4) }, /* C: туман (visibility 16) */
     { BN_TESTMAP_OVERLAP, 0,   512,  512,  -4096,    0,    0, UINT64_C(0x58e78127ae756e11) }, /* нижний «этаж» → сосед */
     { BN_TESTMAP_OVERLAP, 0,   512,  512, -20000,    0,    0, UINT64_C(0x21e7bca4fd564710) }, /* верхний «этаж» (тот же контур) */
     { BN_TESTMAP_GRID,   16, -7680, -7680, -10240,  224,    0, UINT64_C(0x6ea6b28eed856841) }, /* сетка 16×16 по диагонали */

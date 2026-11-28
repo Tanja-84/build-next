@@ -40,6 +40,7 @@ add_custom_command(
 # Детерминированное ядро и симуляция: без float, без системных вызовов (HANDBOOK §6).
 # ---------------------------------------------------------------------------
 add_library(bn_core STATIC
+  src/core/bn_atan.c
   src/core/bn_buf.c
   src/core/bn_clock.c
   src/core/bn_hash.c
