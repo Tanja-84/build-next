@@ -53,8 +53,8 @@ void bn_sw8_rotatesprite(bn_frame8 *dst, const bn_sw8_src *src, const bn_paldata
     const int64_t c = bn_cos_lerp(ang) >> 14, s = bn_sin_lerp(ang) >> 14;   /* Q16 */
     /* обратное отображение: пиксель (dx, dy) от точки привязки → тексель
      *   u = pu + ( c·dx + s·a·dy) / tex_px,  v = pv + (−s·dx/a + c·dy) / tex_px · ... */
-    const int64_t du_dx = (c << 16) / tex_px, du_dy = ((s * a_q16) >> 16 << 16) / tex_px;
-    const int64_t dv_dx = -((s << 16) / a_q16 << 16) / tex_px, dv_dy = (c << 16) / tex_px;
+    const int64_t du_dx = bn_shl64(c, 16) / tex_px, du_dy = bn_shl64((s * a_q16) >> 16, 16) / tex_px;
+    const int64_t dv_dx = -bn_shl64(bn_shl64(s, 16) / a_q16, 16) / tex_px, dv_dy = bn_shl64(c, 16) / tex_px;
 
     /* рамка: радиус описанной окружности в «экранных» единицах */
     const int64_t hw = ((int64_t)src->w * tex_px) >> 16, hh = ((int64_t)src->h * tex_px) >> 16;

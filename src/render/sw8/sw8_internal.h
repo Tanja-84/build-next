@@ -101,7 +101,7 @@ static inline int64_t bn_sw8i_y_of_z(const bn_sw8_renderer *r, int64_t z, int64_
     int64_t off = bn_muldiv64(z - r->cam->z, r->fy16, d_q8);
     if (off > BN_SW8_YOFF_LIMIT) off = BN_SW8_YOFF_LIMIT;
     if (off < -BN_SW8_YOFF_LIMIT) off = -BN_SW8_YOFF_LIMIT;
-    return ((int64_t)r->view.horizon << 16) + off;
+    return bn_shl64(r->view.horizon, 16) + off;
 }
 
 /* Первая строка (колонка), центр которой не выше (не левее) координаты v (Q16),

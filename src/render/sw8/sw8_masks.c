@@ -165,7 +165,7 @@ static void draw_face(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
 /* Мир (Q8) → камера (Q8). */
 static void to_cam_q8(const bn_sw8_renderer *r, int64_t x_q8, int64_t y_q8, int64_t *f, int64_t *rr)
 {
-    const int64_t dx = x_q8 - ((int64_t)r->cam->x << 8), dy = y_q8 - ((int64_t)r->cam->y << 8);
+    const int64_t dx = x_q8 - bn_shl64(r->cam->x, 8), dy = y_q8 - bn_shl64(r->cam->y, 8);
     *f = (dx * r->view.cos_q30 + dy * r->view.sin_q30) >> 30;
     *rr = (dy * r->view.cos_q30 - dx * r->view.sin_q30) >> 30;
 }
@@ -183,8 +183,8 @@ static void draw_wallspr(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
     int32_t xoff = t->xoff + sp->xoffset;
     if (flipx) xoff = -xoff;
     const int64_t k = tw / 2 + xoff;
-    const int64_t p1x = ((int64_t)sp->x << 8) - ((sa * sp->xrepeat * k) >> 24);
-    const int64_t p1y = ((int64_t)sp->y << 8) + ((ca * sp->xrepeat * k) >> 24);
+    const int64_t p1x = bn_shl64(sp->x, 8) - ((sa * sp->xrepeat * k) >> 24);
+    const int64_t p1y = bn_shl64(sp->y, 8) + ((ca * sp->xrepeat * k) >> 24);
     const int64_t p2x = p1x + ((sa * sp->xrepeat * tw) >> 24);
     const int64_t p2y = p1y - ((ca * sp->xrepeat * tw) >> 24);
     const int64_t facing = ((int64_t)r->cam->x - sp->x) * ca + ((int64_t)r->cam->y - sp->y) * sa;
@@ -232,8 +232,8 @@ static void draw_wallspr(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
         if (back) u = tw - 1 - u;                           /* с изнанки — зеркально, как в Build */
         if (flipx) u = tw - 1 - u;
         const int64_t zpr = bn_muldiv64(d, (int64_t)1 << 28, vw->focal_y_q16);
-        const int64_t zc = ((int64_t)r->cam->z << 16) + ((2 * (int64_t)ya + 1 - 2 * (int64_t)vw->horizon) * zpr) / 2;
-        int64_t v = (zc - (zt << 16)) / ((int64_t)sp->yrepeat * 4);
+        const int64_t zc = bn_shl64(r->cam->z, 16) + ((2 * (int64_t)ya + 1 - 2 * (int64_t)vw->horizon) * zpr) / 2;
+        int64_t v = (zc - bn_shl64(zt, 16)) / ((int64_t)sp->yrepeat * 4);
         int64_t dv = zpr / ((int64_t)sp->yrepeat * 4);
         if (sp->cstat & BN_SPR_YFLIP) { v = ((int64_t)th << 16) - 1 - v; dv = -dv; }
         masked_column(r, x, ya, yb, t->data + ((size_t)u << t->hlog), th, 0, v, dv,
@@ -278,7 +278,7 @@ static void draw_floorspr(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
      * верх картинки смотрит в сторону ang */
     const int64_t ca = bn_cos_lerp(sp->ang), sa = bn_sin_lerp(sp->ang);
     const int64_t hw = (int64_t)tw * sp->xrepeat * 32, hh = (int64_t)th * sp->yrepeat * 32;   /* полуразмеры, Q8 */
-    const int64_t cx8 = (int64_t)sp->x << 8, cy8 = (int64_t)sp->y << 8;
+    const int64_t cx8 = bn_shl64(sp->x, 8), cy8 = bn_shl64(sp->y, 8);
     const int64_t ux = (-sa * hw) >> 30, uy = (ca * hw) >> 30, vx = (-ca * hh) >> 30, vy = (-sa * hh) >> 30;
     cam_pt q[4], c[8];
     const int64_t sgnu[4] = { -1, 1, 1, -1 }, sgnv[4] = { -1, -1, 1, 1 };
@@ -368,8 +368,8 @@ static void draw_maskwall(bn_sw8_renderer *r, const bn_sw8_sil *m)
         const int64_t d = hit.depth_q8;
         const int32_t u = bn_sw8i_wall_u(t, hit.t_q16, wl->xrepeat, wl->xpan, wl->cstat);
         const int64_t zpr = bn_muldiv64(d, (int64_t)1 << 28, r->view.focal_y_q16);
-        const int64_t zc = ((int64_t)r->cam->z << 16) + ((2 * (int64_t)ya + 1 - 2 * (int64_t)r->view.horizon) * zpr) / 2;
-        int64_t v = ((zc - ((int64_t)zalign << 16)) * wl->yrepeat) / 1024 + ((int64_t)wl->ypan << t->hlog);
+        const int64_t zc = bn_shl64(r->cam->z, 16) + ((2 * (int64_t)ya + 1 - 2 * (int64_t)r->view.horizon) * zpr) / 2;
+        int64_t v = ((zc - bn_shl64(zalign, 16)) * wl->yrepeat) / 1024 + ((int64_t)wl->ypan << t->hlog);
         int64_t dv = (zpr * wl->yrepeat) / 1024;
         if (wl->cstat & BN_WALL_YFLIP) { v = -v; dv = -dv; }
         masked_column(r, x, ya, yb, t->data + ((size_t)u << t->hlog), th, 1, v, dv,
@@ -399,7 +399,7 @@ static void collect_sprites(bn_sw8_renderer *r)
             if (r->nvspr >= BN_SW8_MAXVSPR) { r->stats.overflow = 1; break; }
             bn_sw8_vspr *v = &r->vspr[r->nvspr++];
             v->sprite = j;
-            to_cam_q8(r, (int64_t)sp->x << 8, (int64_t)sp->y << 8, &v->f, &v->r);
+            to_cam_q8(r, bn_shl64(sp->x, 8), bn_shl64(sp->y, 8), &v->f, &v->r);
         }
     }
     qsort(r->vspr, (size_t)r->nvspr, sizeof r->vspr[0], cmp_vspr);

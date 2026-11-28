@@ -40,9 +40,9 @@ static void draw_wall_column(bn_sw8_renderer *r, int32_t x, int32_t y0, int32_t 
     const uint32_t vmask = (1u << t->hlog) - 1u;
     const uint8_t *col = t->data + ((size_t)p->u << t->hlog);
     /* Z центра строки y0 (Q16) → V (Q16 текселя): 1 тексель = 1024/yrepeat Z-единиц */
-    int64_t zc = ((int64_t)r->cam->z << 16) +
+    int64_t zc = bn_shl64(r->cam->z, 16) +
                  ((2 * (int64_t)y0 + 1 - 2 * (int64_t)r->view.horizon) * zpr_q16) / 2;
-    int64_t v = ((zc - ((int64_t)p->zalign << 16)) * p->yrepeat) / 1024 + p->vpan_q16;
+    int64_t v = ((zc - bn_shl64(p->zalign, 16)) * p->yrepeat) / 1024 + p->vpan_q16;
     int64_t dv = (zpr_q16 * p->yrepeat) / 1024;
     if (p->yflip) { v = -v; dv = -dv; }
     const uint8_t *sh = p->shade;
@@ -297,8 +297,8 @@ static void draw_span_flat(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, i
     /* мировая точка центра пикселя xa и шаг на пиксель (Q16 единиц мира) */
     const int64_t sx = 2 * (int64_t)xa + 1 - 2 * (int64_t)vw->cx;
     const int64_t rr = (d * sx) / (2 * (int64_t)vw->focal);
-    int64_t wx = ((int64_t)r->cam->x << 16) + ((d * vw->cos_q16 - rr * vw->sin_q16) >> BN_VIS_Q) - pc->ox_q16;
-    int64_t wy = ((int64_t)r->cam->y << 16) + ((d * vw->sin_q16 + rr * vw->cos_q16) >> BN_VIS_Q) - pc->oy_q16;
+    int64_t wx = bn_shl64(r->cam->x, 16) + ((d * vw->cos_q16 - rr * vw->sin_q16) >> BN_VIS_Q) - pc->ox_q16;
+    int64_t wy = bn_shl64(r->cam->y, 16) + ((d * vw->sin_q16 + rr * vw->cos_q16) >> BN_VIS_Q) - pc->oy_q16;
     int64_t dwx = -(d * vw->sin_q16) / ((int64_t)vw->focal << BN_VIS_Q);
     int64_t dwy = (d * vw->cos_q16) / ((int64_t)vw->focal << BN_VIS_Q);
 
@@ -345,7 +345,7 @@ static void draw_span_slope(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, 
     const uint32_t umask = (1u << t->wlog) - 1u, vmask = (1u << t->hlog) - 1u;
     const int hl = t->hlog;
     const uint8_t *data = t->data;
-    const int64_t camx = ((int64_t)r->cam->x << 16) - pc->ox_q16, camy = ((int64_t)r->cam->y << 16) - pc->oy_q16;
+    const int64_t camx = bn_shl64(r->cam->x, 16) - pc->ox_q16, camy = bn_shl64(r->cam->y, 16) - pc->oy_q16;
     const int64_t pu = (int64_t)pc->xpan << 8, pv = (int64_t)pc->ypan << 8;
     uint8_t *dst = r->f->pixels + (size_t)y * (size_t)r->f->pitch + (size_t)xa;
     for (int32_t x = xa; x <= xb; ++x) {
@@ -436,10 +436,10 @@ static void plane_setup(const bn_sw8_renderer *r, int32_t s, const bn_plane *pl,
         /* ось U — вдоль первой стены, начало — её первая точка (как «relative» в Build);
          * на наклоне V растягивается на √(1 + (heinum/4096)²) — тексели по поверхности */
         pc->align = 1;
-        pc->ox_q16 = (int64_t)w0->x << 16;
-        pc->oy_q16 = (int64_t)w0->y << 16;
-        pc->ax_q16 = (ex << 16) / len;
-        pc->ay_q16 = (ey << 16) / len;
+        pc->ox_q16 = bn_shl64(w0->x, 16);
+        pc->oy_q16 = bn_shl64(w0->y, 16);
+        pc->ax_q16 = bn_shl64(ex, 16) / len;
+        pc->ay_q16 = bn_shl64(ey, 16) / len;
         if (pc->sloped) {
             const int64_t hn = pl->heinum;
             pc->stretch_q16 = ((int64_t)bn_isqrt64((uint64_t)(4096 * 4096 + hn * hn)) << 16) / 4096;

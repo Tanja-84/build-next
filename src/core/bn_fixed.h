@@ -27,6 +27,13 @@ _Static_assert((-7 / 2) == -3, "bn_fixed: division must truncate toward zero");
 #define BN_WORLD_EXTENT      131072
 #define BN_Z_SHIFT           4          /* z = xy_units << 4 */
 
+/* v · 2^s без неопределённого поведения: сдвиг влево отрицательного числа в C11 — UB
+ * (UBSan его ловит), умножение — нет; компилятор всё равно выдаёт сдвиг. s в [0..62]. */
+static inline int64_t bn_shl64(int64_t v, int s)
+{
+    return v * ((int64_t)1 << s);
+}
+
 /* (a*b) >> s, s в [0..62] */
 static inline int32_t bn_mulscale(int32_t a, int32_t b, int s)
 {
