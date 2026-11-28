@@ -14,11 +14,30 @@ typedef struct {
     int32_t     vsync;
 } bn_plat_config;
 
+/* Удерживаемые клавиши (bn_plat_events.keys). Раскладка — в plat_sdl.c. */
+enum {
+    BN_KEY_FORWARD   = 1u << 0,   /* W, ↑ */
+    BN_KEY_BACK      = 1u << 1,   /* S, ↓ */
+    BN_KEY_LEFT      = 1u << 2,   /* A — шаг влево */
+    BN_KEY_RIGHT     = 1u << 3,   /* D — шаг вправо */
+    BN_KEY_UP        = 1u << 4,   /* E, пробел — вверх */
+    BN_KEY_DOWN      = 1u << 5,   /* Q, C — вниз */
+    BN_KEY_TURN_L    = 1u << 6,   /* ← */
+    BN_KEY_TURN_R    = 1u << 7,   /* → */
+    BN_KEY_LOOK_UP   = 1u << 8,   /* PgUp */
+    BN_KEY_LOOK_DOWN = 1u << 9,   /* PgDn */
+    BN_KEY_RUN       = 1u << 10,  /* Shift */
+    BN_KEY_CENTER    = 1u << 11   /* Home — горизонт по центру */
+};
+
 typedef struct {
-    int32_t quit;
-    int32_t toggle_fullscreen;
-    int32_t toggle_scanlines;
-    int32_t toggle_view;        /* F3: вид карты ↔ тестовый кадр */
+    int32_t  quit;
+    int32_t  toggle_fullscreen;
+    int32_t  toggle_scanlines;
+    int32_t  toggle_view;       /* F3: 3D → карта → тестовый кадр */
+    uint32_t keys;              /* BN_KEY_*: что удерживается сейчас */
+    int32_t  mouse_dx, mouse_dy;/* движение мыши за кадр, только когда указатель захвачен */
+    int32_t  mouse_captured;    /* native: клик в окне, Esc — отпустить; web: pointer lock */
 } bn_plat_events;
 
 int      bn_plat_init(const bn_plat_config *cfg);

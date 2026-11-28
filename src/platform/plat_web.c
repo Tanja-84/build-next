@@ -17,6 +17,9 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_dropped(void);
  * По ним темп меряется без квантования «тики меняются только раз в кадр». */
 EMSCRIPTEN_KEEPALIVE double   bn_debug_sim_ticks(void);
 EMSCRIPTEN_KEEPALIVE double   bn_debug_clock_seconds(void);
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_view(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_render_us(void);
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_cam(int32_t i);   /* 0 — x, 1 — y, 2 — сектор */
 
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tick(void)    { bn_app_stats s; bn_app_get_stats(&s); return s.tick; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tps(void)     { bn_app_stats s; bn_app_get_stats(&s); return s.tps; }
@@ -25,3 +28,11 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_frames(void)  { bn_app_stats s; bn_app_ge
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_dropped(void) { bn_app_stats s; bn_app_get_stats(&s); return s.dropped; }
 EMSCRIPTEN_KEEPALIVE double   bn_debug_sim_ticks(void) { bn_app_stats s; bn_app_get_stats(&s); return (double)s.sim_q16 / 65536.0; }
 EMSCRIPTEN_KEEPALIVE double   bn_debug_clock_seconds(void) { bn_app_stats s; bn_app_get_stats(&s); return (double)s.clock_ns / 1e9; }
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_view(void)      { bn_app_stats s; bn_app_get_stats(&s); return s.view; }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_render_us(void) { bn_app_stats s; bn_app_get_stats(&s); return s.render_us; }
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_cam(int32_t i)
+{
+    bn_app_stats s;
+    bn_app_get_stats(&s);
+    return i == 0 ? s.cam_x : (i == 1 ? s.cam_y : s.cam_sector);
+}

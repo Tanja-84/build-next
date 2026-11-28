@@ -8,8 +8,12 @@
 #include <SDL3/SDL_main.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/html5.h>
+#endif
 
 static SDL_Window   *g_win;
+static float         g_mouse_fx, g_mouse_fy;   /* дробный остаток движения мыши */
 static SDL_GLContext g_gl;
 static int32_t       g_headless;
 
@@ -75,6 +79,37 @@ void bn_plat_shutdown(void)
 uint64_t bn_plat_time_ns(void) { return SDL_GetTicksNS(); }
 void     bn_plat_sleep_ms(uint32_t ms) { SDL_Delay(ms); }
 
+/* Указатель захвачен? Native — относительный режим SDL; web — pointer lock браузера
+ * (его включает оболочка по клику: requestPointerLock должен идти из обработчика клика). */
+static int mouse_captured(void)
+{
+#if defined(__EMSCRIPTEN__)
+    EmscriptenPointerlockChangeEvent pl;
+    return emscripten_get_pointerlock_status(&pl) == EMSCRIPTEN_RESULT_SUCCESS && pl.isActive;
+#else
+    return g_win && SDL_GetWindowRelativeMouseMode(g_win);
+#endif
+}
+
+static uint32_t held_keys(void)
+{
+    const bool *k = SDL_GetKeyboardState(NULL);
+    uint32_t m = 0;
+    if (k[SDL_SCANCODE_W] || k[SDL_SCANCODE_UP])                 m |= BN_KEY_FORWARD;
+    if (k[SDL_SCANCODE_S] || k[SDL_SCANCODE_DOWN])               m |= BN_KEY_BACK;
+    if (k[SDL_SCANCODE_A])                                       m |= BN_KEY_LEFT;
+    if (k[SDL_SCANCODE_D])                                       m |= BN_KEY_RIGHT;
+    if (k[SDL_SCANCODE_E] || k[SDL_SCANCODE_SPACE])              m |= BN_KEY_UP;
+    if (k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_C])                  m |= BN_KEY_DOWN;
+    if (k[SDL_SCANCODE_LEFT])                                    m |= BN_KEY_TURN_L;
+    if (k[SDL_SCANCODE_RIGHT])                                   m |= BN_KEY_TURN_R;
+    if (k[SDL_SCANCODE_PAGEUP])                                  m |= BN_KEY_LOOK_UP;
+    if (k[SDL_SCANCODE_PAGEDOWN])                                m |= BN_KEY_LOOK_DOWN;
+    if (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT])        m |= BN_KEY_RUN;
+    if (k[SDL_SCANCODE_HOME])                                    m |= BN_KEY_CENTER;
+    return m;
+}
+
 void bn_plat_poll(bn_plat_events *ev)
 {
     memset(ev, 0, sizeof *ev);
@@ -88,17 +123,38 @@ void bn_plat_poll(bn_plat_events *ev)
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
             /* Esc на web принадлежит браузеру (выход из fullscreen/pointer lock), поэтому
-             * выход по Esc только на native. */
-            if (e.key.key == SDLK_ESCAPE && !bn_plat_is_web()) ev->quit = 1;
+             * на native Esc сначала отпускает захваченную мышь и только потом выходит. */
+            if (e.key.key == SDLK_ESCAPE && !bn_plat_is_web()) {
+                if (mouse_captured()) SDL_SetWindowRelativeMouseMode(g_win, false);
+                else ev->quit = 1;
+            }
             if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                 ev->toggle_fullscreen = 1;
             if (e.key.key == SDLK_F2) ev->toggle_scanlines = 1;
             if (e.key.key == SDLK_F3) ev->toggle_view = 1;
             break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+#if !defined(__EMSCRIPTEN__)
+            if (e.button.button == SDL_BUTTON_LEFT && g_win && !mouse_captured())
+                SDL_SetWindowRelativeMouseMode(g_win, true);
+#endif
+            break;
+        case SDL_EVENT_MOUSE_MOTION:
+            if (mouse_captured()) {
+                g_mouse_fx += e.motion.xrel;
+                g_mouse_fy += e.motion.yrel;
+            }
+            break;
         default:
             break;
         }
     }
+    ev->keys = held_keys();
+    ev->mouse_captured = mouse_captured();
+    ev->mouse_dx = (int32_t)g_mouse_fx;
+    ev->mouse_dy = (int32_t)g_mouse_fy;
+    g_mouse_fx -= (float)ev->mouse_dx;
+    g_mouse_fy -= (float)ev->mouse_dy;
 }
 
 void bn_plat_drawable_size(int32_t *w, int32_t *h)

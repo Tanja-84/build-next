@@ -47,6 +47,8 @@ typedef struct {
     int32_t          nwalls;
     bn_vis_bunch     bunches[BN_VIS_MAXBUNCHES];
     int32_t          nbunches, alive;
+    int32_t          live[BN_VIS_MAXBUNCHES];      /* плотный список живых bunches (порядок — по созданию, */
+    int32_t          live_pos[BN_VIS_MAXBUNCHES];  /*  удаление сдвигом: перебор детерминирован) */
     uint8_t          scanned[(BN_MAXSECTORS + 7) / 8];
     int32_t          sectors_scanned;
     int32_t          overflow;           /* не хватило места: часть стен пропущена */

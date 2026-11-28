@@ -1,4 +1,4 @@
-/* bn_app.h — диагностика приложения: тики, TPS, FPS (для тестов и web-оболочки). */
+/* bn_app.h — диагностика приложения: тики, TPS, FPS, камера (для тестов и web-оболочки). */
 #ifndef BN_APP_H
 #define BN_APP_H
 
@@ -13,6 +13,9 @@ typedef struct {
     uint64_t sim_hash;    /* хэш состояния симуляции */
     int64_t  sim_q16;     /* время симуляции последнего кадра: (tick << 16) + alpha */
     uint64_t clock_ns;    /* время часов того же кадра (монотонное) */
+    int32_t  view;        /* 0 — 3D, 1 — карта, 2 — тестовый кадр */
+    uint32_t render_us;   /* среднее время 3D-кадра SW8 за прошлую секунду, мкс */
+    int32_t  cam_x, cam_y, cam_sector;   /* свободная камера (M2) */
 } bn_app_stats;
 
 void bn_app_get_stats(bn_app_stats *out);

@@ -30,17 +30,19 @@
     <span>tick <b id="tick">—</b></span>
     <span>tps <b id="tps">—</b></span>
     <span>fps <b id="fps">—</b></span>
+    <span>3D-кадр <b id="rus">—</b> мс</span>
     <button id="fs" type="button">Fullscreen</button>
-    <span>F2 — сканлайны · F3 — вид</span>
+    <span>клик — мышь · WASD — движение · E/Q — вверх/вниз · PgUp/PgDn — взгляд · Shift — бег · F2 — сканлайны · F3 — вид</span>
   </div>
   <script>
     var Module = {
       canvas: document.getElementById('canvas'),
-      /* ?map=testbed|overlap|grid:N и ?view=map|card → аргументы main() */
+      /* ?map=testbed|overlap|grid:N, ?view=3d|map|card, ?cam=x,y,z,ang,horiz → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
         if (q.get('map')) a.push('--testmap', q.get('map'));
         if (q.get('view')) a.push('--view', q.get('view'));
+        if (q.get('cam')) a.push('--cam', q.get('cam'));
         return a;
       })(),
       print: function (t) { console.log(t); },
@@ -54,9 +56,22 @@
           document.getElementById('tick').textContent = Module._bn_debug_tick();
           document.getElementById('tps').textContent = Module._bn_debug_tps();
           document.getElementById('fps').textContent = Module._bn_debug_fps();
+          var us = Module._bn_debug_render_us();
+          document.getElementById('rus').textContent = us ? (us / 1000).toFixed(2) : '—';
         }, 250);
       }
     };
+    /* Захват мыши: requestPointerLock работает только из обработчика жеста пользователя,
+       поэтому его вызывает оболочка. SDL3 сам видит pointer lock и шлёт относительное
+       движение (movementX/Y); отпускает — Esc (браузер). */
+    document.getElementById('canvas').addEventListener('click', function (e) {
+      var c = e.currentTarget;
+      c.focus();
+      if (document.pointerLockElement !== c && c.requestPointerLock) {
+        var p = c.requestPointerLock();
+        if (p && p.catch) p.catch(function () {});
+      }
+    });
     document.getElementById('fs').addEventListener('click', function () {
       var el = document.getElementById('stage');
       if (el.requestFullscreen) el.requestFullscreen();

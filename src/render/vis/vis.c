@@ -96,8 +96,21 @@ static int32_t new_bunch(bn_vis *v, int32_t wi)
     b->x1 = v->walls[wi].x1;
     b->x2 = v->walls[wi].x2;
     b->alive = 1;
-    v->alive++;
+    v->live_pos[v->nbunches] = v->alive;
+    v->live[v->alive++] = v->nbunches;
     return v->nbunches++;
+}
+
+/* Убрать bunch из списка живых, сохранив порядок остальных. */
+static void unlink_live(bn_vis *v, int32_t b)
+{
+    int32_t p = v->live_pos[b];
+    for (int32_t i = p; i + 1 < v->alive; ++i) {
+        v->live[i] = v->live[i + 1];
+        v->live_pos[v->live[i]] = i;
+    }
+    v->alive--;
+    v->bunches[b].alive = 0;
 }
 
 /* Камера рядом с отрезком стены (в пределах NEAR_PORTAL_UNITS)? */
@@ -152,8 +165,7 @@ void bn_vis_scan_sector(bn_vis *v, int32_t s)
             v->walls[cb->last].next = fb->first;
             cb->last = fb->last;
             cb->x2 = fb->x2;
-            fb->alive = 0;
-            v->alive--;
+            unlink_live(v, first_bunch);
         }
         a = b + 1;
     }
@@ -225,17 +237,18 @@ static int bunchfront(const bn_vis *v, int32_t ia, int32_t ib)
 
 int32_t bn_vis_pick_closest(bn_vis *v)
 {
-    int32_t c = -1;
-    for (int32_t i = 0; i < v->nbunches; ++i) if (v->bunches[i].alive) { c = i; break; }
-    if (c < 0) return -1;
-    for (int32_t i = c + 1; i < v->nbunches; ++i)
-        if (v->bunches[i].alive && bunchfront(v, i, c) == 1) c = i;
+    if (v->alive <= 0) return -1;
+    const int32_t *live = v->live;
+    const int32_t n = v->alive;
+    int32_t c = live[0];
+    for (int32_t i = 1; i < n; ++i)
+        if (bunchfront(v, live[i], c) == 1) c = live[i];
     /* Перепроверка: отношение «спереди» не обязано быть транзитивным на всём наборе. */
-    for (int32_t guard = 0; guard < v->nbunches; ++guard) {
+    for (int32_t guard = 0; guard < n; ++guard) {
         int32_t switched = 0;
-        for (int32_t i = 0; i < v->nbunches; ++i) {
-            if (i == c || !v->bunches[i].alive) continue;
-            if (bunchfront(v, i, c) == 1) { c = i; switched = 1; break; }
+        for (int32_t i = 0; i < n; ++i) {
+            if (live[i] == c) continue;
+            if (bunchfront(v, live[i], c) == 1) { c = live[i]; switched = 1; break; }
         }
         if (!switched) break;
     }
@@ -244,10 +257,7 @@ int32_t bn_vis_pick_closest(bn_vis *v)
 
 void bn_vis_kill(bn_vis *v, int32_t b)
 {
-    if (b >= 0 && b < v->nbunches && v->bunches[b].alive) {
-        v->bunches[b].alive = 0;
-        v->alive--;
-    }
+    if (b >= 0 && b < v->nbunches && v->bunches[b].alive) unlink_live(v, b);
 }
 
 /* t = (s·f1 − r1) / ((r2 − r1) − s·(f2 − f1)), s = (2x + 1 − 2cx) / (2·focal). */

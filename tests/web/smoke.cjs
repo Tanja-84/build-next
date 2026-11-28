@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /*
- * smoke.cjs — приёмочный тест web-сборки (M0) в настоящем браузере.
+ * smoke.cjs — приёмочный тест web-сборки (M0–M2) в настоящем браузере.
  *
  *   node tests/web/smoke.cjs <build-dir> [seconds=5] [screenshot.png]
  *
  * Поднимает статический HTTP-сервер для <build-dir>, открывает build_next.html в
  * Chromium (Playwright) и проверяет:
+ *   - (M2) в 3D-виде клавиша W двигает свободную камеру вперёд; печатается время
+ *     3D-кадра SW8 640×400 (bn_debug_render_us);
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -62,6 +64,16 @@ function serve() {
                                            sim: Module._bn_debug_sim_ticks(), clk: Module._bn_debug_clock_seconds(),
                                            tps: Module._bn_debug_tps(), fps: Module._bn_debug_fps(),
                                            dropped: Module._bn_debug_dropped() }));
+  /* Ввод (M2): W полсекунды — свободная камера должна сдвинуться вперёд в 3D-виде. */
+  const view = await page.evaluate(() => Module._bn_debug_view());
+  const c0 = await page.evaluate(() => [Module._bn_debug_cam(0), Module._bn_debug_cam(1), Module._bn_debug_cam(2)]);
+  await page.focus('#canvas');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('KeyW');
+  await page.waitForTimeout(100);
+  const c1 = await page.evaluate(() => [Module._bn_debug_cam(0), Module._bn_debug_cam(1), Module._bn_debug_cam(2)]);
+  const renderUs = await page.evaluate(() => Module._bn_debug_render_us());
   if (shot) await page.screenshot({ path: shot });
   await browser.close();
   srv.close();
@@ -74,7 +86,10 @@ function serve() {
   console.log(`measured: ${(t1.tick - t0.tick)} ticks in ${elapsed.toFixed(3)} s = ${measured.toFixed(2)} tps (frame-quantized); ` +
               `precise ${precise.toFixed(3)} tps; engine tps=${t1.tps} fps=${t1.fps} dropped=${t1.dropped}`);
 
+  console.log(`view=${view} camera ${c0} -> ${c1}; 3D render ${(renderUs / 1000).toFixed(2)} ms/frame (640x400)`);
   const fail = [];
+  if (view === 0 && !(c1[0] > c0[0] + 100)) fail.push(`camera did not move forward on W: ${c0} -> ${c1}`);
+  if (view === 0 && renderUs === 0) fail.push('3D render time not reported');
   if (errors.length) fail.push('errors:\n  ' + errors.join('\n  '));
   if (Math.abs(precise - 60) > 0.05) fail.push(`precise tps ${precise.toFixed(3)} != 60`);
   /* грубая независимая проверка по performance.now(): допуск — два кадра тиков на интервал */

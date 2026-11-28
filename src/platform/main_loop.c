@@ -15,8 +15,16 @@
  *   --no-vsync             без вертикальной синхронизации
  *   --map F                карта: BNMAP или MAP v7/v8 (Build) — только native
  *   --testmap NAME         синтетическая карта: testbed (по умолчанию) | overlap | grid[:N]
- *   --view map|card        начальный вид: карта сверху (по умолчанию) или тестовый кадр M0
- * Клавиши: F2 — сканлайны, F3 — вид, F11/Alt+Enter — полный экран, Esc — выход (native).
+ *   --view 3d|map|card     начальный вид: 3D (по умолчанию), карта сверху, тестовый кадр M0
+ *   --cam x,y,z,ang,horiz  начальная камера (единицы мира, угол Build 0..2047)
+ * Клавиши: WASD/стрелки — движение и поворот, мышь — обзор (клик — захват), E/пробел и
+ * Q/C — вверх/вниз, PgUp/PgDn — наклон взгляда, Home — горизонт, Shift — быстрее;
+ * F2 — сканлайны, F3 — вид, F11/Alt+Enter — полный экран, Esc — отпустить мышь / выход.
+ *
+ * Свободная камера (M2) — состояние приложения, не симуляции: она не влияет на хэш sim.
+ * Игрок с коллизиями и вводом через bn_input появится в M4. Камера шагает с тиком
+ * симуляции (60 Гц, не зависит от FPS), позиция интерполируется по alpha; поворот мышью
+ * применяется сразу в кадре, чтобы не было задержки.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,12 +33,16 @@
 #include "bn_platform.h"
 #include "bn_app.h"
 #include "core/bn_clock.h"
+#include "core/bn_fixed.h"
 #include "sim/bn_sim.h"
 #include "render/palette.h"
 #include "render/present.h"
 #include "render/sw8/sw8.h"
 #include "render/bn_gl.h"
 #include "render/sw8/sw8_map2d.h"
+#include "render/sw8/sw8_render.h"
+#include "render/sw8/sw8_tiles.h"
+#include "render/vis/bn_camera.h"
 #include "world/bn_world.h"
 #include "world/bn_geom.h"
 #include "world/bn_map_io.h"
@@ -53,8 +65,12 @@ typedef struct {
     int32_t     vsync;
     const char *map_path;
     const char *testmap;
-    int32_t     view_card;
+    int32_t     view;           /* VIEW_* */
+    int32_t     have_cam;
+    long        cam[5];         /* x, y, z, угол Build, horiz */
 } bn_args;
+
+enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
 
 static struct {
     bn_args       args;
@@ -70,8 +86,17 @@ static struct {
     /* мир (M1) */
     bn_world     *world;
     char          map_label[40];
-    int32_t       view_map;
-    int32_t       probe_sector;     /* состояние отображения, не симуляции */
+    int32_t       view;             /* VIEW_* (F3) */
+    /* 3D (M2) */
+    bn_tileset    tiles;
+    bn_shadetab   shades;
+    bn_sw8_renderer *renderer;
+    bn_camera     cam, cam_prev;    /* свободная камера: текущий и прошлый тик */
+    uint32_t      keys;
+    bn_sw8_stats  rstats;
+    uint64_t      render_ns_win;    /* время 3D-рендера за секундное окно */
+    uint32_t      render_n_win;
+    uint32_t      render_us;        /* среднее время 3D-кадра за прошлую секунду, мкс */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
@@ -94,6 +119,11 @@ void bn_app_get_stats(bn_app_stats *out)
     out->sim_hash = bn_sim_hash(&g.sim);
     out->sim_q16  = g.last_sim_q16;
     out->clock_ns = g.last_clock_ns;
+    out->view     = g.view;
+    out->render_us = g.render_us;
+    out->cam_x    = g.cam.x;
+    out->cam_y    = g.cam.y;
+    out->cam_sector = g.cam.sector;
 }
 
 static uint32_t rate_rounded(uint32_t count, uint64_t elapsed_ns)
@@ -156,26 +186,17 @@ static void fmt_num(char *out, const char *label, int64_t v)
     out[l + (size_t)n] = 0;
 }
 
-/* Вид карты сверху: вписанная карта, «зонд» по фигуре Лиссажу с интерполяцией,
- * подсветка сектора под зондом (bn_updatesector с подсказкой — когерентность кадров). */
+/* Вид карты сверху: вписанная карта, зонд — свободная камера, подсвечен её сектор. */
 static void render_map_view(void)
 {
     const bn_world *w = g.world;
     bn_sw8_fill_rect(&g.frame, 0, 0, g.frame.width, g.frame.height, (uint8_t)(14 * 16 + 1));
     bn_map2d_view v;
     bn_map2d_fit(w, &g.frame, 28, &v);
-
-    int64_t t_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
-    bn_angle ax = (bn_angle)(((uint64_t)t_q16 * UINT64_C(7158278)) >> 16);    /* круг за 10 с */
-    bn_angle ay = (bn_angle)(((uint64_t)t_q16 * UINT64_C(10226261)) >> 16);   /* круг за 7 с */
-    int64_t cx = ((int64_t)w->map_bbox.x0 + w->map_bbox.x1) / 2, cy = ((int64_t)w->map_bbox.y0 + w->map_bbox.y1) / 2;
-    int64_t rx = ((int64_t)w->map_bbox.x1 - w->map_bbox.x0) * 45 / 100;
-    int64_t ry = ((int64_t)w->map_bbox.y1 - w->map_bbox.y0) * 45 / 100;
-    v.probe_x = (bn_coord)(cx + ((rx * bn_cos_lerp(ax)) >> 30));
-    v.probe_y = (bn_coord)(cy + ((ry * bn_sin_lerp(ay)) >> 30));
+    v.probe_x = g.cam.x;
+    v.probe_y = g.cam.y;
     v.show_probe = 1;
-    g.probe_sector = bn_updatesector(w, v.probe_x, v.probe_y, g.probe_sector);
-    v.highlight_sector = g.probe_sector;
+    v.highlight_sector = g.cam.sector;
     bn_sw8_map2d(&g.frame, w, &v);
 
     char line[48];
@@ -186,7 +207,7 @@ static void render_map_view(void)
     bn_sw8_text(&g.frame, 150, g.frame.height - 30, 2, (uint8_t)(0 * 16 + 12), line);
     fmt_num(line, "SPRITES ", w->sprites_used);
     bn_sw8_text(&g.frame, 270, g.frame.height - 30, 2, (uint8_t)(0 * 16 + 12), line);
-    fmt_num(line, "PROBE SECTOR ", g.probe_sector);
+    fmt_num(line, "CAMERA SECTOR ", g.cam.sector);
     bn_sw8_text(&g.frame, 8, g.frame.height - 14, 2, (uint8_t)(3 * 16 + 15), line);
     fmt_num(line, "TPS ", g.tps);
     bn_sw8_text(&g.frame, 470, g.frame.height - 14, 2, (uint8_t)(5 * 16 + 15), line);
@@ -194,9 +215,136 @@ static void render_map_view(void)
     bn_sw8_text(&g.frame, 560, g.frame.height - 14, 2, (uint8_t)(7 * 16 + 15), line);
 }
 
+/* ---- свободная камера ---- */
+
+#define CAM_MARGIN_Z 256          /* камера не ближе 16 единиц к полу и потолку */
+
+static void cam_clamp_z(bn_camera *c)
+{
+    bn_coord cz, fz;
+    bn_getzsofslope(g.world, c->sector, c->x, c->y, &cz, &fz);
+    if (fz - cz <= 2 * CAM_MARGIN_Z) { c->z = (bn_coord)(((int64_t)cz + fz) / 2); return; }
+    if (c->z < cz + CAM_MARGIN_Z) c->z = cz + CAM_MARGIN_Z;
+    if (c->z > fz - CAM_MARGIN_Z) c->z = fz - CAM_MARGIN_Z;
+}
+
+#define CAM_WALL_GAP 8            /* до глухой стены не ближе 8 единиц (ближняя плоскость — 0,25) */
+
+/* Точка ближе r к отрезку стены? Без возведения больших чисел в квадрат. */
+static int near_segment(int64_t px, int64_t py, const bn_wall *a, const bn_wall *b, int64_t r)
+{
+    int64_t ex = (int64_t)b->x - a->x, ey = (int64_t)b->y - a->y;
+    int64_t qx = px - a->x, qy = py - a->y;
+    int64_t len2 = ex * ex + ey * ey, dot = ex * qx + ey * qy;
+    if (len2 == 0 || dot <= 0) return qx * qx + qy * qy < r * r;
+    if (dot >= len2) { int64_t rx = px - b->x, ry = py - b->y; return rx * rx + ry * ry < r * r; }
+    int64_t cross = ex * qy - ey * qx;
+    if (cross < 0) cross = -cross;
+    return cross < r * (int64_t)bn_isqrt64((uint64_t)len2);
+}
+
+/* Можно ли стоять в (x, y) сектора s: не ближе CAM_WALL_GAP к его глухим стенам. */
+static int cam_spot_ok(int32_t s, int64_t x, int64_t y)
+{
+    const bn_sector *sec = &g.world->sectors[s];
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+        const bn_wall *a = &g.world->walls[i];
+        if (a->nextsector >= 0) continue;
+        if (near_segment(x, y, a, &g.world->walls[a->point2], CAM_WALL_GAP)) return 0;
+    }
+    return 1;
+}
+
+/* Сдвиг в (nx, ny), если точка внутри карты и не прижата к стене. Высота подстраивается
+ * под новый сектор. 0 — сдвиг не выполнен. */
+static int cam_try_move(bn_camera *c, int64_t nx, int64_t ny)
+{
+    if (nx < -BN_COORD_HARD_LIMIT || nx > BN_COORD_HARD_LIMIT || ny < -BN_COORD_HARD_LIMIT || ny > BN_COORD_HARD_LIMIT) return 0;
+    int32_t s = bn_updatesector_z(g.world, (bn_coord)nx, (bn_coord)ny, c->z, c->sector);
+    if (s < 0) s = bn_updatesector(g.world, (bn_coord)nx, (bn_coord)ny, c->sector);
+    if (s < 0 || !cam_spot_ok(s, nx, ny)) return 0;
+    c->x = (bn_coord)nx;
+    c->y = (bn_coord)ny;
+    c->sector = s;
+    cam_clamp_z(c);
+    return 1;
+}
+
+static void cam_tick(uint32_t keys)
+{
+    bn_camera *c = &g.cam;
+    g.cam_prev = *c;
+    if (c->sector < 0) return;
+    const int32_t speed = (keys & BN_KEY_RUN) ? 40 : 16;     /* единиц за тик: 960 или 2400 в секунду */
+    if (keys & BN_KEY_TURN_L) c->ang -= (bn_angle)24 << 21;
+    if (keys & BN_KEY_TURN_R) c->ang += (bn_angle)24 << 21;
+    int32_t fwd = !!(keys & BN_KEY_FORWARD) - !!(keys & BN_KEY_BACK);
+    int32_t side = !!(keys & BN_KEY_RIGHT) - !!(keys & BN_KEY_LEFT);
+    if (fwd || side) {
+        int64_t cs = bn_cos_lerp(c->ang), sn = bn_sin_lerp(c->ang);
+        int64_t dx = ((fwd * cs - side * sn) * speed) >> 30;
+        int64_t dy = ((fwd * sn + side * cs) * speed) >> 30;
+        /* упёрлись — скольжение вдоль стены по одной из осей */
+        if (!cam_try_move(c, (int64_t)c->x + dx, (int64_t)c->y + dy) && !cam_try_move(c, (int64_t)c->x + dx, c->y))
+            cam_try_move(c, c->x, (int64_t)c->y + dy);
+    }
+    int32_t up = !!(keys & BN_KEY_DOWN) - !!(keys & BN_KEY_UP);    /* Z вниз */
+    if (up) { c->z += up * speed * 16; cam_clamp_z(c); }
+    if (keys & BN_KEY_LOOK_UP) c->horiz += 4;
+    if (keys & BN_KEY_LOOK_DOWN) c->horiz -= 4;
+    if (keys & BN_KEY_CENTER) c->horiz = 0;
+    c->horiz = bn_clamp32(c->horiz, -g.frame.height / 2, g.frame.height / 2);
+}
+
+/* Мышь: поворот и наклон сразу в кадре (у обеих копий, чтобы интерполяция не дёргала). */
+static void cam_mouse(int32_t dx, int32_t dy)
+{
+    if (!dx && !dy) return;
+    bn_angle da = (bn_angle)((uint32_t)dx * (2u << 21));          /* 2 единицы Build на отсчёт */
+    g.cam.ang += da;
+    g.cam_prev.ang += da;
+    g.cam.horiz = bn_clamp32(g.cam.horiz - dy, -g.frame.height / 2, g.frame.height / 2);
+    g.cam_prev.horiz = g.cam.horiz;
+}
+
+/* Текст поверх 3D: белый с тёмной тенью, чтобы читался на любой текстуре. */
+static void hud_text(int32_t x, int32_t y, const char *str)
+{
+    bn_sw8_text(&g.frame, x + 1, y + 1, 2, BN_TC_BLACK, str);
+    bn_sw8_text(&g.frame, x, y, 2, BN_TC_WHITE, str);
+}
+
+static void render_3d_view(void)
+{
+    /* позиция интерполируется между тиками, угол и горизонт — текущие */
+    int64_t a = bn_clock_alpha_q16(&g.clock);
+    bn_camera c = g.cam;
+    c.x = (bn_coord)(g.cam_prev.x + ((((int64_t)g.cam.x - g.cam_prev.x) * a) >> 16));
+    c.y = (bn_coord)(g.cam_prev.y + ((((int64_t)g.cam.y - g.cam_prev.y) * a) >> 16));
+    c.z = (bn_coord)(g.cam_prev.z + ((((int64_t)g.cam.z - g.cam_prev.z) * a) >> 16));
+    int32_t s = bn_updatesector_z(g.world, c.x, c.y, c.z, g.cam.sector);
+    if (s < 0) s = bn_updatesector(g.world, c.x, c.y, g.cam.sector);
+    c.sector = s >= 0 ? s : g.cam.sector;
+
+    uint64_t t0 = bn_plat_time_ns();
+    bn_sw8_render_view(g.renderer, &g.frame, g.world, &c, NULL, &g.rstats);
+    g.render_ns_win += bn_plat_time_ns() - t0;
+    g.render_n_win++;
+
+    char line[48];
+    hud_text(6, 6, g.map_label);
+    fmt_num(line, "SECTOR ", c.sector);
+    hud_text(6, g.frame.height - 16, line);
+    fmt_num(line, "FPS ", g.fps);
+    hud_text(130, g.frame.height - 16, line);
+    fmt_num(line, "RENDER US ", g.render_us);
+    hud_text(220, g.frame.height - 16, line);
+}
+
 static void render_frame(void)
 {
-    if (g.view_map && g.world) { render_map_view(); return; }
+    if (g.view == VIEW_3D && g.world && g.renderer) { render_3d_view(); return; }
+    if (g.view == VIEW_MAP && g.world) { render_map_view(); return; }
     bn_testcard_params tp;
     tp.tick      = g.sim.tick;
     tp.alpha_q16 = bn_clock_alpha_q16(&g.clock);
@@ -235,7 +383,9 @@ static void bn_frame(void)
     bn_plat_poll(&ev);
     if (ev.quit) g.running = 0;
     if (ev.toggle_fullscreen) { g.fullscreen = !g.fullscreen; bn_plat_set_fullscreen(g.fullscreen); }
-    if (ev.toggle_view) g.view_map = !g.view_map;
+    if (ev.toggle_view) g.view = (g.view + 1) % VIEW_COUNT;
+    g.keys = ev.keys;
+    cam_mouse(ev.mouse_dx, ev.mouse_dy);
     if (ev.toggle_scanlines && g.present) {
         g.scanlines = g.scanlines ? 0 : 60;
         bn_present_set_scanlines(g.present, g.scanlines);
@@ -249,6 +399,7 @@ static void bn_frame(void)
         /* M0: ввода игрока ещё нет. Пустой ввод проходит через тот же путь, что и в будущем
          * (lockstep: bn_net_exchange → bn_sim_tick). */
         bn_sim_tick(&g.sim, g.inputs);
+        cam_tick(g.keys);
         bn_clock_consume(&g.clock);
         g.win_ticks++;
     }
@@ -280,7 +431,10 @@ static void bn_frame(void)
         if (g.windows == 0 || g.tps < g.tps_min) g.tps_min = g.tps;
         if (g.windows == 0 || g.tps > g.tps_max) g.tps_max = g.tps;
         g.windows++;
-        printf("[bn] t=%us tick=%u tps=%u fps=%u\n", g.windows, g.sim.tick, g.tps, g.fps);
+        g.render_us = g.render_n_win ? (uint32_t)(g.render_ns_win / g.render_n_win / 1000u) : 0;
+        g.render_ns_win = 0;
+        g.render_n_win = 0;
+        printf("[bn] t=%us tick=%u tps=%u fps=%u render_us=%u\n", g.windows, g.sim.tick, g.tps, g.fps, g.render_us);
         g.win_ticks = g.win_frames = 0;
         g.win_start_ns = now;
     }
@@ -349,7 +503,6 @@ static int load_world(void)
         g.map_label[k] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
     }
     g.map_label[k] = 0;
-    g.probe_sector = -1;
 
     bn_val_report r;
     bn_map_validate(g.world, &r);
@@ -381,7 +534,18 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--screenshot") && v)   { a->screenshot = v; ++i; }
         else if (!strcmp(s, "--map") && v)          { a->map_path = v; ++i; }
         else if (!strcmp(s, "--testmap") && v)      { a->testmap = v; ++i; }
-        else if (!strcmp(s, "--view") && v)         { a->view_card = !strcmp(v, "card"); if (strcmp(v, "card") && strcmp(v, "map")) return 0; ++i; }
+        else if (!strcmp(s, "--view") && v) {
+            if (!strcmp(v, "3d")) a->view = VIEW_3D;
+            else if (!strcmp(v, "map")) a->view = VIEW_MAP;
+            else if (!strcmp(v, "card")) a->view = VIEW_CARD;
+            else return 0;
+            ++i;
+        }
+        else if (!strcmp(s, "--cam") && v) {
+            if (sscanf(v, "%ld,%ld,%ld,%ld,%ld", &a->cam[0], &a->cam[1], &a->cam[2], &a->cam[3], &a->cam[4]) != 5) return 0;
+            a->have_cam = 1;
+            ++i;
+        }
         else if (!strcmp(s, "--size") && v)         { if (sscanf(v, "%dx%d", &a->win_w, &a->win_h) != 2) return 0; ++i; }
         else { fprintf(stderr, "[bn] unknown or incomplete argument: %s\n", s); return 0; }
     }
@@ -393,7 +557,7 @@ int main(int argc, char **argv)
 {
     if (!parse_args(argc, argv, &g.args)) return 2;
 
-    bn_plat_config cfg = { "Build-Next M0", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
+    bn_plat_config cfg = { "Build-Next M2", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
     if (!bn_plat_init(&cfg)) return 1;
 
     bn_clock_init(&g.clock, BN_SIM_HZ, BN_MAX_STEPS_PER_FRAME);
@@ -401,8 +565,30 @@ int main(int argc, char **argv)
     memset(g.inputs, 0, sizeof g.inputs);
 
     if (!load_world()) return 1;
-    g.view_map = !g.args.view_card;
+    g.view = g.args.view;
     bn_palette_make_test(&g.pal);
+    if (bn_tileset_make_test(&g.tiles)) return 1;
+    bn_shadetab_make(&g.shades, &g.pal);
+    g.renderer = bn_sw8_renderer_create(&g.tiles, &g.shades);
+    if (!g.renderer) return 1;
+    memset(&g.cam, 0, sizeof g.cam);
+    if (g.args.have_cam) {
+        g.cam.x = (bn_coord)g.args.cam[0];
+        g.cam.y = (bn_coord)g.args.cam[1];
+        g.cam.z = (bn_coord)g.args.cam[2];
+        g.cam.ang = bn_angle_from_build((int32_t)g.args.cam[3]);
+        g.cam.horiz = (int32_t)g.args.cam[4];
+        g.cam.sector = bn_updatesector_z(g.world, g.cam.x, g.cam.y, g.cam.z, -1);
+        if (g.cam.sector < 0) { fprintf(stderr, "[bn] --cam is outside the map\n"); return 2; }
+    } else {
+        g.cam.x = g.world->start.x;
+        g.cam.y = g.world->start.y;
+        g.cam.z = g.world->start.z;
+        g.cam.ang = g.world->start.ang;
+        g.cam.sector = g.world->start.sector >= 0 ? g.world->start.sector
+                                                  : bn_updatesector(g.world, g.cam.x, g.cam.y, -1);
+    }
+    g.cam_prev = g.cam;
     g.frame.width  = BN_SW8_DEFAULT_W;
     g.frame.height = BN_SW8_DEFAULT_H;
     g.frame.pitch  = BN_SW8_DEFAULT_W;
@@ -431,7 +617,7 @@ int main(int argc, char **argv)
             bn_plat_swap();
         }
     }
-    printf("[bn] Build-Next M0: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
+    printf("[bn] Build-Next M2: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
            BN_SIM_HZ, BN_CLOCK_HZ, (int)g.frame.width, (int)g.frame.height,
            g.args.headless ? "headless" : (bn_plat_is_web() ? "WebGL2" : "OpenGL 3.3"));
 
@@ -445,6 +631,8 @@ int main(int argc, char **argv)
     }
     finish();
     bn_present_destroy(g.present);
+    bn_sw8_renderer_destroy(g.renderer);
+    bn_tileset_free(&g.tiles);
     bn_world_destroy(g.world);
     free(g.frame.pixels);
     bn_plat_shutdown();
