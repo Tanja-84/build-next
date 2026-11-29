@@ -6,10 +6,10 @@
 >
 > | | |
 > |---|---|
-> | Версия HANDBOOK | 1.4 |
+> | Версия HANDBOOK | 1.5 |
 > | Последнее обновление | 2026-11-29 |
-> | Фаза проекта | **M3 завершена** (своя палитра, наклоны, небо, спрайты, маски, прозрачность, зеркала, камера в тайл, HUD, «витрина») в ветке `m3-sw8-sprites`. Следующая — **M4 «Физика, игрок, интерполяция»** |
-> | Последняя запись DEVLOG | [#006 — 2026-11-29](DEVLOG.md#006) |
+> | Фаза проекта | **M4 завершена** (физика clipmove/getzrange/hitscan/cansee/neartag, игрок, интерполяция, демо, replay 10 минут native = web, карта-ловушка) в ветке `m4-physics`. Следующая — **M5 «Интерактивность и вертикальный срез»** |
+> | Последняя запись DEVLOG | [#007 — 2026-11-29](DEVLOG.md#007) |
 
 ---
 
@@ -70,10 +70,12 @@
 | Спецификация движка | ✅ v2 (заменяет v1) | `docs/spec/build-next-spec-v2.html` |
 | Архитектурные решения | ✅ ADR-0001…0007 приняты (DEVLOG #002) | `docs/adr/` |
 | Сборка native + web, пресеты, «одна кнопка» | ✅ M0 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `scripts/build_all.sh` |
-| Git и GitHub | ✅ приватный `github.com/Tanja-84/build-next`: `main` (M2), ветка `m3-sw8-sprites` (M3) | — |
+| Git и GitHub | ✅ приватный `github.com/Tanja-84/build-next`: `main` (M3), ветка `m4-physics` (M4) | — |
 | CI (GitHub Actions) | ✅ работает: core gcc/clang, native (ASan/UBSan + Xvfb), web (node + Chromium), macOS и Windows (experimental) | `.github/workflows/ci.yml` |
 | Детерминированное ядро: fixed-point, углы, sintab, ГПСЧ, хэш, часы | ✅ M0 | `src/core/`, `tools/sintab_gen/` |
-| Симуляция | 🟡 каркас: тик, ГПСЧ, свёртка ввода, хэш (мира ещё нет) | `src/sim/` |
+| Симуляция | 🟡 M4: тик, ГПСЧ, ввод, мир и игроки, хэш; демо и бот. Эффекторы, ИИ, оружие — M5 | `src/sim/` |
+| Физика и запросы к миру | ✅ M4: `bn_clipmove`, `bn_pushmove`, `bn_getzrange`, `bn_hitscan`, `bn_cansee`, `bn_neartag` | `src/world/clip.c`, `ray.c` |
+| Игрок | ✅ M4: ходьба, бег, прыжок, приседание, ступеньки, вода, джетпак; параметры «в секунду» | `src/sim/bn_player.[ch]` |
 | Мир и карты: структуры, списки спрайтов, геометрия, BNMAP, MAP v7, валидатор, тестовые карты | ✅ M1 | `src/world/`, `docs/formats/BNMAP.md` |
 | Инструмент карт `bnmaptool` | ✅ M1 | `tools/bnmaptool/` |
 | Фронтенд видимости (bunches, wallfront, порядок «спереди назад») | ✅ M2 | `src/render/vis/` |
@@ -81,8 +83,8 @@
 | Палитра и таблицы (тени, перекраски, transluc) | ✅ M3: своя базовая палитра, `tools/palgen`, файл `.bnpal` | `src/render/sw8/sw8_pal.[ch]`, `tools/palgen/` |
 | Тайлы | 🟡 25 процедурных тайлов (стены, небо, спрайты, маски, HUD); свой художественный набор и формат тайлов — M6 | `src/render/sw8/sw8_tiles.c` |
 | Вывод на экран (R8 + палитра в шейдере, 4:3) | ✅ M0: GL 3.3 core и WebGL2 | `src/render/present.c`, `shaders/` |
-| Платформа: SDL3, главный цикл 60 Гц, web-оболочка | ✅ M0–M3: свободная камера (клавиатура, мышь, pointer lock), HUD, наклон экрана; игрок с коллизиями — M4 | `src/platform/`, `web/shell.html` |
-| Тесты | ✅ 14 native / 13 wasm + браузерный smoke; 18 golden-кадров 3D, HUD, наклон, «без дыр»; UBSan фатальный | `tests/` |
+| Платформа: SDL3, главный цикл 60 Гц, web-оболочка | ✅ M0–M4: игрок (мгновенный поворот мышью, интерполяция), свободная камера (N), запись и проигрывание демо, HUD, наклон экрана | `src/platform/`, `web/shell.html` |
+| Тесты | ✅ 18 native / 17 wasm + браузерный smoke; golden-кадры 3D, «без дыр», физика, игрок, **replay 10 минут native = web**, карта-ловушка; UBSan фатальный | `tests/` |
 | Ассеты игры | ⬜ | `assets/` (появится) |
 
 Легенда: ✅ готово · 🟡 в работе или ждёт решения · ⬜ не начато.
@@ -116,13 +118,18 @@ build-next/
 │   │   ├── bn_rng.[ch]         ← PCG32
 │   │   ├── bn_buf.[ch]         ← буферы сериализации (little-endian, «залипающие» ошибки)
 │   │   ├── bn_hash.[ch]        ← FNV-1a 64 (хэши состояния и эталонов)
-│   │   └── bn_clock.[ch]       ← фиксированный шаг: 60 Гц без дрейфа, alpha, защита от «спирали»
-│   ├── sim/                    ← ДЕТЕРМИНИРОВАННО: bn_sim.[ch] (состояние, тик, хэш), bn_input.h
+│   │   ├── bn_clock.[ch]       ← фиксированный шаг: 60 Гц без дрейфа, alpha, защита от «спирали»
+│   │   ├── bn_atan.c           ← bn_atan2 (CORDIC) — угол направления в BAM
+│   │   └── bn_interp.[ch]      ← реестр интерполяции (до/после тика, alpha, сброс при телепорте)
+│   ├── sim/                    ← ДЕТЕРМИНИРОВАННО: bn_sim.[ch] (состояние, тик, хэш), bn_input.h (ввод, кнопки),
+│   │                              bn_player.[ch] (игрок, параметры «в секунду»), bn_demo.[ch] (.bndemo, бот, replay)
 │   ├── world/                  ← ДЕТЕРМИНИРОВАННО (M1)
 │   │   ├── bn_world.h, world.c ← секторы/стены/спрайты/порталы, лимиты, флаги cstat, списки спрайтов
 │   │   ├── bn_geom.h, geom.c   ← inside, updatesector(+z, сетка), высоты наклонов, производные данные
 │   │   ├── bn_map_builder.h, map_builder.c ← построение секторов из точек, сшивка порталов
-│   │   ├── bn_testmaps.h, testmaps.c       ← синтетические карты testbed / overlap / grid:N
+│   │   ├── bn_clip.h, clip.c   ← clipmove (swept circle + скольжение), pushmove, getzrange
+│   │   ├── bn_ray.h, ray.c     ← hitscan, cansee, neartag
+│   │   ├── bn_testmaps.h, testmaps.c       ← синтетические карты testbed / overlap / grid:N / showcase / traps
 │   │   ├── bn_map_validate.h, map_validate.c ← инварианты, ошибки/предупреждения, починка порталов
 │   │   └── bn_map_io.h, map_bnmap.c, map_v7.c ← BNMAP, JSONL-дамп, импорт/экспорт MAP v7/v8
 │   ├── render/                 ← sw8/ и vis/ ДЕТЕРМИНИРОВАННЫ (кадр native = wasm, проверяет sim_purity)
@@ -157,7 +164,10 @@ build-next/
 │   ├── unit/test_render.c      ← M2–M3: фронтенд, тайлы, 18 golden-кадров 3D, «8 направлений», зеркала,
 │   │                              камера в тайл, блиттер, HUD и наклон, «без дыр» на 800 камерах
 │   ├── unit/test_pal.c         ← M3: палитра, тени, перекраски, transluc, .bnpal
-│   └── web/smoke.cjs           ← приёмочный тест в Chromium (Playwright): 60 тиков/с, без ошибок, W двигает камеру
+│   ├── unit/test_{clip,ray,player}.c ← M4: физика, лучи, игрок (полигон с лестницей, водой, низким проходом)
+│   ├── unit/test_replay.c      ← M4: приёмка — 10 минут ботов на traps, повтор на каждом тике, анти-застревание
+│   └── web/smoke.cjs           ← приёмочный тест в Chromium (Playwright): 60 тиков/с, без ошибок, W двигает игрока,
+│                                  replay 10 минут даёт тот же хэш, что native
 ├── web/shell.html              ← web-оболочка (canvas 4:3, статус, время 3D-кадра, pointer lock по клику, fullscreen)
 ├── scripts/build_all.sh        ← «одна кнопка»: core + native + web + smoke
 └── docs/                       (+ docs/formats/BNMAP.md — спецификация формата карт)
@@ -288,6 +298,11 @@ build-next/
 8c. Никаких сдвигов влево отрицательных чисел (UB в C11): `bn_shl64` из `core/bn_fixed.h`.
    Debug-сборка с `BN_SANITIZE` останавливает тест на любом UB.
 
+**Физика и игрок:**
+8d. Тело не входит в стены, не выходит из своего сектора, не проваливается и не застревает:
+   это проверяют `test_clip` и `test_replay` (10 минут на карте-ловушке). Игрок меняется
+   только из `bn_input` за тик; всё его состояние входит в `bn_sim_hash`.
+
 **Форматы:**
 9. Все файлы little-endian, со своей версией. Изменение формата — новая версия, чтение
    старой версии сохраняется (или пишется конвертер) и фиксируется в DEVLOG.
@@ -324,6 +339,8 @@ build-next/
 | Поменять масштаб текстур, туман, привязку | `sw8_render.c` (комментарий в шапке), DEVLOG #005, BUILD-REFERENCE §5.4 | Меняются все golden-кадры — обновить `k_golden[]` отдельным коммитом с записью в DEVLOG |
 | Поправить палитру или тени | `sw8_pal.c`, `tools/palgen` (картинка-образец), DEVLOG #006 | Меняются хэши `test_pal.c` и все golden-кадры 3D. Тени ищутся внутри своей рампы — иначе материал «прыгает» по цвету |
 | Добавить тайл | `sw8_tiles.c` (`k_tiles[]`), `sw8_tiles.h` (`BN_PIC_*`) | Номер — в конец (карты ссылаются на номера), `_Static_assert` сверяет число тайлов; меняется хэш тайлов |
+| Поменять физику или параметры игрока | `src/world/clip.c`, `bn_player.c` (`bn_player_params_default`), DEVLOG #007 | Меняется эталон replay `BN_REPLAY_TRAPS_FNV` (`test_replay.c`) **и** `REPLAY_TRAPS_FNV` в `tests/web/smoke.cjs` — оба отдельным коммитом с записью в DEVLOG. Сначала убедитесь, что `test_replay` чистый: 0 застреваний, 0 входов в стены |
+| Добавить поле в состояние игрока | `bn_player.h`, `bn_player_hash` | Новое поле — в хэш, иначе replay не заметит расхождений |
 | Добавить эффект сектора (SE) | BUILD-REFERENCE §7.5, `src/sim/effects.c` | Эффект двигает геометрию → нужны `pushmove` для объектов, интерполяция и сброс кэша мешей GPU |
 | Поменять частоту тика | ADR-0003 | Ломает демо, сеть и все константы «за тик» |
 | Добавить библиотеку | ADR-0001, §10 «Зависимости» | Только разрешительные лицензии. Записать в таблицу зависимостей |
@@ -388,11 +405,13 @@ node) → smoke в Chromium (если установлен playwright). Част
 
 ### 8.4 Запуск
 
-Native — окно 960×720, по умолчанию 3D-вид testbed. Управление: WASD и стрелки — движение и
-поворот, мышь — обзор (клик захватывает, Esc отпускает), E/пробел и Q/C — вверх и вниз,
-PgUp/PgDn — наклон взгляда, Home — горизонт, Shift — быстрее; T — наклон экрана; F2 —
-сканлайны, F3 — вид (3D → карта → тестовый кадр), F11 или Alt+Enter — полный экран, Esc без
-захвата — выход. Посмотреть всё, что умеет рендер M3: `--testmap showcase`:
+Native — окно 960×720, по умолчанию 3D-вид testbed глазами игрока. Управление (M4): WASD —
+ходьба, стрелки ←/→ — поворот, мышь — обзор (клик захватывает, Esc отпускает), Shift — бег,
+пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак, PgUp/PgDn — наклон
+взгляда, Home — горизонт; N — свободная камера (в ней E/пробел и Q/C — вверх и вниз);
+T — наклон экрана; F2 — сканлайны, F3 — вид (3D → карта → тестовый кадр), F11 или Alt+Enter —
+полный экран, Esc без захвата — выход. Рендер M3 — `--testmap showcase`, физика M4 —
+`--testmap traps`:
 
 ```bash
 ./build/native-debug/build_next
@@ -406,8 +425,9 @@ Native без окна, проверка темпа (так же работае�
 
 Прочие аргументы: `--seconds N`, `--screenshot F.ppm` (снимок того, что вывел GL; нужен
 `--seconds`), `--size WxH`, `--no-vsync`, `--view 3d|map|card`,
-`--cam x,y,z,ang,horiz` (единицы мира, z ×16 и вниз, угол Build 0…2047), `--tilt` (наклон
-экрана с первого кадра).
+`--cam x,y,z,ang,horiz` (свободная камера в точке: единицы мира, z ×16 и вниз, угол Build
+0…2047), `--tilt` (наклон экрана с первого кадра), `--record F.bndemo` и `--play F.bndemo`
+(запись и проигрывание ввода, только native).
 
 Замер 3D-рендера и кадр в PPM без окна (в web-сборке — `node build/web-release/renderbench.js …`):
 
@@ -439,7 +459,7 @@ node tests/web/smoke.cjs build/web-release 5 smoke.png
 
 ### 8.5 Карты (M1)
 
-Приложение: `--testmap testbed|overlap|grid:N|showcase` (по умолчанию testbed), `--map файл`
+Приложение: `--testmap testbed|overlap|grid:N|showcase|traps` (по умолчанию testbed), `--map файл`
 (BNMAP или MAP v7/v8, только native), `--view 3d|map|card`. F3 переключает вид. Web:
 `build_next.html?map=grid:24&view=map` или `?map=testbed&cam=3000,4300,-6144,1700,80`.
 
@@ -533,7 +553,8 @@ Playwright (Apache-2.0, только для smoke-теста).
 
 1. ~~Подтвердить ADR-0001…0007~~ — приняты 2026-11-28 (DEVLOG #002).
    ~~Репозиторий на GitHub~~ — `Tanja-84/build-next`, приватный (DEVLOG #004).
-   **Слияние `m1-world-maps` → `main`:** сделать после зелёного CI ветки (по команде автора).
+   **Слияние `m4-physics` → `main`:** сделать после зелёного CI ветки (по команде автора;
+   M1–M3 уже слиты).
 2. **Название и сеттинг игры.** От них зависят палитра, набор тайлов и тон.
 3. **Лицензия движка** (MIT, Zlib, GPL, закрытый код). Пока решение не принято, ADR-0001
    оставляет все варианты открытыми.
