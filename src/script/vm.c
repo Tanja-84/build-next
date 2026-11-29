@@ -17,7 +17,10 @@ struct bn_vm {
     lua_State   *L;
     size_t       mem;
     uint32_t     steps;
+    int          depth;          /* вложенность bn_vm_call: предел инструкций — на внешний вызов */
     int          frozen;
+    int          nroots;         /* корни окружения (bn_vm_ref): таблица в реестре */
+    void        *user;
     uint64_t     env_hash;
     bn_vm_log_fn log;
     void        *log_ud;
@@ -27,6 +30,8 @@ struct bn_vm {
 #define STEP_CHUNK 1000
 
 static bn_vm *vm_of(lua_State *L) { return *(bn_vm **)lua_getextraspace(L); }
+
+static const char k_roots_key = 0;   /* адрес — ключ таблицы корней в реестре */
 
 static void *vm_alloc(void *ud, void *ptr, size_t osize, size_t nsize)
 {
@@ -119,10 +124,14 @@ static int sb_print(lua_State *L)
         if (i < n) luaL_addchar(&b, ' ');
     }
     luaL_pushresult(&b);
-    const char *msg = lua_tostring(L, -1);
+    bn_vm_log(vm, lua_tostring(L, -1));
+    return 0;
+}
+
+void bn_vm_log(bn_vm *vm, const char *msg)
+{
     if (vm->log) vm->log(vm->log_ud, msg);
     else printf("[lua] %s\n", msg);
-    return 0;
 }
 
 static int frozen_newindex(lua_State *L)
@@ -245,6 +254,8 @@ bn_vm *bn_vm_create(void)
     lua_pushcfunction(L, sb_print);       lua_setglobal(L, "print");
     luaL_newlib(L, k_math);
     lua_setglobal(L, "bn");
+    lua_newtable(L);
+    lua_rawsetp(L, LUA_REGISTRYINDEX, &k_roots_key);
     lua_sethook(L, step_hook, LUA_MASKCOUNT, STEP_CHUNK);
     return vm;
 }
@@ -257,6 +268,27 @@ void bn_vm_destroy(bn_vm *vm)
 }
 
 lua_State *bn_vm_lua(bn_vm *vm) { return vm->L; }
+void bn_vm_set_user(bn_vm *vm, void *user) { vm->user = user; }
+void *bn_vm_user(struct lua_State *L) { return vm_of(L)->user; }
+bn_vm *bn_vm_of(struct lua_State *L) { return vm_of(L); }
+
+int bn_vm_ref(bn_vm *vm)
+{
+    lua_State *L = vm->L;
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &k_roots_key);
+    lua_insert(L, -2);
+    lua_rawseti(L, -2, ++vm->nroots);
+    lua_pop(L, 1);
+    return vm->nroots;
+}
+
+void bn_vm_push_ref(bn_vm *vm, int ref)
+{
+    lua_State *L = vm->L;
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &k_roots_key);
+    lua_rawgeti(L, -1, ref);
+    lua_remove(L, -2);
+}
 
 void bn_vm_set_log(bn_vm *vm, bn_vm_log_fn fn, void *ud)
 {
@@ -282,15 +314,19 @@ static void set_error(bn_vm *vm)
 
 int bn_vm_call(bn_vm *vm, int nargs, int nresults)
 {
-    vm->steps = 0;
-    if (lua_pcall(vm->L, nargs, nresults, 0) != LUA_OK) { set_error(vm); return -1; }
+    if (vm->depth++ == 0) vm->steps = 0;       /* вложенный вызов (хук из службы) — в счёт внешнего */
+    const int rc = lua_pcall(vm->L, nargs, nresults, 0);
+    vm->depth--;
+    if (rc != LUA_OK) { set_error(vm); return -1; }
     return 0;
 }
 
 int bn_vm_load(bn_vm *vm, const char *name, const char *src, size_t len)
 {
     if (vm->frozen) { snprintf(vm->err, sizeof vm->err, "%s: VM is frozen, reload into a new VM", name); return -1; }
-    if (luaL_loadbufferx(vm->L, src, len, name, "t") != LUA_OK) { set_error(vm); return -1; }
+    char chunk[128];
+    snprintf(chunk, sizeof chunk, "@%s", name);   /* сообщения об ошибках: «имя:строка:» */
+    if (luaL_loadbufferx(vm->L, src, len, chunk, "t") != LUA_OK) { set_error(vm); return -1; }
     return bn_vm_call(vm, 0, 0);
 }
 
@@ -403,7 +439,10 @@ uint64_t bn_vm_env_hash(bn_vm *vm)
     lua_newtable(L);                   /* посещённые — на позиции 1 относительно нашего кадра */
     lua_insert(L, 1);
     lua_pushglobaltable(L);
-    const uint64_t h = hash_value(L, -1, BN_HASH_INIT, 0);
+    uint64_t h = hash_value(L, -1, BN_HASH_INIT, 0);
+    lua_pop(L, 1);
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &k_roots_key);   /* описания и хуки, зарегистрированные движком */
+    h = hash_value(L, -1, h, 0);
     lua_pop(L, 1);
     lua_remove(L, 1);
     lua_settop(L, top);
@@ -417,6 +456,8 @@ void bn_vm_freeze(bn_vm *vm)
     lua_newtable(L);
     lua_pushcfunction(L, frozen_newindex);
     lua_setfield(L, -2, "__newindex");
+    lua_pushliteral(L, "frozen");                      /* getmetatable(_G) не отдаёт настоящую метатаблицу */
+    lua_setfield(L, -2, "__metatable");
     lua_setmetatable(L, -2);
     lua_pop(L, 1);
     vm->frozen = 1;

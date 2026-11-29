@@ -2,6 +2,7 @@
  * game_ui.c — звук по событиям, HUD и вспышки палитры (см. game_ui.h).
  */
 #include "game_ui.h"
+#include "sim/bn_scripts.h"
 #include "bn_platform.h"
 #include "render/sw8/sw8_hud.h"
 #include "sim/bn_sounds.h"
@@ -103,15 +104,14 @@ static void text_center(bn_frame8 *f, int32_t y, int32_t scale, uint8_t c, const
     text(f, (f->width - text_w(s, scale)) / 2, y, scale, c, s);
 }
 
-static int32_t view_tile(const bn_pgame *pg)
+/* Тайл оружия в руках — из описания оружия в сценарии (bn.weapon: view, view_fire, fire_time). */
+static int32_t view_tile(const bn_sim_state *s, const bn_pgame *pg)
 {
-    switch (pg->weapon) {
-    case BN_WPN_LAUNCHER: return pg->fire_anim > 3 ? BN_PIC_VIEW_LAUNCHER_FIRE : BN_PIC_VIEW_LAUNCHER;
-    case BN_WPN_GRENADE:
-        if (pg->fire_timer > 20) return BN_PIC_VIEW_GRENADE_THROW;
-        return pg->ammo[BN_WPN_GRENADE] > 0 ? BN_PIC_VIEW_GRENADE : -1;
-    default: return pg->fire_anim > 4 ? BN_PIC_VIEW_PISTOL_FIRE : BN_PIC_VIEW_PISTOL;
-    }
+    const bn_weapon_def *d = bn_scripts_weapon(s->scripts, pg->weapon);
+    if (!d || !(pg->weapons & (1u << pg->weapon))) return -1;
+    if (pg->fire_timer > 0 && d->interval - pg->fire_timer < d->fire_time) return d->view_fire;   /* сразу после выстрела */
+    if (d->hide_empty && pg->ammo[pg->weapon] <= 0) return -1;
+    return d->view;
 }
 
 void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_paldata *pd,
@@ -126,7 +126,7 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
 
     /* оружие в руках: покачивание от скорости шага */
     if (!pg->dead) {
-        const int32_t pic = view_tile(pg);
+        const int32_t pic = view_tile(s, pg);
         if (pic >= 0) {
             const int64_t sp2 = pl->vx_q8 * pl->vx_q8 + pl->vy_q8 * pl->vy_q8;
             const int32_t amp = sp2 > 0 ? (int32_t)(sp2 > ((int64_t)6000 * 6000) ? 6 : sp2 * 6 / ((int64_t)6000 * 6000)) : 0;
@@ -149,10 +149,12 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
     snprintf(line, sizeof line, "%d", (int)pg->armor);
     text(f, 92, y - 12, 1, white, "ARMOR");
     text(f, 92, y, 3, white, line);
-    static const char *const wname[BN_WPN_COUNT] = { "PISTOL", "LAUNCHER", "GRENADES" };
-    snprintf(line, sizeof line, "%d", (int)pg->ammo[pg->weapon]);
-    text(f, f->width - 112, y - 12, 1, white, wname[pg->weapon]);
-    text(f, f->width - 112, y, 3, pg->ammo[pg->weapon] > 0 ? gold : red, line);
+    const bn_weapon_def *wd = bn_scripts_weapon(s->scripts, pg->weapon);
+    if (wd) {
+        snprintf(line, sizeof line, "%d", (int)pg->ammo[pg->weapon]);
+        text(f, f->width - 112, y - 12, 1, white, wd->name);
+        text(f, f->width - 112, y, 3, pg->ammo[pg->weapon] > 0 ? gold : red, line);
+    }
     int32_t kx = f->width - 150;
     for (int32_t k = 0; k < 2; ++k) {
         if (!(pg->keys & (k ? BN_KEY_BLUE : BN_KEY_RED))) continue;
@@ -161,7 +163,7 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
         kx -= 30;
     }
     /* оружие в наличии: 1 2 3 */
-    for (int32_t k = 0; k < BN_WPN_COUNT; ++k) {
+    for (int32_t k = 0; k < bn_scripts_weapon_count(s->scripts); ++k) {
         if (!(pg->weapons & (1u << k))) continue;
         snprintf(line, sizeof line, "%d", (int)(k + 1));
         text(f, f->width - 40 + k * 10, y - 12, 1, k == pg->weapon ? gold : white, line);

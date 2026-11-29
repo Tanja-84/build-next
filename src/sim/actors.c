@@ -4,10 +4,11 @@
  *
  * Враги (spec v2 §3.5, как statnum 1/2 в Duke3D — BUILD-REFERENCE §7.2): спящий враг лежит
  * в списке BN_STAT_SLEEP и раз в 8 тиков проверяет, видит ли игрока (cansee, ближе 8192),
- * или его будит шум (выстрел рядом) и урон. Бодрствующий (BN_STAT_ACTOR) идёт к месту, где
- * последний раз видел цель, обходит препятствия, атакует с перезарядкой, а потеряв цель на
- * 15 секунд, засыпает снова. Пехотинец ходит и стреляет лучом, дрон летает и стреляет
- * сгустками плазмы.
+ * или его будит шум (выстрел рядом) и урон. Бодрствующего ведёт сценарий (M6, ADR-0008):
+ * описание врага (bn.actor в game/scripts/enemies.lua) задаёт размеры, здоровье, кадры, а хук
+ * think решает, куда идти и когда стрелять; движок даёт ему службы — движение с отсечением
+ * (bn_act_move), тяжесть и полёт (bn_act_fall, bn_act_hover), видимость, выстрелы. Урон,
+ * пробуждение, гибель и её анимация — здесь, с хуками wake, pain, die.
  *
  * Снаряды за тик проверяют свой путь лучом (bn_hitscan_ex без стрелка): ракета и сгусток
  * взрываются при попадании, граната отскакивает и взрывается по таймеру. Взрыв ранит тела в
@@ -29,11 +30,14 @@
 #define WAKE_DIST     8192
 #define SLEEP_AFTER   900                                /* тиков без цели → снова спать */
 
-typedef struct { int32_t radius, height, health, speed; int32_t repeat; } enemy_def;
-static const enemy_def k_trooper = { 80, Z16(640), 30, 420, 40 };
-static const enemy_def k_drone   = { 80, Z16(384), 24, 520, 24 };
+int bn_act_is_enemy(uint8_t kind) { return kind >= BN_ACT_ENEMY0 && kind < BN_ACT_ENEMY0 + BN_MAX_ENEMY_DEFS; }
 
-static const enemy_def *edef(uint8_t kind) { return kind == BN_ACT_DRONE ? &k_drone : &k_trooper; }
+const bn_enemy_def *bn_act_def(const bn_sim_state *s, const bn_actor *a)
+{
+    return bn_act_is_enemy(a->kind) ? bn_scripts_enemy(s->scripts, a->kind - BN_ACT_ENEMY0) : NULL;
+}
+
+static const bn_enemy_def *edef(const bn_sim_state *s, const bn_actor *a) { return bn_act_def(s, a); }
 
 static int64_t isq(int64_t v) { return v <= 0 ? 0 : (int64_t)bn_isqrt64((uint64_t)v); }
 
@@ -67,7 +71,7 @@ void bn_act_free_sprite(bn_sim_state *s, int32_t sprite)
 
 int bn_act_is_body(uint8_t kind)
 {
-    return kind == BN_ACT_PLAYER || kind == BN_ACT_TROOPER || kind == BN_ACT_DRONE;
+    return kind == BN_ACT_PLAYER || bn_act_is_enemy(kind);
 }
 
 int32_t bn_act_player_of_sprite(const bn_sim_state *s, int32_t sprite)
@@ -107,28 +111,26 @@ static void place(bn_sim_state *s, bn_actor *a, int32_t sector)
     sp->z = (bn_coord)(a->z_q8 >> 8);
 }
 
-static int is_item_pic(int32_t pic) { return pic >= BN_PIC_HEALTH && pic <= BN_PIC_KEY_BLUE; }
-
 /* ---- разбор карты ---- */
 
-static void enemy_setup(bn_sim_state *s, int32_t j, uint8_t kind)
+static void enemy_setup(bn_sim_state *s, int32_t j, int32_t def)
 {
     bn_game *g = G(s);
     bn_world *w = s->world;
-    const enemy_def *d = edef(kind);
+    const bn_enemy_def *d = bn_scripts_enemy(s->scripts, def);
     bn_sprite *sp = &w->sprites[j];
     bn_sprite_change_stat(w, j, BN_STAT_SLEEP);
     sp->cstat = BN_SPR_BLOCK | BN_SPR_HITSCAN;
     sp->clipdist = (uint8_t)(d->radius / 4);
     sp->xrepeat = sp->yrepeat = (uint8_t)d->repeat;
-    const int32_t ai = bn_act_alloc(g, j, kind);
+    const int32_t ai = bn_act_alloc(g, j, (uint8_t)(BN_ACT_ENEMY0 + def));
     if (ai < 0) return;
     bn_actor *a = &g->actors[ai];
     a->health = sp->extra > 0 ? sp->extra : d->health;
     a->state = BN_ES_SLEEP;
     a->x_q8 = bn_shl64(sp->x, 8);
     a->y_q8 = bn_shl64(sp->y, 8);
-    if (kind == BN_ACT_DRONE && sp->z >= w->sectors[sp->sectnum].floor.z) sp->z -= Z16(320);   /* висит над полом */
+    if (d->lift && sp->z >= w->sectors[sp->sectnum].floor.z) sp->z -= d->lift;   /* летающий висит над полом */
     a->z_q8 = bn_shl64(sp->z, 8);
     a->gx = sp->x;
     a->gy = sp->y;
@@ -146,9 +148,9 @@ void bn_act_init(bn_sim_state *s)
     for (int32_t j = 0; j < hi; ++j) {
         bn_sprite *sp = &w->sprites[j];
         if (sp->statnum == BN_STAT_FREE || g->actor_of[j] >= 0) continue;
-        if (sp->picnum == BN_PIC_TROOPER_WALK_A) enemy_setup(s, j, BN_ACT_TROOPER);
-        else if (sp->picnum == BN_PIC_DRONE) enemy_setup(s, j, BN_ACT_DRONE);
-        else if (is_item_pic(sp->picnum)) {
+        const int32_t def = bn_scripts_enemy_by_pic(s->scripts, sp->picnum);
+        if (def >= 0) enemy_setup(s, j, def);
+        else if (bn_scripts_item_by_pic(s->scripts, sp->picnum) >= 0) {
             bn_sprite_change_stat(w, j, BN_STAT_ITEM);
             sp->cstat = 0;
             if (sp->xrepeat == 0) sp->xrepeat = sp->yrepeat = 24;
@@ -208,8 +210,8 @@ int32_t bn_act_bodies(bn_sim_state *s, bn_g_body *out, int32_t max)
     int32_t n = 0;
     for (int32_t i = 0; i < g->nactors_hi && n < max; ++i) {
         bn_actor *a = &g->actors[i];
-        if (a->sprite < 0 || (a->kind != BN_ACT_TROOPER && a->kind != BN_ACT_DRONE) || a->state == BN_ES_DYING) continue;
-        const enemy_def *d = edef(a->kind);
+        if (a->sprite < 0 || !bn_act_is_enemy(a->kind) || a->state == BN_ES_DYING) continue;
+        const bn_enemy_def *d = edef(s, a);
         bn_g_body *b = &out[n++];
         b->player = -1;
         b->actor = i;
@@ -219,7 +221,7 @@ int32_t bn_act_bodies(bn_sim_state *s, bn_g_body *out, int32_t max)
         b->sector = &w->sprites[a->sprite].sectnum;
         b->radius = d->radius;
         b->height = d->height;
-        b->on_ground = a->kind == BN_ACT_TROOPER && (a->flags & 1u);
+        b->on_ground = !d->flies && (a->flags & 1u);
     }
     return n;
 }
@@ -293,32 +295,32 @@ static void fx_tick(bn_sim_state *s, int32_t ai)
 
 /* ---- урон ---- */
 
-static void enemy_die(bn_sim_state *s, bn_actor *a, int32_t attacker)
+static void enemy_die(bn_sim_state *s, int32_t ai, int32_t attacker)
 {
     bn_game *g = G(s);
     bn_world *w = s->world;
+    bn_actor *a = &g->actors[ai];
     bn_sprite *sp = &w->sprites[a->sprite];
     a->state = BN_ES_DYING;
     a->timer = 0;
     sp->cstat = 0;
     if (sp->statnum != BN_STAT_ACTOR) bn_sprite_change_stat(w, a->sprite, BN_STAT_ACTOR);
-    bn_g_sound_sprite(g, w, a->kind == BN_ACT_DRONE ? BN_SND_DRONE_DIE : BN_SND_TROOPER_DIE, a->sprite);
+    const bn_enemy_def *d = edef(s, a);
+    if (d->snd_die) bn_g_sound_sprite(g, w, (uint16_t)d->snd_die, a->sprite);
     const int32_t p = bn_act_player_of_sprite(s, attacker);
     if (p >= 0) g->pl[p].kills++;
-    /* пехотинец иногда роняет патроны */
-    if (a->kind == BN_ACT_TROOPER && bn_g_rand(s, 0, 1))
-        bn_act_spawn_item(s, BN_PIC_AMMO_PISTOL, sp->x, sp->y, w->sectors[sp->sectnum].floor.z, sp->sectnum);
+    bn_sc_die(s, ai);                                  /* сценарий: что уронить и т. п. */
 }
 
-static void wake(bn_sim_state *s, bn_actor *a, int32_t player, int32_t gx, int32_t gy)
+static void wake(bn_sim_state *s, int32_t ai, int32_t player, int32_t gx, int32_t gy)
 {
     bn_world *w = s->world;
+    bn_actor *a = &G(s)->actors[ai];
     if (a->state == BN_ES_DYING) return;
     if (a->state == BN_ES_SLEEP) {
         bn_sprite_change_stat(w, a->sprite, BN_STAT_ACTOR);
         a->state = BN_ES_CHASE;
-        a->cooldown = bn_g_rand(s, 20, 60);
-        bn_g_sound_sprite(G(s), w, a->kind == BN_ACT_DRONE ? BN_SND_DRONE_ALERT : BN_SND_TROOPER_ALERT, a->sprite);
+        bn_sc_wake(s, ai);                             /* сценарий: перезарядка, крик тревоги */
     }
     a->target = player;
     a->gx = gx;
@@ -337,21 +339,16 @@ void bn_g_damage_sprite(bn_sim_state *s, int32_t sprite, int32_t damage, int32_t
     if (ai < 0) return;
     bn_actor *a = &g->actors[ai];
     bn_sprite *sp = &w->sprites[sprite];
-    switch (a->kind) {
-    case BN_ACT_TROOPER:
-    case BN_ACT_DRONE: {
+    if (bn_act_is_enemy(a->kind)) {
         if (a->state == BN_ES_DYING) return;
         a->health -= damage;
         const int32_t ap = bn_act_player_of_sprite(s, attacker);
-        if (ap >= 0) wake(s, a, ap, w->sprites[attacker].x, w->sprites[attacker].y);
-        if (a->health <= 0) { enemy_die(s, a, attacker); return; }
-        if (damage >= 6 && bn_g_rand(s, 0, 9) < 6) {
-            a->state = BN_ES_PAIN;
-            a->timer = 10;
-            bn_g_sound_sprite(g, w, BN_SND_TROOPER_PAIN, sprite);
-        }
-        break;
+        if (ap >= 0) wake(s, ai, ap, w->sprites[attacker].x, w->sprites[attacker].y);
+        if (a->health <= 0) { enemy_die(s, ai, attacker); return; }
+        bn_sc_pain(s, ai, damage);                     /* сценарий: вздрогнуть или нет */
+        return;
     }
+    switch (a->kind) {
     case BN_ACT_LAMP:
         if (a->health <= 0) return;
         a->health = 0;
@@ -378,7 +375,7 @@ void bn_act_noise(bn_sim_state *s, int32_t x, int32_t y, int32_t radius, int32_t
         const int32_t next = w->next_stat[j];
         const int64_t dx = (int64_t)w->sprites[j].x - x, dy = (int64_t)w->sprites[j].y - y;
         const int32_t ai = g->actor_of[j];
-        if (ai >= 0 && dx * dx + dy * dy <= r2) wake(s, &g->actors[ai], player, x, y);
+        if (ai >= 0 && dx * dx + dy * dy <= r2) wake(s, ai, player, x, y);
         j = next;
     }
 }
@@ -439,7 +436,7 @@ void bn_g_explode(bn_sim_state *s, int32_t x, int32_t y, int32_t z, int32_t sect
             const int32_t ai = g->actor_of[j];
             if (ai < 0) continue;
             const uint8_t k = g->actors[ai].kind;
-            if (k != BN_ACT_PLAYER && k != BN_ACT_TROOPER && k != BN_ACT_DRONE && k != BN_ACT_LAMP && k != BN_ACT_BARREL) continue;
+            if (!bn_act_is_body(k) && k != BN_ACT_LAMP && k != BN_ACT_BARREL) continue;
             hit[nh++] = j;
         }
     }
@@ -609,10 +606,10 @@ static void barrel_tick(bn_sim_state *s, int32_t ai)
 
 /* ---- враги ---- */
 
-static int32_t eye_z(const bn_actor *a) { return (int32_t)(a->z_q8 >> 8) - edef(a->kind)->height * 7 / 8; }
+int32_t bn_act_eye_z(const bn_sim_state *s, const bn_actor *a) { return (int32_t)(a->z_q8 >> 8) - edef(s, a)->height * 7 / 8; }
 
 /* Живой игрок для врага: его цель, иначе ближайший. −1 — некого. */
-static int32_t pick_target(bn_sim_state *s, const bn_actor *a)
+int32_t bn_act_pick_target(bn_sim_state *s, const bn_actor *a)
 {
     if (a->target >= 0 && a->target < (int32_t)s->nplayers && !G(s)->pl[a->target].dead) return a->target;
     int32_t best = -1;
@@ -626,12 +623,12 @@ static int32_t pick_target(bn_sim_state *s, const bn_actor *a)
     return best;
 }
 
-static int sees(bn_sim_state *s, const bn_actor *a, int32_t p)
+int bn_act_sees(bn_sim_state *s, const bn_actor *a, int32_t p)
 {
     const bn_player *pl = &s->players[p];
     const bn_sprite *sp = &s->world->sprites[a->sprite];
-    return bn_cansee(s->world, sp->x, sp->y, eye_z(a), sp->sectnum, (bn_coord)(pl->x_q8 >> 8), (bn_coord)(pl->y_q8 >> 8),
-                     bn_player_eye_z(pl), pl->sector);
+    return bn_cansee(s->world, sp->x, sp->y, bn_act_eye_z(s, a), sp->sectnum, (bn_coord)(pl->x_q8 >> 8),
+                     (bn_coord)(pl->y_q8 >> 8), bn_player_eye_z(pl), pl->sector);
 }
 
 static void sleeper_tick(bn_sim_state *s, int32_t ai)
@@ -642,169 +639,117 @@ static void sleeper_tick(bn_sim_state *s, int32_t ai)
     for (uint32_t p = 0; p < s->nplayers; ++p) {
         if (g->pl[p].dead || s->players[p].sector < 0) continue;
         const int64_t dx = (s->players[p].x_q8 - a->x_q8) >> 8, dy = (s->players[p].y_q8 - a->y_q8) >> 8;
-        if (dx * dx + dy * dy > (int64_t)WAKE_DIST * WAKE_DIST || !sees(s, a, (int32_t)p)) continue;
-        wake(s, a, (int32_t)p, (int32_t)(s->players[p].x_q8 >> 8), (int32_t)(s->players[p].y_q8 >> 8));
+        if (dx * dx + dy * dy > (int64_t)WAKE_DIST * WAKE_DIST || !bn_act_sees(s, a, (int32_t)p)) continue;
+        wake(s, ai, (int32_t)p, (int32_t)(s->players[p].x_q8 >> 8), (int32_t)(s->players[p].y_q8 >> 8));
         return;
     }
 }
 
-static void enemy_attack(bn_sim_state *s, bn_actor *a, int32_t p)
+/* Тело врага для отсечения: позиция актёра, размеры из описания. */
+static void enemy_clip(const bn_sim_state *s, const bn_actor *a, bn_body_pos *bp, bn_body *body)
 {
-    bn_world *w = s->world;
-    const bn_player *pl = &s->players[p];
-    const bn_sprite *sp = &w->sprites[a->sprite];
-    const int32_t ex = sp->x, ey = sp->y, ez = eye_z(a);
-    const int64_t dx = (pl->x_q8 >> 8) - ex, dy = (pl->y_q8 >> 8) - ey;
-    const int64_t dist = isq(dx * dx + dy * dy) + 1;
-    const int32_t tz = (int32_t)(pl->z_q8 >> 8) - pl->height * 5 / 8;
-    if (a->kind == BN_ACT_TROOPER) {
-        /* луч с разбросом: дальше — промахи чаще */
-        const int32_t spread = 3 + (int32_t)(dist / 1024);
-        const bn_angle ang = bn_atan2(dy, dx) + (bn_angle)(bn_g_rand(s, -spread, spread) * (1 << 23));
-        const int32_t vz = (int32_t)bn_muldiv64((int64_t)tz - ez, 16384, dist) + bn_g_rand(s, -spread, spread) * 64;
-        bn_g_sound_sprite(G(s), w, BN_SND_TROOPER_SHOT, a->sprite);
-        bn_g_shoot_hitscan(s, a->sprite, ex, ey, ez, sp->sectnum, ang, vz, bn_g_rand(s, 5, 9));
-    } else {
-        const int64_t speed = PER_TICK(900);
-        const int64_t vx = bn_muldiv64(dx, speed, dist), vy = bn_muldiv64(dy, speed, dist);
-        const int64_t vz = bn_muldiv64((int64_t)bn_player_eye_z(pl) - ez, speed, dist);
-        bn_g_sound_sprite(G(s), w, BN_SND_DRONE_SHOT, a->sprite);
-        bn_act_spawn_projectile(s, BN_ACT_PLASMA, a->sprite, ex, ey, ez, sp->sectnum, vx, vy, vz);
-    }
+    const bn_enemy_def *d = edef(s, a);
+    bp->x_q8 = a->x_q8;
+    bp->y_q8 = a->y_q8;
+    bp->zbot = (int32_t)(a->z_q8 >> 8);
+    bp->ztop = bp->zbot - d->height;
+    bp->sector = s->world->sprites[a->sprite].sectnum;
+    body->radius = d->radius;
+    body->step = d->step;
+    body->mask = BN_CLIP_BLOCK | BN_CLIP_SPRITES;
+    body->ignore_sprite = a->sprite;
 }
 
-static void enemy_tick(bn_sim_state *s, int32_t ai)
+int bn_act_move(bn_sim_state *s, int32_t ai, bn_angle ang, int32_t speed)
 {
-    bn_game *g = G(s);
-    bn_world *w = s->world;
-    bn_actor *a = &g->actors[ai];
-    bn_sprite *sp = &w->sprites[a->sprite];
-    const enemy_def *d = edef(a->kind);
-    const int drone = a->kind == BN_ACT_DRONE;
-
-    if (a->state == BN_ES_DYING) {
-        a->timer++;
-        const int32_t frames = drone ? 3 : 4;
-        const int32_t f = a->timer / 8;
-        sp->picnum = (drone ? BN_PIC_DRONE_DIE : BN_PIC_TROOPER_DIE) + (f < frames ? f : frames - 1);
-        if (drone) {
-            /* дрон падает */
-            a->vz_q8 += GRAVITY_Q8;
-            bn_coord cz, fz;
-            bn_getzsofslope(w, sp->sectnum, sp->x, sp->y, &cz, &fz);
-            a->z_q8 += a->vz_q8;
-            if (a->z_q8 >= bn_shl64(fz, 8)) {
-                a->z_q8 = bn_shl64(fz, 8);
-                if (a->timer > 6) {
-                    const int32_t x = sp->x, y = sp->y, sect = sp->sectnum;
-                    bn_act_free_sprite(s, a->sprite);
-                    bn_act_spawn_debris(s, x, y, fz - Z16(64), sect, 6);
-                    spawn_fx(s, BN_ACT_EXPLOSION, BN_PIC_EXPLOSION, x, y, fz - Z16(64), sect, 24, 20);
-                    return;
-                }
-            }
-            place(s, a, sp->sectnum);
-        } else if (a->timer >= frames * 8) {
-            a->kind = BN_ACT_CORPSE;
-            bn_sprite_change_stat(w, a->sprite, BN_STAT_DECOR);
-        }
-        return;
-    }
-    if (a->cooldown > 0) a->cooldown--;
-    if (a->state == BN_ES_PAIN) {
-        sp->picnum = drone ? BN_PIC_DRONE : BN_PIC_TROOPER_PAIN;
-        if (--a->timer <= 0) a->state = BN_ES_CHASE;
-        return;
-    }
-    const int32_t p = pick_target(s, a);
-    if (p < 0) return;
-    a->target = p;
-    const bn_player *pl = &s->players[p];
-    const int64_t tx = pl->x_q8 >> 8, ty = pl->y_q8 >> 8;
-    const int32_t mx = sp->x, my = sp->y;
-    /* видимость — раз в 4 тика */
-    if (((g->tick + (uint32_t)ai) & 3) == 0) {
-        if (sees(s, a, p)) { a->unseen = 0; a->gx = (int32_t)tx; a->gy = (int32_t)ty; a->flags |= 2u; }
-        else { a->flags &= ~2u; }
-    }
-    const int seen = (a->flags & 2u) != 0;
-    if (!seen && ++a->unseen > SLEEP_AFTER) {
-        a->state = BN_ES_SLEEP;
-        bn_sprite_change_stat(w, a->sprite, BN_STAT_SLEEP);
-        sp->picnum = drone ? BN_PIC_DRONE : BN_PIC_TROOPER_WALK_A;
-        return;
-    }
-    const int64_t dx = (seen ? tx : a->gx) - mx, dy = (seen ? ty : a->gy) - my;
-    const int64_t dist = isq(dx * dx + dy * dy);
-
-    if (a->state == BN_ES_ATTACK) {
-        sp->ang = bn_atan2((int64_t)ty - my, (int64_t)tx - mx);
-        sp->picnum = drone ? BN_PIC_DRONE_FIRE : BN_PIC_TROOPER_FIRE;
-        if (--a->timer == 8 && seen) enemy_attack(s, a, p);
-        if (a->timer <= 0) { a->state = BN_ES_CHASE; a->cooldown = drone ? bn_g_rand(s, 70, 140) : bn_g_rand(s, 50, 110); }
-        return;
-    }
-    if (seen && a->cooldown == 0 && dist < 7000 && bn_g_rand(s, 0, 24) == 0) {
-        a->state = BN_ES_ATTACK;
-        a->timer = 16;
-        return;
-    }
-
-    /* движение: к цели; вплотную — стоп; упёрся — обход в сторону */
-    int64_t want = 0;
-    bn_angle mang = bn_atan2(dy, dx);
-    if (a->wander > 0) { a->wander--; mang = (bn_angle)a->wander_ang; want = 1; }
-    else if (drone ? (dist > 1400 || (!seen && dist > 64)) : (dist > (seen ? 600 : 64))) want = 1;
-    else if (drone && seen && dist < 800) { mang += BN_ANG_180; want = 1; }
+    bn_actor *a = &G(s)->actors[ai];
     bn_body_pos bp;
     bn_body body;
-    bp.x_q8 = a->x_q8;
-    bp.y_q8 = a->y_q8;
-    bp.zbot = (int32_t)(a->z_q8 >> 8);
-    bp.ztop = bp.zbot - d->height;
-    bp.sector = sp->sectnum;
-    body.radius = d->radius;
-    body.step = drone ? Z16(16) : Z16(64);
-    body.mask = BN_CLIP_BLOCK | BN_CLIP_SPRITES;
-    body.ignore_sprite = a->sprite;
-    if (want) {
-        const int64_t speed = PER_TICK(d->speed);
-        const int64_t vx = ((int64_t)bn_cos_lerp(mang) >> 14) * speed >> 16, vy = ((int64_t)bn_sin_lerp(mang) >> 14) * speed >> 16;
-        bn_cliphit hit;
-        bn_clipmove(w, &bp, vx, vy, &body, &hit);
-        if (hit.type != BN_HIT_NONE && a->wander == 0) {
-            a->wander = bn_g_rand(s, 20, 45);
-            const bn_angle side = bn_g_rand(s, 0, 1) ? BN_ANG_90 : BN_ANG_270;   /* по одному ГПСЧ на оператор */
-            const bn_angle jitter = (bn_angle)(bn_g_rand(s, -16, 16) * (1 << 24));
-            a->wander_ang = (int32_t)(mang + side + jitter);
-        }
-        if (!seen && dist < 96) { a->gx = mx + bn_g_rand(s, -600, 600); a->gy = my + bn_g_rand(s, -600, 600); }
-    }
+    enemy_clip(s, a, &bp, &body);
+    const int64_t v = PER_TICK(speed);
+    const int64_t vx = ((int64_t)bn_cos_lerp(ang) >> 14) * v >> 16, vy = ((int64_t)bn_sin_lerp(ang) >> 14) * v >> 16;
+    bn_cliphit hit;
+    bn_clipmove(s->world, &bp, vx, vy, &body, &hit);
     a->x_q8 = bp.x_q8;
     a->y_q8 = bp.y_q8;
-    /* высота */
+    place(s, a, bp.sector);
+    return hit.type != BN_HIT_NONE;
+}
+
+void bn_act_fall(bn_sim_state *s, int32_t ai)
+{
+    bn_actor *a = &G(s)->actors[ai];
+    bn_body_pos bp;
+    bn_body body;
+    enemy_clip(s, a, &bp, &body);
     bn_zrange zr;
-    bn_getzrange(w, &bp, &body, &zr);
-    int64_t z = a->z_q8;
-    if (drone) {
-        int64_t tz = bn_shl64((int64_t)bn_player_eye_z(pl) + Z16(64), 8);
-        const int64_t lo = bn_shl64((int64_t)zr.florz - Z16(32), 8), hi = bn_shl64((int64_t)zr.ceilz + d->height + Z16(32), 8);
-        if (tz > lo) tz = lo;
-        if (tz < hi) tz = hi;
-        const int64_t vz = PER_TICK(Z16(256));
-        z = z < tz ? (z + vz < tz ? z + vz : tz) : (z - vz > tz ? z - vz : tz);
-    } else {
-        a->vz_q8 += GRAVITY_Q8;
-        z += a->vz_q8;
-        const int64_t fl = bn_shl64(zr.florz, 8);
-        a->flags &= ~1u;
-        if (z >= fl || (fl - z <= bn_shl64(Z16(64), 8) && a->vz_q8 >= 0)) { z = fl; a->vz_q8 = 0; a->flags |= 1u; }
-    }
+    bn_getzrange(s->world, &bp, &body, &zr);
+    a->vz_q8 += GRAVITY_Q8;
+    int64_t z = a->z_q8 + a->vz_q8;
+    const int64_t fl = bn_shl64(zr.florz, 8);
+    a->flags &= ~1u;
+    if (z >= fl || (fl - z <= bn_shl64(body.step, 8) && a->vz_q8 >= 0)) { z = fl; a->vz_q8 = 0; a->flags |= 1u; }
     a->z_q8 = z;
     place(s, a, bp.sector);
-    sp->ang = seen ? bn_atan2((int64_t)ty - my, (int64_t)tx - mx) : mang;
-    if (drone) sp->picnum = BN_PIC_DRONE;
-    else sp->picnum = (want && ((g->tick / 10) & 1)) ? BN_PIC_TROOPER_WALK_B : BN_PIC_TROOPER_WALK_A;
+}
+
+void bn_act_hover(bn_sim_state *s, int32_t ai, int32_t p)
+{
+    bn_actor *a = &G(s)->actors[ai];
+    bn_body_pos bp;
+    bn_body body;
+    enemy_clip(s, a, &bp, &body);
+    bn_zrange zr;
+    bn_getzrange(s->world, &bp, &body, &zr);
+    int64_t tz = bn_shl64((int64_t)bn_player_eye_z(&s->players[p]) + Z16(64), 8);
+    const int64_t lo = bn_shl64((int64_t)zr.florz - Z16(32), 8), hi = bn_shl64((int64_t)zr.ceilz + edef(s, a)->height + Z16(32), 8);
+    if (tz > lo) tz = lo;
+    if (tz < hi) tz = hi;
+    const int64_t vz = PER_TICK(Z16(256));
+    int64_t z = a->z_q8;
+    z = z < tz ? (z + vz < tz ? z + vz : tz) : (z - vz > tz ? z - vz : tz);
+    a->z_q8 = z;
+    place(s, a, bp.sector);
+}
+
+void bn_act_sleep(bn_sim_state *s, int32_t ai)
+{
+    bn_actor *a = &G(s)->actors[ai];
+    a->state = BN_ES_SLEEP;
+    bn_sprite_change_stat(s->world, a->sprite, BN_STAT_SLEEP);
+}
+
+/* Гибель: кадры по таймеру; летающий падает и взрывается, остальные остаются трупом. */
+static void enemy_dying(bn_sim_state *s, int32_t ai)
+{
+    bn_world *w = s->world;
+    bn_actor *a = &G(s)->actors[ai];
+    bn_sprite *sp = &w->sprites[a->sprite];
+    const bn_enemy_def *d = edef(s, a);
+    a->timer++;
+    const int32_t frames = d->die_count;
+    const int32_t f = a->timer / 8;
+    sp->picnum = d->die_pic + (f < frames ? f : frames - 1);
+    if (d->falls) {
+        a->vz_q8 += GRAVITY_Q8;
+        bn_coord cz, fz;
+        bn_getzsofslope(w, sp->sectnum, sp->x, sp->y, &cz, &fz);
+        a->z_q8 += a->vz_q8;
+        if (a->z_q8 >= bn_shl64(fz, 8)) {
+            a->z_q8 = bn_shl64(fz, 8);
+            if (a->timer > 6) {
+                const int32_t x = sp->x, y = sp->y, sect = sp->sectnum;
+                bn_act_free_sprite(s, a->sprite);
+                bn_act_spawn_debris(s, x, y, fz - Z16(64), sect, 6);
+                spawn_fx(s, BN_ACT_EXPLOSION, BN_PIC_EXPLOSION, x, y, fz - Z16(64), sect, 24, 20);
+                return;
+            }
+        }
+        place(s, a, sp->sectnum);
+    } else if (a->timer >= frames * 8) {
+        a->kind = BN_ACT_CORPSE;
+        bn_sprite_change_stat(w, a->sprite, BN_STAT_DECOR);
+    }
 }
 
 /* ---- тик ---- */
@@ -823,12 +768,12 @@ void bn_act_tick(bn_sim_state *s)
         case BN_ACT_PLASMA:
         case BN_ACT_GRENADE: projectile_tick(s, i); break;
         case BN_ACT_BARREL: barrel_tick(s, i); break;
-        case BN_ACT_TROOPER:
-        case BN_ACT_DRONE:
+        default:
+            if (!bn_act_is_enemy(a->kind)) break;
             if (a->state == BN_ES_SLEEP) sleeper_tick(s, i);
-            else enemy_tick(s, i);
+            else if (a->state == BN_ES_DYING) enemy_dying(s, i);
+            else bn_sc_think(s, i);                    /* «мозг» — в сценарии */
             break;
-        default: break;
         }
     }
 }
@@ -840,7 +785,7 @@ void bn_act_lerp_begin(bn_sim_state *s)
     for (int32_t i = 0; i < g->nactors_hi; ++i) {
         const bn_actor *a = &g->actors[i];
         if (a->sprite < 0 || a->kind == BN_ACT_ITEM || a->kind == BN_ACT_CORPSE || a->kind == BN_ACT_LAMP ||
-            a->kind == BN_ACT_BARREL || (a->state == BN_ES_SLEEP && (a->kind == BN_ACT_TROOPER || a->kind == BN_ACT_DRONE)))
+            a->kind == BN_ACT_BARREL || (a->state == BN_ES_SLEEP && bn_act_is_enemy(a->kind)))
             continue;
         const bn_sprite *sp = &w->sprites[a->sprite];
         bn_g_lerp_add(g, BN_LERP_SPRX, a->sprite, sp->x);

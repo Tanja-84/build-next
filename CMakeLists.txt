@@ -12,6 +12,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 include(BnCompilerFlags)
 include(BnEmbed)
+include(BnEmbedScripts)
 
 option(BN_BUILD_APP   "Build the SDL3 application (SDL3 берётся из системы или FetchContent)" ON)
 option(BN_BUILD_TESTS "Build unit tests" ON)
@@ -72,9 +73,17 @@ add_library(bn_audio STATIC src/audio/sfx.c src/audio/mixer.c)
 target_link_libraries(bn_audio PUBLIC bn_core)
 bn_apply_flags(bn_audio)
 
+# Сценарии игры (M6, ADR-0008): по порядку — оружие и патроны, предметы, враги.
+set(BN_GAME_SCRIPTS
+  ${CMAKE_CURRENT_SOURCE_DIR}/game/scripts/weapons.lua
+  ${CMAKE_CURRENT_SOURCE_DIR}/game/scripts/items.lua
+  ${CMAKE_CURRENT_SOURCE_DIR}/game/scripts/enemies.lua)
+bn_embed_scripts("${BN_GEN_DIR}/bn_game_scripts.c" ${BN_GAME_SCRIPTS})
+
 add_library(bn_sim STATIC src/sim/bn_sim.c src/sim/bn_player.c src/sim/bn_demo.c
-            src/sim/game.c src/sim/effects.c src/sim/actors.c src/sim/weapons.c src/sim/bn_walk.c)
-target_link_libraries(bn_sim PUBLIC bn_world bn_core)
+            src/sim/game.c src/sim/effects.c src/sim/actors.c src/sim/weapons.c src/sim/bn_walk.c
+            src/sim/scripts.c "${BN_GEN_DIR}/bn_game_scripts.c")
+target_link_libraries(bn_sim PUBLIC bn_world bn_script bn_core)
 bn_apply_flags(bn_sim)
 bn_apply_sanitizers(bn_sim)
 

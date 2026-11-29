@@ -6,6 +6,7 @@
 #define BN_GAME_INTERNAL_H
 
 #include "bn_sim.h"
+#include "bn_scripts.h"
 #include "bn_sounds.h"
 #include "world/bn_pics.h"
 
@@ -31,10 +32,9 @@ enum {
 /* виды актёров */
 enum {
     BN_ACT_NONE = 0,
-    BN_ACT_PLAYER,      /* тело игрока */
-    BN_ACT_TROOPER,     /* враг: пехотинец (пули) */
-    BN_ACT_DRONE,       /* враг: дрон (сгустки плазмы) */
-    BN_ACT_ROCKET,      /* снаряды */
+    BN_ACT_PLAYER = 1,  /* тело игрока */
+    /* 2, 3 — враги до M6 (пехотинец, дрон); теперь враги — BN_ACT_ENEMY0 + номер описания */
+    BN_ACT_ROCKET = 4,  /* снаряды */
     BN_ACT_PLASMA,
     BN_ACT_GRENADE,
     BN_ACT_PUFF,        /* эффекты: искры, взрыв, обломок */
@@ -45,6 +45,9 @@ enum {
     BN_ACT_CORPSE,      /* труп врага (неподвижен) */
     BN_ACT_BARREL       /* взрывающаяся бочка */
 };
+
+/* враги: вид BN_ACT_ENEMY0 + номер описания в сценариях (bn_scripts_enemy) */
+#define BN_ACT_ENEMY0 2
 
 /* состояния врагов */
 enum { BN_ES_SLEEP = 0, BN_ES_CHASE, BN_ES_ATTACK, BN_ES_PAIN, BN_ES_DYING };
@@ -110,6 +113,8 @@ void    bn_act_player_bodies(struct bn_sim_state *s);     /* тела игрок
 void    bn_act_player_body(struct bn_sim_state *s, int32_t p);
 int32_t bn_act_alloc(bn_game *g, int32_t sprite, uint8_t kind);
 int     bn_act_is_body(uint8_t kind);                    /* враг или тело игрока */
+int     bn_act_is_enemy(uint8_t kind);
+const bn_enemy_def *bn_act_def(const struct bn_sim_state *s, const bn_actor *a);   /* NULL — не враг */
 int32_t bn_act_bodies(struct bn_sim_state *s, bn_g_body *out, int32_t max);   /* тела врагов */
 void    bn_act_body_moved(struct bn_sim_state *s, int32_t actor, int32_t sector);
 void    bn_act_spawn_debris(struct bn_sim_state *s, int32_t x, int32_t y, int32_t z, int32_t sector, int32_t n);
@@ -130,8 +135,25 @@ void    bn_act_noise(struct bn_sim_state *s, int32_t x, int32_t y, int32_t radiu
 int32_t bn_act_spawn_item(struct bn_sim_state *s, int32_t picnum, int32_t x, int32_t y, int32_t z, int32_t sect);
 int32_t bn_act_player_of_sprite(const struct bn_sim_state *s, int32_t sprite);   /* −1 — не игрок */
 
+/* службы движка для сценариев (actors.c): «мозг» решает в Lua, движение и физика — здесь */
+int32_t bn_act_pick_target(struct bn_sim_state *s, const bn_actor *a);   /* живой игрок-цель, −1 */
+int     bn_act_sees(struct bn_sim_state *s, const bn_actor *a, int32_t p);
+int32_t bn_act_eye_z(const struct bn_sim_state *s, const bn_actor *a);
+int     bn_act_move(struct bn_sim_state *s, int32_t ai, bn_angle ang, int32_t speed);   /* 1 — упёрся */
+void    bn_act_fall(struct bn_sim_state *s, int32_t ai);                 /* тяжесть, пол под ногами */
+void    bn_act_hover(struct bn_sim_state *s, int32_t ai, int32_t p);     /* лететь на высоту глаз игрока */
+void    bn_act_sleep(struct bn_sim_state *s, int32_t ai);
+
+/* ---- scripts.c: хуки сценариев ---- */
+void    bn_sc_think(struct bn_sim_state *s, int32_t ai);
+void    bn_sc_wake(struct bn_sim_state *s, int32_t ai);
+void    bn_sc_pain(struct bn_sim_state *s, int32_t ai, int32_t damage);
+void    bn_sc_die(struct bn_sim_state *s, int32_t ai);
+void    bn_sc_fire(struct bn_sim_state *s, int32_t p, bn_angle ang, int32_t slope);
+int     bn_sc_pickup(struct bn_sim_state *s, int32_t p, int32_t item, uint16_t *msg, uint16_t *snd);   /* 1 — подобран */
+
 /* ---- weapons.c ---- */
-void    bn_wpn_player_init(bn_pgame *pg);
+void    bn_wpn_player_init(const struct bn_sim_state *s, bn_pgame *pg);
 void    bn_wpn_player_tick(struct bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed);
 void    bn_wpn_dead_tick(struct bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed);
 

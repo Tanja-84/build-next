@@ -11,6 +11,7 @@
  * M5: с миром тик ведёт игровой слой (bn_game: эффекты, актёры, оружие), а мир входит в
  * хэш — эффекты его меняют. Мир принадлежит вызывающему: для повтора берите свежую копию
  * карты (bn_world_copy), иначе второй прогон начнётся с изменённого мира.
+ * M6: поведение врагов, оружия и предметов — в сценариях (bn_scripts.h, ADR-0008).
  */
 #ifndef BN_SIM_H
 #define BN_SIM_H
@@ -36,6 +37,9 @@ typedef struct bn_sim_state {
     bn_player        players[BN_MAX_PLAYERS];
     /* M5: игровой слой (эффекты, актёры, оружие). Большой: bn_sim_state — в static или куче. */
     bn_game          game;
+    /* M6: сценарии (bn_scripts.h) — содержимое, как карта; не в хэше. NULL — bn_scripts_active(),
+     * выбирается при подключении мира. */
+    struct bn_scripts *scripts;
 } bn_sim_state;
 
 void     bn_sim_init(bn_sim_state *s, uint64_t seed, uint32_t nplayers);

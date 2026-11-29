@@ -10,6 +10,7 @@ void bn_sim_init(bn_sim_state *s, uint64_t seed, uint32_t nplayers)
     s->input_digest = BN_HASH_INIT;
     s->last_roll    = 0;
     s->world        = NULL;
+    s->scripts      = NULL;
     memset(&s->tuning, 0, sizeof s->tuning);
     memset(s->players, 0, sizeof s->players);
     for (uint32_t p = 0; p < BN_MAX_PLAYERS; ++p) s->players[p].body = -1;

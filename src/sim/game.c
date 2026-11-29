@@ -30,12 +30,13 @@ void bn_game_init(bn_sim_state *s)
     bn_game *g = G(s);
     bn_game_reset(g);
     if (!s->world) return;
+    if (!s->scripts) s->scripts = bn_scripts_active();   /* M6: враги, оружие, предметы — сценарии */
     g->active = 1;
     g->tick = s->tick;
     bn_fx_init(s);
     bn_act_init(s);
     for (uint32_t p = 0; p < s->nplayers; ++p) {
-        bn_wpn_player_init(&g->pl[p]);
+        bn_wpn_player_init(s, &g->pl[p]);
         g->pl[p].last_sector = s->players[p].sector;
     }
     g->nevents = 0;

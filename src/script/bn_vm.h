@@ -32,13 +32,23 @@ bn_vm      *bn_vm_create(void);
 void        bn_vm_destroy(bn_vm *vm);
 struct lua_State *bn_vm_lua(bn_vm *vm);
 void        bn_vm_set_log(bn_vm *vm, bn_vm_log_fn fn, void *ud);
+void        bn_vm_log(bn_vm *vm, const char *msg);          /* как print из сценария */
+/* Указатель хозяина VM (связка с игрой) — доступен функциям движка через bn_vm_user(L). */
+void        bn_vm_set_user(bn_vm *vm, void *user);
+void       *bn_vm_user(struct lua_State *L);
+bn_vm      *bn_vm_of(struct lua_State *L);
+/* Сохранить значение с вершины стека (снимается) как «корень» окружения: хуки и описания,
+ * которые держит движок. Корни входят в хэш окружения. Возвращает ссылку > 0. */
+int         bn_vm_ref(bn_vm *vm);
+void        bn_vm_push_ref(bn_vm *vm, int ref);
 
 /* Добавить функцию в таблицу `bn` (до заморозки). */
 void        bn_vm_register(bn_vm *vm, const char *name, bn_vm_cfunc fn);
 /* Выполнить фрагмент (текст Lua; двоичные фрагменты запрещены). 0 — успех. */
 int         bn_vm_load(bn_vm *vm, const char *name, const char *src, size_t len);
 /* Вызов с защитой и пределом инструкций: функция и nargs аргументов уже на стеке. 0 — успех;
- * при ошибке на стеке ничего не остаётся, текст — bn_vm_error. */
+ * при ошибке на стеке ничего не остаётся, текст — bn_vm_error. Вложенный вызов (функция движка,
+ * вызванная из сценария, снова зовёт сценарий) идёт в счёт предела внешнего. */
 int         bn_vm_call(bn_vm *vm, int nargs, int nresults);
 const char *bn_vm_error(const bn_vm *vm);
 
