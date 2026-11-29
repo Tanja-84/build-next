@@ -440,5 +440,6 @@ int bn_tileset_make_test(bn_tileset *ts)
 void bn_tileset_free(bn_tileset *ts)
 {
     free(ts->storage);
+    for (int32_t i = 0; i < ts->npacks; ++i) free(ts->packs[i]);
     memset(ts, 0, sizeof *ts);
 }

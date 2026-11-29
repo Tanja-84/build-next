@@ -5,7 +5,8 @@
  * Размеры спрайта как в Build (jfbuild engine.c, drawsprite(), только чтение):
  *   ширина = ширина_тайла · xrepeat / 4 единиц, высота = высота_тайла · yrepeat · 4 Z-единиц;
  *   z — низ спрайта (с BN_SPR_CENTER — середина), yoff поднимает на yoff · yrepeat · 4.
- * FACE-тайл с флагом BN_TILE_ROT5 — 5 кадров на 8 направлений: кадр по углу от спрайта
+ * FACE-тайл с флагом BN_TILE_ROT5 — 5 кадров на 8 направлений (BN_TILE_ROT8 — все 8, без
+ * отражения): кадр по углу от спрайта
  * к камере относительно sprite.ang, направления 5–7 — отражённые 3–1.
  *
  * Отсечение: окно колонок [clip_top, clip_bot] = экран ∩ плоскости своего сектора (FACE)
@@ -104,11 +105,11 @@ static void draw_face(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
     const bn_view *vw = &r->view;
     const bn_tile *t = bn_tileset_get(r->ts, sp->picnum);
     int flipx = (sp->cstat & BN_SPR_XFLIP) != 0;
-    if (t->flags & BN_TILE_ROT5) {
+    if (t->flags & (BN_TILE_ROT5 | BN_TILE_ROT8)) {
         /* кадр по углу «спрайт → камера» относительно направления спрайта: 0 — анфас */
         bn_angle view = bn_atan2((int64_t)r->cam->y - sp->y, (int64_t)r->cam->x - sp->x);
-        int fl;
-        int32_t k = bn_tile_rot_frame(view, sp->ang, &fl);
+        int fl = 0;
+        int32_t k = (t->flags & BN_TILE_ROT8) ? bn_tile_rot_frame8(view, sp->ang) : bn_tile_rot_frame(view, sp->ang, &fl);
         flipx ^= fl;
         t = bn_tileset_get(r->ts, sp->picnum + k);
     }

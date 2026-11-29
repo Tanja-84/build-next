@@ -119,6 +119,7 @@ add_library(bn_sw8 STATIC
   src/render/sw8/sw8_pal.c
   src/render/sw8/sw8_tiles.c
   src/render/sw8/sw8_tiles_m5.c
+  src/render/sw8/sw8_tilepack.c
   src/render/sw8/sw8_render.c
   src/render/sw8/sw8_masks.c
   src/render/sw8/sw8_hud.c)
@@ -136,6 +137,23 @@ if(EMSCRIPTEN)
 endif()
 
 # Палитра и таблицы SW8 в файл .bnpal и картинку-образец (M3).
+# Конвейер контента (M6): TGA, OBJ/MTL, запекание спрайтов — целочисленно (проверяется sim_purity).
+add_library(bn_content STATIC tools/content/tga.c tools/content/obj.c tools/content/bake.c tools/content/io.c)
+target_include_directories(bn_content PUBLIC tools/content)
+target_link_libraries(bn_content PUBLIC bn_sw8 bn_core)
+bn_apply_flags(bn_content)
+bn_apply_sanitizers(bn_content)
+
+foreach(tool tilepack spritebake)
+  add_executable(${tool} tools/${tool}/${tool}.c)
+  target_link_libraries(${tool} PRIVATE bn_content bn_sw8 bn_core)
+  bn_apply_flags(${tool})
+  bn_apply_sanitizers(${tool})
+  if(EMSCRIPTEN)
+    target_link_options(${tool} PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
+  endif()
+endforeach()
+
 add_executable(palgen tools/palgen/palgen.c)
 target_link_libraries(palgen PRIVATE bn_sw8 bn_core)
 bn_apply_flags(palgen)
@@ -205,10 +223,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_content bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)

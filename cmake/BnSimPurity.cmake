@@ -1,8 +1,8 @@
 # BnSimPurity.cmake — проверка «чистоты» детерминированного кода (HANDBOOK §6, ADR-0002).
 # Запуск: cmake -DBN_SOURCE_DIR=<корень> -P cmake/BnSimPurity.cmake
 #
-# В src/core, src/sim, src/world, src/script, src/audio (звук M5: эталон native = wasm) и в рендере SW8 (src/render/sw8, src/render/vis:
-# кадр обязан совпадать побайтно на native и wasm) запрещены:
+# В src/core, src/sim, src/world, src/script, src/audio (звук M5: эталон native = wasm), в рендере SW8 (src/render/sw8, src/render/vis:
+# кадр обязан совпадать побайтно на native и wasm) и в конвейере контента tools/content (запечённые спрайты — тоже) запрещены:
 #   float/double, <math.h>, <time.h>, rand/srand/time/clock, вызовы SDL и Emscripten.
 # Комментарии и строковые литералы перед проверкой вырезаются.
 
@@ -10,12 +10,12 @@ if(NOT BN_SOURCE_DIR)
   message(FATAL_ERROR "BN_SOURCE_DIR is not set")
 endif()
 
-set(_dirs core sim world script audio render/sw8 render/vis)
+set(_dirs src/core src/sim src/world src/script src/audio src/render/sw8 src/render/vis tools/content)
 set(_violations "")
 set(_checked 0)
 
 foreach(_d IN LISTS _dirs)
-  file(GLOB_RECURSE _files "${BN_SOURCE_DIR}/src/${_d}/*.c" "${BN_SOURCE_DIR}/src/${_d}/*.h")
+  file(GLOB_RECURSE _files "${BN_SOURCE_DIR}/${_d}/*.c" "${BN_SOURCE_DIR}/${_d}/*.h")
   foreach(_f IN LISTS _files)
     math(EXPR _checked "${_checked} + 1")
     file(READ "${_f}" _src)
@@ -44,4 +44,4 @@ if(_violations)
   list(JOIN _violations "\n  " _msg)
   message(FATAL_ERROR "Sim purity violations (HANDBOOK §6, ADR-0002):\n  ${_msg}")
 endif()
-message(STATUS "Sim purity: OK (${_checked} files in src/{core,sim,world,script,render/sw8,render/vis})")
+message(STATUS "Sim purity: OK (${_checked} files in src/{core,sim,world,script,audio,render/sw8,render/vis}, tools/content)")
