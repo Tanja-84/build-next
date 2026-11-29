@@ -52,6 +52,21 @@ target_include_directories(bn_core PUBLIC src)
 bn_apply_flags(bn_core)
 bn_apply_sanitizers(bn_core)
 
+# Lua 5.4.7 (MIT; ADR-0008): детерминированный целочисленный режим, правки помечены BN-PATCH —
+# third_party/lua-5.4.7/README.BN.md. Сторонний код: без наших строгих флагов (bn_apply_flags).
+file(GLOB BN_LUA_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua-5.4.7/src/*.c)
+add_library(bn_lua STATIC ${BN_LUA_SOURCES})
+target_include_directories(bn_lua PUBLIC third_party/lua-5.4.7/src)
+set_target_properties(bn_lua PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+if(UNIX AND NOT EMSCRIPTEN)
+  target_link_libraries(bn_lua PUBLIC m)
+endif()
+
+# Сценарии (M6): детерминированная VM поверх Lua. Код проверяется sim_purity.
+add_library(bn_script STATIC src/script/vm.c)
+target_link_libraries(bn_script PUBLIC bn_lua bn_core)
+bn_apply_flags(bn_script)
+
 # Звук (M5): микшер, синтез звуков и музыки. Целочисленный (проверяется sim_purity), без SDL.
 add_library(bn_audio STATIC src/audio/sfx.c src/audio/mixer.c)
 target_link_libraries(bn_audio PUBLIC bn_core)
@@ -181,10 +196,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice pal render)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script pal render)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_audio bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
