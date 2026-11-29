@@ -226,71 +226,71 @@ int bn_world_check_lists(const bn_world *w)
 
 static uint64_t hash_plane(uint64_t h, const bn_plane *p)
 {
-    h = bn_hash_u32(h, (uint32_t)p->z);
-    h = bn_hash_u32(h, (uint32_t)(uint16_t)p->heinum | ((uint32_t)p->stat << 16));
-    h = bn_hash_u32(h, (uint32_t)p->picnum);
-    h = bn_hash_u32(h, (uint32_t)(uint8_t)p->shade | ((uint32_t)p->pal << 8));
-    h = bn_hash_u32(h, (uint32_t)p->xpan | ((uint32_t)p->ypan << 16));
-    return bn_hash_u32(h, (uint32_t)p->portal);
+    h = bn_hash_mix32(h, (uint32_t)p->z);
+    h = bn_hash_mix32(h, (uint32_t)(uint16_t)p->heinum | ((uint32_t)p->stat << 16));
+    h = bn_hash_mix32(h, (uint32_t)p->picnum);
+    h = bn_hash_mix32(h, (uint32_t)(uint8_t)p->shade | ((uint32_t)p->pal << 8));
+    h = bn_hash_mix32(h, (uint32_t)p->xpan | ((uint32_t)p->ypan << 16));
+    return bn_hash_mix32(h, (uint32_t)p->portal);
 }
 
 uint64_t bn_world_hash(uint64_t h, const bn_world *w)
 {
-    h = bn_hash_u32(h, (uint32_t)w->numsectors);
-    h = bn_hash_u32(h, (uint32_t)w->numwalls);
-    h = bn_hash_u32(h, (uint32_t)w->numportals);
+    h = bn_hash_mix32(h, (uint32_t)w->numsectors);
+    h = bn_hash_mix32(h, (uint32_t)w->numwalls);
+    h = bn_hash_mix32(h, (uint32_t)w->numportals);
     for (int32_t i = 0; i < w->numsectors; ++i) {
         const bn_sector *s = &w->sectors[i];
-        h = bn_hash_u32(h, (uint32_t)s->wallptr);
-        h = bn_hash_u32(h, (uint32_t)s->wallnum);
+        h = bn_hash_mix32(h, (uint32_t)s->wallptr);
+        h = bn_hash_mix32(h, (uint32_t)s->wallnum);
         h = hash_plane(h, &s->ceiling);
         h = hash_plane(h, &s->floor);
-        h = bn_hash_u32(h, (uint32_t)s->visibility | ((uint32_t)s->flags << 8));
-        h = bn_hash_u32(h, (uint32_t)(uint16_t)s->lotag | ((uint32_t)(uint16_t)s->hitag << 16));
-        h = bn_hash_u32(h, (uint32_t)s->extra);
-        h = bn_hash_u32(h, (uint32_t)w->head_sect[i]);
+        h = bn_hash_mix32(h, (uint32_t)s->visibility | ((uint32_t)s->flags << 8));
+        h = bn_hash_mix32(h, (uint32_t)(uint16_t)s->lotag | ((uint32_t)(uint16_t)s->hitag << 16));
+        h = bn_hash_mix32(h, (uint32_t)s->extra);
+        h = bn_hash_mix32(h, (uint32_t)w->head_sect[i]);
     }
     for (int32_t i = 0; i < w->numwalls; ++i) {
         const bn_wall *l = &w->walls[i];
-        h = bn_hash_u32(h, (uint32_t)l->x);
-        h = bn_hash_u32(h, (uint32_t)l->y);
-        h = bn_hash_u32(h, (uint32_t)l->point2);
-        h = bn_hash_u32(h, (uint32_t)l->nextwall);
-        h = bn_hash_u32(h, (uint32_t)l->nextsector);
-        h = bn_hash_u32(h, (uint32_t)l->cstat | ((uint32_t)(uint8_t)l->shade << 16) | ((uint32_t)l->pal << 24));
-        h = bn_hash_u32(h, (uint32_t)l->picnum);
-        h = bn_hash_u32(h, (uint32_t)l->overpicnum);
-        h = bn_hash_u32(h, (uint32_t)l->xrepeat | ((uint32_t)l->yrepeat << 8));
-        h = bn_hash_u32(h, (uint32_t)l->xpan | ((uint32_t)l->ypan << 16));
-        h = bn_hash_u32(h, (uint32_t)l->portal);
-        h = bn_hash_u32(h, (uint32_t)(uint16_t)l->lotag | ((uint32_t)(uint16_t)l->hitag << 16));
-        h = bn_hash_u32(h, (uint32_t)l->extra);
+        h = bn_hash_mix32(h, (uint32_t)l->x);
+        h = bn_hash_mix32(h, (uint32_t)l->y);
+        h = bn_hash_mix32(h, (uint32_t)l->point2);
+        h = bn_hash_mix32(h, (uint32_t)l->nextwall);
+        h = bn_hash_mix32(h, (uint32_t)l->nextsector);
+        h = bn_hash_mix32(h, (uint32_t)l->cstat | ((uint32_t)(uint8_t)l->shade << 16) | ((uint32_t)l->pal << 24));
+        h = bn_hash_mix32(h, (uint32_t)l->picnum);
+        h = bn_hash_mix32(h, (uint32_t)l->overpicnum);
+        h = bn_hash_mix32(h, (uint32_t)l->xrepeat | ((uint32_t)l->yrepeat << 8));
+        h = bn_hash_mix32(h, (uint32_t)l->xpan | ((uint32_t)l->ypan << 16));
+        h = bn_hash_mix32(h, (uint32_t)l->portal);
+        h = bn_hash_mix32(h, (uint32_t)(uint16_t)l->lotag | ((uint32_t)(uint16_t)l->hitag << 16));
+        h = bn_hash_mix32(h, (uint32_t)l->extra);
     }
     for (int32_t i = 0; i <= BN_MAXSTATUS; ++i)
-        if (w->head_stat[i] >= 0 && i != BN_STAT_FREE) { h = bn_hash_u32(h, (uint32_t)i); h = bn_hash_u32(h, (uint32_t)w->head_stat[i]); }
-    h = bn_hash_u32(h, (uint32_t)w->sprites_used);
+        if (w->head_stat[i] >= 0 && i != BN_STAT_FREE) { h = bn_hash_mix32(h, (uint32_t)i); h = bn_hash_mix32(h, (uint32_t)w->head_stat[i]); }
+    h = bn_hash_mix32(h, (uint32_t)w->sprites_used);
     for (int32_t i = 0; i < w->sprite_hiwater; ++i) {
         const bn_sprite *sp = &w->sprites[i];
         if (sp->statnum == BN_STAT_FREE) continue;
-        h = bn_hash_u32(h, (uint32_t)i);
-        h = bn_hash_u32(h, (uint32_t)sp->x);
-        h = bn_hash_u32(h, (uint32_t)sp->y);
-        h = bn_hash_u32(h, (uint32_t)sp->z);
-        h = bn_hash_u32(h, (uint32_t)sp->cstat | ((uint32_t)(uint8_t)sp->shade << 16) | ((uint32_t)sp->pal << 24));
-        h = bn_hash_u32(h, (uint32_t)sp->picnum);
-        h = bn_hash_u32(h, (uint32_t)sp->clipdist | ((uint32_t)sp->xrepeat << 8) | ((uint32_t)sp->yrepeat << 16));
-        h = bn_hash_u32(h, (uint32_t)(uint8_t)sp->xoffset | ((uint32_t)(uint8_t)sp->yoffset << 8));
-        h = bn_hash_u32(h, (uint32_t)sp->sectnum);
-        h = bn_hash_u32(h, (uint32_t)(uint16_t)sp->statnum);
-        h = bn_hash_u32(h, sp->ang);
-        h = bn_hash_u32(h, (uint32_t)sp->owner);
-        h = bn_hash_u32(h, (uint32_t)sp->xvel);
-        h = bn_hash_u32(h, (uint32_t)sp->yvel);
-        h = bn_hash_u32(h, (uint32_t)sp->zvel);
-        h = bn_hash_u32(h, (uint32_t)(uint16_t)sp->lotag | ((uint32_t)(uint16_t)sp->hitag << 16));
-        h = bn_hash_u32(h, (uint32_t)sp->extra);
-        h = bn_hash_u32(h, (uint32_t)w->next_sect[i]);
-        h = bn_hash_u32(h, (uint32_t)w->next_stat[i]);
+        h = bn_hash_mix32(h, (uint32_t)i);
+        h = bn_hash_mix32(h, (uint32_t)sp->x);
+        h = bn_hash_mix32(h, (uint32_t)sp->y);
+        h = bn_hash_mix32(h, (uint32_t)sp->z);
+        h = bn_hash_mix32(h, (uint32_t)sp->cstat | ((uint32_t)(uint8_t)sp->shade << 16) | ((uint32_t)sp->pal << 24));
+        h = bn_hash_mix32(h, (uint32_t)sp->picnum);
+        h = bn_hash_mix32(h, (uint32_t)sp->clipdist | ((uint32_t)sp->xrepeat << 8) | ((uint32_t)sp->yrepeat << 16));
+        h = bn_hash_mix32(h, (uint32_t)(uint8_t)sp->xoffset | ((uint32_t)(uint8_t)sp->yoffset << 8));
+        h = bn_hash_mix32(h, (uint32_t)sp->sectnum);
+        h = bn_hash_mix32(h, (uint32_t)(uint16_t)sp->statnum);
+        h = bn_hash_mix32(h, sp->ang);
+        h = bn_hash_mix32(h, (uint32_t)sp->owner);
+        h = bn_hash_mix32(h, (uint32_t)sp->xvel);
+        h = bn_hash_mix32(h, (uint32_t)sp->yvel);
+        h = bn_hash_mix32(h, (uint32_t)sp->zvel);
+        h = bn_hash_mix32(h, (uint32_t)(uint16_t)sp->lotag | ((uint32_t)(uint16_t)sp->hitag << 16));
+        h = bn_hash_mix32(h, (uint32_t)sp->extra);
+        h = bn_hash_mix32(h, (uint32_t)w->next_sect[i]);
+        h = bn_hash_mix32(h, (uint32_t)w->next_stat[i]);
     }
     return h;
 }

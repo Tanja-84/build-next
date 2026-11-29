@@ -51,9 +51,9 @@ function serve() {
 }
 
 /* Эталон replay M4 — тот же, что BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c. */
-const REPLAY_TRAPS_FNV = '0x9a303f2faa18ec00';
+const REPLAY_TRAPS_FNV = '0x45cbb0e9ad81a97e';
 /* Эталон приёмки M5 — тот же, что BN_SLICE_FNV в tests/unit/test_slice.c. */
-const SLICE_FNV = '0x28ad5a17e9ac56a9';
+const SLICE_FNV = '0xb6813eefb2c531c1';
 
 (async () => {
   const srv = await serve();
