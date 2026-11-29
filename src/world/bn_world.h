@@ -178,6 +178,11 @@ static inline int bn_sprite_is_used(const bn_world *w, int32_t i)
 /* Перестроить списки по массиву sprites[0..n-1] (загрузка карты): спрайты 0..n-1
  * заняты, остальные свободны. 0 — успех, -1 — неверный sectnum или statnum. */
 int     bn_world_relink_sprites(bn_world *w, int32_t n);
+/* После перестройки секторов (редактор, M7): новый сектор каждого занятого спрайта —
+ * newsect[старый sectnum]; −1 — удалить спрайт, −2 — найти по положению (bn_updatesector,
+ * нужны производные данные; не нашёлся — удалить). Индексы спрайтов не меняются.
+ * Возвращает число удалённых спрайтов. */
+int32_t bn_world_resector_sprites(bn_world *w, const int32_t *newsect, int32_t old_numsectors);
 /* Полная проверка целостности списков (тесты, debug). 0 — всё в порядке. */
 int     bn_world_check_lists(const bn_world *w);
 

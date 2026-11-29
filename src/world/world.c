@@ -190,6 +190,30 @@ int bn_world_relink_sprites(bn_world *w, int32_t n)
     return 0;
 }
 
+int32_t bn_world_resector_sprites(bn_world *w, const int32_t *newsect, int32_t old_numsectors)
+{
+    int32_t removed = 0;
+    for (int32_t i = 0; i < BN_MAXSECTORS; ++i) w->head_sect[i] = -1;
+    for (int32_t i = 0; i < w->sprite_hiwater; ++i) {
+        if (w->sprites[i].statnum == BN_STAT_FREE) continue;
+        const int32_t old = w->sprites[i].sectnum;
+        int32_t ns = old >= 0 && old < old_numsectors ? newsect[old] : -1;
+        if (ns == -2) ns = bn_updatesector(w, w->sprites[i].x, w->sprites[i].y, -1);
+        if (ns < 0 || ns >= w->numsectors) {
+            unlink_stat(w, i);
+            w->sprites[i].sectnum = -1;
+            w->prev_sect[i] = w->next_sect[i] = -1;
+            link_stat(w, i, BN_STAT_FREE);
+            w->sprites_used--;
+            removed++;
+            continue;
+        }
+        w->prev_sect[i] = w->next_sect[i] = -1;
+        link_sect(w, i, ns);
+    }
+    return removed;
+}
+
 int bn_world_check_lists(const bn_world *w)
 {
     int32_t used = 0, seen_sect = 0, seen_stat = 0, seen_free = 0;

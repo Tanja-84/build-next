@@ -10,7 +10,7 @@ if(NOT BN_SOURCE_DIR)
   message(FATAL_ERROR "BN_SOURCE_DIR is not set")
 endif()
 
-set(_dirs src/core src/sim src/world src/script src/audio src/render/sw8 src/render/vis tools/content)
+set(_dirs src/core src/sim src/world src/script src/audio src/render/sw8 src/render/vis src/editor tools/content)
 set(_violations "")
 set(_checked 0)
 

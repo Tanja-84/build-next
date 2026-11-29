@@ -68,6 +68,13 @@ add_library(bn_script STATIC src/script/vm.c)
 target_link_libraries(bn_script PUBLIC bn_lua bn_core)
 bn_apply_flags(bn_script)
 
+# Редактор карт (M7): операции над миром с инвариантами, отмена; интерфейс — editor/edui.
+# Целочисленный (проверяется sim_purity): одни и те же действия дают одну и ту же карту на native и wasm.
+add_library(bn_editor STATIC src/editor/edit.c)
+target_link_libraries(bn_editor PUBLIC bn_world bn_core)
+bn_apply_flags(bn_editor)
+bn_apply_sanitizers(bn_editor)
+
 # Звук (M5): микшер, синтез звуков и музыки. Целочисленный (проверяется sim_purity), без SDL.
 add_library(bn_audio STATIC src/audio/sfx.c src/audio/mixer.c)
 target_link_libraries(bn_audio PUBLIC bn_core)
@@ -259,10 +266,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_content bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_editor bn_content bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
