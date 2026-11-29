@@ -290,6 +290,7 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
 }
 
 int bn_game_is_enemy(const bn_actor *a) { return a->sprite >= 0 && bn_act_is_enemy(a->kind); }
+int32_t bn_game_enemy_def(const bn_actor *a) { return bn_game_is_enemy(a) ? (int32_t)a->kind - BN_ACT_ENEMY0 : -1; }
 
 void bn_game_activate(bn_sim_state *s, int32_t channel, int32_t player)
 {

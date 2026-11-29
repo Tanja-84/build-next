@@ -154,6 +154,40 @@ foreach(tool tilepack spritebake)
   endif()
 endforeach()
 
+# Мод-пример «Шагоход» (M6): новый враг без пересборки движка. Мод собирается штатными
+# инструментами (spritebake — тайлы из модели, bnmaptool — карта среза с шагоходами) в
+# <build>/mods/strider; движок его только читает (--mod, в браузере ?mod=strider).
+set(BN_MOD_SRC "${CMAKE_CURRENT_SOURCE_DIR}/mods/strider")
+set(BN_MOD_OUT "${CMAKE_BINARY_DIR}/mods/strider")
+add_custom_command(
+  OUTPUT "${BN_MOD_OUT}/strider.bntiles"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_MOD_OUT}"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:spritebake> "${BN_MOD_SRC}/strider.obj"
+          --object walk_a:8 --object walk_b:8 --object fire:8 --object pain:1
+          --object die1:1 --object die2:1 --object die3:1 --size 64 --pic 1000 --pack "${BN_MOD_OUT}/strider.bntiles"
+  DEPENDS spritebake "${BN_MOD_SRC}/strider.obj" "${BN_MOD_SRC}/strider.mtl"
+  COMMENT "Mod strider: baking sprites"
+  VERBATIM)
+add_custom_command(
+  OUTPUT "${BN_MOD_OUT}/strider_slice.bnmap"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_MOD_OUT}"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:bnmaptool> gen slice "${BN_MOD_OUT}/slice.bnmap"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:bnmaptool> sprite "${BN_MOD_OUT}/slice.bnmap" "${BN_MOD_OUT}/strider_slice.bnmap"
+          1000:1600:-5500:512:48 1000:4400:-5200:1024:48 1000:2300:-8300:512:48
+  COMMAND ${CMAKE_COMMAND} -E rm -f "${BN_MOD_OUT}/slice.bnmap"
+  DEPENDS bnmaptool
+  COMMENT "Mod strider: slice map with striders"
+  VERBATIM)
+add_custom_command(
+  OUTPUT "${BN_MOD_OUT}/mod.txt" "${BN_MOD_OUT}/strider.lua"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_MOD_OUT}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${BN_MOD_SRC}/mod.txt" "${BN_MOD_SRC}/strider.lua" "${BN_MOD_OUT}"
+  DEPENDS "${BN_MOD_SRC}/mod.txt" "${BN_MOD_SRC}/strider.lua"
+  COMMENT "Mod strider: scripts"
+  VERBATIM)
+add_custom_target(mod_strider ALL DEPENDS "${BN_MOD_OUT}/strider.bntiles" "${BN_MOD_OUT}/strider_slice.bnmap"
+                  "${BN_MOD_OUT}/mod.txt" "${BN_MOD_OUT}/strider.lua")
+
 add_executable(palgen tools/palgen/palgen.c)
 target_link_libraries(palgen PRIVATE bn_sw8 bn_core)
 bn_apply_flags(palgen)
@@ -192,6 +226,7 @@ if(BN_BUILD_APP)
     src/platform/main_loop.c
     src/platform/plat_sdl.c
     src/platform/game_ui.c
+    src/platform/mods.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
   target_link_libraries(build_next PRIVATE bn_present bn_sw8 bn_world bn_sim bn_audio bn_core ${BN_SDL3_TARGET})
   bn_apply_flags(build_next)
@@ -204,6 +239,7 @@ if(BN_BUILD_APP)
       -sSTACK_SIZE=1MB                     # по умолчанию с 3.1.27 всего 64 КБ (ERRATA E-13)
       -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
       -sENVIRONMENT=web
+      -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=['FS','addRunDependency','removeRunDependency']"   # ?mod=: файлы мода (M6)
       "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -236,9 +272,19 @@ if(BN_BUILD_TESTS)
     endif()
     add_test(NAME unit_${t} COMMAND test_${t})
   endforeach()
+  # test_mod читает настоящий мод с диска (mods/strider/strider.lua) — как игра, без пересборки
+  target_compile_definitions(test_mod PRIVATE "BN_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+  if(EMSCRIPTEN)
+    target_link_options(test_mod PRIVATE -sNODERAWFS=1)
+  endif()
 
   # Критерий приёмки M0 «ровно 60 тиков в секунду» на реальных часах (native, без окна).
   if(BN_BUILD_APP AND NOT EMSCRIPTEN)
     add_test(NAME app_headless_tickrate COMMAND build_next --headless --seconds 3 --expect-tps 60)
+    # Приёмка M6: мод с новым врагом подключается без пересборки движка (каталог из сборки мода).
+    add_test(NAME app_mod_strider COMMAND build_next --headless --seconds 1 --mod "${BN_MOD_OUT}")
+    set_tests_properties(app_mod_strider PROPERTIES
+      PASS_REGULAR_EXPRESSION "enemies: 15 total, trooper 7, drone 5, strider 3"
+      FAIL_REGULAR_EXPRESSION "cannot|ERROR|\\[lua\\]")
   endif()
 endif()

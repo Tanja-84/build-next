@@ -20,6 +20,11 @@
  *   --tilt                 начать с наклоном экрана (как клавиша T)
  *   --record F.bndemo      записать ввод в демо (при выходе) — только native
  *   --play F.bndemo        проиграть демо (ввод из файла) — только native
+ *   --mod DIR              мод (M6): DIR/mod.txt — сценарии, пакеты тайлов, карта (mods.h);
+ *                          в браузере — ?mod=NAME (оболочка скачивает mods/NAME)
+ *   --scripts DIR          встроенные сценарии читать из DIR (game/scripts) — для правки на лету
+ *   --dev                  режим разработки: F5 — перезагрузить сценарии и тайлы, раз в секунду
+ *                          проверка, что сценарии не хранят состояние (в debug-сборке — всегда)
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
@@ -62,6 +67,8 @@
 #include "world/bn_map_validate.h"
 #include "world/bn_testmaps.h"
 #include "game_ui.h"
+#include "mods.h"
+#include "sim/bn_scripts.h"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
@@ -86,6 +93,9 @@ typedef struct {
     const char *record;         /* --record */
     const char *play;           /* --play */
     int32_t     walkthrough;    /* --walkthrough: уровень проходит бот (приёмка M5, видно в окне) */
+    const char *mod;            /* --mod DIR (M6) */
+    const char *scripts;        /* --scripts DIR */
+    int32_t     dev;            /* --dev: F5 и проверка сценариев */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -134,6 +144,12 @@ static struct {
     int32_t       wheel;            /* колесо мыши: накоплено до следующего тика */
     int32_t       shown_flash;      /* в present сейчас палитра со вспышкой */
     bn_walker     walker;           /* --walkthrough */
+    /* M6: мод и сценарии */
+    bn_mod        mod;
+    int32_t       have_mod;
+    char          mod_map[640];
+    bn_scripts   *scripts;          /* набор текущей игры (встроенный или с модом) */
+    int32_t       scripts_warned;
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
@@ -614,6 +630,93 @@ static void finish(void)
                             g.demo.ticks, (unsigned long long)bn_sim_hash(&g.sim));
 }
 
+/* Враги уровня по видам (из описаний в сценариях) — видно, что мод подключился. */
+static void log_enemies(void)
+{
+    const bn_scripts *sc = g.sim.scripts;
+    int32_t n[BN_MAX_ENEMY_DEFS];
+    memset(n, 0, sizeof n);
+    for (int32_t i = 0; i < g.sim.game.nactors_hi; ++i) {
+        const bn_actor *a = &g.sim.game.actors[i];
+        const int32_t d = bn_game_enemy_def(a);
+        if (d >= 0 && d < BN_MAX_ENEMY_DEFS) n[d]++;
+    }
+    char line[512];
+    int len = snprintf(line, sizeof line, "[bn] enemies: %d total", (int)g.sim.game.kills_total);
+    for (int32_t d = 0; d < bn_scripts_enemy_count(sc) && len > 0 && (size_t)len < sizeof line; ++d)
+        len += snprintf(line + len, sizeof line - (size_t)len, ", %s %d", bn_scripts_enemy(sc, d)->name, (int)n[d]);
+    printf("%s\n", line);
+}
+
+/* Мод и сценарии (M6): до подключения мира — мод может задать карту. 0 — ошибка. */
+static int setup_content(void)
+{
+    char err[512];
+    if (g.args.mod) {
+        if (bn_mod_open(&g.mod, g.args.mod, err, sizeof err)) { fprintf(stderr, "[bn] mod: %s\n", err); return 0; }
+        g.have_mod = 1;
+        if (g.mod.map[0] && !g.args.map_path && !g.args.testmap) {
+            bn_mod_path(&g.mod, g.mod.map, g.mod_map, sizeof g.mod_map);
+            g.args.map_path = g.mod_map;
+        }
+    }
+    if (g.have_mod || g.args.scripts) {
+        bn_scripts *sc = bn_mod_load_scripts(g.have_mod ? &g.mod : NULL, g.args.scripts, err, sizeof err);
+        if (!sc) { fprintf(stderr, "[bn] scripts: %s\n", err); return 0; }
+        bn_scripts_set_active(sc);
+        g.scripts = sc;
+    } else {
+        g.scripts = bn_scripts_builtin();
+    }
+    return 1;
+}
+
+static int same_layout(const bn_scripts *a, const bn_scripts *b)
+{
+    if (bn_scripts_enemy_count(a) != bn_scripts_enemy_count(b) || bn_scripts_weapon_count(a) != bn_scripts_weapon_count(b)) return 0;
+    for (int32_t i = 0; i < bn_scripts_enemy_count(a); ++i)
+        if (strcmp(bn_scripts_enemy(a, i)->name, bn_scripts_enemy(b, i)->name) != 0) return 0;
+    return 1;
+}
+
+static int dev_mode(void)
+{
+#if defined(NDEBUG)
+    return g.args.dev;
+#else
+    return 1;
+#endif
+}
+
+static void restart_level(void);
+
+/* F5 (разработка): сценарии и тайлы мода заново с диска. Описания те же — игра идёт дальше
+ * с новым «мозгом»; изменились — уровень заново. */
+static void reload_content(void)
+{
+    if (!dev_mode()) { printf("[bn] F5: hot reload is for development (debug build or --dev)\n"); return; }
+    if (g.args.record || g.args.play) { printf("[bn] F5: not while a demo is recorded or played\n"); return; }
+    char err[512];
+    bn_scripts *sc = bn_mod_load_scripts(g.have_mod ? &g.mod : NULL, g.args.scripts, err, sizeof err);
+    if (!sc) { printf("[bn] F5: %s (old scripts stay)\n", err); return; }
+    if (g.have_mod) {
+        bn_tileset_free(&g.tiles);
+        if (bn_tileset_make_test(&g.tiles) || bn_mod_load_tiles(&g.mod, &g.tiles, err, sizeof err))
+            printf("[bn] F5: tiles: %s\n", err);
+    }
+    bn_scripts *old = g.scripts;
+    const int same = same_layout(old, sc);
+    g.scripts = sc;
+    g.scripts_warned = 0;
+    bn_scripts_set_active(sc);
+    if (same) g.sim.scripts = sc;
+    else restart_level();
+    if (old != bn_scripts_builtin()) bn_scripts_free(old);
+    printf("[bn] F5: scripts reloaded (%s)\n", same ? "game continues" : "definitions changed: level restarted");
+}
+
+void bn_app_reload(void) { reload_content(); }
+
 /* Уровень заново: свежая копия карты, новая симуляция (M5). */
 static void restart_level(void)
 {
@@ -625,6 +728,7 @@ static void restart_level(void)
     interp_register();
     bn_ui_reset(&g.ui);
     printf("[bn] level restarted\n");
+    log_enemies();
 }
 
 static void bn_frame(void)
@@ -635,6 +739,7 @@ static void bn_frame(void)
     if (ev.toggle_fullscreen) { g.fullscreen = !g.fullscreen; bn_plat_set_fullscreen(g.fullscreen); }
     if (ev.toggle_view) g.view = (g.view + 1) % VIEW_COUNT;
     if (ev.toggle_tilt) g.tilt_on = !g.tilt_on;
+    if (ev.reload) reload_content();
     if (ev.toggle_noclip && g.sim.world) {
         g.noclip = !g.noclip;
         if (g.noclip) {                            /* свободная камера — из глаз игрока */
@@ -735,6 +840,11 @@ static void bn_frame(void)
         g.render_ns_win = 0;
         g.render_n_win = 0;
         printf("[bn] t=%us tick=%u tps=%u fps=%u render_us=%u\n", g.windows, g.sim.tick, g.tps, g.fps, g.render_us);
+        /* разработка: сценарии не хранят своего состояния (ADR-0008, п. 3) */
+        if (dev_mode() && g.sim.scripts && !g.scripts_warned && bn_scripts_check(g.sim.scripts) != 0) {
+            printf("[bn] WARNING: scripts changed their own state — replays and network games will desync (ADR-0008)\n");
+            g.scripts_warned = 1;
+        }
         g.win_ticks = g.win_frames = 0;
         g.win_start_ns = now;
     }
@@ -852,6 +962,9 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--record") && v)       { a->record = v; ++i; }
         else if (!strcmp(s, "--play") && v)         { a->play = v; ++i; }
         else if (!strcmp(s, "--walkthrough"))         a->walkthrough = 1;
+        else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
+        else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
+        else if (!strcmp(s, "--dev"))                 a->dev = 1;
         else if (!strcmp(s, "--cam") && v) {
             if (sscanf(v, "%ld,%ld,%ld,%ld,%ld", &a->cam[0], &a->cam[1], &a->cam[2], &a->cam[3], &a->cam[4]) != 5) return 0;
             a->have_cam = 1;
@@ -875,7 +988,7 @@ int main(int argc, char **argv)
     bn_sim_init(&g.sim, UINT64_C(0xB0175EED), 1);
     memset(g.inputs, 0, sizeof g.inputs);
 
-    if (!load_world()) return 1;
+    if (!setup_content() || !load_world()) return 1;
     g.view = g.args.view;
     g.tilt_on = g.args.tilt;
     bn_palette_make_test(&g.pal);
@@ -883,6 +996,12 @@ int main(int argc, char **argv)
     if (!g.paldata) return 1;
     bn_pal_make_base(g.paldata);
     if (bn_tileset_make_test(&g.tiles)) return 1;
+    if (g.have_mod) {
+        char err[512];
+        if (bn_mod_load_tiles(&g.mod, &g.tiles, err, sizeof err)) { fprintf(stderr, "[bn] mod: %s\n", err); return 1; }
+        printf("[bn] mod %s: %d script(s), %d tile pack(s), tiles %d, map %s\n", g.mod.name, (int)g.mod.nscripts,
+               (int)g.mod.ntiles, (int)g.tiles.count, g.mod.map[0] ? g.mod.map : "-");
+    }
     g.renderer = bn_sw8_renderer_create(&g.tiles, g.paldata);
     if (!g.renderer) return 1;
     g.tilt_pixels = (uint8_t *)malloc((size_t)BN_SW8_DEFAULT_W * BN_SW8_DEFAULT_H);
@@ -929,6 +1048,7 @@ int main(int argc, char **argv)
         bn_walker_init(&g.walker, route, n);
     }
     interp_register();
+    log_enemies();
     g.frame.width  = BN_SW8_DEFAULT_W;
     g.frame.height = BN_SW8_DEFAULT_H;
     g.frame.pitch  = BN_SW8_DEFAULT_W;

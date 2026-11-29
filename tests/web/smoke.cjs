@@ -12,6 +12,9 @@
  *     что native (REPLAY_TRAPS_FNV = BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c);
  *   - (M5) бот проходит «вертикальный срез» до выхода живым, свёртка хэшей — та же, что
  *     native (SLICE_FNV = BN_SLICE_FNV в tests/unit/test_slice.c);
+ *   - (M6) мод ?mod=strider: оболочка скачивает файлы мода, движок (тот же, без пересборки)
+ *     загружает сценарий и тайлы, на карте мода — 3 шагохода; горячая перезагрузка (F5,
+ *     ?dev=1) перечитывает сценарии, игра продолжается;
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -103,6 +106,16 @@ const SLICE_FNV = '0x203ce39c35821db8';
              done: Module._bn_debug_slice_done(), ticks: Module._bn_debug_slice_ticks() };
   });
   if (shot) await page.screenshot({ path: shot });
+  /* Приёмка M6: мод — новый враг без пересборки движка */
+  const modPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
+  const modLogs = [];
+  modPage.on('pageerror', e => errors.push('mod pageerror: ' + e.message));
+  modPage.on('console', m => { const t = m.text(); modLogs.push(t); if (m.type() === 'error') errors.push('mod console: ' + t); });
+  await modPage.goto(`http://127.0.0.1:${srv.address().port}/build_next.html?mod=strider&dev=1`);
+  await modPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  /* горячая перезагрузка (F5 в режиме разработки): сценарии мода заново из виртуальной ФС */
+  await modPage.evaluate(() => Module._bn_debug_reload());
+  await modPage.waitForTimeout(300);
   await browser.close();
   srv.close();
 
@@ -117,7 +130,10 @@ const SLICE_FNV = '0x203ce39c35821db8';
   console.log(`view=${view} camera ${c0} -> ${c1}; 3D render ${(renderUs / 1000).toFixed(2)} ms/frame (640x400)`);
   console.log(`replay traps 36000 ticks x 2 bots: ${replay.hex} in ${replay.ms.toFixed(0)} ms (expected ${REPLAY_TRAPS_FNV})`);
   console.log(`slice walkthrough: done ${slice.done} in ${slice.ticks} ticks, ${slice.hex} in ${slice.ms.toFixed(0)} ms (expected ${SLICE_FNV})`);
+  console.log(modLogs.filter(l => /^\[(bn|shell)\] (mod|enemies|F5)/.test(l)).join('\n'));
   const fail = [];
+  if (!modLogs.some(l => l.includes('[bn] enemies: 15 total, trooper 7, drone 5, strider 3'))) fail.push('mod strider was not loaded in the browser');
+  if (!modLogs.some(l => l.includes('[bn] F5: scripts reloaded (game continues)'))) fail.push('hot reload of mod scripts failed in the browser');
   if (slice.done !== 1) fail.push('slice walkthrough did not reach the exit');
   if (slice.hex !== SLICE_FNV) fail.push(`slice hash ${slice.hex} != ${SLICE_FNV} (native)`);
   if (replay.hex !== REPLAY_TRAPS_FNV) fail.push(`replay hash ${replay.hex} != ${REPLAY_TRAPS_FNV} (native)`);

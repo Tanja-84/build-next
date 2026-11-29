@@ -143,6 +143,7 @@ void bn_plat_poll(bn_plat_events *ev)
                 ev->toggle_fullscreen = 1;
             if (e.key.key == SDLK_F2) ev->toggle_scanlines = 1;
             if (e.key.key == SDLK_F3) ev->toggle_view = 1;
+            if (e.key.key == SDLK_F5) ev->reload = 1;
             if (e.key.key == SDLK_T) ev->toggle_tilt = 1;
             if (e.key.key == SDLK_N) ev->toggle_noclip = 1;
             break;

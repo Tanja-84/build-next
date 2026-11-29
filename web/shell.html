@@ -32,9 +32,13 @@
     <span>fps <b id="fps">—</b></span>
     <span>3D-кадр <b id="rus">—</b> мс</span>
     <button id="fs" type="button">Fullscreen</button>
-    <span>клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · ?map=zoo — «Зоопарк эффектов»</span>
+    <span>клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии)</span>
   </div>
   <script>
+    function modName() {
+      var m = new URLSearchParams(location.search).get('mod');
+      return m && /^[A-Za-z0-9_-]+$/.test(m) ? m : null;     /* только имя каталога в mods/ */
+    }
     var Module = {
       canvas: document.getElementById('canvas'),
       /* ?map=slice|zoo|testbed|overlap|grid:N|showcase|traps, ?view=3d|map|card, ?cam=x,y,z,ang,horiz → аргументы main() */
@@ -43,8 +47,32 @@
         if (q.get('map')) a.push('--testmap', q.get('map'));
         if (q.get('view')) a.push('--view', q.get('view'));
         if (q.get('cam')) a.push('--cam', q.get('cam'));
+        if (modName()) a.push('--mod', '/mods/' + modName());
+        if (q.get('dev')) a.push('--dev');
         return a;
       })(),
+      /* ?mod=NAME (M6): файлы мода — по списку mods/NAME/mod.txt — в виртуальную ФС до main() */
+      preRun: [function () {
+        var name = modName();
+        if (!name) return;
+        Module.addRunDependency('mod');
+        var base = 'mods/' + name + '/', dir = '/mods/' + name;
+        Module.FS.mkdirTree(dir);
+        function get(f) {
+          return fetch(base + f).then(function (r) {
+            if (!r.ok) throw new Error(base + f + ': HTTP ' + r.status);
+            return r.arrayBuffer();
+          }).then(function (b) { Module.FS.writeFile(dir + '/' + f, new Uint8Array(b)); });
+        }
+        get('mod.txt').then(function () {
+          var text = new TextDecoder().decode(Module.FS.readFile(dir + '/mod.txt'));
+          var files = text.split('\n').map(function (l) { return l.replace(/#.*/, '').trim().split(/\s+/); })
+            .filter(function (w) { return w.length === 2 && w[0] !== 'name'; }).map(function (w) { return w[1]; });
+          return Promise.all(files.map(get));
+        }).then(function () { console.log('[shell] mod ' + name + ' downloaded'); },
+                function (e) { console.error('[shell] mod ' + name + ': ' + e.message); })
+          .then(function () { Module.removeRunDependency('mod'); });
+      }],
       print: function (t) { console.log(t); },
       printErr: function (t) { console.error(t); },
       setStatus: function (t) { if (t) document.getElementById('status').textContent = t; },

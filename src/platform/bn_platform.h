@@ -48,6 +48,7 @@ typedef struct {
     int32_t  toggle_view;       /* F3: 3D → карта → тестовый кадр */
     int32_t  toggle_tilt;       /* T: наклон экрана (демонстрация rotatesprite) */
     int32_t  toggle_noclip;     /* N: игрок ↔ свободная камера */
+    int32_t  reload;            /* F5: перезагрузить сценарии и тайлы (разработка, M6) */
     uint32_t keys;              /* BN_KEY_*: что удерживается сейчас */
     int32_t  mouse_dx, mouse_dy;/* движение мыши за кадр, только когда указатель захвачен */
     int32_t  mouse_captured;    /* native: клик в окне, Esc — отпустить; web: pointer lock */

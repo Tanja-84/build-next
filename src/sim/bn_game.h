@@ -225,6 +225,8 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g);
 
 /* Актёр — враг (вид из описания в сценариях, bn_scripts_enemy). */
 int      bn_game_is_enemy(const bn_actor *a);
+/* Номер описания врага (bn_scripts_enemy), −1 — не враг (или уже труп). */
+int32_t  bn_game_enemy_def(const bn_actor *a);
 
 /* Включить канал (выключатель, триггер): все эффекты и двери с hitag == channel. */
 void     bn_game_activate(struct bn_sim_state *s, int32_t channel, int32_t player);

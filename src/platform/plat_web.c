@@ -26,6 +26,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_lo(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_hi(void);
 /* Приёмка M5 в браузере: бот проходит «вертикальный срез». */
 EMSCRIPTEN_KEEPALIVE void     bn_debug_slice_run(uint32_t max_ticks);
+EMSCRIPTEN_KEEPALIVE void     bn_debug_reload(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_lo(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_hi(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_slice_done(void);
@@ -60,3 +61,4 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_lo(void) { return (uint32_t)g_slice
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_hi(void) { return (uint32_t)(g_slice_fold >> 32); }
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_slice_done(void) { return g_slice_done; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_ticks(void) { return g_slice_ticks; }
+EMSCRIPTEN_KEEPALIVE void     bn_debug_reload(void) { bn_app_reload(); }

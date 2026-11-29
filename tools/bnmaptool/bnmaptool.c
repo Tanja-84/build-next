@@ -8,7 +8,9 @@
  *                      --repair разрывает несимметричные порталы (bn_map_repair_portals)
  *   bnmaptool export   <in>     <out.map>    → MAP v7/v8
  *   bnmaptool convert  <in>     <out.bnmap>  любой поддерживаемый формат → BNMAP
- *   bnmaptool gen      <testbed|overlap|grid[:N]> <out.bnmap>
+ *   bnmaptool gen      <testbed|overlap|grid[:N]|showcase|traps|zoo|slice> <out.bnmap>
+ *   bnmaptool sprite   <in> <out.bnmap> PIC:X:Y[:ANG[:REP]]...  поставить спрайты на пол (ANG — угол
+ *                      Build 0..2047, REP — xrepeat = yrepeat): так мод добавляет своих врагов в карту
  *
  * <map> — BNMAP или MAP v7/v8 (определяется по содержимому). ADR-0001: карты чужих игр
  * обрабатываются только локально, в репозиторий не попадают.
@@ -99,11 +101,49 @@ static void info(const bn_world *w)
     bn_wbuf_free(&b);
 }
 
+/* Спрайт PIC:X:Y[:ANG[:REP]] на пол сектора под точкой. 0 — успех. */
+static int place_sprite(bn_world *w, const char *spec)
+{
+    long v[5] = { 0, 0, 0, 0, 32 };
+    int n = 0;
+    const char *p = spec;
+    while (n < 5) {
+        char *e;
+        v[n++] = strtol(p, &e, 10);
+        if (e == p) { fprintf(stderr, "bad sprite spec '%s' (PIC:X:Y[:ANG[:REP]])\n", spec); return -1; }
+        if (*e == '\0') break;
+        if (*e != ':') { fprintf(stderr, "bad sprite spec '%s'\n", spec); return -1; }
+        p = e + 1;
+    }
+    if (n < 3 || v[0] < 0 || v[0] > 32767 || v[3] < 0 || v[3] > 2047 || v[4] < 1 || v[4] > 255) {
+        fprintf(stderr, "bad sprite spec '%s' (PIC 0..32767, ANG 0..2047, REP 1..255)\n", spec);
+        return -1;
+    }
+    const int32_t sect = bn_updatesector(w, (bn_coord)v[1], (bn_coord)v[2], -1);
+    if (sect < 0) { fprintf(stderr, "sprite %s: point %ld,%ld is outside the map\n", spec, v[1], v[2]); return -1; }
+    const int32_t i = bn_sprite_insert(w, sect, 0);
+    if (i < 0) { fprintf(stderr, "sprite %s: no free sprite slots\n", spec); return -1; }
+    bn_sprite *sp = &w->sprites[i];
+    sp->x = (bn_coord)v[1];
+    sp->y = (bn_coord)v[2];
+    bn_coord cz, fz;
+    bn_getzsofslope(w, sect, sp->x, sp->y, &cz, &fz);
+    sp->z = fz;
+    sp->picnum = (int32_t)v[0];
+    sp->xrepeat = sp->yrepeat = (uint8_t)v[4];
+    sp->clipdist = 16;
+    sp->owner = -1;
+    sp->ang = bn_angle_from_build((int32_t)v[3]);
+    printf("sprite %d: tile %ld at %ld,%ld sector %d\n", (int)i, v[0], v[1], v[2], (int)sect);
+    return 0;
+}
+
 static int usage(void)
 {
     fprintf(stderr, "usage: bnmaptool info|validate|dump <map>\n"
                     "       bnmaptool import|export|convert <in> <out> [--repair]\n"
-                    "       bnmaptool gen <testbed|overlap|grid[:N]> <out.bnmap>\n");
+                    "       bnmaptool gen <testbed|overlap|grid[:N]|showcase|traps|zoo|slice> <out.bnmap>\n"
+                    "       bnmaptool sprite <in> <out.bnmap> PIC:X:Y[:ANG[:REP]]...\n");
     return 2;
 }
 
@@ -152,6 +192,16 @@ int main(int argc, char **argv)
         if (!ok) fprintf(stderr, "refusing to save: map has validation errors\n");
         rc = (ok && bn_bnmap_write(w, &b) == BN_MAPIO_OK && write_file(argv[3], &b)) ? 0 : 1;
         bn_wbuf_free(&b);
+    } else if (!strcmp(cmd, "sprite") && argc >= 5) {
+        for (int i = 4; i < argc && rc == 0; ++i) rc = place_sprite(w, argv[i]) ? 1 : 0;
+        if (rc == 0) {
+            bn_wbuf b;
+            bn_wbuf_init(&b);
+            const int ok = report(w);
+            if (!ok) fprintf(stderr, "refusing to save: map has validation errors\n");
+            rc = (ok && bn_bnmap_write(w, &b) == BN_MAPIO_OK && write_file(argv[3], &b)) ? 0 : 1;
+            bn_wbuf_free(&b);
+        }
     } else if (!strcmp(cmd, "export") && argc == 4) {
         bn_wbuf b;
         bn_wbuf_init(&b);

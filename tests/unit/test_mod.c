@@ -5,7 +5,9 @@
  *     аптечку; бой детерминирован, эталон BN_MOD_FNV одинаков на native и wasm;
  *   - ошибки сценариста ловятся при загрузке (с именем файла и строкой) или во время игры
  *     (хук прерывается, игра идёт дальше, ошибки считаются);
- *   - сценарий, который пытается хранить своё состояние, замечает bn_scripts_check.
+ *   - сценарий, который пытается хранить своё состояние, замечает bn_scripts_check;
+ *   - настоящий мод mods/strider (сценарий читается с диска, как в игре): шагоход ходит
+ *     боком, бьёт очередями, гибнет; эталон BN_STRIDER_FNV одинаков на native и wasm.
  */
 #include "bn_test.h"
 #include <stdio.h>
@@ -19,8 +21,10 @@
 #include "world/bn_map_builder.h"
 #include "world/bn_pics.h"
 
-/* Эталон: бой с турелью из мода. Меняется только намеренно (запись в DEVLOG). */
+/* Эталоны: бой с турелью и с шагоходом из мода mods/strider. Меняются только намеренно
+ * (запись в DEVLOG); шагоход меняется и при правке mods/strider/strider.lua. */
 #define BN_MOD_FNV UINT64_C(0xe6ef1966ebbb491e)
+#define BN_STRIDER_FNV UINT64_C(0xa970b2e4b61af0cf)
 
 static bn_world *g_w;
 static bn_sim_state g_sim;
@@ -188,6 +192,83 @@ static void test_new_enemy(void)
     bn_scripts_free(sc);
 }
 
+/* ---- мод mods/strider: сценарий с диска ---- */
+
+#ifndef BN_SOURCE_DIR
+#define BN_SOURCE_DIR "."
+#endif
+
+static char *read_text(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    static char buf[1 << 16];
+    *len = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[*len] = 0;
+    return buf;
+}
+
+static uint64_t strider_fight(bn_scripts *sc, int verbose)
+{
+    start(sc);
+    const int32_t t = add_spr(1000, 3400, 2048);
+    bn_sim_attach_world(&g_sim, g_w, NULL);
+    const bn_game *g = &g_sim.game;
+    const bn_actor *a = &g->actors[g->actor_of[t]];
+    BN_CHECK_EQ_I64(bn_game_enemy_def(a), 2);
+    BN_CHECK_EQ_I64(g_w->sprites[t].xrepeat, 48);
+    uint64_t fold = BN_HASH_INIT;
+    int32_t pics = 0, moved = 0, projs = 0, dead = -1, hurt = -1;
+    const bn_coord x0 = g_w->sprites[t].x, y0 = g_w->sprites[t].y;
+    for (int32_t k = 0; k < 2400 && dead < 0; ++k) {
+        g_sim.players[0].ang = bn_atan2((int64_t)g_w->sprites[t].y - (g_sim.players[0].y_q8 >> 8),
+                                        (int64_t)g_w->sprites[t].x - (g_sim.players[0].x_q8 >> 8));
+        tick(k >= 120 && !g->pl[0].dead ? BN_BTN_FIRE : 0);
+        fold = bn_hash_u64(fold, bn_sim_hash(&g_sim));
+        const int32_t pic = g_w->sprites[t].picnum;
+        pics |= pic == 1000 ? 1 : pic == 1008 ? 2 : pic == 1016 ? 4 : pic == 1024 ? 8 : 0;
+        if (g_w->sprites[t].y != y0 || g_w->sprites[t].x != x0) moved = 1;
+        projs += count_stat(BN_STAT_PROJ);
+        if (hurt < 0 && g->pl[0].health < 100) hurt = k;
+        if (dead < 0 && a->state == BN_ES_DYING) dead = k;
+    }
+    for (int32_t k = 0; k < 60; ++k) { tick(0); fold = bn_hash_u64(fold, bn_sim_hash(&g_sim)); }
+    if (verbose)
+        printf("strider: moved %d, frames mask %d, projectile-ticks %d, player hurt at %d (health %d, dead %d), "
+               "strider dead at %d, kills %d\n", (int)moved, (int)pics, (int)projs, (int)hurt, (int)g->pl[0].health,
+               (int)g->pl[0].dead, (int)dead, (int)g->pl[0].kills);
+    BN_CHECK(moved);
+    BN_CHECK((pics & 7) == 7);                  /* шаг A, шаг B, выстрел — тайлы из пакета мода */
+    BN_CHECK(projs > 0 && hurt > 0);
+    BN_CHECK(dead > 120);
+    BN_CHECK_EQ_I64(g->pl[0].kills, 1);
+    BN_CHECK_EQ_I64(g_w->sprites[t].picnum, 1027);          /* последний кадр падения */
+    BN_CHECK_EQ_I64(bn_scripts_check(sc), 0);
+    BN_CHECK_EQ_I64(bn_scripts_errors(sc), 0);
+    return fold;
+}
+
+static void test_strider_mod(void)
+{
+    char path[512], err[384];
+    size_t len = 0;
+    snprintf(path, sizeof path, "%s/mods/strider/strider.lua", BN_SOURCE_DIR);
+    const char *src = read_text(path, &len);
+    BN_CHECK(src != NULL);
+    if (!src) { printf("  cannot read %s\n", path); return; }
+    bn_scripts *sc = load_with("strider.lua", src, 1, err, sizeof err);
+    if (!sc) printf("  load failed: %s\n", err);
+    BN_CHECK(sc != NULL);
+    if (!sc) return;
+    BN_CHECK_EQ_I64(bn_scripts_enemy_by_pic(sc, 1000), 2);
+    const uint64_t a = strider_fight(sc, 1), b = strider_fight(sc, 0);
+    printf("strider fight fold 0x%016llx\n", (unsigned long long)a);
+    BN_CHECK_EQ_U64(a, b);
+    BN_CHECK_EQ_U64(a, BN_STRIDER_FNV);
+    bn_scripts_free(sc);
+}
+
 /* ---- ошибки при загрузке ---- */
 
 static void load_fails(const char *src, const char *needle)
@@ -297,6 +378,7 @@ int main(void)
     if (!g_w) BN_TEST_MAIN_END();
     BN_RUN(test_builtin);
     BN_RUN(test_new_enemy);
+    BN_RUN(test_strider_mod);
     BN_RUN(test_load_errors);
     BN_RUN(test_runtime_errors);
     bn_world_destroy(g_w);
