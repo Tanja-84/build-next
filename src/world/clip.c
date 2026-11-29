@@ -273,43 +273,85 @@ static void push_along(int64_t *px, int64_t *py, int64_t nx, int64_t ny, int64_t
     *py += bn_muldiv64(ny, len_q8, nl);
 }
 
-/* Вытолкнуть тело из препятствий: до 4 проходов. 1 — пересечений не осталось. */
+/* Сдвиг выталкивания из одного препятствия (Q8) или 0, если пересечения нет. */
+static int seg_push(const seg_t *s, int64_t px, int64_t py, int64_t R, int64_t *ox, int64_t *oy)
+{
+    const int64_t ax = (s->ax - px) >> 4, ay = (s->ay - py) >> 4, bx = (s->bx - px) >> 4, by = (s->by - py) >> 4;
+    const int64_t ex = bx - ax, ey = by - ay, len2 = ex * ex + ey * ey;
+    int64_t cx = ax, cy = ay;                        /* ближайшая точка отрезка к телу */
+    if (len2 > 0) {
+        int64_t u = -ax * ex - ay * ey;
+        if (u < 0) u = 0;
+        if (u > len2) u = len2;
+        cx = ax + bn_muldiv64(ex, u, len2);
+        cy = ay + bn_muldiv64(ey, u, len2);
+    }
+    const int64_t d2 = cx * cx + cy * cy;
+    if (d2 >= R * R) return 0;
+    const int64_t d = isqrt64s(d2);
+    int64_t nx = -cx, ny = -cy;                      /* от стены к телу */
+    if (d == 0) { nx = -ey; ny = ex; if (ey * ax - ex * ay < 0) { nx = -nx; ny = -ny; } }
+    *ox = 0; *oy = 0;
+    push_along(ox, oy, nx, ny, (R - d) * 16 + BN_CLIP_EPS_Q8);
+    return 1;
+}
+
+static int circ_push(const circ_t *ci, int64_t px, int64_t py, int64_t R, int64_t *ox, int64_t *oy)
+{
+    const int64_t qx = (ci->x - px) >> 4, qy = (ci->y - py) >> 4, rr = R + (int64_t)ci->r * 16;
+    const int64_t d2 = qx * qx + qy * qy;
+    if (d2 >= rr * rr) return 0;
+    const int64_t d = isqrt64s(d2);
+    *ox = 0; *oy = 0;
+    push_along(ox, oy, d ? -qx : 1, d ? -qy : 0, (rr - d) * 16 + BN_CLIP_EPS_Q8);
+    return 1;
+}
+
+/* Вытолкнуть тело из препятствий. За проход берутся два самых глубоких пересечения и
+ * сдвиг ищется ТОЧНО, из условий n1·Δ = p1, n2·Δ = p2 (n — направление выталкивания,
+ * p — нужная глубина): в остром клине это выход вдоль его оси (сдвиг ≈ p / sin угла), в
+ * углу — диагональ. Поочерёдные толчки в клине сходились бы очень медленно. Одно
+ * пересечение — простой сдвиг. До 8 проходов; 1 — пересечений не осталось. */
 static int pushout(const obstacles *o, int64_t *px, int64_t *py, int32_t radius)
 {
     const int64_t R = (int64_t)radius * 16;          /* Q4 */
-    for (int pass = 0; pass < 4; ++pass) {
-        int moved = 0;
-        for (int32_t i = 0; i < o->nseg; ++i) {
-            const seg_t *s = &o->seg[i];
-            if (!seg_active(s, *px, *py)) continue;
-            const int64_t ax = (s->ax - *px) >> 4, ay = (s->ay - *py) >> 4, bx = (s->bx - *px) >> 4, by = (s->by - *py) >> 4;
-            const int64_t ex = bx - ax, ey = by - ay, len2 = ex * ex + ey * ey;
-            int64_t cx = ax, cy = ay;                        /* ближайшая точка отрезка к телу */
-            if (len2 > 0) {
-                int64_t u = -ax * ex - ay * ey;
-                if (u < 0) u = 0;
-                if (u > len2) u = len2;
-                cx = ax + bn_muldiv64(ex, u, len2);
-                cy = ay + bn_muldiv64(ey, u, len2);
+    for (int pass = 0; pass < 8; ++pass) {
+        int64_t vx[2] = { 0, 0 }, vy[2] = { 0, 0 }, vd[2] = { 0, 0 }, dx, dy;
+        int n = 0;
+        for (int32_t i = 0; i < o->nseg + o->ncirc; ++i) {
+            int hit = i < o->nseg ? (seg_active(&o->seg[i], *px, *py) && seg_push(&o->seg[i], *px, *py, R, &dx, &dy))
+                                  : circ_push(&o->circ[i - o->nseg], *px, *py, R, &dx, &dy);
+            if (!hit) continue;
+            const int64_t d = isqrt64s(dx * dx + dy * dy);
+            if (n < 2) { vx[n] = dx; vy[n] = dy; vd[n] = d; ++n; }
+            else if (d > vd[1]) { vx[1] = dx; vy[1] = dy; vd[1] = d; }
+            if (n == 2 && vd[1] > vd[0]) {
+                int64_t t;
+                t = vx[0]; vx[0] = vx[1]; vx[1] = t;
+                t = vy[0]; vy[0] = vy[1]; vy[1] = t;
+                t = vd[0]; vd[0] = vd[1]; vd[1] = t;
             }
-            const int64_t d2 = cx * cx + cy * cy;
-            if (d2 >= R * R) continue;
-            const int64_t d = isqrt64s(d2);
-            int64_t nx = -cx, ny = -cy;                      /* от стены к телу */
-            if (d == 0) { nx = -ey; ny = ex; if (ey * ax - ex * ay < 0) { nx = -nx; ny = -ny; } }
-            push_along(px, py, nx, ny, (R - d) * 16 + BN_CLIP_EPS_Q8);
-            moved = 1;
         }
-        for (int32_t i = 0; i < o->ncirc; ++i) {
-            const circ_t *ci = &o->circ[i];
-            const int64_t qx = (ci->x - *px) >> 4, qy = (ci->y - *py) >> 4, rr = R + (int64_t)ci->r * 16;
-            const int64_t d2 = qx * qx + qy * qy;
-            if (d2 >= rr * rr) continue;
-            const int64_t d = isqrt64s(d2);
-            push_along(px, py, d ? -qx : 1, d ? -qy : 0, (rr - d) * 16 + BN_CLIP_EPS_Q8);
-            moved = 1;
+        if (n == 0) return 1;
+        if (n == 1 || vd[1] == 0) { *px += vx[0]; *py += vy[0]; continue; }
+        /* направления в Q16 и решение 2×2 */
+        const int64_t ax = bn_muldiv64(vx[0], 65536, vd[0]), ay = bn_muldiv64(vy[0], 65536, vd[0]);
+        const int64_t bx = bn_muldiv64(vx[1], 65536, vd[1]), by = bn_muldiv64(vy[1], 65536, vd[1]);
+        const int64_t det = ax * by - ay * bx, dot = ax * bx + ay * by;     /* Q32 */
+        const int64_t tiny = INT64_C(1) << 26;                             /* ≈ 0,9° */
+        if (det < tiny && det > -tiny) {
+            /* почти параллельно: в одну сторону — большее; навстречу — места нет, глубже */
+            *px += vx[0];
+            *py += vy[0];
+            (void)dot;
+            continue;
         }
-        if (!moved) return 1;
+        int64_t sx = bn_muldiv64(vd[0] * by - ay * vd[1], 65536, det);
+        int64_t sy = bn_muldiv64(ax * vd[1] - vd[0] * bx, 65536, det);
+        const int64_t sl = isqrt64s(sx * sx + sy * sy), cap = R * 64;      /* не дальше 4R за проход */
+        if (sl > cap) { sx = bn_muldiv64(sx, cap, sl); sy = bn_muldiv64(sy, cap, sl); }
+        *px += sx;
+        *py += sy;
     }
     return 0;
 }
@@ -354,9 +396,13 @@ static int32_t move_once(const bn_world *w, bn_body_pos *p, int64_t dx, int64_t 
             break;
         }
         const int64_t mvx = bn_muldiv64(rx, c.t, 65536), mvy = bn_muldiv64(ry, c.t, 65536);
-        p->x_q8 += mvx;
-        p->y_q8 += mvy;
-        push_along(&p->x_q8, &p->y_q8, c.nx, c.ny, BN_CLIP_EPS_Q8);   /* отойти на ε */
+        /* остановиться на ε раньше касания — вдоль своего хода: в узком месте отход по
+         * нормали толкал бы тело в соседнюю стену */
+        const int64_t ml = isqrt64s(mvx * mvx + mvy * mvy);
+        if (ml > BN_CLIP_EPS_Q8) {
+            p->x_q8 += mvx - bn_muldiv64(mvx, BN_CLIP_EPS_Q8, ml);
+            p->y_q8 += mvy - bn_muldiv64(mvy, BN_CLIP_EPS_Q8, ml);
+        }
         if (hit->type == BN_HIT_NONE) { hit->type = type; hit->index = index; }
         rx -= mvx;
         ry -= mvy;
@@ -454,7 +500,10 @@ void bn_getzrange(const bn_world *w, const bn_body_pos *p, const bn_body *b, bn_
     out->ceilz = cz;
     out->florz = fz;
 
-    const int64_t r2 = (int64_t)b->radius * b->radius * 65536;      /* Q8² */
+    /* соседи считаются, если круг заходит на них больше чем на 1 единицу: касание на доли
+     * единицы (округление у непроходимой ступеньки) не должно поднимать тело на чужой пол */
+    const int64_t rin = b->radius > 1 ? (int64_t)b->radius - 1 : 1;
+    const int64_t r2 = rin * rin * 65536;                              /* Q8² */
     uint8_t visited[(BN_MAXSECTORS + 7) / 8];
     int32_t queue[MAX_QUEUE];
     int32_t qh = 0, qt = 0;

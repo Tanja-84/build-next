@@ -13,6 +13,10 @@
  *             и перекраской пола, дом с решёткой, стеклом и проёмом, зал с двумя
  *             зеркалами друг напротив друга, спрайты FACE/WALL/FLOOR, 8 направлений,
  *             прозрачность. Номера тайлов — BN_PIC_* из render/sw8/sw8_tiles.h.
+ *   TRAPS    — карта-ловушка M4 для физики: зал и комнаты — клинья с углом 14° и 6°,
+ *             тонкие колонны и стенка (2 единицы), коридоры 200 / 190 / Г-образный, полоса-
+ *             сектор шириной 4, яма с лестницей, крутой наклон, «веер» из 8 секторов в одной
+ *             вершине.
  */
 #ifndef BN_TESTMAPS_H
 #define BN_TESTMAPS_H
@@ -23,14 +27,15 @@ typedef enum {
     BN_TESTMAP_TESTBED = 0,
     BN_TESTMAP_OVERLAP = 1,
     BN_TESTMAP_GRID    = 2,
-    BN_TESTMAP_SHOWCASE = 3
+    BN_TESTMAP_SHOWCASE = 3,
+    BN_TESTMAP_TRAPS   = 4
 } bn_testmap_id;
 
 /* Построить карту в w (w очищается). param — размер для GRID (2..120), иначе 0.
  * Пересчитывает производные данные. 0 — успех. */
 int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param);
 
-/* "testbed" | "overlap" | "grid" | "grid:N" | "showcase" → id/param. 0 — успех. */
+/* "testbed" | "overlap" | "grid" | "grid:N" | "showcase" | "traps" → id/param. 0 — успех. */
 int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param);
 
 #endif /* BN_TESTMAPS_H */

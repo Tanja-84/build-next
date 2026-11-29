@@ -310,6 +310,86 @@ static int build_showcase(bn_world *w)
     return w->start.sector >= 0 ? 0 : -1;
 }
 
+/* ---- TRAPS (M4): карта-ловушка для физики ---- */
+
+#define TR_CEIL (-24000)
+
+static int tr_room(bn_world *w, bn_coord ceil, bn_coord floor, const bn_point *pts, int32_t n, int32_t floor_pic)
+{
+    int32_t s = bn_mb_begin_sector(w, ceil, floor);
+    if (s < 0 || bn_mb_add_loop(w, pts, n)) return -1;
+    set_planes(w, s, floor_pic, PIC_CEIL);
+    return s;
+}
+
+static int build_traps(bn_world *w)
+{
+    /* зал 0..12288 × 0..1024; на северной стене — основания комнат (общие рёбра = порталы) */
+    static const bn_point hall[] = {
+        {0,0},{1024,0},{1280,0},{2304,0},{2560,0},{3584,0},{3840,0},{4040,0},{4296,0},{4486,0},
+        {4742,0},{4942,0},{6000,0},{7024,0},{7280,0},{8304,0},{8560,0},{9584,0},{10048,0},{10560,0},
+        {11072,0},{12288,0},{12288,1024},{0,1024} };
+    int32_t s;
+    if ((s = tr_room(w, TR_CEIL, 0, hall, (int32_t)(sizeof hall / sizeof hall[0]), PIC_FLOOR)) < 0) return -1;
+    /* R1, R2: клинья — угол при вершине ≈14° и ≈6° */
+    static const bn_point r1[] = { {0,0},{1024,0},{512,-4096} };
+    static const bn_point r2[] = { {1280,0},{2304,0},{1792,-10000} };
+    if (tr_room(w, TR_CEIL, 0, r1, 3, PIC_CONCRETE) < 0 || tr_room(w, TR_CEIL, 0, r2, 3, PIC_CONCRETE) < 0) return -1;
+    /* R3: тонкие колонны (2 единицы), крошечная 2×2, длинная стенка толщиной 2 */
+    static const bn_point r3[] = { {2560,0},{3584,0},{3584,-2048},{2560,-2048} };
+    static const bn_point p1[] = { {3000,-1200},{3002,-1200},{3002,-800},{3000,-800} };
+    static const bn_point p2[] = { {2800,-502},{2802,-502},{2802,-500},{2800,-500} };
+    static const bn_point p3[] = { {2700,-1602},{3400,-1602},{3400,-1600},{2700,-1600} };
+    if ((s = bn_mb_begin_sector(w, TR_CEIL, 0)) < 0 || bn_mb_add_loop(w, r3, 4) || bn_mb_add_loop(w, p1, 4) ||
+        bn_mb_add_loop(w, p2, 4) || bn_mb_add_loop(w, p3, 4)) return -1;
+    set_planes(w, s, PIC_FLOOR, PIC_CEIL);
+    /* R4: коридоры шириной 200 (тело 192 проходит) и 190 (не проходит), Г-образный 200 */
+    static const bn_point c1[] = { {3840,0},{4040,0},{4040,-2048},{3840,-2048} };
+    static const bn_point c2[] = { {4296,0},{4486,0},{4486,-2048},{4296,-2048} };
+    static const bn_point c3[] = { {4742,0},{4942,0},{4942,-800},{5742,-800},{5742,-1000},{4742,-1000} };
+    if (tr_room(w, TR_CEIL, 0, c1, 4, PIC_METAL) < 0 || tr_room(w, TR_CEIL, 0, c2, 4, PIC_METAL) < 0 ||
+        tr_room(w, TR_CEIL, 0, c3, 6, PIC_METAL) < 0) return -1;
+    /* R5: полоса-сектор шириной 4 единицы (пол на 32 выше) поперёк комнаты */
+    static const bn_point r5a[] = { {6000,0},{7024,0},{7024,-1000},{6000,-1000} };
+    static const bn_point r5b[] = { {6000,-1000},{7024,-1000},{7024,-1004},{6000,-1004} };
+    static const bn_point r5c[] = { {6000,-1004},{7024,-1004},{7024,-2048},{6000,-2048} };
+    if (tr_room(w, TR_CEIL, 0, r5a, 4, PIC_FLOOR) < 0 || tr_room(w, TR_CEIL, -512, r5b, 4, PIC_METAL) < 0 ||
+        tr_room(w, TR_CEIL, 0, r5c, 4, PIC_FLOOR) < 0) return -1;
+    /* R6: яма на 256 ниже, лестница из 6 ступенек к площадке на уровне зала */
+    static const bn_point pit[] = { {7280,0},{8304,0},{8304,-1024},{7280,-1024} };
+    if (tr_room(w, TR_CEIL, 4096, pit, 4, PIC_MOSS) < 0) return -1;
+    for (int32_t k = 0; k < 6; ++k) {
+        const bn_point st[] = { {7280,-1024 - 128 * k},{8304,-1024 - 128 * k},{8304,-1152 - 128 * k},{7280,-1152 - 128 * k} };
+        if (tr_room(w, TR_CEIL, 4096 - 683 * (k + 1), st, 4, PIC_PLANKS) < 0) return -1;
+    }
+    /* R7: крутой наклон (≈27°, heinum 2048) от зала на север */
+    static const bn_point r7[] = { {8560,0},{9584,0},{9584,-1024},{8560,-1024} };
+    if ((s = tr_room(w, TR_CEIL, 0, r7, 4, PIC_F)) < 0) return -1;
+    w->sectors[s].floor.stat |= BN_PLANE_SLOPED;
+    {   /* знак наклона — так, чтобы пол поднимался вглубь комнаты (на север) */
+        w->sectors[s].floor.heinum = 2048;
+        if (bn_world_rebuild_derived(w)) return -1;
+        if (bn_plane_z_at(w, s, &w->sectors[s].floor, 9000, -900) > 0) w->sectors[s].floor.heinum = -2048;
+    }
+    /* R8: «веер» из 8 треугольников вокруг (10560, −512), пол через один на 16 выше */
+    static const bn_point ring[] = { {10048,0},{10560,0},{11072,0},{11072,-512},{11072,-1024},{10560,-1024},
+                                     {10048,-1024},{10048,-512} };
+    for (int32_t k = 0; k < 8; ++k) {
+        const bn_point tri[] = { ring[k], ring[(k + 1) % 8], {10560,-512} };
+        if (tr_room(w, TR_CEIL, (k & 1) ? -256 : 0, tri, 3, (k & 1) ? PIC_METAL : PIC_FLOOR) < 0) return -1;
+    }
+    int32_t amb = 0;
+    bn_mb_link_portals(w, &amb);
+    if (amb) return -1;
+    if (bn_world_rebuild_derived(w)) return -1;
+    w->start.x = 512;
+    w->start.y = 600;
+    w->start.z = -(40 << 8);
+    w->start.ang = bn_angle_from_build(1536);
+    w->start.sector = 0;
+    return 0;
+}
+
 int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
 {
     bn_world_clear(w);
@@ -319,6 +399,7 @@ int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
     case BN_TESTMAP_OVERLAP: rc = build_overlap(w); break;
     case BN_TESTMAP_GRID:    rc = build_grid(w, param); break;
     case BN_TESTMAP_SHOWCASE: rc = build_showcase(w); break;
+    case BN_TESTMAP_TRAPS:   rc = build_traps(w); break;
     default:                 rc = -1; break;
     }
     if (rc) bn_world_clear(w);
@@ -331,6 +412,7 @@ int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param)
     if (!strcmp(name, "testbed")) { *id = BN_TESTMAP_TESTBED; return 0; }
     if (!strcmp(name, "overlap")) { *id = BN_TESTMAP_OVERLAP; return 0; }
     if (!strcmp(name, "showcase")) { *id = BN_TESTMAP_SHOWCASE; return 0; }
+    if (!strcmp(name, "traps")) { *id = BN_TESTMAP_TRAPS; return 0; }
     if (!strncmp(name, "grid", 4)) {
         *id = BN_TESTMAP_GRID;
         *param = 16;
