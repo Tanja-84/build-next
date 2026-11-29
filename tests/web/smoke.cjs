@@ -80,7 +80,9 @@ const REPLAY_TRAPS_FNV = '0xd097efc0c73f0648';
   const c1 = await page.evaluate(() => [Module._bn_debug_cam(0), Module._bn_debug_cam(1), Module._bn_debug_cam(2)]);
   const renderUs = await page.evaluate(() => Module._bn_debug_render_us());
   /* Приёмка M4 в браузере: 10 минут игры двух ботов на карте traps (36 000 тиков) — та же
-   * свёртка хэшей по тикам, что в native и под node (tests/unit/test_replay.c). */
+   * свёртка хэшей по тикам, что в native и под node (tests/unit/test_replay.c). Replay занимает
+   * главный поток (в CI — до ~0,3 с), поэтому посекундные отчёты темпа берём только до него. */
+  const logsBeforeReplay = logs.length;
   const replay = await page.evaluate(() => {
     const t0 = performance.now();
     Module._bn_debug_replay_run(36000);
@@ -94,7 +96,7 @@ const REPLAY_TRAPS_FNV = '0xd097efc0c73f0648';
   const elapsed = (t1.now - t0.now) / 1000;
   const measured = (t1.tick - t0.tick) / elapsed;              /* справочно: квантуется кадрами */
   const precise = (t1.sim - t0.sim) / (t1.clk - t0.clk);      /* без квантования */
-  const engineTps = logs.filter(l => /^\[bn\] t=\d+s/.test(l)).map(l => Number(/tps=(\d+)/.exec(l)[1]));
+  const engineTps = logs.slice(0, logsBeforeReplay).filter(l => /^\[bn\] t=\d+s/.test(l)).map(l => Number(/tps=(\d+)/.exec(l)[1]));
   console.log(logs.filter(l => l.startsWith('[bn]')).join('\n'));
   console.log(`measured: ${(t1.tick - t0.tick)} ticks in ${elapsed.toFixed(3)} s = ${measured.toFixed(2)} tps (frame-quantized); ` +
               `precise ${precise.toFixed(3)} tps; engine tps=${t1.tps} fps=${t1.fps} dropped=${t1.dropped}`);

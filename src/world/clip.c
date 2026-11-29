@@ -316,7 +316,7 @@ static int pushout(const obstacles *o, int64_t *px, int64_t *py, int32_t radius)
 {
     const int64_t R = (int64_t)radius * 16;          /* Q4 */
     for (int pass = 0; pass < 8; ++pass) {
-        int64_t vx[2] = { 0, 0 }, vy[2] = { 0, 0 }, vd[2] = { 0, 0 }, dx, dy;
+        int64_t vx[2] = { 0, 0 }, vy[2] = { 0, 0 }, vd[2] = { 0, 0 }, dx = 0, dy = 0;
         int n = 0;
         for (int32_t i = 0; i < o->nseg + o->ncirc; ++i) {
             int hit = i < o->nseg ? (seg_active(&o->seg[i], *px, *py) && seg_push(&o->seg[i], *px, *py, R, &dx, &dy))
