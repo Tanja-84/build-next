@@ -107,6 +107,11 @@ static uint32_t held_keys(void)
     if (k[SDL_SCANCODE_PAGEDOWN])                                m |= BN_KEY_LOOK_DOWN;
     if (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT])        m |= BN_KEY_RUN;
     if (k[SDL_SCANCODE_HOME])                                    m |= BN_KEY_CENTER;
+    if (k[SDL_SCANCODE_SPACE])                                   m |= BN_KEY_SPACE;
+    if (k[SDL_SCANCODE_E])                                       m |= BN_KEY_E;
+    if (k[SDL_SCANCODE_Q])                                       m |= BN_KEY_Q;
+    if (k[SDL_SCANCODE_C] || k[SDL_SCANCODE_LCTRL])              m |= BN_KEY_C;
+    if (k[SDL_SCANCODE_J])                                       m |= BN_KEY_J;
     return m;
 }
 
@@ -133,6 +138,7 @@ void bn_plat_poll(bn_plat_events *ev)
             if (e.key.key == SDLK_F2) ev->toggle_scanlines = 1;
             if (e.key.key == SDLK_F3) ev->toggle_view = 1;
             if (e.key.key == SDLK_T) ev->toggle_tilt = 1;
+            if (e.key.key == SDLK_N) ev->toggle_noclip = 1;
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
 #if !defined(__EMSCRIPTEN__)

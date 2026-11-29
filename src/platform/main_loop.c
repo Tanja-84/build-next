@@ -16,19 +16,23 @@
  *   --map F                карта: BNMAP или MAP v7/v8 (Build) — только native
  *   --testmap NAME         синтетическая карта: testbed (по умолчанию) | overlap | grid[:N]
  *   --view 3d|map|card     начальный вид: 3D (по умолчанию), карта сверху, тестовый кадр M0
- *   --cam x,y,z,ang,horiz  начальная камера (единицы мира, угол Build 0..2047)
+ *   --cam x,y,z,ang,horiz  свободная камера в этой точке (единицы мира, угол Build 0..2047)
  *   --tilt                 начать с наклоном экрана (как клавиша T)
- * Клавиши: WASD/стрелки — движение и поворот, мышь — обзор (клик — захват), E/пробел и
- * Q/C — вверх/вниз, PgUp/PgDn — наклон взгляда, Home — горизонт, Shift — быстрее;
- * F2 — сканлайны, F3 — вид, T — наклон экрана, F11/Alt+Enter — полный экран,
+ *   --record F.bndemo      записать ввод в демо (при выходе) — только native
+ *   --play F.bndemo        проиграть демо (ввод из файла) — только native
+ * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
+ * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
+ * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
+ * вверх/вниз); F2 — сканлайны, F3 — вид, T — наклон экрана, F11/Alt+Enter — полный экран,
  * Esc — отпустить мышь / выход.
  * HUD (M3): прицел и панель — через bn_sw8_rotatesprite; экраны камер наблюдения
  * (спрайты lotag 101) перерисовываются каждый кадр перед 3D-видом.
  *
- * Свободная камера (M2) — состояние приложения, не симуляции: она не влияет на хэш sim.
- * Игрок с коллизиями и вводом через bn_input появится в M4. Камера шагает с тиком
- * симуляции (60 Гц, не зависит от FPS), позиция интерполируется по alpha; поворот мышью
- * применяется сразу в кадре, чтобы не было задержки.
+ * Игрок (M4) живёт в симуляции и получает только bn_input за тик (ADR-0007). Поворот мышью
+ * применяется к камере сразу, в кадре (look_ang), а в симуляцию уходит квантованным углом
+ * следующего тика. Позиция камеры — из реестра интерполяции (bn_interp) между двумя тиками;
+ * телепорт игрока сбрасывает интерполяцию. Свободная камера (N) — состояние приложения, не
+ * симуляции.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +43,8 @@
 #include "core/bn_clock.h"
 #include "core/bn_fixed.h"
 #include "sim/bn_sim.h"
+#include "sim/bn_demo.h"
+#include "core/bn_interp.h"
 #include "render/palette.h"
 #include "render/present.h"
 #include "render/sw8/sw8.h"
@@ -75,6 +81,8 @@ typedef struct {
     int32_t     have_cam;
     long        cam[5];         /* x, y, z, угол Build, horiz */
     int32_t     tilt;           /* --tilt: начать с наклоном экрана */
+    const char *record;         /* --record */
+    const char *play;           /* --play */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -106,6 +114,15 @@ static struct {
     uint32_t      render_n_win;
     uint32_t      render_us;        /* среднее время 3D-кадра за прошлую секунду, мкс */
     int32_t       tilt_on;          /* T: наклон экрана */
+    /* игрок (M4) */
+    int32_t       noclip;           /* 1 — свободная камера, игрок стоит */
+    bn_angle      look_ang;         /* взгляд: применяется к камере сразу */
+    int32_t       look_horiz;
+    bn_interp     interp;
+    int32_t       ip_x, ip_y, ip_z, ip_eye, ip_vdz;
+    uint32_t      seen_teleports;
+    bn_demo       demo;             /* запись или проигрывание */
+    uint32_t      play_pos;
     uint8_t      *tilt_pixels;      /* кадр 3D-вида до поворота */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
@@ -119,6 +136,18 @@ static struct {
     int32_t       exit_code;
 } g;
 
+/* Приёмка M4 в браузере: 10 минут игры двух ботов на карте traps — та же свёртка хэшей,
+ * что в tests/unit/test_replay.c (BN_REPLAY_TRAPS_FNV). */
+uint64_t bn_app_replay_traps(uint32_t ticks)
+{
+    static bn_sim_state rs;
+    bn_world *w = bn_world_create();
+    if (!w || bn_testmap_build(w, BN_TESTMAP_TRAPS, 0)) { bn_world_destroy(w); return 0; }
+    const uint64_t fold = bn_replay_record_bots(&rs, w, UINT64_C(0x4D34), 2, ticks, NULL, NULL, NULL, NULL);
+    bn_world_destroy(w);
+    return fold;
+}
+
 void bn_app_get_stats(bn_app_stats *out)
 {
     out->tick     = g.sim.tick;
@@ -131,9 +160,15 @@ void bn_app_get_stats(bn_app_stats *out)
     out->clock_ns = g.last_clock_ns;
     out->view     = g.view;
     out->render_us = g.render_us;
-    out->cam_x    = g.cam.x;
-    out->cam_y    = g.cam.y;
-    out->cam_sector = g.cam.sector;
+    if (g.noclip || !g.sim.world) {
+        out->cam_x = g.cam.x;
+        out->cam_y = g.cam.y;
+        out->cam_sector = g.cam.sector;
+    } else {
+        out->cam_x = (int32_t)(g.sim.players[0].x_q8 >> 8);
+        out->cam_y = (int32_t)(g.sim.players[0].y_q8 >> 8);
+        out->cam_sector = g.sim.players[0].sector;
+    }
 }
 
 static uint32_t rate_rounded(uint32_t count, uint64_t elapsed_ns)
@@ -313,11 +348,65 @@ static void cam_tick(uint32_t keys)
 static void cam_mouse(int32_t dx, int32_t dy)
 {
     if (!dx && !dy) return;
+    if (!g.noclip) {
+        g.look_ang += (bn_angle)((uint32_t)dx * (2u << 21));
+        g.look_horiz = bn_clamp32(g.look_horiz - dy, -g.frame.height / 2, g.frame.height / 2);
+        return;
+    }
     bn_angle da = (bn_angle)((uint32_t)dx * (2u << 21));          /* 2 единицы Build на отсчёт */
     g.cam.ang += da;
     g.cam_prev.ang += da;
     g.cam.horiz = bn_clamp32(g.cam.horiz - dy, -g.frame.height / 2, g.frame.height / 2);
     g.cam_prev.horiz = g.cam.horiz;
+}
+
+/* Ввод игрока на тик из клавиш (повороты клавишами — здесь, мышь — в cam_mouse). */
+static void player_input(uint32_t keys, bn_input *in)
+{
+    memset(in, 0, sizeof *in);
+    if (keys & BN_KEY_TURN_L) g.look_ang -= (bn_angle)24 << 21;
+    if (keys & BN_KEY_TURN_R) g.look_ang += (bn_angle)24 << 21;
+    if (keys & BN_KEY_LOOK_UP) g.look_horiz += 4;
+    if (keys & BN_KEY_LOOK_DOWN) g.look_horiz -= 4;
+    if (keys & BN_KEY_CENTER) g.look_horiz = 0;
+    g.look_horiz = bn_clamp32(g.look_horiz, -g.frame.height / 2, g.frame.height / 2);
+    in->fvel = (int16_t)((!!(keys & BN_KEY_FORWARD) - !!(keys & BN_KEY_BACK)) * BN_INPUT_MAX);
+    in->svel = (int16_t)((!!(keys & BN_KEY_RIGHT) - !!(keys & BN_KEY_LEFT)) * BN_INPUT_MAX);
+    in->ang = (uint16_t)(g.look_ang >> 16);
+    in->horiz = (int16_t)g.look_horiz;
+    if (keys & BN_KEY_SPACE) in->buttons |= BN_BTN_JUMP;
+    if (keys & BN_KEY_C) in->buttons |= BN_BTN_CROUCH;
+    if (keys & BN_KEY_RUN) in->buttons |= BN_BTN_RUN;
+    if (keys & BN_KEY_E) in->buttons |= BN_BTN_USE;
+    if (keys & BN_KEY_J) in->buttons |= BN_BTN_JETPACK;
+}
+
+static void interp_register(void)
+{
+    bn_player *pl = &g.sim.players[0];
+    bn_interp_clear(&g.interp);
+    g.ip_x = bn_interp_add64(&g.interp, &pl->x_q8);
+    g.ip_y = bn_interp_add64(&g.interp, &pl->y_q8);
+    g.ip_z = bn_interp_add64(&g.interp, &pl->z_q8);
+    g.ip_eye = bn_interp_add32(&g.interp, &pl->eye);
+    g.ip_vdz = bn_interp_add32(&g.interp, &pl->view_dz);
+    g.seen_teleports = pl->teleports;
+}
+
+/* Камера из игрока: позиция между тиками (реестр), угол и наклон — сразу из look_*. */
+static void player_camera(bn_camera *c)
+{
+    const bn_player *pl = &g.sim.players[0];
+    const int32_t a = bn_clock_alpha_q16(&g.clock);
+    c->x = (bn_coord)(bn_interp_value(&g.interp, g.ip_x, a) >> 8);
+    c->y = (bn_coord)(bn_interp_value(&g.interp, g.ip_y, a) >> 8);
+    c->z = (bn_coord)((bn_interp_value(&g.interp, g.ip_z, a) >> 8) - bn_interp_value(&g.interp, g.ip_eye, a) +
+                      bn_interp_value(&g.interp, g.ip_vdz, a));
+    c->ang = g.args.play ? pl->ang : g.look_ang;
+    c->horiz = g.args.play ? pl->horiz : g.look_horiz;
+    int32_t s = bn_updatesector_z(g.world, c->x, c->y, c->z, pl->sector);
+    if (s < 0) s = bn_updatesector(g.world, c->x, c->y, pl->sector);
+    c->sector = s >= 0 ? s : pl->sector;
 }
 
 /* Текст поверх 3D: белый с тёмной тенью, чтобы читался на любой текстуре. */
@@ -330,14 +419,18 @@ static void hud_text(int32_t x, int32_t y, const char *str)
 static void render_3d_view(void)
 {
     /* позиция интерполируется между тиками, угол и горизонт — текущие */
-    int64_t a = bn_clock_alpha_q16(&g.clock);
     bn_camera c = g.cam;
-    c.x = (bn_coord)(g.cam_prev.x + ((((int64_t)g.cam.x - g.cam_prev.x) * a) >> 16));
-    c.y = (bn_coord)(g.cam_prev.y + ((((int64_t)g.cam.y - g.cam_prev.y) * a) >> 16));
-    c.z = (bn_coord)(g.cam_prev.z + ((((int64_t)g.cam.z - g.cam_prev.z) * a) >> 16));
-    int32_t s = bn_updatesector_z(g.world, c.x, c.y, c.z, g.cam.sector);
-    if (s < 0) s = bn_updatesector(g.world, c.x, c.y, g.cam.sector);
-    c.sector = s >= 0 ? s : g.cam.sector;
+    if (!g.noclip && g.sim.world) {
+        player_camera(&c);
+    } else {
+        int64_t a = bn_clock_alpha_q16(&g.clock);
+        c.x = (bn_coord)(g.cam_prev.x + ((((int64_t)g.cam.x - g.cam_prev.x) * a) >> 16));
+        c.y = (bn_coord)(g.cam_prev.y + ((((int64_t)g.cam.y - g.cam_prev.y) * a) >> 16));
+        c.z = (bn_coord)(g.cam_prev.z + ((((int64_t)g.cam.z - g.cam_prev.z) * a) >> 16));
+        int32_t s = bn_updatesector_z(g.world, c.x, c.y, c.z, g.cam.sector);
+        if (s < 0) s = bn_updatesector(g.world, c.x, c.y, g.cam.sector);
+        c.sector = s >= 0 ? s : g.cam.sector;
+    }
 
     uint64_t t0 = bn_plat_time_ns();
     bn_sw8_update_viewscreens(g.renderer, &g.tiles, g.world);
@@ -366,6 +459,19 @@ static void render_3d_view(void)
 
     char line[48];
     hud_text(6, 6, g.map_label);
+    if (g.noclip) hud_text(6, 22, "NOCLIP");
+    else if (g.sim.world) {
+        const bn_player *pl = &g.sim.players[0];
+        char st[48];
+        int n = 0;
+        if (g.args.play) { memcpy(st + n, "DEMO ", 5); n += 5; }
+        if (pl->flags & BN_PL_JETPACK) { memcpy(st + n, "JETPACK ", 8); n += 8; }
+        if (pl->flags & BN_PL_IN_WATER) { memcpy(st + n, "WATER ", 6); n += 6; }
+        if (pl->flags & BN_PL_CROUCH) { memcpy(st + n, "CROUCH ", 7); n += 7; }
+        if (pl->use_wall >= 0 || pl->use_sector >= 0 || pl->use_sprite >= 0) { memcpy(st + n, "USE", 3); n += 3; }
+        st[n] = 0;
+        if (n) hud_text(6, 22, st);
+    }
     fmt_num(line, "SECTOR ", c.sector);
     hud_text(6, g.frame.height - 16, line);
     fmt_num(line, "FPS ", g.fps);
@@ -423,6 +529,18 @@ static void finish(void)
         if (!ok) g.exit_code = 1;
     }
     if (g.args.dump_frame) { render_frame(); dump_sw8_frame(g.args.dump_frame); }
+    if (g.args.record) {
+        bn_wbuf b;
+        bn_wbuf_init(&b);
+        bn_demo_write(&g.demo, &b);
+        FILE *f = fopen(g.args.record, "wb");
+        if (!f || b.failed || fwrite(b.data, 1, b.size, f) != b.size) { fprintf(stderr, "[bn] cannot write %s\n", g.args.record); g.exit_code = 1; }
+        else printf("[bn] demo: %u ticks -> %s (%zu bytes)\n", g.demo.ticks, g.args.record, b.size);
+        if (f) fclose(f);
+        bn_wbuf_free(&b);
+    }
+    if (g.args.play) printf("[bn] demo played: %u of %u ticks, sim hash 0x%016llx\n", g.play_pos < g.demo.ticks ? g.play_pos : g.demo.ticks,
+                            g.demo.ticks, (unsigned long long)bn_sim_hash(&g.sim));
 }
 
 static void bn_frame(void)
@@ -433,6 +551,13 @@ static void bn_frame(void)
     if (ev.toggle_fullscreen) { g.fullscreen = !g.fullscreen; bn_plat_set_fullscreen(g.fullscreen); }
     if (ev.toggle_view) g.view = (g.view + 1) % VIEW_COUNT;
     if (ev.toggle_tilt) g.tilt_on = !g.tilt_on;
+    if (ev.toggle_noclip && g.sim.world) {
+        g.noclip = !g.noclip;
+        if (g.noclip) {                            /* свободная камера — из глаз игрока */
+            player_camera(&g.cam);
+            g.cam_prev = g.cam;
+        }
+    }
     g.keys = ev.keys;
     cam_mouse(ev.mouse_dx, ev.mouse_dy);
     if (ev.toggle_scanlines && g.present) {
@@ -445,10 +570,28 @@ static void bn_frame(void)
     int32_t due = bn_clock_steps_due(&g.clock, now);
     g.last_clock_ns = now;
     for (int32_t i = 0; i < due; ++i) {
-        /* M0: ввода игрока ещё нет. Пустой ввод проходит через тот же путь, что и в будущем
-         * (lockstep: bn_net_exchange → bn_sim_tick). */
+        /* Ввод тика (lockstep в будущем: bn_net_exchange → bn_sim_tick). В демо — из файла. */
+        memset(g.inputs, 0, sizeof g.inputs);
+        if (g.args.play) {
+            if (g.play_pos < g.demo.ticks)
+                memcpy(g.inputs, g.demo.inputs + (size_t)g.play_pos * g.demo.nplayers, g.demo.nplayers * sizeof(bn_input));
+            else
+                g.inputs[0].ang = (uint16_t)(g.sim.players[0].ang >> 16);   /* демо кончилось: стоим */
+            g.play_pos++;
+        } else if (!g.noclip && g.sim.world) {
+            player_input(g.keys, &g.inputs[0]);
+        } else {
+            g.inputs[0].ang = (uint16_t)(g.sim.players[0].ang >> 16);
+            cam_tick(g.keys);
+        }
+        if (g.args.record) bn_demo_append(&g.demo, g.inputs);
+        bn_interp_before_tick(&g.interp);
         bn_sim_tick(&g.sim, g.inputs);
-        cam_tick(g.keys);
+        bn_interp_after_tick(&g.interp);
+        if (g.sim.world && g.sim.players[0].teleports != g.seen_teleports) {
+            for (int32_t k = 0; k < g.interp.n; ++k) bn_interp_reset(&g.interp, k);
+            g.seen_teleports = g.sim.players[0].teleports;
+        }
         bn_clock_consume(&g.clock);
         g.win_ticks++;
     }
@@ -592,6 +735,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
             ++i;
         }
         else if (!strcmp(s, "--tilt"))                a->tilt = 1;
+        else if (!strcmp(s, "--record") && v)       { a->record = v; ++i; }
+        else if (!strcmp(s, "--play") && v)         { a->play = v; ++i; }
         else if (!strcmp(s, "--cam") && v) {
             if (sscanf(v, "%ld,%ld,%ld,%ld,%ld", &a->cam[0], &a->cam[1], &a->cam[2], &a->cam[3], &a->cam[4]) != 5) return 0;
             a->have_cam = 1;
@@ -644,6 +789,25 @@ int main(int argc, char **argv)
                                                   : bn_updatesector(g.world, g.cam.x, g.cam.y, -1);
     }
     g.cam_prev = g.cam;
+
+    /* игрок (M4): симуляция с миром; --cam — свободная камера; --play / --record — демо */
+    const uint64_t map_hash = bn_demo_map_hash(g.world);
+    if (g.args.play) {
+        size_t size = 0;
+        uint8_t *data = read_file(g.args.play, &size);
+        if (!data || bn_demo_read(&g.demo, data, size)) { fprintf(stderr, "[bn] cannot read demo %s\n", g.args.play); free(data); return 1; }
+        free(data);
+        if (g.demo.map_hash != map_hash) fprintf(stderr, "[bn] warning: demo was recorded on another map\n");
+        bn_sim_init(&g.sim, g.demo.seed, g.demo.nplayers);
+        printf("[bn] demo %s: %u ticks, %u player(s)\n", g.args.play, g.demo.ticks, g.demo.nplayers);
+    } else if (g.args.record) {
+        bn_demo_init(&g.demo, UINT64_C(0xB0175EED), 1, map_hash);
+    }
+    bn_sim_attach_world(&g.sim, g.world, NULL);
+    g.look_ang = g.sim.players[0].ang;
+    g.look_horiz = 0;
+    g.noclip = g.args.have_cam && !g.args.play;
+    interp_register();
     g.frame.width  = BN_SW8_DEFAULT_W;
     g.frame.height = BN_SW8_DEFAULT_H;
     g.frame.pitch  = BN_SW8_DEFAULT_W;
@@ -687,6 +851,7 @@ int main(int argc, char **argv)
     }
     finish();
     bn_present_destroy(g.present);
+    bn_demo_free(&g.demo);
     bn_sw8_renderer_destroy(g.renderer);
     bn_tileset_free(&g.tiles);
     free(g.paldata);

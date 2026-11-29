@@ -20,6 +20,10 @@ EMSCRIPTEN_KEEPALIVE double   bn_debug_clock_seconds(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_view(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_render_us(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_cam(int32_t i);   /* 0 — x, 1 — y, 2 — сектор */
+/* Replay M4 в браузере: запустить и прочитать свёртку двумя половинами (JS без BigInt-хлопот). */
+EMSCRIPTEN_KEEPALIVE void     bn_debug_replay_run(uint32_t ticks);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_lo(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_hi(void);
 
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tick(void)    { bn_app_stats s; bn_app_get_stats(&s); return s.tick; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tps(void)     { bn_app_stats s; bn_app_get_stats(&s); return s.tps; }
@@ -36,3 +40,8 @@ EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_cam(int32_t i)
     bn_app_get_stats(&s);
     return i == 0 ? s.cam_x : (i == 1 ? s.cam_y : s.cam_sector);
 }
+
+static uint64_t g_replay_fold;
+EMSCRIPTEN_KEEPALIVE void     bn_debug_replay_run(uint32_t ticks) { g_replay_fold = bn_app_replay_traps(ticks); }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_lo(void) { return (uint32_t)g_replay_fold; }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_hi(void) { return (uint32_t)(g_replay_fold >> 32); }

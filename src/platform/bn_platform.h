@@ -27,7 +27,13 @@ enum {
     BN_KEY_LOOK_UP   = 1u << 8,   /* PgUp */
     BN_KEY_LOOK_DOWN = 1u << 9,   /* PgDn */
     BN_KEY_RUN       = 1u << 10,  /* Shift */
-    BN_KEY_CENTER    = 1u << 11   /* Home — горизонт по центру */
+    BN_KEY_CENTER    = 1u << 11,  /* Home — горизонт по центру */
+    /* сырые клавиши для режима игрока (M4): смысл задаёт приложение */
+    BN_KEY_SPACE     = 1u << 12,
+    BN_KEY_E         = 1u << 13,
+    BN_KEY_Q         = 1u << 14,
+    BN_KEY_C         = 1u << 15,  /* C или левый Ctrl */
+    BN_KEY_J         = 1u << 16
 };
 
 typedef struct {
@@ -36,6 +42,7 @@ typedef struct {
     int32_t  toggle_scanlines;
     int32_t  toggle_view;       /* F3: 3D → карта → тестовый кадр */
     int32_t  toggle_tilt;       /* T: наклон экрана (демонстрация rotatesprite) */
+    int32_t  toggle_noclip;     /* N: игрок ↔ свободная камера */
     uint32_t keys;              /* BN_KEY_*: что удерживается сейчас */
     int32_t  mouse_dx, mouse_dy;/* движение мыши за кадр, только когда указатель захвачен */
     int32_t  mouse_captured;    /* native: клик в окне, Esc — отпустить; web: pointer lock */

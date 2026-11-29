@@ -20,4 +20,7 @@ typedef struct {
 
 void bn_app_get_stats(bn_app_stats *out);
 
+/* Игра двух ботов на карте traps (как test_replay): свёртка хэшей по тикам. */
+uint64_t bn_app_replay_traps(uint32_t ticks);
+
 #endif /* BN_APP_H */

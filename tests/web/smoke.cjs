@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /*
- * smoke.cjs — приёмочный тест web-сборки (M0–M2) в настоящем браузере.
+ * smoke.cjs — приёмочный тест web-сборки (M0–M4) в настоящем браузере.
  *
  *   node tests/web/smoke.cjs <build-dir> [seconds=5] [screenshot.png]
  *
  * Поднимает статический HTTP-сервер для <build-dir>, открывает build_next.html в
  * Chromium (Playwright) и проверяет:
- *   - (M2) в 3D-виде клавиша W двигает свободную камеру вперёд; печатается время
- *     3D-кадра SW8 640×400 (bn_debug_render_us);
+ *   - (M2–M4) в 3D-виде клавиша W двигает игрока вперёд; печатается время 3D-кадра
+ *     SW8 640×400 (bn_debug_render_us);
+ *   - (M4) 10 минут игры двух ботов на карте traps дают ту же свёртку хэшей по тикам,
+ *     что native (REPLAY_TRAPS_FNV = BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c);
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -46,6 +48,9 @@ function serve() {
   });
 }
 
+/* Эталон replay M4 — тот же, что BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c. */
+const REPLAY_TRAPS_FNV = '0xd097efc0c73f0648';
+
 (async () => {
   const srv = await serve();
   const url = `http://127.0.0.1:${srv.address().port}/build_next.html`;
@@ -74,6 +79,14 @@ function serve() {
   await page.waitForTimeout(100);
   const c1 = await page.evaluate(() => [Module._bn_debug_cam(0), Module._bn_debug_cam(1), Module._bn_debug_cam(2)]);
   const renderUs = await page.evaluate(() => Module._bn_debug_render_us());
+  /* Приёмка M4 в браузере: 10 минут игры двух ботов на карте traps (36 000 тиков) — та же
+   * свёртка хэшей по тикам, что в native и под node (tests/unit/test_replay.c). */
+  const replay = await page.evaluate(() => {
+    const t0 = performance.now();
+    Module._bn_debug_replay_run(36000);
+    const hi = Module._bn_debug_replay_hi() >>> 0, lo = Module._bn_debug_replay_lo() >>> 0;
+    return { hex: '0x' + hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'), ms: performance.now() - t0 };
+  });
   if (shot) await page.screenshot({ path: shot });
   await browser.close();
   srv.close();
@@ -87,7 +100,9 @@ function serve() {
               `precise ${precise.toFixed(3)} tps; engine tps=${t1.tps} fps=${t1.fps} dropped=${t1.dropped}`);
 
   console.log(`view=${view} camera ${c0} -> ${c1}; 3D render ${(renderUs / 1000).toFixed(2)} ms/frame (640x400)`);
+  console.log(`replay traps 36000 ticks x 2 bots: ${replay.hex} in ${replay.ms.toFixed(0)} ms (expected ${REPLAY_TRAPS_FNV})`);
   const fail = [];
+  if (replay.hex !== REPLAY_TRAPS_FNV) fail.push(`replay hash ${replay.hex} != ${REPLAY_TRAPS_FNV} (native)`);
   if (view === 0 && !(c1[0] > c0[0] + 100)) fail.push(`camera did not move forward on W: ${c0} -> ${c1}`);
   if (view === 0 && renderUs === 0) fail.push('3D render time not reported');
   if (errors.length) fail.push('errors:\n  ' + errors.join('\n  '));
