@@ -356,7 +356,7 @@ void bn_g_damage_sprite(bn_sim_state *s, int32_t sprite, int32_t damage, int32_t
         if (a->health <= 0) return;
         a->health = 0;
         sp->picnum = BN_PIC_LAMP_BROKEN;
-        sp->cstat &= (uint16_t)~BN_SPR_HITSCAN;
+        sp->cstat = (uint16_t)(sp->cstat & ~BN_SPR_HITSCAN);      /* без усечения константы (MSVC C4310) */
         bn_g_sound_sprite(g, w, BN_SND_GLASS, sprite);
         bn_fx_lamp_broken(s, sp->hitag);
         bn_act_spawn_debris(s, sp->x, sp->y, sp->z - Z16(56), sp->sectnum, 3);
