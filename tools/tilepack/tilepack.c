@@ -199,7 +199,7 @@ static int cmd_unpack(const char *path, const char *dir)
         if (write_buf(file, &b) != 0) rc = 1;
         bn_wbuf_free(&b);
         free(idx);
-        flag_names(t->flags & (uint16_t)~BN_TILE_MASKED, fl, sizeof fl);
+        flag_names((uint16_t)(t->flags & ~BN_TILE_MASKED), fl, sizeof fl);
         snprintf(line, sizeof line, "%d %s%s xoff=%d yoff=%d\n", (int)i, name, fl, t->xoff, t->yoff);
         bn_wbuf_str(&man, line);
     }

@@ -176,7 +176,7 @@ static void test_tga(void)
 static int64_t q16(const char *s)
 {
     int64_t v = -999;
-    const char *e;
+    const char *e = s;
     return bn_parse_q16(s, &e, &v) == 0 && *e == '\0' ? v : -999;
 }
 

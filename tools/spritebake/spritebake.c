@@ -90,7 +90,7 @@ int main(int argc, char **argv)
     int32_t nposes = 0;
     for (int i = 2; i < argc; ++i) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
-        long n;
+        long n = 0;
         if (strcmp(a, "--no-outline") == 0) { opt.outline = 0; continue; }
         if (!v) return usage();
         ++i;
@@ -114,7 +114,7 @@ int main(int argc, char **argv)
             if (parse_int(v, 8, 1024, &n) || (n & (n - 1))) { fprintf(stderr, "--size must be a power of two 8..1024\n"); return 2; }
             opt.size = (int32_t)n;
         } else if (strcmp(a, "--scale") == 0) {
-            const char *e;
+            const char *e = v;
             if (bn_parse_q16(v, &e, &scale) != 0 || *e || scale <= 0) { fprintf(stderr, "bad --scale\n"); return 2; }
         } else if (strcmp(a, "--front") == 0) {
             static const char *const k_front[4] = { "-z", "+z", "+x", "-x" };
