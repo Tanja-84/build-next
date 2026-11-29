@@ -88,8 +88,9 @@ enum {
 #define BN_BTN_WEAPON3  (1u << 8)
 #define BN_BTN_WEAPON_NEXT (1u << 9)
 
-/* ---- оружие ---- */
-enum { BN_WPN_PISTOL = 0, BN_WPN_LAUNCHER = 1, BN_WPN_GRENADE = 2, BN_WPN_COUNT = 3 };
+/* ---- оружие: описывают сценарии (bn.weapon), слот — порядок описания (M6) ---- */
+#define BN_WPN_MAX 8
+enum { BN_WPN_PISTOL = 0, BN_WPN_LAUNCHER = 1, BN_WPN_GRENADE = 2 };   /* слоты встроенных сценариев */
 
 /* ---- события (выход для приложения: звук, сообщения) ---- */
 enum { BN_EV_SOUND = 1, BN_EV_MESSAGE = 2 };
@@ -108,6 +109,9 @@ typedef struct {
 #define BN_GAME_MAX_MSECT   1024
 #define BN_GAME_MAX_EVENTS   256
 #define BN_GAME_MAX_LERP    8192
+
+/* ---- состояния врагов (в сценариях — bn.state.*) ---- */
+enum { BN_ES_SLEEP = 0, BN_ES_CHASE, BN_ES_ATTACK, BN_ES_PAIN, BN_ES_DYING };
 
 /* ---- актёр: игровое состояние спрайта (враг, снаряд, эффект, предмет, тело игрока) ---- */
 typedef struct {
@@ -131,7 +135,7 @@ typedef struct {
 /* ---- игровое состояние игрока (движение — в bn_player) ---- */
 typedef struct {
     int32_t  health, armor;
-    int32_t  ammo[BN_WPN_COUNT];
+    int32_t  ammo[BN_WPN_MAX];
     uint32_t weapons;         /* маска 1 << BN_WPN_* */
     int32_t  weapon;          /* в руках */
     int32_t  fire_timer;      /* > 0 — перезарядка */
@@ -218,6 +222,9 @@ void     bn_game_init(struct bn_sim_state *s);
 /* Тик мира: игроки, эффекты, актёры, снаряды. */
 void     bn_game_tick(struct bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS]);
 uint64_t bn_game_hash(uint64_t h, const bn_game *g);
+
+/* Актёр — враг (вид из описания в сценариях, bn_scripts_enemy). */
+int      bn_game_is_enemy(const bn_actor *a);
 
 /* Включить канал (выключатель, триггер): все эффекты и двери с hitag == channel. */
 void     bn_game_activate(struct bn_sim_state *s, int32_t channel, int32_t player);

@@ -112,7 +112,7 @@ static void pickups(bn_sim_state *s, int32_t p)
 
 /* ---- стрельба ---- */
 
-static int has_ammo(const bn_pgame *pg, int32_t w) { return w >= 0 && w < 32 && (pg->weapons & (1u << w)) && pg->ammo[w] > 0; }
+static int has_ammo(const bn_pgame *pg, int32_t w) { return w >= 0 && w < BN_WPN_MAX && (pg->weapons & (1u << w)) && pg->ammo[w] > 0; }
 
 static void select_weapon(bn_pgame *pg, int32_t w)
 {

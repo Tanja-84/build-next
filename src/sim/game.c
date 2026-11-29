@@ -264,7 +264,7 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
         const bn_pgame *pg = &g->pl[p];
         h = bn_hash_u32(h, (uint32_t)pg->health);
         h = bn_hash_u32(h, (uint32_t)pg->armor);
-        for (int32_t k = 0; k < BN_WPN_COUNT; ++k) h = bn_hash_u32(h, (uint32_t)pg->ammo[k]);
+        for (int32_t k = 0; k < BN_WPN_MAX; ++k) h = bn_hash_u32(h, (uint32_t)pg->ammo[k]);
         h = bn_hash_u32(h, pg->weapons);
         h = bn_hash_u32(h, (uint32_t)pg->weapon);
         h = bn_hash_u32(h, (uint32_t)pg->fire_timer);
@@ -288,6 +288,8 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
     h = bn_hash_u32(h, (uint32_t)g->restart);
     return h;
 }
+
+int bn_game_is_enemy(const bn_actor *a) { return a->sprite >= 0 && bn_act_is_enemy(a->kind); }
 
 void bn_game_activate(bn_sim_state *s, int32_t channel, int32_t player)
 {

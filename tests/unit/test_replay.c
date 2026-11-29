@@ -20,7 +20,7 @@
 #define TICKS   (60u * 60u * 10u)
 #define PLAYERS 2u
 #define SEED    UINT64_C(0x4D34)
-#define BN_REPLAY_TRAPS_FNV UINT64_C(0x45cbb0e9ad81a97e)
+#define BN_REPLAY_TRAPS_FNV UINT64_C(0x553d8a1b24a4db70)
 
 static bn_sim_state g_sim, g_sim2;
 static uint64_t g_hash[TICKS];

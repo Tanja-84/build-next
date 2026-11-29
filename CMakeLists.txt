@@ -205,7 +205,7 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script pal render)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)

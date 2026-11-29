@@ -49,7 +49,11 @@ static void step_hook(lua_State *L, lua_Debug *ar)
     (void)ar;
     bn_vm *vm = vm_of(L);
     vm->steps += STEP_CHUNK;
-    if (vm->steps > BN_VM_STEP_LIMIT) luaL_error(L, "instruction limit exceeded (%d per call, ADR-0008)", (int)BN_VM_STEP_LIMIT);
+    if (vm->steps <= BN_VM_STEP_LIMIT) return;
+    luaL_where(L, 0);                        /* в хуке уровень 0 — выполняемая функция сценария */
+    lua_pushfstring(L, "instruction limit exceeded (%d per call, ADR-0008)", (int)BN_VM_STEP_LIMIT);
+    lua_concat(L, 2);
+    lua_error(L);
 }
 
 /* ---- песочница: замены функций base ---- */

@@ -712,11 +712,12 @@ void bn_act_hover(bn_sim_state *s, int32_t ai, int32_t p)
     place(s, a, bp.sector);
 }
 
-void bn_act_sleep(bn_sim_state *s, int32_t ai)
+void bn_act_set_state(bn_sim_state *s, int32_t ai, uint8_t state)
 {
     bn_actor *a = &G(s)->actors[ai];
-    a->state = BN_ES_SLEEP;
-    bn_sprite_change_stat(s->world, a->sprite, BN_STAT_SLEEP);
+    a->state = state;
+    const int16_t stat = state == BN_ES_SLEEP ? BN_STAT_SLEEP : BN_STAT_ACTOR;
+    if (s->world->sprites[a->sprite].statnum != stat) bn_sprite_change_stat(s->world, a->sprite, stat);
 }
 
 /* Гибель: кадры по таймеру; летающий падает и взрывается, остальные остаются трупом. */

@@ -21,8 +21,8 @@
 #include <stdint.h>
 
 #define BN_SCRIPT_NAME      24
-#define BN_MAX_ENEMY_DEFS   2      /* M6.2, этап сверки: виды 2..3 совпадают с прежними */
-#define BN_MAX_WEAPON_DEFS  3
+#define BN_MAX_ENEMY_DEFS   64
+#define BN_MAX_WEAPON_DEFS  8      /* = BN_WPN_MAX (bn_game.h) */
 #define BN_MAX_ITEM_DEFS    64
 
 typedef struct { const char *name; const char *src; size_t len; } bn_script_src;
@@ -67,6 +67,8 @@ void        bn_scripts_free(bn_scripts *sc);
 
 /* Встроенные сценарии (game/scripts), загружаются при первом обращении. */
 bn_scripts *bn_scripts_builtin(void);
+/* Их исходники — чтобы собрать набор «встроенные + мод» (bn_scripts_load по порядку). */
+const bn_script_src *bn_scripts_builtin_sources(int32_t *n);
 /* Набор для новых симуляций (bn_game_init): заданный bn_scripts_set_active или встроенный. */
 bn_scripts *bn_scripts_active(void);
 void        bn_scripts_set_active(bn_scripts *sc);

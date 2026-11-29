@@ -29,7 +29,8 @@
 #define MAX_DEPTH   16           /* вложенность хуков (think → выстрел → pain другого врага …) */
 #define LOG_ERRORS  16
 
-_Static_assert(BN_MAX_WEAPON_DEFS <= BN_WPN_COUNT, "bn_pgame.ammo must hold every weapon slot");
+_Static_assert(BN_MAX_WEAPON_DEFS <= BN_WPN_MAX, "bn_pgame.ammo must hold every weapon slot");
+_Static_assert(BN_ACT_ENEMY0 + BN_MAX_ENEMY_DEFS <= 256, "enemy kinds must fit bn_actor.kind");
 
 struct bn_scripts {
     bn_vm         *vm;
@@ -86,12 +87,12 @@ static const named k_keys[] = { { "RED", (int32_t)BN_KEY_RED }, { "BLUE", (int32
 
 static bn_scripts *sc_of(lua_State *L) { return (bn_scripts *)bn_vm_user(L); }
 
-/* Ошибка с местом вызова в сценарии (уровень 2: Lua-функция, вызвавшая функцию движка). */
+/* Ошибка с местом вызова в сценарии (уровень 1: Lua-функция, вызвавшая функцию движка). */
 static int fail(lua_State *L, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    luaL_where(L, 2);
+    luaL_where(L, 1);
     lua_pushvfstring(L, fmt, ap);
     va_end(ap);
     lua_concat(L, 2);
@@ -228,7 +229,8 @@ static int actor_index(lua_State *L)
 static int actor_newindex(lua_State *L)
 {
     bn_sim_state *s;
-    bn_actor *a = check_actor(L, 1, &s, NULL);
+    int32_t ai;
+    bn_actor *a = check_actor(L, 1, &s, &ai);
     bn_sprite *sp = &s->world->sprites[a->sprite];
     const int f = field_id(L, k_afield, AF_COUNT, "actor");
     const char *name = k_afield[f];
@@ -236,7 +238,8 @@ static int actor_newindex(lua_State *L)
     switch (f) {
     case AF_STATE:
         if (a->state == BN_ES_DYING) return fail(L, "a dying actor's state cannot change");
-        a->state = (uint8_t)value_range(L, name, BN_ES_SLEEP, BN_ES_PAIN);   /* гибель — только от урона */
+        /* гибель — только от урона; SLEEP и бодрствование переносят спрайт в нужный список */
+        bn_act_set_state(s, ai, (uint8_t)value_range(L, name, BN_ES_SLEEP, BN_ES_PAIN));
         break;
     case AF_TIMER:      a->timer = (int32_t)value_range(L, name, INT32_MIN, INT32_MAX); break;
     case AF_TIMER2:     a->timer2 = (int32_t)value_range(L, name, INT32_MIN, INT32_MAX); break;
@@ -388,15 +391,6 @@ static int s_hover(lua_State *L)
     int32_t ai;
     check_actor(L, 1, &s, &ai);
     bn_act_hover(s, ai, arg_player_no(L, 2, s));
-    return 0;
-}
-
-static int s_sleep(lua_State *L)
-{
-    bn_sim_state *s;
-    int32_t ai;
-    check_actor(L, 1, &s, &ai);
-    bn_act_sleep(s, ai);
     return 0;
 }
 
@@ -785,7 +779,7 @@ static void open_api(bn_scripts *sc)
     static const struct { const char *name; bn_vm_cfunc fn; } fns[] = {
         { "actor", r_actor }, { "weapon", r_weapon }, { "item", r_item },
         { "tick", s_tick }, { "rand", s_rand }, { "target", s_target }, { "sees", s_sees }, { "player", s_player },
-        { "eye", s_eye }, { "move", s_move }, { "fall", s_fall }, { "hover", s_hover }, { "sleep", s_sleep },
+        { "eye", s_eye }, { "move", s_move }, { "fall", s_fall }, { "hover", s_hover },
         { "sound", s_sound }, { "shoot", s_shoot }, { "projectile", s_projectile }, { "drop", s_drop },
         { "ammo", s_ammo }, { "set_ammo", s_set_ammo }, { "max_ammo", s_max_ammo },
     };
@@ -850,6 +844,12 @@ bn_scripts *bn_scripts_builtin(void)
         }
     }
     return g_builtin;
+}
+
+const bn_script_src *bn_scripts_builtin_sources(int32_t *n)
+{
+    *n = bn_game_script_count;
+    return bn_game_scripts;
 }
 
 bn_scripts *bn_scripts_active(void) { return g_active ? g_active : bn_scripts_builtin(); }

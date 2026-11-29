@@ -33,7 +33,7 @@ enum {
 enum {
     BN_ACT_NONE = 0,
     BN_ACT_PLAYER = 1,  /* тело игрока */
-    /* 2, 3 — враги до M6 (пехотинец, дрон); теперь враги — BN_ACT_ENEMY0 + номер описания */
+    /* 2, 3 — свободны (до M6 — пехотинец и дрон); враги — BN_ACT_ENEMY0 + номер описания */
     BN_ACT_ROCKET = 4,  /* снаряды */
     BN_ACT_PLASMA,
     BN_ACT_GRENADE,
@@ -47,10 +47,7 @@ enum {
 };
 
 /* враги: вид BN_ACT_ENEMY0 + номер описания в сценариях (bn_scripts_enemy) */
-#define BN_ACT_ENEMY0 2
-
-/* состояния врагов */
-enum { BN_ES_SLEEP = 0, BN_ES_CHASE, BN_ES_ATTACK, BN_ES_PAIN, BN_ES_DYING };
+#define BN_ACT_ENEMY0 32
 
 /* состояния дверей и двухпозиционных эффектов */
 enum { BN_DS_CLOSED = 0, BN_DS_OPENING, BN_DS_OPEN, BN_DS_CLOSING };
@@ -142,7 +139,8 @@ int32_t bn_act_eye_z(const struct bn_sim_state *s, const bn_actor *a);
 int     bn_act_move(struct bn_sim_state *s, int32_t ai, bn_angle ang, int32_t speed);   /* 1 — упёрся */
 void    bn_act_fall(struct bn_sim_state *s, int32_t ai);                 /* тяжесть, пол под ногами */
 void    bn_act_hover(struct bn_sim_state *s, int32_t ai, int32_t p);     /* лететь на высоту глаз игрока */
-void    bn_act_sleep(struct bn_sim_state *s, int32_t ai);
+/* Состояние врага; SLEEP ⇔ спрайт в списке BN_STAT_SLEEP, иначе — BN_STAT_ACTOR. */
+void    bn_act_set_state(struct bn_sim_state *s, int32_t ai, uint8_t state);
 
 /* ---- scripts.c: хуки сценариев ---- */
 void    bn_sc_think(struct bn_sim_state *s, int32_t ai);

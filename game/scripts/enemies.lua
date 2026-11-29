@@ -66,9 +66,8 @@ local function think(a, def)
   if not seen then
     a.unseen = a.unseen + 1
     if a.unseen > SLEEP_AFTER then
-      a.state = S.SLEEP
+      a.state = S.SLEEP                -- движок переносит спящего в список «спящих»
       a.pic = def.frames.idle
-      bn.sleep(a)
       return
     end
   end

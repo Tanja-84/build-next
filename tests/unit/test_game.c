@@ -22,7 +22,7 @@
 #define Z16(u) ((u) * 16)
 /* Эталон: 2 минуты боя бота на арене. Одинаков на native (gcc, clang) и wasm — ловит
  * платформенные расхождения (например, порядок вычисления аргументов с ГПСЧ). */
-#define BN_BATTLE_FNV UINT64_C(0x682d2e00e0b4d95a)
+#define BN_BATTLE_FNV UINT64_C(0x0eca3f9b0b89c86a)
 
 static bn_world *g_map, *g_w;
 static bn_sim_state g_sim;
@@ -104,7 +104,7 @@ static int enemies_ok(void)
     const bn_game *g = &g_sim.game;
     for (int32_t i = 0; i < g->nactors_hi; ++i) {
         const bn_actor *a = &g->actors[i];
-        if (a->sprite < 0 || (a->kind != 2 && a->kind != 3) || a->state == 4) continue;
+        if (!bn_game_is_enemy(a) || a->state == 4) continue;
         const bn_sprite *sp = &g_w->sprites[a->sprite];
         if (!bn_inside(g_w, sp->x, sp->y, sp->sectnum)) { printf("enemy %d outside sector\n", (int)a->sprite); return 0; }
         const bn_sector *s = &g_w->sectors[sp->sectnum];
