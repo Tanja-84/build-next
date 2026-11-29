@@ -110,8 +110,8 @@ int bn_bake(const bn_model *m, const bn_bake_opts *o, const bn_palette *pal, bn_
     if (ymax <= 0) FAIL("the model is below the floor (Y up, origin on the floor)");
     const int64_t half = bn_muldiv64(rmax, 1, scale) + 3;
     int32_t wl = 3;
-    while ((1 << wl) < 2 * half && wl < BN_TILE_LOG_MAX) ++wl;
-    if ((1 << wl) < 2 * half) FAIL("the model is too wide for 1024 pixels at this scale");
+    while (((int64_t)1 << wl) < 2 * half && wl < BN_TILE_LOG_MAX) ++wl;
+    if (((int64_t)1 << wl) < 2 * half) FAIL("the model is too wide for 1024 pixels at this scale");
     int32_t hl = 0;
     while ((1 << hl) < o->size) ++hl;
     const int32_t W = 1 << wl, H = 1 << hl;
@@ -156,7 +156,8 @@ int bn_bake(const bn_model *m, const bn_bake_opts *o, const bn_palette *pal, bn_
             /* цвет грани: нормаль в системе камеры (право, верх, к камере — по экрану: x, −y, −d) */
             int64_t e1[3] = { b->x - a->x, a->y - b->y, a->d - b->d }, e2[3] = { c->x - a->x, a->y - c->y, a->d - c->d };
             int64_t n[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
-            while (abs64(n[0]) > (1 << 30) || abs64(n[1]) > (1 << 30) || abs64(n[2]) > (1 << 30)) { n[0] /= 2; n[1] /= 2; n[2] /= 2; }
+            const int64_t nlim = (int64_t)1 << 30;
+            while (abs64(n[0]) > nlim || abs64(n[1]) > nlim || abs64(n[2]) > nlim) { n[0] /= 2; n[1] /= 2; n[2] /= 2; }
             if (n[2] < 0) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }   /* к камере: освещаем видимую сторону */
             const int64_t len = (int64_t)bn_isqrt64((uint64_t)(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]));
             int64_t diff = 0;
