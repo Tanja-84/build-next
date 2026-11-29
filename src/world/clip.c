@@ -247,14 +247,14 @@ static int earliest(const obstacles *o, int64_t px, int64_t py, int64_t rx, int6
         const seg_t *s = &o->seg[i];
         if (!seg_active(s, px, py)) continue;
         const int64_t ax = (s->ax - px) >> 4, ay = (s->ay - py) >> 4, bx = (s->bx - px) >> 4, by = (s->by - py) >> 4;
-        contact c;
+        contact c = { 0, 0, 0 };
         if (toi_line(ax, ay, bx, by, R, rx4, ry4, rlen, &c) && c.t < best->t) { *best = c; *btype = s->type; *bindex = s->index; found = 1; }
         if (toi_circle(ax, ay, R, rx4, ry4, rlen, &c) && c.t < best->t) { *best = c; *btype = s->type; *bindex = s->index; found = 1; }
         if (toi_circle(bx, by, R, rx4, ry4, rlen, &c) && c.t < best->t) { *best = c; *btype = s->type; *bindex = s->index; found = 1; }
     }
     for (int32_t i = 0; i < o->ncirc; ++i) {
         const circ_t *ci = &o->circ[i];
-        contact c;
+        contact c = { 0, 0, 0 };
         if (toi_circle((ci->x - px) >> 4, (ci->y - py) >> 4, R + (int64_t)ci->r * 16, rx4, ry4, rlen, &c) && c.t < best->t) {
             *best = c; *btype = BN_HIT_SPRITE; *bindex = ci->index; found = 1;
         }
@@ -387,7 +387,7 @@ static int32_t move_once(const bn_world *w, bn_body_pos *p, int64_t dx, int64_t 
     hit->index = -1;
     int64_t rx = dx, ry = dy;
     for (int iter = 0; iter < 4 && (rx || ry); ++iter) {
-        contact c;
+        contact c = { 0, 0, 0 };
         int32_t type = 0, index = -1;
         if (!earliest(&o, p->x_q8, p->y_q8, rx, ry, b->radius, &c, &type, &index)) {
             p->x_q8 += rx;
