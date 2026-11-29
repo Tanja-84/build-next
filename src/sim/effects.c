@@ -239,6 +239,13 @@ static int is_body_sprite(const bn_game *g, int32_t sp)
     return a >= 0 && bn_act_is_body(g->actors[a].kind);
 }
 
+/* Локаторы — точки маршрута, они стоят на месте; тела везёт carry_and_push. Маркеры
+ * эффекторов принадлежат своему сектору и едут с ним. */
+static int is_marker_or_body(const bn_game *g, const bn_world *w, int32_t sp)
+{
+    return w->sprites[sp].statnum == BN_STAT_LOCATOR || is_body_sprite(g, sp);
+}
+
 /* Спрайты (не тела) в секторе sect — вместе с сектором: сдвиг и поворот на дельту. */
 static void carry_sprites(bn_sim_state *s, int32_t sect, uint32_t dang, int32_t px, int32_t py, int64_t dx_q8, int64_t dy_q8)
 {
@@ -246,7 +253,7 @@ static void carry_sprites(bn_sim_state *s, int32_t sect, uint32_t dang, int32_t 
     bn_world *w = s->world;
     const int64_t c = bn_cos_lerp(dang), sn = bn_sin_lerp(dang);
     for (int32_t j = w->head_sect[sect]; j >= 0; j = w->next_sect[j]) {
-        if (is_body_sprite(g, j)) continue;
+        if (is_marker_or_body(g, w, j)) continue;
         bn_sprite *sp = &w->sprites[j];
         int64_t x = sp->x, y = sp->y;
         if (dang) {
@@ -263,7 +270,7 @@ static void carry_sprites(bn_sim_state *s, int32_t sect, uint32_t dang, int32_t 
 static void lerp_sprites(bn_game *g, const bn_world *w, int32_t sect)
 {
     for (int32_t j = w->head_sect[sect]; j >= 0; j = w->next_sect[j]) {
-        if (is_body_sprite(g, j)) continue;
+        if (is_marker_or_body(g, w, j)) continue;
         bn_g_lerp_add(g, BN_LERP_SPRX, j, w->sprites[j].x);
         bn_g_lerp_add(g, BN_LERP_SPRY, j, w->sprites[j].y);
     }
@@ -406,15 +413,19 @@ static void moving_door_tick(bn_sim_state *s, int32_t fi)
         const uint32_t ang = f->type == BN_FX_SWING ? (uint32_t)f->pos : 0u;
         const int64_t dx = f->type == BN_FX_SLIDE ? ((int64_t)f->pos * f->dir_x) >> 6 : 0;   /* Q8 */
         const int64_t dy = f->type == BN_FX_SLIDE ? ((int64_t)f->pos * f->dir_y) >> 6 : 0;
+        const uint32_t oa = f->type == BN_FX_SWING ? (uint32_t)old : 0u;
+        const int64_t ox = f->type == BN_FX_SLIDE ? ((int64_t)old * f->dir_x) >> 6 : 0;
+        const int64_t oy = f->type == BN_FX_SLIDE ? ((int64_t)old * f->dir_y) >> 6 : 0;
         place_verts(s, f, ang, dx, dy);
         if (carry_and_push(s, f, -1, 0, 0, 0)) {
             /* тело мешает: вернуть шаг и повернуть назад */
             f->pos = old;
-            const uint32_t oa = f->type == BN_FX_SWING ? (uint32_t)old : 0u;
-            const int64_t ox = f->type == BN_FX_SLIDE ? ((int64_t)old * f->dir_x) >> 6 : 0;
-            const int64_t oy = f->type == BN_FX_SLIDE ? ((int64_t)old * f->dir_y) >> 6 : 0;
             place_verts(s, f, oa, ox, oy);
             door_reverse(s, fi);
+        } else {
+            /* маркеры створки — вместе с ней */
+            carry_sprites(s, f->sector, ang - oa, f->pivot_x, f->pivot_y,
+                          bn_shl64(((dx + 128) >> 8) - ((ox + 128) >> 8), 8), bn_shl64(((dy + 128) >> 8) - ((oy + 128) >> 8), 8));
         }
     }
     door_tick(s, fi);
@@ -470,6 +481,13 @@ static void train_tick(bn_sim_state *s, int32_t fi)
         const int64_t sx = ((c->dx + 128) >> 8) - ((odx + 128) >> 8), sy = ((c->dy + 128) >> 8) - ((ody + 128) >> 8);
         carry_sprites(s, c->sector, 0, 0, 0, bn_shl64(sx, 8), bn_shl64(sy, 8));
         carry_and_push(s, c, c->sector, 0, c->dx - odx, c->dy - ody);
+    }
+    /* локаторы стоят на месте: если поезд уехал из-под локатора — сектор по точке */
+    for (int32_t j = w->head_stat[BN_STAT_LOCATOR]; j >= 0; j = w->next_stat[j]) {
+        bn_sprite *sp = &w->sprites[j];
+        if (sp->hitag != f->channel || bn_inside(w, sp->x, sp->y, sp->sectnum)) continue;
+        const int32_t ns = bn_updatesector(w, sp->x, sp->y, sp->sectnum);
+        if (ns >= 0) bn_sprite_change_sect(w, j, ns);
     }
     if (len > 0 && f->timer == 0 && (g->tick & 63) == 0) sound_sector(s, BN_SND_TRAIN, f->sector);
 }
@@ -996,7 +1014,9 @@ void bn_fx_player_sectors(bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t
 
     /* телепорт и вода */
     const int32_t tf = teleport_fx_in(g, here);
-    if (tf < 0 || g->fx[tf].link < 0 || pg->tp_lock == here) return;
+    if (tf < 0 || g->fx[tf].link < 0) return;
+    /* «только что прибыл» мешает только телепорту «вошёл — перенёсся»; вода — по кнопкам */
+    if (pg->tp_lock == here && sec->lotag != BN_ST_WATER_SURFACE && sec->lotag != BN_ST_UNDERWATER) return;
     const bn_fx *src = &g->fx[tf], *dst = &g->fx[src->link];
     if (src->flags & BN_FXF_ONEWAY) return;
     const bn_sprite *ss = &w->sprites[src->sprite], *ds = &w->sprites[dst->sprite];

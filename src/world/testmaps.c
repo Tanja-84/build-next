@@ -391,6 +391,8 @@ static int build_traps(bn_world *w)
     return 0;
 }
 
+int bn_testmap_build_zoo(bn_world *w);   /* testmap_zoo.c */
+
 int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
 {
     bn_world_clear(w);
@@ -401,6 +403,7 @@ int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
     case BN_TESTMAP_GRID:    rc = build_grid(w, param); break;
     case BN_TESTMAP_SHOWCASE: rc = build_showcase(w); break;
     case BN_TESTMAP_TRAPS:   rc = build_traps(w); break;
+    case BN_TESTMAP_ZOO:     rc = bn_testmap_build_zoo(w); break;
     default:                 rc = -1; break;
     }
     if (rc) bn_world_clear(w);
@@ -414,6 +417,7 @@ int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param)
     if (!strcmp(name, "overlap")) { *id = BN_TESTMAP_OVERLAP; return 0; }
     if (!strcmp(name, "showcase")) { *id = BN_TESTMAP_SHOWCASE; return 0; }
     if (!strcmp(name, "traps")) { *id = BN_TESTMAP_TRAPS; return 0; }
+    if (!strcmp(name, "zoo")) { *id = BN_TESTMAP_ZOO; return 0; }
     if (!strncmp(name, "grid", 4)) {
         *id = BN_TESTMAP_GRID;
         *param = 16;

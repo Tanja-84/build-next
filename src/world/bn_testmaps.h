@@ -17,6 +17,13 @@
  *             тонкие колонны и стенка (2 единицы), коридоры 200 / 190 / Г-образный, полоса-
  *             сектор шириной 4, яма с лестницей, крутой наклон, «веер» из 8 секторов в одной
  *             вершине.
+ *   ZOO      — «Зоопарк эффектов» M5: коридор и 13 комнат, в каждой один эффект (номера —
+ *             BN_ZOO_*): двери ST 20 и ST 22 (под красный ключ), платформа ST 17, распашная
+ *             (ST 23 + SE 11, сама закрывается — SE 10) и раздвижная (ST 25 + SE 15) двери,
+ *             вращение SE 0, поезд SE 6 по двум локаторам, свет (выключатель SE 12, мерцание
+ *             SE 4), землетрясение SE 2, подрыв трещины SE 13 в тайник-секрет, фонарь SE 3,
+ *             вода ST 1 ↔ ST 2 (SE 7) и телепорт-площадки, конвейер SE 24, транспорт ST 15,
+ *             выход. Теги — docs/formats/TAGS.md.
  */
 #ifndef BN_TESTMAPS_H
 #define BN_TESTMAPS_H
@@ -28,14 +35,27 @@ typedef enum {
     BN_TESTMAP_OVERLAP = 1,
     BN_TESTMAP_GRID    = 2,
     BN_TESTMAP_SHOWCASE = 3,
-    BN_TESTMAP_TRAPS   = 4
+    BN_TESTMAP_TRAPS   = 4,
+    BN_TESTMAP_ZOO     = 5
 } bn_testmap_id;
+
+/* «Зоопарк»: комната i — x от BN_ZOO_X0(i) до +1024, y от −1536 до −256, проём шириной 256
+ * с центром BN_ZOO_XC(i) (y −256…0). Коридор — x 0…BN_ZOO_LENGTH, y 0…768. */
+#define BN_ZOO_ROOMS      13
+#define BN_ZOO_X0(i)      (256 + 1280 * (i))
+#define BN_ZOO_XC(i)      (BN_ZOO_X0(i) + 512)
+#define BN_ZOO_LENGTH     BN_ZOO_X0(BN_ZOO_ROOMS)
+#define BN_ZOO_FAR_X      18432          /* вторая кабина транспорта (ST 15) */
+enum {
+    BN_ZOO_DOOR_UP = 0, BN_ZOO_DOOR_SPLIT, BN_ZOO_LIFT, BN_ZOO_SWING, BN_ZOO_SLIDE, BN_ZOO_ROTATE, BN_ZOO_TRAIN,
+    BN_ZOO_LIGHTS, BN_ZOO_QUAKE, BN_ZOO_WATER, BN_ZOO_CONVEYOR, BN_ZOO_TRANSPORT, BN_ZOO_EXIT
+};
 
 /* Построить карту в w (w очищается). param — размер для GRID (2..120), иначе 0.
  * Пересчитывает производные данные. 0 — успех. */
 int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param);
 
-/* "testbed" | "overlap" | "grid" | "grid:N" | "showcase" | "traps" → id/param. 0 — успех. */
+/* "testbed" | "overlap" | "grid" | "grid:N" | "showcase" | "traps" | "zoo" → id/param. 0 — успех. */
 int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param);
 
 #endif /* BN_TESTMAPS_H */
