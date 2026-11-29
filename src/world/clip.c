@@ -1,0 +1,495 @@
+/* clip.c — bn_clipmove / bn_pushmove / bn_getzrange (см. bn_clip.h). Целочисленно. */
+#include "bn_clip.h"
+#include "bn_geom.h"
+#include "core/bn_fixed.h"
+#include <string.h>
+
+#define MAX_SEGS   1024
+#define MAX_CIRCS  256
+#define MAX_QUEUE  512
+#define BOX_MARGIN 64          /* запас коробки сверх радиуса, единицы XY */
+#define SPRITE_H_PER_REPEAT 256 /* высота спрайта в Z на единицу yrepeat (тайл 64 текселя) */
+
+typedef struct {
+    int64_t ax, ay, bx, by;    /* мир, Q8 (обрезано коробкой) */
+    int32_t oneside;           /* действует, только если тело справа от A→B (сторона сектора) */
+    int32_t type, index;
+} seg_t;
+
+typedef struct {
+    int64_t x, y;              /* мир, Q8 */
+    int32_t r;                 /* радиус препятствия, единицы XY */
+    int32_t index;
+} circ_t;
+
+typedef struct {
+    seg_t   seg[MAX_SEGS];
+    circ_t  circ[MAX_CIRCS];
+    int32_t nseg, ncirc, overflow;
+} obstacles;
+
+typedef struct { int64_t x0, y0, x1, y1; } box_q8;
+
+/* ---- сбор препятствий ---- */
+
+static int64_t q8(bn_coord v) { return bn_shl64(v, 8); }
+
+/* Высоты соседа на стене: самая высокая точка пола и самая низкая точка потолка на концах. */
+static void neighbor_heights(const bn_world *w, int32_t wi, bn_coord *nf, bn_coord *nc)
+{
+    const bn_wall *a = &w->walls[wi], *b = &w->walls[a->point2];
+    const int32_t n = a->nextsector;
+    const bn_sector *ns = &w->sectors[n];
+    bn_coord f1 = bn_plane_z_at(w, n, &ns->floor, a->x, a->y), f2 = bn_plane_z_at(w, n, &ns->floor, b->x, b->y);
+    bn_coord c1 = bn_plane_z_at(w, n, &ns->ceiling, a->x, a->y), c2 = bn_plane_z_at(w, n, &ns->ceiling, b->x, b->y);
+    *nf = f1 < f2 ? f1 : f2;
+    *nc = c1 > c2 ? c1 : c2;
+}
+
+/* 0 — проходима, 1 — блокирует с этой стороны (ступенька, низкий потолок), 2 — с обеих. */
+static int wall_blocks(const bn_world *w, int32_t wi, const bn_body_pos *p, const bn_body *b)
+{
+    const bn_wall *wl = &w->walls[wi];
+    if (wl->nextsector < 0) return 2;
+    if ((b->mask & BN_CLIP_BLOCK) && (wl->cstat & BN_WALL_BLOCK)) return 2;
+    bn_coord nf, nc;
+    neighbor_heights(w, wi, &nf, &nc);
+    if (nf < p->zbot - b->step) return 1;                      /* ступенька выше допустимой */
+    const int32_t lift = p->zbot > nf ? p->zbot - nf : 0;     /* подъём на ступеньку */
+    if (nc > p->ztop - lift) return 1;                         /* голова не проходит */
+    return 0;
+}
+
+static int box_hits_seg(const box_q8 *bx, int64_t ax, int64_t ay, int64_t bx2, int64_t by2)
+{
+    return !((ax < bx->x0 && bx2 < bx->x0) || (ax > bx->x1 && bx2 > bx->x1) ||
+             (ay < bx->y0 && by2 < bx->y0) || (ay > bx->y1 && by2 > bx->y1));
+}
+
+/* Обрезать отрезок коробкой (Лян — Барски, параметр Q16). 0 — снаружи. Концы за коробкой
+ * недостижимы телом (коробка шире хода + радиуса), поэтому обрезка безопасна. */
+static int clip_seg(const box_q8 *bx, int64_t *ax, int64_t *ay, int64_t *bx2, int64_t *by2)
+{
+    const int64_t dx = *bx2 - *ax, dy = *by2 - *ay;
+    int64_t t0 = 0, t1 = 65536;
+    const int64_t p[4] = { -dx, dx, -dy, dy };
+    const int64_t q[4] = { *ax - bx->x0, bx->x1 - *ax, *ay - bx->y0, bx->y1 - *ay };
+    for (int i = 0; i < 4; ++i) {
+        if (p[i] == 0) { if (q[i] < 0) return 0; continue; }
+        int64_t t = bn_muldiv64(q[i], 65536, p[i]);
+        if (p[i] < 0) { if (t > t1) return 0; if (t > t0) t0 = t; }
+        else          { if (t < t0) return 0; if (t < t1) t1 = t; }
+    }
+    const int64_t x0 = *ax, y0 = *ay;
+    if (t1 < 65536) { *bx2 = x0 + ((dx * t1) >> 16); *by2 = y0 + ((dy * t1) >> 16); }
+    if (t0 > 0)     { *ax = x0 + ((dx * t0) >> 16); *ay = y0 + ((dy * t0) >> 16); }
+    return 1;
+}
+
+static void add_seg(obstacles *o, const box_q8 *bx, int64_t ax, int64_t ay, int64_t bx2, int64_t by2,
+                    int32_t oneside, int32_t type, int32_t index)
+{
+    if (!clip_seg(bx, &ax, &ay, &bx2, &by2)) return;
+    if (o->nseg >= MAX_SEGS) { o->overflow = 1; return; }
+    seg_t *s = &o->seg[o->nseg++];
+    s->ax = ax; s->ay = ay; s->bx = bx2; s->by = by2;
+    s->oneside = oneside;
+    s->type = type;
+    s->index = index;
+}
+
+static void sprite_z_extent(const bn_sprite *sp, int32_t *top, int32_t *bot)
+{
+    const int32_t h = (int32_t)sp->yrepeat * SPRITE_H_PER_REPEAT;
+    int32_t b = sp->z;
+    if (sp->cstat & BN_SPR_CENTER) b += h / 2;
+    *bot = b;
+    *top = b - h;
+}
+
+static void gather(const bn_world *w, const bn_body_pos *p, const bn_body *b, const box_q8 *bx, obstacles *o)
+{
+    uint8_t visited[(BN_MAXSECTORS + 7) / 8];
+    int32_t queue[MAX_QUEUE];
+    int32_t qh = 0, qt = 0;
+    o->nseg = o->ncirc = o->overflow = 0;
+    if (p->sector < 0 || p->sector >= w->numsectors) { o->overflow = 1; return; }
+    memset(visited, 0, (size_t)((w->numsectors + 7) / 8));
+    visited[p->sector >> 3] |= (uint8_t)(1u << (p->sector & 7));
+    queue[qt++] = p->sector;
+    while (qh < qt) {
+        const int32_t s = queue[qh++];
+        const bn_sector *sec = &w->sectors[s];
+        for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+            const bn_wall *a = &w->walls[i], *c = &w->walls[a->point2];
+            const int64_t ax = q8(a->x), ay = q8(a->y), cx = q8(c->x), cy = q8(c->y);
+            if (!box_hits_seg(bx, ax, ay, cx, cy)) continue;
+            const int blk = wall_blocks(w, i, p, b);
+            if (blk) { add_seg(o, bx, ax, ay, cx, cy, blk == 1, BN_HIT_WALL, i); continue; }
+            const int32_t n = a->nextsector;
+            if (visited[n >> 3] & (1u << (n & 7))) continue;
+            if (qt >= MAX_QUEUE) { o->overflow = 1; return; }
+            visited[n >> 3] |= (uint8_t)(1u << (n & 7));
+            queue[qt++] = n;
+        }
+        if (!(b->mask & BN_CLIP_SPRITES)) continue;
+        for (int32_t j = w->head_sect[s]; j >= 0; j = w->next_sect[j]) {
+            const bn_sprite *sp = &w->sprites[j];
+            if (j == b->ignore_sprite || !(b->mask & BN_CLIP_BLOCK) || !(sp->cstat & BN_SPR_BLOCK)) continue;
+            int32_t st, sb;
+            sprite_z_extent(sp, &st, &sb);
+            if (sb <= p->ztop || st >= p->zbot) continue;           /* не пересекаются по высоте */
+            const uint16_t type = sp->cstat & BN_SPR_TYPE_MASK;
+            if (type == BN_SPR_TYPE_FLOOR) continue;                  /* мосты — в getzrange */
+            if (type == BN_SPR_TYPE_WALL) {
+                /* отрезок вдоль (sin a, −cos a), ширина 64·xrepeat/4 (тайл 64 текселя) */
+                const int64_t ca = bn_cos_lerp(sp->ang), sa = bn_sin_lerp(sp->ang);
+                const int64_t half = (int64_t)sp->xrepeat * 8;        /* единицы XY */
+                const int64_t ex = (sa * half) >> 22, ey = (-ca * half) >> 22;   /* Q8 */
+                add_seg(o, bx, q8(sp->x) - ex, q8(sp->y) - ey, q8(sp->x) + ex, q8(sp->y) + ey, 0, BN_HIT_SPRITE, j);
+                continue;
+            }
+            const int32_t r = (int32_t)sp->clipdist * 4;
+            const int64_t sx = q8(sp->x), sy = q8(sp->y), rq = bn_shl64(r, 8);
+            if (sx + rq < bx->x0 || sx - rq > bx->x1 || sy + rq < bx->y0 || sy - rq > bx->y1) continue;
+            if (o->ncirc >= MAX_CIRCS) { o->overflow = 1; return; }
+            circ_t *ci = &o->circ[o->ncirc++];
+            ci->x = sx; ci->y = sy; ci->r = r; ci->index = j;
+        }
+    }
+}
+
+/* ---- время касания (Q4 относительно тела) ---- */
+
+typedef struct { int32_t t; int64_t nx, ny; } contact;
+
+static int64_t isqrt64s(int64_t v) { return v <= 0 ? 0 : (int64_t)bn_isqrt64((uint64_t)v); }
+
+/* Касание движущейся точки t·r (t ∈ [0, 1]) с кругом (q, rad). */
+static int toi_circle(int64_t qx, int64_t qy, int64_t rad, int64_t rx, int64_t ry, int64_t rlen, contact *c)
+{
+    const int64_t qq = qx * qx + qy * qy, rr = rad * rad, bdot = rx * qx + ry * qy;
+    if (qq <= rr) {                                  /* уже внутри: мешает, только если идём внутрь */
+        const int64_t ql = isqrt64s(qq);
+        if (bdot * 64 > rlen * ql) {
+            c->t = 0;
+            c->nx = -qx; c->ny = -qy;
+            if (c->nx == 0 && c->ny == 0) { c->nx = -rx; c->ny = -ry; }
+            return 1;
+        }
+        return 0;
+    }
+    if (bdot <= 0) return 0;
+    const int64_t a = rx * rx + ry * ry;
+    if (a == 0) return 0;
+    const int64_t disc = bdot * bdot - a * (qq - rr);
+    if (disc < 0) return 0;
+    int64_t tn = bdot - isqrt64s(disc);
+    if (tn < 0) tn = 0;
+    if (tn > a) return 0;
+    c->t = (int32_t)bn_muldiv64(tn, 65536, a);
+    c->nx = bn_muldiv64(rx, tn, a) - qx;
+    c->ny = bn_muldiv64(ry, tn, a) - qy;
+    return 1;
+}
+
+/* Касание с линейной частью капсулы (отрезок A–B, раздутый на rad). Концы — toi_circle. */
+static int toi_line(int64_t ax, int64_t ay, int64_t bx, int64_t by, int64_t rad,
+                    int64_t rx, int64_t ry, int64_t rlen, contact *c)
+{
+    int64_t ex = bx - ax, ey = by - ay;
+    const int64_t len2 = ex * ex + ey * ey;
+    if (len2 == 0) return 0;
+    int64_t c0 = ey * ax - ex * ay;                  /* cross(e, O − A), O — тело */
+    if (c0 < 0) { ex = -ex; ey = -ey; c0 = -c0; int64_t t; t = ax; ax = bx; bx = t; t = ay; ay = by; by = t; }
+    const int64_t len = isqrt64s(len2);
+    const int64_t rl = rad * len, cr = ex * ry - ey * rx;
+    if (c0 >= rl) {
+        if (cr >= 0) return 0;
+        const int64_t tn = c0 - rl, td = -cr;
+        if (tn > td) return 0;
+        const int64_t px = bn_muldiv64(rx, tn, td), py = bn_muldiv64(ry, tn, td);
+        const int64_t u = (px - ax) * ex + (py - ay) * ey;
+        if (u < 0 || u > len2) return 0;
+        c->t = (int32_t)bn_muldiv64(tn, 65536, td);
+        c->nx = -ey; c->ny = ex;
+        return 1;
+    }
+    const int64_t u0 = -ax * ex - ay * ey;
+    if (u0 < 0 || u0 > len2) return 0;
+    if (cr * 64 < -(rlen * len)) {                   /* идём внутрь заметно (не скольжение) */
+        c->t = 0;
+        c->nx = -ey; c->ny = ex;
+        return 1;
+    }
+    return 0;
+}
+
+static int seg_active(const seg_t *s, int64_t px, int64_t py)
+{
+    if (!s->oneside) return 1;
+    /* тело справа от A→B (сторона сектора) или на прямой; Q4 — с запасом от переполнения */
+    const int64_t ex = (s->bx - s->ax) >> 4, ey = (s->by - s->ay) >> 4;
+    const int64_t qx = (px - s->ax) >> 4, qy = (py - s->ay) >> 4;
+    return ex * qy - ey * qx >= 0;
+}
+
+/* Ближайшее касание за ход r (Q8). 0 — касаний нет. */
+static int earliest(const obstacles *o, int64_t px, int64_t py, int64_t rx, int64_t ry, int32_t radius,
+                    contact *best, int32_t *btype, int32_t *bindex)
+{
+    const int64_t rx4 = (rx + 8) >> 4, ry4 = (ry + 8) >> 4;
+    const int64_t rlen = isqrt64s(rx4 * rx4 + ry4 * ry4);
+    const int64_t R = (int64_t)radius * 16;
+    int found = 0;
+    best->t = 65537;
+    for (int32_t i = 0; i < o->nseg; ++i) {
+        const seg_t *s = &o->seg[i];
+        if (!seg_active(s, px, py)) continue;
+        const int64_t ax = (s->ax - px) >> 4, ay = (s->ay - py) >> 4, bx = (s->bx - px) >> 4, by = (s->by - py) >> 4;
+        contact c;
+        if (toi_line(ax, ay, bx, by, R, rx4, ry4, rlen, &c) && c.t < best->t) { *best = c; *btype = s->type; *bindex = s->index; found = 1; }
+        if (toi_circle(ax, ay, R, rx4, ry4, rlen, &c) && c.t < best->t) { *best = c; *btype = s->type; *bindex = s->index; found = 1; }
+        if (toi_circle(bx, by, R, rx4, ry4, rlen, &c) && c.t < best->t) { *best = c; *btype = s->type; *bindex = s->index; found = 1; }
+    }
+    for (int32_t i = 0; i < o->ncirc; ++i) {
+        const circ_t *ci = &o->circ[i];
+        contact c;
+        if (toi_circle((ci->x - px) >> 4, (ci->y - py) >> 4, R + (int64_t)ci->r * 16, rx4, ry4, rlen, &c) && c.t < best->t) {
+            *best = c; *btype = BN_HIT_SPRITE; *bindex = ci->index; found = 1;
+        }
+    }
+    return found;
+}
+
+/* ---- выталкивание ---- */
+
+/* Сдвиг на вектор n (произвольный масштаб) длиной len_q8. */
+static void push_along(int64_t *px, int64_t *py, int64_t nx, int64_t ny, int64_t len_q8)
+{
+    const int64_t nl = isqrt64s(nx * nx + ny * ny);
+    if (nl == 0) return;
+    *px += bn_muldiv64(nx, len_q8, nl);
+    *py += bn_muldiv64(ny, len_q8, nl);
+}
+
+/* Вытолкнуть тело из препятствий: до 4 проходов. 1 — пересечений не осталось. */
+static int pushout(const obstacles *o, int64_t *px, int64_t *py, int32_t radius)
+{
+    const int64_t R = (int64_t)radius * 16;          /* Q4 */
+    for (int pass = 0; pass < 4; ++pass) {
+        int moved = 0;
+        for (int32_t i = 0; i < o->nseg; ++i) {
+            const seg_t *s = &o->seg[i];
+            if (!seg_active(s, *px, *py)) continue;
+            const int64_t ax = (s->ax - *px) >> 4, ay = (s->ay - *py) >> 4, bx = (s->bx - *px) >> 4, by = (s->by - *py) >> 4;
+            const int64_t ex = bx - ax, ey = by - ay, len2 = ex * ex + ey * ey;
+            int64_t cx = ax, cy = ay;                        /* ближайшая точка отрезка к телу */
+            if (len2 > 0) {
+                int64_t u = -ax * ex - ay * ey;
+                if (u < 0) u = 0;
+                if (u > len2) u = len2;
+                cx = ax + bn_muldiv64(ex, u, len2);
+                cy = ay + bn_muldiv64(ey, u, len2);
+            }
+            const int64_t d2 = cx * cx + cy * cy;
+            if (d2 >= R * R) continue;
+            const int64_t d = isqrt64s(d2);
+            int64_t nx = -cx, ny = -cy;                      /* от стены к телу */
+            if (d == 0) { nx = -ey; ny = ex; if (ey * ax - ex * ay < 0) { nx = -nx; ny = -ny; } }
+            push_along(px, py, nx, ny, (R - d) * 16 + BN_CLIP_EPS_Q8);
+            moved = 1;
+        }
+        for (int32_t i = 0; i < o->ncirc; ++i) {
+            const circ_t *ci = &o->circ[i];
+            const int64_t qx = (ci->x - *px) >> 4, qy = (ci->y - *py) >> 4, rr = R + (int64_t)ci->r * 16;
+            const int64_t d2 = qx * qx + qy * qy;
+            if (d2 >= rr * rr) continue;
+            const int64_t d = isqrt64s(d2);
+            push_along(px, py, d ? -qx : 1, d ? -qy : 0, (rr - d) * 16 + BN_CLIP_EPS_Q8);
+            moved = 1;
+        }
+        if (!moved) return 1;
+    }
+    return 0;
+}
+
+static void make_box(const bn_body_pos *p, int64_t dx, int64_t dy, int32_t radius, box_q8 *bx)
+{
+    const int64_t m = bn_shl64((int64_t)radius + BOX_MARGIN, 8);
+    const int64_t ex = p->x_q8 + dx, ey = p->y_q8 + dy;
+    bx->x0 = (p->x_q8 < ex ? p->x_q8 : ex) - m;
+    bx->x1 = (p->x_q8 > ex ? p->x_q8 : ex) + m;
+    bx->y0 = (p->y_q8 < ey ? p->y_q8 : ey) - m;
+    bx->y1 = (p->y_q8 > ey ? p->y_q8 : ey) + m;
+}
+
+/* Сектор после сдвига; −1 — тело оказалось вне карты. */
+static int32_t settle_sector(const bn_world *w, const bn_body_pos *p, int32_t hint)
+{
+    const bn_coord x = (bn_coord)(p->x_q8 >> 8), y = (bn_coord)(p->y_q8 >> 8);
+    int32_t s = bn_updatesector_z(w, x, y, (p->ztop + p->zbot) / 2, hint);
+    if (s < 0) s = bn_updatesector(w, x, y, hint);
+    return s;
+}
+
+static int32_t move_once(const bn_world *w, bn_body_pos *p, int64_t dx, int64_t dy, const bn_body *b, bn_cliphit *hit)
+{
+    static obstacles o;   /* ~60 КБ: не на стеке (wasm). Не реентерабельно — физика однопоточна. */
+    box_q8 bx;
+    make_box(p, dx, dy, b->radius, &bx);
+    gather(w, p, b, &bx, &o);
+    if (o.overflow) { hit->type = BN_HIT_WALL; hit->index = -1; return hit->type; }
+    const bn_body_pos start = *p;
+    hit->type = BN_HIT_NONE;
+    hit->index = -1;
+    int64_t rx = dx, ry = dy;
+    for (int iter = 0; iter < 4 && (rx || ry); ++iter) {
+        contact c;
+        int32_t type = 0, index = -1;
+        if (!earliest(&o, p->x_q8, p->y_q8, rx, ry, b->radius, &c, &type, &index)) {
+            p->x_q8 += rx;
+            p->y_q8 += ry;
+            rx = ry = 0;
+            break;
+        }
+        const int64_t mvx = bn_muldiv64(rx, c.t, 65536), mvy = bn_muldiv64(ry, c.t, 65536);
+        p->x_q8 += mvx;
+        p->y_q8 += mvy;
+        push_along(&p->x_q8, &p->y_q8, c.nx, c.ny, BN_CLIP_EPS_Q8);   /* отойти на ε */
+        if (hit->type == BN_HIT_NONE) { hit->type = type; hit->index = index; }
+        rx -= mvx;
+        ry -= mvy;
+        /* скольжение: убрать составляющую вдоль нормали, если она ведёт внутрь */
+        const int64_t dot = rx * c.nx + ry * c.ny, nn = c.nx * c.nx + c.ny * c.ny;
+        if (dot < 0 && nn > 0) {
+            rx -= bn_muldiv64(c.nx, dot, nn);
+            ry -= bn_muldiv64(c.ny, dot, nn);
+        }
+    }
+    pushout(&o, &p->x_q8, &p->y_q8, b->radius);
+    const int32_t s = settle_sector(w, p, start.sector);
+    if (s < 0) {                                   /* за пределы карты не выпускаем */
+        *p = start;
+        if (hit->type == BN_HIT_NONE) { hit->type = BN_HIT_WALL; hit->index = -1; }
+        return hit->type;
+    }
+    p->sector = s;
+    return hit->type;
+}
+
+int32_t bn_clipmove(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t dy_q8, const bn_body *b, bn_cliphit *hit)
+{
+    bn_cliphit first = { BN_HIT_NONE, -1 };
+    const int64_t ax = dx_q8 < 0 ? -dx_q8 : dx_q8, ay = dy_q8 < 0 ? -dy_q8 : dy_q8;
+    const int64_t maxd = ax > ay ? ax : ay;
+    const int64_t nsub = maxd / ((int64_t)BN_CLIP_MAXSTEP << 8) + 1;
+    for (int64_t k = 0; k < nsub; ++k) {
+        const int64_t sx = bn_muldiv64(dx_q8, k + 1, nsub) - bn_muldiv64(dx_q8, k, nsub);
+        const int64_t sy = bn_muldiv64(dy_q8, k + 1, nsub) - bn_muldiv64(dy_q8, k, nsub);
+        bn_cliphit h;
+        move_once(w, p, sx, sy, b, &h);
+        if (first.type == BN_HIT_NONE && h.type != BN_HIT_NONE) first = h;
+    }
+    if (hit) *hit = first;
+    return first.type;
+}
+
+int32_t bn_pushmove(const bn_world *w, bn_body_pos *p, const bn_body *b)
+{
+    static obstacles o;
+    box_q8 bx;
+    make_box(p, 0, 0, b->radius, &bx);
+    gather(w, p, b, &bx, &o);
+    if (o.overflow) return -1;
+    const bn_body_pos start = *p;
+    const int ok = pushout(&o, &p->x_q8, &p->y_q8, b->radius);
+    const int32_t s = settle_sector(w, p, start.sector);
+    if (s < 0) { *p = start; return -1; }
+    p->sector = s;
+    return ok ? 0 : -1;
+}
+
+/* ---- высоты вокруг тела ---- */
+
+/* Ближайшая точка отрезка стены к точке (Q8) и квадрат расстояния (Q8²). */
+static int64_t closest_on_wall(const bn_world *w, int32_t wi, int64_t px, int64_t py, bn_coord *cx, bn_coord *cy)
+{
+    const bn_wall *a = &w->walls[wi], *b = &w->walls[a->point2];
+    const int64_t ax = q8(a->x), ay = q8(a->y);
+    const int64_t ex = (int64_t)b->x - a->x, ey = (int64_t)b->y - a->y;    /* единицы */
+    const int64_t len2 = ex * ex + ey * ey;
+    int64_t qx = px - ax, qy = py - ay;                                     /* Q8 */
+    int64_t ox = ax, oy = ay;
+    if (len2 > 0) {
+        int64_t u = bn_muldiv64(qx, ex, 1) + bn_muldiv64(qy, ey, 1);       /* Q8·единицы */
+        if (u < 0) u = 0;
+        if (u > bn_shl64(len2, 8)) u = bn_shl64(len2, 8);
+        ox = ax + bn_muldiv64(ex, u, len2);
+        oy = ay + bn_muldiv64(ey, u, len2);
+    }
+    if (cx) *cx = (bn_coord)(ox >> 8);
+    if (cy) *cy = (bn_coord)(oy >> 8);
+    const int64_t dx = (px - ox) >> 4, dy = (py - oy) >> 4;                /* Q4: квадрат влезает */
+    return (dx * dx + dy * dy) * 256;
+}
+
+int64_t bn_clip_dist2_to_wall(const bn_world *w, int32_t wall, int64_t x_q8, int64_t y_q8)
+{
+    return closest_on_wall(w, wall, x_q8, y_q8, NULL, NULL);
+}
+
+void bn_getzrange(const bn_world *w, const bn_body_pos *p, const bn_body *b, bn_zrange *out)
+{
+    const bn_coord x = (bn_coord)(p->x_q8 >> 8), y = (bn_coord)(p->y_q8 >> 8);
+    out->ceilhit.type = out->florhit.type = BN_HIT_SECTOR;
+    out->ceilhit.index = out->florhit.index = p->sector;
+    if (p->sector < 0 || p->sector >= w->numsectors) {
+        out->ceilz = INT32_MIN / 2;
+        out->florz = INT32_MAX / 2;
+        return;
+    }
+    bn_coord cz, fz;
+    bn_getzsofslope(w, p->sector, x, y, &cz, &fz);
+    out->ceilz = cz;
+    out->florz = fz;
+
+    const int64_t r2 = (int64_t)b->radius * b->radius * 65536;      /* Q8² */
+    uint8_t visited[(BN_MAXSECTORS + 7) / 8];
+    int32_t queue[MAX_QUEUE];
+    int32_t qh = 0, qt = 0;
+    memset(visited, 0, (size_t)((w->numsectors + 7) / 8));
+    visited[p->sector >> 3] |= (uint8_t)(1u << (p->sector & 7));
+    queue[qt++] = p->sector;
+    while (qh < qt) {
+        const int32_t s = queue[qh++];
+        const bn_sector *sec = &w->sectors[s];
+        for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+            const int32_t n = w->walls[i].nextsector;
+            if (n < 0 || (visited[n >> 3] & (1u << (n & 7)))) continue;
+            bn_coord ox, oy;
+            if (closest_on_wall(w, i, p->x_q8, p->y_q8, &ox, &oy) >= r2) continue;
+            const bn_sector *ns = &w->sectors[n];
+            const bn_coord nf = bn_plane_z_at(w, n, &ns->floor, ox, oy);
+            const bn_coord nc = bn_plane_z_at(w, n, &ns->ceiling, ox, oy);
+            /* пол соседа, на который можно встать (не выше ступеньки), и потолок над головой */
+            if (nf < out->florz && nf >= p->zbot - b->step) { out->florz = nf; out->florhit.type = BN_HIT_SECTOR; out->florhit.index = n; }
+            if (nc > out->ceilz && nc <= p->ztop) { out->ceilz = nc; out->ceilhit.type = BN_HIT_SECTOR; out->ceilhit.index = n; }
+            visited[n >> 3] |= (uint8_t)(1u << (n & 7));
+            if (qt < MAX_QUEUE) queue[qt++] = n;
+        }
+        if (!(b->mask & BN_CLIP_SPRITES) || !(b->mask & BN_CLIP_BLOCK)) continue;
+        /* FLOOR-спрайты с BLOCK — мосты: прямоугольник 64·repeat/4 (тайл 64), раздутый на радиус */
+        for (int32_t j = w->head_sect[s]; j >= 0; j = w->next_sect[j]) {
+            const bn_sprite *sp = &w->sprites[j];
+            if (j == b->ignore_sprite || !(sp->cstat & BN_SPR_BLOCK) || (sp->cstat & BN_SPR_TYPE_MASK) != BN_SPR_TYPE_FLOOR) continue;
+            const int64_t ca = bn_cos_lerp(sp->ang) >> 14, sa = bn_sin_lerp(sp->ang) >> 14;     /* Q16 */
+            const int64_t dx = (p->x_q8 - q8(sp->x)) >> 8, dy = (p->y_q8 - q8(sp->y)) >> 8;    /* единицы */
+            const int64_t lu = (-dx * sa + dy * ca) >> 16, lv = (dx * ca + dy * sa) >> 16;
+            const int64_t hw = (int64_t)sp->xrepeat * 8 + b->radius, hh = (int64_t)sp->yrepeat * 8 + b->radius;
+            if (lu < -hw || lu > hw || lv < -hh || lv > hh) continue;
+            if (sp->z < out->florz && sp->z >= p->zbot - b->step) { out->florz = sp->z; out->florhit.type = BN_HIT_SPRITE; out->florhit.index = j; }
+            if (sp->z > out->ceilz && sp->z <= p->ztop) { out->ceilz = sp->z; out->ceilhit.type = BN_HIT_SPRITE; out->ceilhit.index = j; }
+        }
+    }
+}
