@@ -148,6 +148,7 @@ if(BN_BUILD_APP)
   add_executable(build_next
     src/platform/main_loop.c
     src/platform/plat_sdl.c
+    src/platform/game_ui.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
   target_link_libraries(build_next PRIVATE bn_present bn_sw8 bn_world bn_sim bn_audio bn_core ${BN_SDL3_TARGET})
   bn_apply_flags(build_next)

@@ -60,6 +60,7 @@
 #include "world/bn_map_io.h"
 #include "world/bn_map_validate.h"
 #include "world/bn_testmaps.h"
+#include "game_ui.h"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
@@ -98,7 +99,8 @@ static struct {
     int32_t       running;
     int32_t       scanlines;
     int32_t       fullscreen;
-    /* мир (M1) */
+    /* мир (M1); M5: map — карта как загружена, world — рабочая копия (эффекты её меняют) */
+    bn_world     *map;
     bn_world     *world;
     char          map_label[40];
     int32_t       view;             /* VIEW_* (F3) */
@@ -124,6 +126,11 @@ static struct {
     bn_demo       demo;             /* запись или проигрывание */
     uint32_t      play_pos;
     uint8_t      *tilt_pixels;      /* кадр 3D-вида до поворота */
+    /* M5: игровой интерфейс, звук */
+    bn_ui         ui;
+    uint32_t      prev_keys;
+    int32_t       wheel;            /* колесо мыши: накоплено до следующего тика */
+    int32_t       shown_flash;      /* в present сейчас палитра со вспышкой */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
@@ -379,6 +386,12 @@ static void player_input(uint32_t keys, bn_input *in)
     if (keys & BN_KEY_RUN) in->buttons |= BN_BTN_RUN;
     if (keys & BN_KEY_E) in->buttons |= BN_BTN_USE;
     if (keys & BN_KEY_J) in->buttons |= BN_BTN_JETPACK;
+    if (keys & BN_KEY_FIRE) in->buttons |= BN_BTN_FIRE;
+    if (keys & BN_KEY_1) in->buttons |= BN_BTN_WEAPON1;
+    if (keys & BN_KEY_2) in->buttons |= BN_BTN_WEAPON2;
+    if (keys & BN_KEY_3) in->buttons |= BN_BTN_WEAPON3;
+    if ((keys & BN_KEY_Q) || g.wheel != 0) in->buttons |= BN_BTN_WEAPON_NEXT;
+    g.wheel = 0;
 }
 
 static void interp_register(void)
@@ -404,6 +417,14 @@ static void player_camera(bn_camera *c)
                       bn_interp_value(&g.interp, g.ip_vdz, a));
     c->ang = g.args.play ? pl->ang : g.look_ang;
     c->horiz = g.args.play ? pl->horiz : g.look_horiz;
+    /* землетрясение и взрывы рядом: камера дрожит (только вид, не симуляция) */
+    const int32_t q = g.sim.game.active ? g.sim.game.pl[0].quake : 0;
+    if (q > 0) {
+        const uint32_t t = g.sim.tick * 2654435761u;
+        c->x += (bn_coord)((int32_t)((t >> 8) & 15) - 8) * q / 4;
+        c->y += (bn_coord)((int32_t)((t >> 12) & 15) - 8) * q / 4;
+        c->z += (bn_coord)((int32_t)((t >> 16) & 15) - 8) * q * 4;
+    }
     int32_t s = bn_updatesector_z(g.world, c->x, c->y, c->z, pl->sector);
     if (s < 0) s = bn_updatesector(g.world, c->x, c->y, pl->sector);
     c->sector = s >= 0 ? s : pl->sector;
@@ -433,6 +454,11 @@ static void render_3d_view(void)
     }
 
     uint64_t t0 = bn_plat_time_ns();
+    /* M5: мир между тиками (двери, лифты, враги) и своё тело не видно */
+    const int32_t body = (!g.noclip && g.sim.world) ? g.sim.players[0].body : -1;
+    uint16_t body_cstat = 0;
+    if (body >= 0) { body_cstat = g.world->sprites[body].cstat; g.world->sprites[body].cstat |= BN_SPR_INVISIBLE; }
+    bn_game_lerp_apply(&g.sim.game, g.world, bn_clock_alpha_q16(&g.clock));
     bn_sw8_update_viewscreens(g.renderer, &g.tiles, g.world);
     if (g.tilt_on && g.tilt_pixels) {
         /* наклон: вид в отдельный кадр, затем поворот с запасом по масштабу (углы не видны) */
@@ -448,17 +474,23 @@ static void render_3d_view(void)
     } else {
         bn_sw8_render_view(g.renderer, &g.frame, g.world, &c, NULL, &g.rstats);
     }
+    bn_game_lerp_restore(&g.sim.game, g.world);
+    if (body >= 0) g.world->sprites[body].cstat = body_cstat;
     g.render_ns_win += bn_plat_time_ns() - t0;
     g.render_n_win++;
 
-    /* HUD: прицел в центре и панель справа внизу (виртуальный экран 320×200) */
-    bn_sw8_src cross = bn_sw8_src_tile(&g.tiles.tiles[BN_PIC_CROSSHAIR]);
-    bn_sw8_src panel = bn_sw8_src_tile(&g.tiles.tiles[BN_PIC_HUD_PANEL]);
-    bn_sw8_rotatesprite(&g.frame, &cross, g.paldata, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
-    bn_sw8_rotatesprite(&g.frame, &panel, g.paldata, 252 << 16, 182 << 16, 65536, 0, 0, 0, BN_RS_TRANS | BN_RS_TRANS_REV, NULL);
+    /* HUD (M5): оружие в руках, здоровье, патроны, ключи, сообщения; в свободной камере — прицел */
+    if (!g.noclip && g.sim.world) {
+        const int64_t t_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
+        bn_ui_draw_hud(&g.ui, &g.frame, &g.tiles, g.paldata, &g.sim, 0, t_q16);
+    } else {
+        bn_sw8_src cross = bn_sw8_src_tile(&g.tiles.tiles[BN_PIC_CROSSHAIR]);
+        bn_sw8_rotatesprite(&g.frame, &cross, g.paldata, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
+    }
 
     char line[48];
-    hud_text(6, 6, g.map_label);
+    bn_sw8_text(&g.frame, 7, 7, 1, BN_TC_BLACK, g.map_label);
+    bn_sw8_text(&g.frame, 6, 6, 1, BN_TC_WHITE, g.map_label);
     if (g.noclip) hud_text(6, 22, "NOCLIP");
     else if (g.sim.world) {
         const bn_player *pl = &g.sim.players[0];
@@ -468,16 +500,17 @@ static void render_3d_view(void)
         if (pl->flags & BN_PL_JETPACK) { memcpy(st + n, "JETPACK ", 8); n += 8; }
         if (pl->flags & BN_PL_IN_WATER) { memcpy(st + n, "WATER ", 6); n += 6; }
         if (pl->flags & BN_PL_CROUCH) { memcpy(st + n, "CROUCH ", 7); n += 7; }
-        if (pl->use_wall >= 0 || pl->use_sector >= 0 || pl->use_sprite >= 0) { memcpy(st + n, "USE", 3); n += 3; }
         st[n] = 0;
         if (n) hud_text(6, 22, st);
     }
-    fmt_num(line, "SECTOR ", c.sector);
-    hud_text(6, g.frame.height - 16, line);
     fmt_num(line, "FPS ", g.fps);
-    hud_text(130, g.frame.height - 16, line);
-    fmt_num(line, "RENDER US ", g.render_us);
-    hud_text(220, g.frame.height - 16, line);
+    bn_sw8_text(&g.frame, 6, 16, 1, BN_TC_WHITE, line);
+    if (g.noclip) {
+        fmt_num(line, "SECTOR ", c.sector);
+        hud_text(6, g.frame.height - 16, line);
+        fmt_num(line, "RENDER US ", g.render_us);
+        hud_text(220, g.frame.height - 16, line);
+    }
 }
 
 /* 3D-вид рисуется в базовой палитре (M3), карта и тестовый кадр — в тестовой палитре M0. */
@@ -486,12 +519,27 @@ static const bn_palette *view_palette(void)
     return (g.view == VIEW_3D && g.renderer) ? &g.paldata->pal : &g.pal;
 }
 
+/* Камера под водой (сектор lotag 2): синяя палитра и глухой звук. */
+static int32_t camera_underwater(void)
+{
+    if (g.noclip || !g.sim.world) return 0;
+    const int32_t s = g.sim.players[0].sector;
+    return s >= 0 && g.world->sectors[s].lotag == BN_LOTAG_WATER;
+}
+
 static void sync_palette(void)
 {
     int32_t want = view_palette() == &g.pal ? 0 : 1;
-    if (g.present && want != g.shown_pal) {
-        bn_present_set_palette(g.present, view_palette());
+    const bn_palette *p = view_palette();
+    int32_t flash = 0;
+    if (want == 1 && !g.noclip && g.sim.world) {
+        p = bn_ui_palette(&g.ui, &g.sim, 0, camera_underwater(), p);
+        flash = g.ui.flash_on;
+    }
+    if (g.present && (want != g.shown_pal || flash || g.shown_flash)) {
+        bn_present_set_palette(g.present, p);
         g.shown_pal = want;
+        g.shown_flash = flash;
     }
 }
 
@@ -543,6 +591,19 @@ static void finish(void)
                             g.demo.ticks, (unsigned long long)bn_sim_hash(&g.sim));
 }
 
+/* Уровень заново: свежая копия карты, новая симуляция (M5). */
+static void restart_level(void)
+{
+    bn_world_copy(g.world, g.map);
+    bn_sim_init(&g.sim, UINT64_C(0xB0175EED), 1);
+    bn_sim_attach_world(&g.sim, g.world, NULL);
+    g.look_ang = g.sim.players[0].ang;
+    g.look_horiz = 0;
+    interp_register();
+    bn_ui_reset(&g.ui);
+    printf("[bn] level restarted\n");
+}
+
 static void bn_frame(void)
 {
     bn_plat_events ev;
@@ -558,7 +619,10 @@ static void bn_frame(void)
             g.cam_prev = g.cam;
         }
     }
+    const uint32_t pressed_keys = ev.keys & ~g.prev_keys;
+    g.prev_keys = ev.keys;
     g.keys = ev.keys;
+    g.wheel += ev.wheel;
     cam_mouse(ev.mouse_dx, ev.mouse_dy);
     if (ev.toggle_scanlines && g.present) {
         g.scanlines = g.scanlines ? 0 : 60;
@@ -591,11 +655,27 @@ static void bn_frame(void)
         if (g.sim.world && g.sim.players[0].teleports != g.seen_teleports) {
             for (int32_t k = 0; k < g.interp.n; ++k) bn_interp_reset(&g.interp, k);
             g.seen_teleports = g.sim.players[0].teleports;
+            g.look_ang = g.sim.players[0].ang;          /* телепорт задаёт и направление взгляда */
+        }
+        if (g.sim.world) {
+            bn_camera lc;
+            player_camera(&lc);
+            bn_ui_tick_events(&g.ui, &g.sim, 0, &lc);
         }
         bn_clock_consume(&g.clock);
         g.win_ticks++;
     }
     g.last_sim_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
+
+    /* M5: перезапуск уровня — игрок погиб и нажал E, или уровень пройден и нажата E */
+    if (g.sim.world && !g.args.play &&
+        (g.sim.game.restart || (g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 60 && (pressed_keys & BN_KEY_E))))
+        restart_level();
+    if (g.sim.world && !g.args.headless) {
+        bn_camera lc;
+        if (g.noclip) lc = g.cam; else player_camera(&lc);
+        bn_ui_audio_frame(&g.ui, &g.sim, &lc, camera_underwater());
+    }
 
     if (!g.args.headless && g.present) {
         int32_t w, h;
@@ -665,8 +745,10 @@ static uint8_t *read_file(const char *path, size_t *size)
 /* Загрузить карту (файл или синтетическую), проверить валидатором. */
 static int load_world(void)
 {
+    g.map = bn_world_create();
     g.world = bn_world_create();
-    if (!g.world) { fprintf(stderr, "[bn] out of memory (world)\n"); return 0; }
+    if (!g.map || !g.world) { fprintf(stderr, "[bn] out of memory (world)\n"); return 0; }
+    bn_world *loaded = g.world;
     const char *label;
     if (g.args.map_path) {
         size_t size = 0;
@@ -697,6 +779,7 @@ static int load_world(void)
     }
     g.map_label[k] = 0;
 
+    if (bn_world_copy(g.map, loaded) != 0) { fprintf(stderr, "[bn] cannot copy the map\n"); return 0; }
     bn_val_report r;
     bn_map_validate(g.world, &r);
     printf("[bn] map %s: sectors=%d walls=%d sprites=%d, validate: %d error(s) %d warning(s)\n", label,
@@ -753,7 +836,7 @@ int main(int argc, char **argv)
 {
     if (!parse_args(argc, argv, &g.args)) return 2;
 
-    bn_plat_config cfg = { "Build-Next M3", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
+    bn_plat_config cfg = { "Build-Next M5", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
     if (!bn_plat_init(&cfg)) return 1;
 
     bn_clock_init(&g.clock, BN_SIM_HZ, BN_MAX_STEPS_PER_FRAME);
@@ -771,6 +854,7 @@ int main(int argc, char **argv)
     g.renderer = bn_sw8_renderer_create(&g.tiles, g.paldata);
     if (!g.renderer) return 1;
     g.tilt_pixels = (uint8_t *)malloc((size_t)BN_SW8_DEFAULT_W * BN_SW8_DEFAULT_H);
+    if (bn_ui_init(&g.ui, !g.args.headless)) fprintf(stderr, "[bn] sound bank failed (no sound)\n");
     memset(&g.cam, 0, sizeof g.cam);
     if (g.args.have_cam) {
         g.cam.x = (bn_coord)g.args.cam[0];
@@ -837,7 +921,7 @@ int main(int argc, char **argv)
             bn_plat_swap();
         }
     }
-    printf("[bn] Build-Next M3: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
+    printf("[bn] Build-Next M5: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
            BN_SIM_HZ, BN_CLOCK_HZ, (int)g.frame.width, (int)g.frame.height,
            g.args.headless ? "headless" : (bn_plat_is_web() ? "WebGL2" : "OpenGL 3.3"));
 
@@ -857,6 +941,8 @@ int main(int argc, char **argv)
     free(g.paldata);
     free(g.tilt_pixels);
     bn_world_destroy(g.world);
+    bn_world_destroy(g.map);
+    bn_ui_shutdown(&g.ui);
     free(g.frame.pixels);
     bn_plat_shutdown();
 #endif

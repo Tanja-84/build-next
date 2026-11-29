@@ -32,8 +32,13 @@ enum {
     BN_KEY_SPACE     = 1u << 12,
     BN_KEY_E         = 1u << 13,
     BN_KEY_Q         = 1u << 14,
-    BN_KEY_C         = 1u << 15,  /* C или левый Ctrl */
-    BN_KEY_J         = 1u << 16
+    BN_KEY_C         = 1u << 15,  /* C */
+    BN_KEY_J         = 1u << 16,
+    /* M5: бой */
+    BN_KEY_FIRE      = 1u << 17,  /* Ctrl, F, левая кнопка мыши (когда мышь захвачена) */
+    BN_KEY_1         = 1u << 18,
+    BN_KEY_2         = 1u << 19,
+    BN_KEY_3         = 1u << 20
 };
 
 typedef struct {
@@ -46,6 +51,7 @@ typedef struct {
     uint32_t keys;              /* BN_KEY_*: что удерживается сейчас */
     int32_t  mouse_dx, mouse_dy;/* движение мыши за кадр, только когда указатель захвачен */
     int32_t  mouse_captured;    /* native: клик в окне, Esc — отпустить; web: pointer lock */
+    int32_t  wheel;             /* прокрутка колеса за кадр (вверх > 0) */
 } bn_plat_events;
 
 int      bn_plat_init(const bn_plat_config *cfg);
@@ -58,5 +64,12 @@ void     bn_plat_swap(void);
 void     bn_plat_set_fullscreen(int32_t on);
 void    *bn_plat_gl_getproc(const char *name);
 int32_t  bn_plat_is_web(void);
+
+/* Звук (M5): стерео int16 с частотой rate. Микшер свой (src/audio), платформа только выводит.
+ * В браузере звук начнётся после первого действия пользователя (политика автозапуска). */
+int      bn_plat_audio_open(int32_t rate);        /* 1 — открыт */
+void     bn_plat_audio_close(void);
+int32_t  bn_plat_audio_queued(void);              /* кадров в очереди устройства */
+void     bn_plat_audio_put(const int16_t *frames, int32_t n);
 
 #endif /* BN_PLATFORM_H */

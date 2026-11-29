@@ -69,6 +69,7 @@ int bn_plat_init(const bn_plat_config *cfg)
 
 void bn_plat_shutdown(void)
 {
+    bn_plat_audio_close();
     if (g_gl)  SDL_GL_DestroyContext(g_gl);
     if (g_win) SDL_DestroyWindow(g_win);
     g_gl = NULL;
@@ -110,8 +111,13 @@ static uint32_t held_keys(void)
     if (k[SDL_SCANCODE_SPACE])                                   m |= BN_KEY_SPACE;
     if (k[SDL_SCANCODE_E])                                       m |= BN_KEY_E;
     if (k[SDL_SCANCODE_Q])                                       m |= BN_KEY_Q;
-    if (k[SDL_SCANCODE_C] || k[SDL_SCANCODE_LCTRL])              m |= BN_KEY_C;
+    if (k[SDL_SCANCODE_C])                                       m |= BN_KEY_C;
     if (k[SDL_SCANCODE_J])                                       m |= BN_KEY_J;
+    if (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL] || k[SDL_SCANCODE_F]) m |= BN_KEY_FIRE;
+    if (mouse_captured() && (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK)) m |= BN_KEY_FIRE;
+    if (k[SDL_SCANCODE_1])                                       m |= BN_KEY_1;
+    if (k[SDL_SCANCODE_2])                                       m |= BN_KEY_2;
+    if (k[SDL_SCANCODE_3])                                       m |= BN_KEY_3;
     return m;
 }
 
@@ -145,6 +151,9 @@ void bn_plat_poll(bn_plat_events *ev)
             if (e.button.button == SDL_BUTTON_LEFT && g_win && !mouse_captured())
                 SDL_SetWindowRelativeMouseMode(g_win, true);
 #endif
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            ev->wheel += e.wheel.y > 0 ? 1 : (e.wheel.y < 0 ? -1 : 0);
             break;
         case SDL_EVENT_MOUSE_MOTION:
             if (mouse_captured()) {
@@ -189,4 +198,38 @@ void *bn_plat_gl_getproc(const char *name)
     void *p;
     memcpy(&p, &fp, sizeof p);   /* function pointer → void*: см. bn_gl.c */
     return p;
+}
+
+/* ---- звук ---- */
+
+static SDL_AudioStream *g_audio;
+
+int bn_plat_audio_open(int32_t rate)
+{
+    if (g_headless || g_audio) return g_audio != NULL;
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) { fprintf(stderr, "[bn] audio: %s\n", SDL_GetError()); return 0; }
+    SDL_AudioSpec spec;
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = 2;
+    spec.freq = rate;
+    g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (!g_audio) { fprintf(stderr, "[bn] audio: %s\n", SDL_GetError()); return 0; }
+    SDL_ResumeAudioStreamDevice(g_audio);
+    return 1;
+}
+
+void bn_plat_audio_close(void)
+{
+    if (g_audio) SDL_DestroyAudioStream(g_audio);
+    g_audio = NULL;
+}
+
+int32_t bn_plat_audio_queued(void)
+{
+    return g_audio ? SDL_GetAudioStreamQueued(g_audio) / 4 : 0;
+}
+
+void bn_plat_audio_put(const int16_t *frames, int32_t n)
+{
+    if (g_audio && n > 0) SDL_PutAudioStreamData(g_audio, frames, n * 4);
 }
