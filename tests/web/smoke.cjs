@@ -15,6 +15,11 @@
  *   - (M6) мод ?mod=strider: оболочка скачивает файлы мода, движок (тот же, без пересборки)
  *     загружает сценарий и тайлы, на карте мода — 3 шагохода; горячая перезагрузка (F5,
  *     ?dev=1) перечитывает сценарии, игра продолжается;
+ *   - (M7) редактор ?edit=new&macro=slice.journal: «вертикальный срез» собирается в пустой
+ *     карте журналом действий интерфейса (edmacro) — та же карта, что native
+ *     (EDMACRO_WORLD_FNV = BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c), без отказов и
+ *     ошибок проверки; бот её проходит; Ctrl+S сохраняет в IndexedDB, ?edit=1 загружает её
+ *     обратно; Ctrl+E скачивает BNMAP; F9 — игра на этой карте;
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -57,6 +62,8 @@ function serve() {
 const REPLAY_TRAPS_FNV = '0x553d8a1b24a4db70';
 /* Эталон приёмки M5 — тот же, что BN_SLICE_FNV в tests/unit/test_slice.c. */
 const SLICE_FNV = '0x7c515728a8aac23a';
+/* Эталон приёмки M7 — тот же, что BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c. */
+const EDMACRO_WORLD_FNV = '0x256c9077bcb75b71';
 
 (async () => {
   const srv = await serve();
@@ -116,6 +123,38 @@ const SLICE_FNV = '0x7c515728a8aac23a';
   /* горячая перезагрузка (F5 в режиме разработки): сценарии мода заново из виртуальной ФС */
   await modPage.evaluate(() => Module._bn_debug_reload());
   await modPage.waitForTimeout(300);
+  /* Приёмка M7: «срез» собирается в редакторе в браузере по журналу действий */
+  const edLogs = [];
+  const edCtx = await browser.newContext({ viewport: { width: 1024, height: 860 }, acceptDownloads: true });
+  const edPage = await edCtx.newPage();
+  edPage.on('pageerror', e => errors.push('editor pageerror: ' + e.message));
+  edPage.on('console', m => { const t = m.text(); edLogs.push(t); if (m.type() === 'error') errors.push('editor console: ' + t); });
+  const edBase = `http://127.0.0.1:${srv.address().port}/build_next.html`;
+  await edPage.goto(edBase + '?edit=new&macro=slice.journal');
+  await edPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_edit_state && Module._bn_debug_edit_state() === 1, null, { timeout: 60000 });
+  const editState = () => edPage.evaluate(() => {
+    Module._bn_debug_edit_state();
+    const hi = Module._bn_debug_edit_hash_hi() >>> 0, lo = Module._bn_debug_edit_hash_lo() >>> 0;
+    return { hex: '0x' + hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'),
+             bad: Module._bn_debug_edit_bad(), refusals: Module._bn_debug_edit_refusals() };
+  });
+  const ed = await editState();
+  ed.walk = await edPage.evaluate(() => ({ done: Module._bn_debug_edit_walk(21600), ticks: Module._bn_debug_edit_walk_ticks() }));
+  await edPage.focus('#canvas');
+  const saved = edPage.evaluate(() => new Promise(r => { Module.onEditorSaved = r; }));
+  await edPage.keyboard.press('Control+s');
+  ed.saved = await Promise.race([saved, new Promise(r => setTimeout(() => r('timeout'), 10000))]);
+  const download = edPage.waitForEvent('download', { timeout: 10000 }).catch(() => null);
+  await edPage.keyboard.press('Control+e');
+  const dl = await download;
+  ed.download = dl ? dl.suggestedFilename() : null;
+  await edPage.goto(edBase + '?edit=1');
+  await edPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_edit_state && Module._bn_debug_edit_state() === 1, null, { timeout: 60000 });
+  ed.reloaded = (await editState()).hex;
+  await edPage.focus('#canvas');
+  await edPage.keyboard.press('F9');
+  await edPage.waitForTimeout(1000);
+  ed.playTicks = await edPage.evaluate(() => Module._bn_debug_tick());
   await browser.close();
   srv.close();
 
@@ -131,10 +170,21 @@ const SLICE_FNV = '0x7c515728a8aac23a';
   console.log(`replay traps 36000 ticks x 2 bots: ${replay.hex} in ${replay.ms.toFixed(0)} ms (expected ${REPLAY_TRAPS_FNV})`);
   console.log(`slice walkthrough: done ${slice.done} in ${slice.ticks} ticks, ${slice.hex} in ${slice.ms.toFixed(0)} ms (expected ${SLICE_FNV})`);
   console.log(modLogs.filter(l => /^\[(bn|shell)\] (mod|enemies|F5)/.test(l)).join('\n'));
+  console.log(edLogs.filter(l => /^\[(bn|shell)\] editor/.test(l)).join('\n'));
+  console.log(`editor: slice from the journal ${ed.hex} (expected ${EDMACRO_WORLD_FNV}), bad ${ed.bad}, refusals ${ed.refusals}; ` +
+              `walkthrough done ${ed.walk.done} in ${ed.walk.ticks} ticks; IndexedDB save ${ed.saved}, reload ${ed.reloaded}; ` +
+              `export ${ed.download}; F9 play ticks ${ed.playTicks}`);
   const fail = [];
   if (!modLogs.some(l => l.includes('[bn] enemies: 15 total, trooper 7, drone 5, strider 3'))) fail.push('mod strider was not loaded in the browser');
   if (!modLogs.some(l => l.includes('[bn] F5: scripts reloaded (game continues)'))) fail.push('hot reload of mod scripts failed in the browser');
   if (slice.done !== 1) fail.push('slice walkthrough did not reach the exit');
+  if (ed.hex !== EDMACRO_WORLD_FNV) fail.push(`editor: map from the journal ${ed.hex} != ${EDMACRO_WORLD_FNV} (native)`);
+  if (ed.bad !== 0 || ed.refusals !== 0) fail.push(`editor: ${ed.bad} bad line(s) or check problem(s), ${ed.refusals} refusal(s)`);
+  if (ed.walk.done !== 1) fail.push('editor: the bot did not pass the map built in the editor');
+  if (ed.saved !== true) fail.push(`editor: IndexedDB save failed (${ed.saved})`);
+  if (ed.reloaded !== ed.hex) fail.push(`editor: map reloaded from IndexedDB differs: ${ed.reloaded}`);
+  if (!ed.download || !/\.bnmap$/.test(ed.download)) fail.push('editor: export did not download a .bnmap');
+  if (!(ed.playTicks > 0)) fail.push('editor: F9 did not start the game');
   if (slice.hex !== SLICE_FNV) fail.push(`slice hash ${slice.hex} != ${SLICE_FNV} (native)`);
   if (replay.hex !== REPLAY_TRAPS_FNV) fail.push(`replay hash ${replay.hex} != ${REPLAY_TRAPS_FNV} (native)`);
   if (view === 0 && !(c1[0] > c0[0] + 100)) fail.push(`camera did not move forward on W: ${c0} -> ${c1}`);

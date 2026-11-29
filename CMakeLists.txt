@@ -140,6 +140,29 @@ target_link_libraries(bn_edui PUBLIC bn_editor bn_sw8 bn_vis bn_world bn_core)
 bn_apply_flags(bn_edui)
 bn_apply_sanitizers(bn_edui)
 
+# Приёмка M7: «робот-пользователь» собирает тестовую карту через интерфейс редактора, edmacro
+# пишет его журнал действий (slice.journal рядом с build_next — для ?edit=new&macro=slice.journal).
+add_library(bn_edrobot STATIC tools/edmacro/edrobot.c)
+target_include_directories(bn_edrobot PUBLIC tools/edmacro)
+target_link_libraries(bn_edrobot PUBLIC bn_edui)
+bn_apply_flags(bn_edrobot)
+bn_apply_sanitizers(bn_edrobot)
+add_executable(edmacro tools/edmacro/edmacro.c)
+target_link_libraries(edmacro PRIVATE bn_edrobot)
+bn_apply_flags(edmacro)
+bn_apply_sanitizers(edmacro)
+if(EMSCRIPTEN)
+  target_link_options(edmacro PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
+elseif(NOT MSVC)
+  target_link_libraries(edmacro PRIVATE m)
+endif()
+add_custom_command(
+  OUTPUT "${CMAKE_BINARY_DIR}/slice.journal"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:edmacro> slice "${CMAKE_BINARY_DIR}/slice.journal"
+  DEPENDS edmacro
+  COMMENT "edmacro: slice.journal (the slice built through the editor UI)")
+add_custom_target(edmacro_slice ALL DEPENDS "${CMAKE_BINARY_DIR}/slice.journal")
+
 # Инструмент карт (M1): info/validate/dump/import/export/gen. В web-сборке — для node.
 add_executable(bnmaptool tools/bnmaptool/bnmaptool.c)
 target_link_libraries(bnmaptool PRIVATE bn_world bn_core)
@@ -277,7 +300,7 @@ if(BN_BUILD_TESTS)
   foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_edui bn_editor bn_content bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
@@ -301,5 +324,12 @@ if(BN_BUILD_TESTS)
     set_tests_properties(app_mod_strider PROPERTIES
       PASS_REGULAR_EXPRESSION "enemies: 15 total, trooper 7, drone 5, strider 3"
       FAIL_REGULAR_EXPRESSION "cannot|ERROR|\\[lua\\]")
+    # Приёмка M7: «срез» собирается в редакторе приложения по журналу действий (edmacro) —
+    # та же карта, что в test_edui (BN_EDMACRO_WORLD_FNV).
+    add_test(NAME app_edit_slice COMMAND build_next --headless --seconds 1 --edit --new-map
+             --edit-macro "${CMAKE_BINARY_DIR}/slice.journal" --save "${CMAKE_BINARY_DIR}/edit_slice.bnmap")
+    set_tests_properties(app_edit_slice PROPERTIES
+      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 45 sprites, check 0, world hash 0x256c9077bcb75b71"
+      FAIL_REGULAR_EXPRESSION "cannot|refusal\\(s\\) [1-9]|NOT DONE")
   endif()
 endif()

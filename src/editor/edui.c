@@ -316,7 +316,8 @@ static void update_hover(bn_edui *ui)
     for (int32_t i = 0; i < w->sprite_hiwater; ++i) {
         if (!bn_sprite_is_used(w, i)) continue;
         const int64_t dx = (int64_t)w->sprites[i].x - ui->cx, dy = (int64_t)w->sprites[i].y - ui->cy, d = dx * dx + dy * dy;
-        if (d < best) { best = d; ui->hover = HK_SPRITE; ui->hover_index = i; }
+        /* спрайты в одной точке: берётся последний (обычно только что поставленный) */
+        if (d < best || (d == best && ui->hover == HK_SPRITE)) { best = d; ui->hover = HK_SPRITE; ui->hover_index = i; }
     }
     if (ui->hover) return;
     /* стены рядом: сначала стены сектора под курсором (у портала две стены на одном отрезке), потом ближняя */
@@ -611,8 +612,8 @@ static const int k_clip_sprite[] = { BN_EF_P_PICNUM, BN_EF_P_SHADE, BN_EF_P_PAL,
 
 static void copy_paste(bn_edui *ui, int paste)
 {
-    const int *f;
-    int32_t nf, kind;
+    const int *f = NULL;
+    int32_t nf = 0, kind = 0;
     switch (ui->aim) {
     case AK_WALL:   f = k_clip_wall; nf = 9; kind = BN_EK_WALL; break;
     case AK_SPRITE: f = k_clip_sprite; nf = 6; kind = BN_EK_SPRITE; break;

@@ -10,10 +10,16 @@
 #include <string.h>
 #include "core/bn_hash.h"
 #include "editor/bn_edui.h"
+#include "edrobot.h"
+#include "sim/bn_walk.h"
 #include "world/bn_geom.h"
 #include "world/bn_map_validate.h"
 #include "world/bn_testmaps.h"
 
+/* Приёмка M7: журнал «робота-пользователя» для «вертикального среза» и карта после его
+ * воспроизведения (тот же журнал — build/slice.journal, edmacro; в браузере — smoke.cjs). */
+#define BN_EDMACRO_JOURNAL_FNV UINT64_C(0xcdc3695e8bf852d3)
+#define BN_EDMACRO_WORLD_FNV   UINT64_C(0x256c9077bcb75b71)
 #define BN_EDUI_2D_FNV UINT64_C(0xa6f8ab33b754fb5e)
 #define BN_EDUI_3D_FNV UINT64_C(0x2d0b4635a664321b)
 
@@ -341,6 +347,57 @@ static void test_frames(void)
     free(f.pixels);
 }
 
+/* Приёмка M7: «вертикальный срез» собирается в пустой карте только событиями интерфейса
+ * (указатель, клавиши, панель свойств); журнал воспроизводится на другом кадре, карта совпадает
+ * с образцом, проходит проверку и проходится ботом. */
+static void test_robot_slice(void)
+{
+    bn_world *ref = bn_world_create(), *w2 = bn_world_create();
+    BN_CHECK(ref && w2 && bn_testmap_build(ref, BN_TESTMAP_SLICE, 0) == 0);
+    if (!ref || !w2) return;
+    bn_world_clear(g_w);
+    bn_edui *ui = bn_edui_create(g_w, 640, 400);
+    BN_CHECK(ui != NULL);
+    if (!ui) return;
+    bn_edui_record(ui, 1);
+    char err[256];
+    const int rc = bn_edrobot_build(ui, ref, err, sizeof err);
+    if (rc) printf("robot: %s\n", err);
+    BN_CHECK(rc == 0);
+    size_t len = 0;
+    const char *j = bn_edui_journal(ui, &len);
+    int32_t lines = 0;
+    for (size_t i = 0; i < len; ++i) lines += j[i] == '\n';
+    const uint64_t jh = bn_hash_bytes(BN_HASH_INIT, j, len);
+
+    bn_edui *ui2 = bn_edui_create(w2, 320, 200);
+    BN_CHECK(ui2 != NULL);
+    if (!ui2) { bn_edui_destroy(ui); return; }
+    BN_CHECK(bn_edui_play(ui2, j, len) == 0);
+    BN_CHECK(bn_edui_refusals(ui2) == 0);
+    char msg[256];
+    const int same = bn_edrobot_same_map(ref, w2, msg, sizeof msg);
+    if (!same) printf("  %s\n", msg);
+    BN_CHECK(same);
+    BN_CHECK(bn_edit_check(w2, msg, sizeof msg) == 0);
+    const uint64_t wh = whash(w2);
+    printf("robot slice: %d journal lines (FNV 0x%016llx), replay world hash 0x%016llx, undo steps %d\n", (int)lines,
+           (unsigned long long)jh, (unsigned long long)wh, (int)bn_edit_undo_count(bn_edui_edit(ui2)));
+    BN_CHECK_EQ_U64(jh, BN_EDMACRO_JOURNAL_FNV);
+    BN_CHECK_EQ_U64(wh, BN_EDMACRO_WORLD_FNV);
+    static bn_sim_state sim;
+    bn_walk_result res;
+    memset(&res, 0, sizeof res);
+    bn_walkthrough_run(&sim, w2, 5, 60u * 60u * 6u, NULL, NULL, &res);
+    printf("walkthrough on the slice built through the editor UI: %s in %u ticks, kills %d/%d\n",
+           res.level_done ? "LEVEL DONE" : "NOT DONE", res.ticks, (int)res.kills, (int)res.kills_total);
+    BN_CHECK(res.level_done && !res.dead);
+    bn_edui_destroy(ui2);
+    bn_edui_destroy(ui);
+    bn_world_destroy(w2);
+    bn_world_destroy(ref);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -351,6 +408,7 @@ int main(void)
     BN_RUN(test_3d);
     BN_RUN(test_journal);
     BN_RUN(test_frames);
+    BN_RUN(test_robot_slice);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }
