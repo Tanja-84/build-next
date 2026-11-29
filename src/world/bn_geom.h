@@ -41,6 +41,26 @@ int32_t  bn_wall_sector(const bn_world *w, int32_t wall);
  * 0 — успех, -1 — нет памяти или неверные границы. */
 int      bn_world_rebuild_derived(bn_world *w);
 
+/* M5, движущаяся геометрия. После сдвига точек сектора s: пересчитать его bbox; если он вышел
+ * за «зону досягаемости» (sect_reach), зона расширяется и сетка перестраивается. Стены,
+ * через которые сектор связан с соседями, двигает вызывающий (bn_vertex_walls); bbox
+ * соседей тоже обновляет он. 0 — сетка не менялась, 1 — перестроена, −1 — ошибка. */
+int      bn_world_sector_moved(bn_world *w, int32_t s);
+/* Заранее расширить зону сектора (весь путь поезда, круг вращения) и один раз перестроить
+ * сетку bn_world_rebuild_grid — тогда bn_world_sector_moved не перестраивает её по ходу. */
+void     bn_world_extend_reach(bn_world *w, int32_t s, const bn_bbox *b);
+int      bn_world_rebuild_grid(bn_world *w);
+
+/* Ближайшая высота пола (which = 1) или потолка (which = 0) соседей сектора s через порталы:
+ * dir < 0 — выше ref (z < ref, ближайшая), dir > 0 — ниже (z > ref). Наклоны не учитываются
+ * (как nextsectorneighborz в Build). 1 — найдено, *out — высота. */
+int      bn_neighbor_z(const bn_world *w, int32_t s, bn_coord ref, int which, int dir, bn_coord *out);
+
+/* Все стены, начинающиеся в той же вершине, что wall: обход по цепочке порталов в обе
+ * стороны (как dragpoint в Build). Сдвиг вершины = сдвиг x, y у всех этих стен. Первой
+ * идёт wall. Возвращает число стен (≤ max). Нужны производные данные. */
+int32_t  bn_vertex_walls(const bn_world *w, int32_t wall, int32_t *out, int32_t max);
+
 /* Ориентированная площадь контура (удвоенная, формула шнурка), начиная со стены loop_start. */
 int64_t  bn_loop_area2(const bn_world *w, int32_t loop_start, int32_t *loop_len);
 

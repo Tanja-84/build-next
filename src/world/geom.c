@@ -108,42 +108,25 @@ int64_t bn_loop_area2(const bn_world *w, int32_t loop_start, int32_t *loop_len)
     return a;
 }
 
-int bn_world_rebuild_derived(bn_world *w)
+/* Сетка N×N поверх map_bbox по «зонам досягаемости» секторов (sect_reach ⊇ bbox):
+ * движущийся сектор остаётся в своих ячейках, пока не выйдет за зону. */
+static int build_grid(bn_world *w)
 {
-    w->derived_ok = 0;
-    if (w->numsectors < 0 || w->numsectors > BN_MAXSECTORS || w->numwalls < 0 || w->numwalls > BN_MAXWALLS)
-        return -1;
-    for (int32_t i = 0; i < w->numwalls; ++i) w->wall_sect[i] = -1;
-
-    bn_bbox mb = { INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN };
-    for (int32_t s = 0; s < w->numsectors; ++s) {
-        const bn_sector *sec = &w->sectors[s];
-        if (sec->wallptr < 0 || sec->wallnum < 1 || sec->wallptr > w->numwalls - sec->wallnum) return -1;
-        bn_bbox b = { INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN };
-        for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
-            const bn_wall *wl = &w->walls[i];
-            if (wl->point2 < sec->wallptr || wl->point2 >= sec->wallptr + sec->wallnum) return -1;
-            w->wall_sect[i] = s;
-            if (wl->x < b.x0) b.x0 = wl->x;
-            if (wl->x > b.x1) b.x1 = wl->x;
-            if (wl->y < b.y0) b.y0 = wl->y;
-            if (wl->y > b.y1) b.y1 = wl->y;
-        }
-        w->sect_bbox[s] = b;
-        if (b.x0 < mb.x0) mb.x0 = b.x0;
-        if (b.x1 > mb.x1) mb.x1 = b.x1;
-        if (b.y0 < mb.y0) mb.y0 = b.y0;
-        if (b.y1 > mb.y1) mb.y1 = b.y1;
-    }
-
     free(w->grid_start); free(w->grid_items);
     w->grid_start = w->grid_items = NULL;
     w->grid_n = w->grid_cell = 0;
     if (w->numsectors == 0) {
         bn_bbox empty = { 0, 0, -1, -1 };
         w->map_bbox = empty;
-        w->derived_ok = 1;
         return 0;
+    }
+    bn_bbox mb = { INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN };
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        const bn_bbox *b = &w->sect_reach[s];
+        if (b->x0 < mb.x0) mb.x0 = b->x0;
+        if (b->x1 > mb.x1) mb.x1 = b->x1;
+        if (b->y0 < mb.y0) mb.y0 = b->y0;
+        if (b->y1 > mb.y1) mb.y1 = b->y1;
     }
     w->map_bbox = mb;
 
@@ -170,7 +153,7 @@ int bn_world_rebuild_derived(bn_world *w)
             for (int32_t c = 0; c < ncell; ++c) fill[c] = w->grid_start[c];
         }
         for (int32_t s = 0; s < w->numsectors; ++s) {
-            const bn_bbox *b = &w->sect_bbox[s];
+            const bn_bbox *b = &w->sect_reach[s];
             int32_t cx0 = (int32_t)(((int64_t)b->x0 - mb.x0) / cell), cx1 = (int32_t)(((int64_t)b->x1 - mb.x0) / cell);
             int32_t cy0 = (int32_t)(((int64_t)b->y0 - mb.y0) / cell), cy1 = (int32_t)(((int64_t)b->y1 - mb.y0) / cell);
             if (cx1 >= n) cx1 = n - 1;
@@ -184,6 +167,132 @@ int bn_world_rebuild_derived(bn_world *w)
         }
         free(fill);
     }
+    return 0;
+}
+
+static bn_bbox sector_bbox(const bn_world *w, int32_t s)
+{
+    const bn_sector *sec = &w->sectors[s];
+    bn_bbox b = { INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN };
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+        const bn_wall *wl = &w->walls[i];
+        if (wl->x < b.x0) b.x0 = wl->x;
+        if (wl->x > b.x1) b.x1 = wl->x;
+        if (wl->y < b.y0) b.y0 = wl->y;
+        if (wl->y > b.y1) b.y1 = wl->y;
+    }
+    return b;
+}
+
+int bn_world_rebuild_derived(bn_world *w)
+{
+    w->derived_ok = 0;
+    if (w->numsectors < 0 || w->numsectors > BN_MAXSECTORS || w->numwalls < 0 || w->numwalls > BN_MAXWALLS)
+        return -1;
+    for (int32_t i = 0; i < w->numwalls; ++i) w->wall_sect[i] = -1;
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        const bn_sector *sec = &w->sectors[s];
+        if (sec->wallptr < 0 || sec->wallnum < 1 || sec->wallptr > w->numwalls - sec->wallnum) return -1;
+        for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+            const bn_wall *wl = &w->walls[i];
+            if (wl->point2 < sec->wallptr || wl->point2 >= sec->wallptr + sec->wallnum) return -1;
+            w->wall_sect[i] = s;
+        }
+        w->sect_bbox[s] = w->sect_reach[s] = sector_bbox(w, s);
+    }
+    if (build_grid(w)) return -1;
     w->derived_ok = 1;
     return 0;
+}
+
+int bn_world_sector_moved(bn_world *w, int32_t s)
+{
+    if (!w->derived_ok || s < 0 || s >= w->numsectors) return -1;
+    const bn_bbox b = sector_bbox(w, s);
+    bn_bbox *r = &w->sect_reach[s];
+    w->sect_bbox[s] = b;
+    if (b.x0 >= r->x0 && b.x1 <= r->x1 && b.y0 >= r->y0 && b.y1 <= r->y1) return 0;
+    if (b.x0 < r->x0) r->x0 = b.x0;
+    if (b.x1 > r->x1) r->x1 = b.x1;
+    if (b.y0 < r->y0) r->y0 = b.y0;
+    if (b.y1 > r->y1) r->y1 = b.y1;
+    if (build_grid(w)) { w->derived_ok = 0; return -1; }
+    return 1;
+}
+
+void bn_world_extend_reach(bn_world *w, int32_t s, const bn_bbox *b)
+{
+    if (s < 0 || s >= w->numsectors) return;
+    bn_bbox *r = &w->sect_reach[s];
+    if (b->x0 < r->x0) r->x0 = b->x0;
+    if (b->x1 > r->x1) r->x1 = b->x1;
+    if (b->y0 < r->y0) r->y0 = b->y0;
+    if (b->y1 > r->y1) r->y1 = b->y1;
+}
+
+int bn_world_rebuild_grid(bn_world *w)
+{
+    if (!w->derived_ok) return -1;
+    if (build_grid(w)) { w->derived_ok = 0; return -1; }
+    return 0;
+}
+
+int bn_neighbor_z(const bn_world *w, int32_t s, bn_coord ref, int which, int dir, bn_coord *out)
+{
+    if (s < 0 || s >= w->numsectors) return 0;
+    const bn_sector *sec = &w->sectors[s];
+    int found = 0;
+    bn_coord best = 0;
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+        const int32_t n = w->walls[i].nextsector;
+        if (n < 0 || n >= w->numsectors) continue;
+        const bn_coord z = which ? w->sectors[n].floor.z : w->sectors[n].ceiling.z;
+        if (dir < 0 ? z >= ref : z <= ref) continue;
+        if (!found || (dir < 0 ? z > best : z < best)) { best = z; found = 1; }
+    }
+    if (found && out) *out = best;
+    return found;
+}
+
+static int32_t prev_wall(const bn_world *w, int32_t wall)
+{
+    const int32_t s = w->wall_sect[wall];
+    if (s < 0) return -1;
+    const bn_sector *sec = &w->sectors[s];
+    if (wall > sec->wallptr && w->walls[wall - 1].point2 == wall) return wall - 1;
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i)
+        if (w->walls[i].point2 == wall) return i;
+    return -1;
+}
+
+int32_t bn_vertex_walls(const bn_world *w, int32_t wall, int32_t *out, int32_t max)
+{
+    if (!w->derived_ok || wall < 0 || wall >= w->numwalls || max < 1) return 0;
+    int32_t n = 0;
+    out[n++] = wall;
+    /* по часовой: предыдущая стена сектора (кончается в вершине) → её портал (начинается в ней) */
+    int32_t a = wall, closed = 0;
+    for (int32_t guard = 0; guard < 256; ++guard) {
+        const int32_t p = prev_wall(w, a);
+        if (p < 0) break;
+        const int32_t q = w->walls[p].nextwall;
+        if (q < 0 || q >= w->numwalls) break;
+        if (q == wall) { closed = 1; break; }
+        if (n >= max) return n;
+        out[n++] = q;
+        a = q;
+    }
+    if (closed) return n;
+    /* в другую сторону: портал стены (кончается в вершине) → следующая за ним стена */
+    a = wall;
+    for (int32_t guard = 0; guard < 256; ++guard) {
+        const int32_t q = w->walls[a].nextwall;
+        if (q < 0 || q >= w->numwalls) break;
+        const int32_t r = w->walls[q].point2;
+        if (r == wall) break;
+        if (n >= max) return n;
+        out[n++] = r;
+        a = r;
+    }
+    return n;
 }

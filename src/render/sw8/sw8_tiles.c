@@ -244,6 +244,136 @@ static uint8_t t_hud_panel(int32_t u, int32_t v)
     return P(EARTH, 3);
 }
 
+
+/* ---- M5: интерактивный мир ---- */
+
+/* Маркеры редактора 16×16 (в игре невидимы): эффектор — ромб, локатор — флажок. */
+static uint8_t t_effector(int32_t u, int32_t v)
+{
+    const int32_t d = (u > 7 ? u - 8 : 7 - u) + (v > 7 ? v - 8 : 7 - v);
+    return d < 7 ? (d < 3 ? (uint8_t)(BN_PAL_FULLBRIGHT + 4) : P(PURPLE, 12)) : T;
+}
+
+static uint8_t t_locator(int32_t u, int32_t v)
+{
+    if (u >= 3 && u < 5) return P(GRAY, 13);
+    if (u >= 5 && u < 14 && v >= 2 && v < 8) return (uint8_t)(BN_PAL_FULLBRIGHT + 10);
+    return T;
+}
+
+/* Выключатель 64×64: металлическая пластина, рычаг вниз (выкл.) или вверх (вкл.), лампочка. */
+static uint8_t switch_tile(int32_t on, int32_t u, int32_t v)
+{
+    if (u < 4 || u > 59 || v < 4 || v > 59) return P(CONCRETE, 7 + (int32_t)(hash2((uint32_t)u, (uint32_t)v, 40) & 1));
+    if (u < 14 || u > 49 || v < 8 || v > 55) return P(METAL, 9 + ((u + v) & 1));
+    if (u == 14 || u == 49 || v == 8 || v == 55) return P(METAL, 5);
+    if (in_circle(u, v, 32, 16, 4)) return on ? (uint8_t)(BN_PAL_FULLBRIGHT + 10) : (uint8_t)(BN_PAL_FULLBRIGHT + 3);
+    const int32_t knob_v = on ? 26 : 46;
+    if (u >= 29 && u < 35 && v >= (on ? 26 : 34) && v < (on ? 40 : 48)) return P(GRAY, 12 - (u > 31));
+    if (in_circle(u, v, 32, knob_v, 5)) return P(BRICK, 11 - (u > 33) * 2);
+    return P(STEEL, 4);
+}
+static uint8_t t_switch_off(int32_t u, int32_t v) { return switch_tile(0, u, v); }
+static uint8_t t_switch_on(int32_t u, int32_t v) { return switch_tile(1, u, v); }
+
+/* Дверь 64×64: стальная панель с рёбрами; цветные двери — с полосой цвета ключа. */
+static uint8_t door_tile(int32_t ramp, int32_t u, int32_t v)
+{
+    if (u < 2 || u > 61) return P(METAL, 5);
+    if (ramp >= 0 && v >= 26 && v < 38) {
+        if (in_circle(u, v, 32, 32, 5)) return (uint8_t)(BN_PAL_FULLBRIGHT + (ramp == BN_RAMP_BRICK ? 3 : 9));
+        return bn_pal_index(ramp, 11 - ((u / 4) & 1));
+    }
+    if ((v & 15) < 2) return P(METAL, 6);
+    if ((u & 31) == 16) return P(METAL, 7);
+    return P(STEEL, 9 + (int32_t)(hash2((uint32_t)u / 2, (uint32_t)v / 4, 41) % 2) - (v & 15) / 12);
+}
+static uint8_t t_door(int32_t u, int32_t v) { return door_tile(-1, u, v); }
+static uint8_t t_door_red(int32_t u, int32_t v) { return door_tile(BN_RAMP_BRICK, u, v); }
+static uint8_t t_door_blue(int32_t u, int32_t v) { return door_tile(BN_RAMP_SKY, u, v); }
+
+/* Трещина: бетон с ломаной тёмной трещиной (стена под подрыв), обломки — щебень. */
+static uint8_t t_crack(int32_t u, int32_t v)
+{
+    const int32_t path = 32 + smooth_noise(v, 8, 64, 42) / 12 - 10;
+    const int32_t branch = v > 20 && v < 40 && (u - path) > 0 && (u - path) < 18 && (u - path) == (v - 20) / 2 + 2;
+    if ((u - path) * (u - path) <= 1 || branch) return P(EARTH, 2);
+    if ((u - path) * (u - path) <= 9) return P(CONCRETE, 6);
+    return P(CONCRETE, 9 + (int32_t)(hash2((uint32_t)u, (uint32_t)v, 43) % 3) - 1);
+}
+
+static uint8_t t_rubble(int32_t u, int32_t v)
+{
+    const uint32_t h = hash2((uint32_t)u / 6, (uint32_t)v / 5, 44);
+    const int32_t edge = (u % 6 == 0) || (v % 5 == 0);
+    return edge ? P(EARTH, 3) : P(CONCRETE, 5 + (int32_t)(h % 6));
+}
+
+/* Вода: тёмная бирюза с «рябью» (две волны), блики fullbright. */
+static uint8_t t_water(int32_t u, int32_t v)
+{
+    const int32_t w1 = smooth_noise(u + v * 2, 16, 64, 45) / 32, w2 = smooth_noise(v + u / 2 + 64, 8, 64, 46) / 48;
+    if (((u * 3 + v * 7) & 63) == 0) return (uint8_t)(BN_PAL_FULLBRIGHT + 5);
+    return P(TEAL, 4 + w1 + w2);
+}
+
+/* Конвейер: поперечные планки и стрелки «вперёд» (+u). */
+static uint8_t t_conveyor(int32_t u, int32_t v)
+{
+    if (v < 3 || v > 60) return P(GOLD, 10);
+    const int32_t a = (u & 31), cv = v - 32;
+    if (a >= 8 && a < 22 && (cv < 0 ? -cv : cv) < (a - 8)) return P(GOLD, 12);
+    if ((u & 7) == 0) return P(STEEL, 3);
+    return P(STEEL, 6 + ((v >> 2) & 1));
+}
+
+/* Площадка телепорта: светящиеся кольца на тёмном. */
+static uint8_t t_telepad(int32_t u, int32_t v)
+{
+    const int32_t d2 = sq(u - 32) + sq(v - 32);
+    if (d2 > 31 * 31) return P(METAL, 4);
+    int32_t ring = 0;
+    while ((ring + 1) * (ring + 1) * 64 <= d2) ++ring;
+    return (ring & 1) ? (uint8_t)(BN_PAL_FULLBRIGHT + 5) : P(PURPLE, 4 + ring);
+}
+
+/* Выход: красная табличка со стрелкой на тёмной стене, большая кнопка. */
+static uint8_t t_exit(int32_t u, int32_t v)
+{
+    if (v >= 6 && v < 24 && u >= 8 && u < 56) {
+        const int32_t arrow = (v >= 13 && v < 17 && u >= 16 && u < 40) || (u >= 40 && u < 48 && (v - 15 < 48 - u) && (15 - v < 48 - u));
+        return arrow ? (uint8_t)BN_PAL_FULLBRIGHT : (uint8_t)(BN_PAL_FULLBRIGHT + 3);
+    }
+    if (in_circle(u, v, 32, 44, 12)) return P(BRICK, 12 - (sq(u - 28) + sq(v - 40) > 40));
+    if (in_circle(u, v, 32, 44, 15)) return P(METAL, 6);
+    return P(METAL, 10 + ((u ^ v) & 1));
+}
+
+/* Разбитый фонарь 32×64: столб без лампы, осколки. */
+static uint8_t t_lamp_broken(int32_t u, int32_t v)
+{
+    if (v >= 8 && v < 14 && u >= 11 && u < 21) return ((u + v) & 1) ? P(METAL, 5) : T;
+    if (v >= 14 && v < 58 && u >= 14 && u < 18) return P(METAL, 7 + (u == 15));
+    if (v >= 58 && u >= 8 && u < 24) return P(METAL, 5 + (v & 1));
+    return T;
+}
+
+/* Жёлто-чёрные полосы под 45°. */
+static uint8_t t_hazard(int32_t u, int32_t v)
+{
+    return (((u + v) >> 3) & 1) ? P(GOLD, 12) : P(GRAY, 2);
+}
+
+/* Заглушка для тайлов, нарисованных позже: «?» на клетке (видно сразу, что тайла нет). */
+static uint8_t t_placeholder(int32_t u, int32_t v)
+{
+    const int32_t q = (v >= 8 && v < 12 && u >= 24 && u < 40) || (u >= 36 && u < 40 && v >= 8 && v < 30) ||
+                      (v >= 26 && v < 30 && u >= 28 && u < 40) || (u >= 28 && u < 32 && v >= 26 && v < 42) ||
+                      (u >= 28 && u < 32 && v >= 48 && v < 52);
+    if (q) return (uint8_t)BN_PAL_FULLBRIGHT;
+    return (((u >> 3) ^ (v >> 3)) & 1) ? P(PURPLE, 6) : P(PURPLE, 9);
+}
+
 typedef struct {
     tile_fn  fn;
     uint8_t  wlog, hlog;
@@ -277,6 +407,81 @@ static const tile_def k_tiles[] = {
     { t_crosshair,   4, 4, BN_TILE_MASKED, 0, 0 },
     { t_viewscreen,  7, 7, 0, 0, 0 },
     { t_hud_panel,   7, 5, 0, 0, 0 },
+    /* M5: интерактивный мир */
+    { t_effector,    4, 4, BN_TILE_MASKED, 0, 0 },
+    { t_locator,     4, 4, BN_TILE_MASKED, 0, 0 },
+    { t_switch_off,  6, 6, 0, 0, 0 },
+    { t_switch_on,   6, 6, 0, 0, 0 },
+    { t_door,        6, 6, 0, 0, 0 },
+    { t_door_red,    6, 6, 0, 0, 0 },
+    { t_door_blue,   6, 6, 0, 0, 0 },
+    { t_crack,       6, 6, 0, 0, 0 },
+    { t_rubble,      6, 6, 0, 0, 0 },
+    { t_water,       6, 6, 0, 0, 0 },
+    { t_conveyor,    6, 6, 0, 0, 0 },
+    { t_telepad,     6, 6, 0, 0, 0 },
+    { t_exit,        6, 6, 0, 0, 0 },
+    { t_lamp_broken, 5, 6, BN_TILE_MASKED, 0, 0 },
+    { t_hazard,      6, 6, 0, 0, 0 },
+    /* M5: враги, снаряды, предметы, оружие — рисуются в M5.3 */
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
+    { t_placeholder, 6, 6, 0, 0, 0 },
 };
 
 int bn_tileset_make_test(bn_tileset *ts)

@@ -20,33 +20,15 @@
 #include <stdint.h>
 #include "sw8_pal.h"
 #include "core/bn_angle.h"
+#include "world/bn_pics.h"
 
-#define BN_TILES_MAX   64
+#define BN_TILES_MAX   256
 
 #define BN_TILE_ROT5   (1u << 0)
 #define BN_TILE_MIRROR (1u << 1)
 #define BN_TILE_MASKED (1u << 2)
 
-/* Номера тайлов тестового набора. */
-enum {
-    BN_PIC_BRICK = 0, BN_PIC_FLOOR_TILE = 1, BN_PIC_CEIL_PANEL = 2, BN_PIC_MOSS = 3,
-    BN_PIC_SKY = 4,                 /* панорама 256×128 */
-    BN_PIC_CONCRETE = 5, BN_PIC_PLANKS = 6, BN_PIC_METAL = 7, BN_PIC_TEST_F = 8,
-    /* M3: маски и спрайты */
-    BN_PIC_GRATE = 9,               /* решётка: маскированная стена с дырами */
-    BN_PIC_GLASS = 10,              /* стекло: для прозрачной маскированной стены */
-    BN_PIC_MIRROR = 11,             /* зеркало (BN_TILE_MIRROR) */
-    BN_PIC_POSTER = 12,             /* плакат: спрайт-стена */
-    BN_PIC_RUG = 13,                /* коврик: спрайт-пол */
-    BN_PIC_LAMP = 14,               /* фонарь 32×64, светящаяся лампа */
-    BN_PIC_BARREL = 15,             /* бочка 32×64 */
-    BN_PIC_SENTRY = 16,             /* «часовой»: 16..20 — 5 кадров на 8 направлений (ROT5) */
-    BN_PIC_TREE = 21,               /* дерево 64×128 */
-    BN_PIC_CROSSHAIR = 22,          /* прицел 16×16 (HUD) */
-    BN_PIC_VIEWSCREEN = 23,         /* экран 128×128: сюда рисует камера (M3) */
-    BN_PIC_HUD_PANEL = 24,          /* панель HUD 128×32 */
-    BN_PIC_COUNT = 25
-};
+/* Номера тайлов (BN_PIC_*) — в world/bn_pics.h: их используют и карты, и игра. */
 
 typedef struct {
     uint8_t  wlog, hlog;     /* ширина = 1 << wlog, высота = 1 << hlog */

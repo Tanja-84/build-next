@@ -90,6 +90,7 @@ typedef struct {
     uint32_t prev_buttons;
     uint32_t teleports;       /* счётчик телепортов: рендер сбрасывает интерполяцию */
     int32_t  use_wall, use_sector, use_sprite;   /* что нашёл neartag по USE (−1 — ничего) */
+    int32_t  body;            /* M5: спрайт тела игрока (отсечение его не учитывает), −1 */
 } bn_player;
 
 /* Поставить игрока в точку (ноги на пол), сбросить скорость, увеличить teleports. */

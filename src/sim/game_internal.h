@@ -1,0 +1,120 @@
+/*
+ * game_internal.h — общее для модулей игрового слоя (game.c, effects.c, actors.c, weapons.c).
+ * Не для приложения: публичный интерфейс — bn_game.h.
+ */
+#ifndef BN_GAME_INTERNAL_H
+#define BN_GAME_INTERNAL_H
+
+#include "bn_sim.h"
+#include "bn_sounds.h"
+#include "world/bn_pics.h"
+
+/* типы эффектов */
+enum {
+    BN_FX_NONE = 0,
+    BN_FX_DOOR,         /* двери и лифты на аниматорах: ST 16–22 */
+    BN_FX_SWING,        /* распашная дверь: ST 23 + SE 11 */
+    BN_FX_SLIDE,        /* раздвижная дверь: ST 25 + SE 15 */
+    BN_FX_ROTATE,       /* SE 0 */
+    BN_FX_TRAIN,        /* SE 6 (+ вагоны SE 14) */
+    BN_FX_TRAIN_CAR,
+    BN_FX_LIGHT_SHOT,   /* SE 3 */
+    BN_FX_FLICKER,      /* SE 4 */
+    BN_FX_LIGHT_SWITCH, /* SE 12 */
+    BN_FX_QUAKE,        /* SE 2 */
+    BN_FX_TELEPORT,     /* SE 7 / SE 23 */
+    BN_FX_DEMOLISH,     /* SE 13 */
+    BN_FX_CONVEYOR,     /* SE 24 */
+    BN_FX_TRANSPORT     /* ST 15 */
+};
+
+/* виды актёров */
+enum {
+    BN_ACT_NONE = 0,
+    BN_ACT_PLAYER,      /* тело игрока */
+    BN_ACT_TROOPER,     /* враг: пехотинец (пули) */
+    BN_ACT_DRONE,       /* враг: дрон (сгустки плазмы) */
+    BN_ACT_ROCKET,      /* снаряды */
+    BN_ACT_PLASMA,
+    BN_ACT_GRENADE,
+    BN_ACT_PUFF,        /* эффекты: искры, взрыв, обломок */
+    BN_ACT_EXPLOSION,
+    BN_ACT_DEBRIS,
+    BN_ACT_ITEM,        /* предмет */
+    BN_ACT_LAMP,        /* разбиваемый фонарь (SE 3) */
+    BN_ACT_CORPSE       /* труп врага (неподвижен) */
+};
+
+/* состояния дверей и двухпозиционных эффектов */
+enum { BN_DS_CLOSED = 0, BN_DS_OPENING, BN_DS_OPEN, BN_DS_CLOSING };
+
+/* флаги эффекта */
+#define BN_FXF_OFF      (1u << 0)   /* выключен (вращение, конвейер, поезд, мерцание) */
+#define BN_FXF_DONE     (1u << 1)   /* разовый эффект сработал (подрыв) */
+#define BN_FXF_DARK     (1u << 2)   /* свет выключен */
+#define BN_FXF_ONEWAY   (1u << 3)   /* SE 23: только выход телепорта */
+
+/* виды записей интерполяции */
+enum { BN_LERP_CEILZ = 1, BN_LERP_FLOORZ, BN_LERP_WALLX, BN_LERP_WALLY, BN_LERP_SPRX, BN_LERP_SPRY, BN_LERP_SPRZ };
+
+#define G(s) (&(s)->game)
+
+/* ---- game.c ---- */
+void    bn_g_event(bn_game *g, uint16_t type, uint16_t id, int32_t x, int32_t y, int32_t z, int32_t sprite, int32_t player);
+void    bn_g_sound_at(bn_game *g, uint16_t snd, int32_t x, int32_t y, int32_t z);
+void    bn_g_sound_sprite(bn_game *g, const bn_world *w, uint16_t snd, int32_t sprite);
+void    bn_g_message(bn_game *g, uint16_t msg, int32_t player);
+void    bn_g_lerp_add(bn_game *g, uint8_t kind, int32_t index, int32_t old);
+void    bn_g_lerp_forget_sprite(bn_game *g, int32_t sprite);
+int32_t bn_g_rand(struct bn_sim_state *s, int32_t lo, int32_t hi);   /* [lo, hi] */
+
+/* тела (игроки и актёры) — для дверей, лифтов, конвейеров, поездов */
+typedef struct {
+    int32_t  player;          /* ≥ 0 — игрок, иначе актёр */
+    int32_t  actor;
+    int64_t *x_q8, *y_q8, *z_q8;
+    int32_t *sector;          /* у актёра — указатель на sectnum спрайта (менять через sync) */
+    int32_t  radius, height;
+    int32_t  on_ground;
+} bn_g_body;
+int32_t bn_g_bodies(struct bn_sim_state *s, bn_g_body *out, int32_t max);
+/* После правки позиции тела: обновить сектор (и спрайт актёра). */
+void    bn_g_body_sync(struct bn_sim_state *s, bn_g_body *b);
+/* Круг тела задевает сектор sect (центр внутри или стена ближе радиуса). */
+int     bn_g_body_touches(const bn_world *w, const bn_g_body *b, int32_t sect);
+/* Выдавить тело из стен после движения геометрии. 0 — свободно, −1 — зажато. */
+int     bn_g_body_push(struct bn_sim_state *s, bn_g_body *b);
+/* Сдвинуть тело по XY с отсечением (конвейер). */
+void    bn_g_body_slide(struct bn_sim_state *s, bn_g_body *b, int64_t dx_q8, int64_t dy_q8);
+
+/* ---- effects.c ---- */
+void    bn_fx_init(struct bn_sim_state *s);
+void    bn_fx_tick(struct bn_sim_state *s);
+void    bn_fx_lerp_begin(struct bn_sim_state *s);
+void    bn_fx_activate(struct bn_sim_state *s, int32_t channel, int32_t player);
+int     bn_fx_operate_sector(struct bn_sim_state *s, int32_t sector, int32_t player, int check_key);
+void    bn_fx_player_sectors(struct bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t buttons);
+void    bn_fx_explosion(struct bn_sim_state *s, int32_t x, int32_t y, int32_t z, int32_t radius);
+void    bn_fx_lamp_broken(struct bn_sim_state *s, int32_t channel);
+uint64_t bn_fx_hash(uint64_t h, const bn_game *g);
+
+/* ---- actors.c ---- */
+void    bn_act_init(struct bn_sim_state *s);
+void    bn_act_tick(struct bn_sim_state *s);
+void    bn_act_lerp_begin(struct bn_sim_state *s);
+void    bn_act_player_bodies(struct bn_sim_state *s);     /* тела игроков → позиции игроков */
+void    bn_act_player_body(struct bn_sim_state *s, int32_t p);
+int32_t bn_act_alloc(bn_game *g, int32_t sprite, uint8_t kind);
+int     bn_act_is_body(uint8_t kind);                    /* враг или тело игрока */
+int32_t bn_act_bodies(struct bn_sim_state *s, bn_g_body *out, int32_t max);   /* тела врагов */
+void    bn_act_body_moved(struct bn_sim_state *s, int32_t actor, int32_t sector);
+void    bn_act_spawn_debris(struct bn_sim_state *s, int32_t x, int32_t y, int32_t z, int32_t sector, int32_t n);
+void    bn_act_free_sprite(struct bn_sim_state *s, int32_t sprite);   /* удалить спрайт и актёра */
+uint64_t bn_act_hash(uint64_t h, const bn_game *g);
+
+/* ---- weapons.c ---- */
+void    bn_wpn_player_init(bn_pgame *pg);
+void    bn_wpn_player_tick(struct bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed);
+void    bn_wpn_dead_tick(struct bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed);
+
+#endif /* BN_GAME_INTERNAL_H */

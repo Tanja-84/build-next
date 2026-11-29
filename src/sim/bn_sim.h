@@ -8,6 +8,9 @@
  * M0: счётчик тиков, ГПСЧ и свёртка ввода. M4: к симуляции подключается мир
  * (bn_sim_attach_world) и появляются игроки — каждый тик игрок p получает inputs[p].
  * Без мира симуляция ведёт себя как в M0 (эталон replay M0 не меняется).
+ * M5: с миром тик ведёт игровой слой (bn_game: эффекты, актёры, оружие), а мир входит в
+ * хэш — эффекты его меняют. Мир принадлежит вызывающему: для повтора берите свежую копию
+ * карты (bn_world_copy), иначе второй прогон начнётся с изменённого мира.
  */
 #ifndef BN_SIM_H
 #define BN_SIM_H
@@ -18,10 +21,10 @@
 #include "core/bn_clock.h"
 #include "bn_player.h"
 #include "world/bn_world.h"
+#include "bn_game.h"
 
-#define BN_MAX_PLAYERS 8
 
-typedef struct {
+typedef struct bn_sim_state {
     uint32_t tick;            /* номер выполненного шага, 60 в секунду */
     uint32_t nplayers;
     bn_rng   rng;
@@ -31,6 +34,8 @@ typedef struct {
     bn_world        *world;   /* NULL — без мира (M0) */
     bn_player_tuning tuning;
     bn_player        players[BN_MAX_PLAYERS];
+    /* M5: игровой слой (эффекты, актёры, оружие). Большой: bn_sim_state — в static или куче. */
+    bn_game          game;
 } bn_sim_state;
 
 void     bn_sim_init(bn_sim_state *s, uint64_t seed, uint32_t nplayers);

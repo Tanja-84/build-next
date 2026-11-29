@@ -20,7 +20,7 @@
 #define TICKS   (60u * 60u * 10u)
 #define PLAYERS 2u
 #define SEED    UINT64_C(0x4D34)
-#define BN_REPLAY_TRAPS_FNV UINT64_C(0xd097efc0c73f0648)
+#define BN_REPLAY_TRAPS_FNV UINT64_C(0x9098f226c5dfa191)
 
 static bn_sim_state g_sim, g_sim2;
 static uint64_t g_hash[TICKS];
@@ -48,7 +48,7 @@ static void check_tick(void *ctx, const bn_sim_state *s, uint32_t tick)
         for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i)
             if (w->walls[i].nextsector < 0 && bn_clip_dist2_to_wall(w, i, pl->x_q8, pl->y_q8) < lim * lim) { c->penetrate++; break; }
         bn_body_pos bp = { pl->x_q8, pl->y_q8, (int32_t)(pl->z_q8 >> 8) - pl->height, (int32_t)(pl->z_q8 >> 8), pl->sector };
-        bn_body b = { s->tuning.radius, s->tuning.step, BN_CLIP_BLOCK | BN_CLIP_SPRITES, -1 };
+        bn_body b = { s->tuning.radius, s->tuning.step, BN_CLIP_BLOCK | BN_CLIP_SPRITES, pl->body };   /* своё тело — не препятствие */
         /* провал: ноги ниже пола СВОЕГО сектора в точке центра (соседний пол выше в пределах
          * ступеньки — это ступенька, на которую тело поднимется на следующем тике) */
         bn_coord cz, fz;

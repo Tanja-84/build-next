@@ -52,7 +52,8 @@ target_include_directories(bn_core PUBLIC src)
 bn_apply_flags(bn_core)
 bn_apply_sanitizers(bn_core)
 
-add_library(bn_sim STATIC src/sim/bn_sim.c src/sim/bn_player.c src/sim/bn_demo.c)
+add_library(bn_sim STATIC src/sim/bn_sim.c src/sim/bn_player.c src/sim/bn_demo.c
+            src/sim/game.c src/sim/effects.c src/sim/actors.c src/sim/weapons.c)
 target_link_libraries(bn_sim PUBLIC bn_world bn_core)
 bn_apply_flags(bn_sim)
 bn_apply_sanitizers(bn_sim)

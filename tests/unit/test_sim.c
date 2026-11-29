@@ -26,7 +26,7 @@ static void scripted_inputs(bn_rng *gen, bn_input in[BN_MAX_PLAYERS], uint32_t n
 
 static uint64_t run_replay(uint64_t *hash_at_1000)
 {
-    bn_sim_state s;
+    static bn_sim_state s;
     bn_rng gen;
     bn_input in[BN_MAX_PLAYERS];
     bn_sim_init(&s, UINT64_C(0xB01D0000), 4);
@@ -54,7 +54,7 @@ static void test_replay_stable(void)
 
 static void test_input_changes_hash(void)
 {
-    bn_sim_state s1, s2;
+    static bn_sim_state s1, s2;
     bn_input in[BN_MAX_PLAYERS];
     memset(in, 0, sizeof in);
     bn_sim_init(&s1, 1u, 2);

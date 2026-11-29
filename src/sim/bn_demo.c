@@ -173,11 +173,22 @@ void bn_bot_input(bn_bot *b, const bn_world *w, const bn_player *pl, bn_input *o
 
 /* ---- replay ---- */
 
-uint64_t bn_replay_record_bots(bn_sim_state *s, bn_world *w, uint64_t seed, uint32_t nplayers, uint32_t ticks,
+/* Рабочая копия карты для повторов (одна на процесс, создаётся при первом вызове). */
+static bn_world *work_copy(const bn_world *map)
+{
+    static bn_world *work;
+    if (!work) work = bn_world_create();
+    if (!work || bn_world_copy(work, map) != 0) return NULL;
+    return work;
+}
+
+uint64_t bn_replay_record_bots(bn_sim_state *s, const bn_world *map, uint64_t seed, uint32_t nplayers, uint32_t ticks,
                                bn_demo *rec, uint64_t *per_tick, bn_replay_check_fn check, void *ctx)
 {
     static bn_bot bots[BN_MAX_PLAYERS];
     bn_input in[BN_MAX_PLAYERS];
+    bn_world *w = work_copy(map);
+    if (!w) return 0;
     if (nplayers > BN_MAX_PLAYERS) nplayers = BN_MAX_PLAYERS;
     bn_sim_init(s, seed, nplayers);
     bn_sim_attach_world(s, w, NULL);
@@ -196,10 +207,12 @@ uint64_t bn_replay_record_bots(bn_sim_state *s, bn_world *w, uint64_t seed, uint
     return fold;
 }
 
-uint64_t bn_replay_play(bn_sim_state *s, bn_world *w, const bn_demo *d, const uint64_t *expect,
+uint64_t bn_replay_play(bn_sim_state *s, const bn_world *map, const bn_demo *d, const uint64_t *expect,
                         uint32_t *first_mismatch)
 {
     bn_input in[BN_MAX_PLAYERS];
+    bn_world *w = work_copy(map);
+    if (!w) return 0;
     bn_sim_init(s, d->seed, d->nplayers);
     bn_sim_attach_world(s, w, NULL);
     uint64_t fold = BN_HASH_INIT;

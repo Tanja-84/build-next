@@ -12,6 +12,8 @@ void bn_sim_init(bn_sim_state *s, uint64_t seed, uint32_t nplayers)
     s->world        = NULL;
     memset(&s->tuning, 0, sizeof s->tuning);
     memset(s->players, 0, sizeof s->players);
+    for (uint32_t p = 0; p < BN_MAX_PLAYERS; ++p) s->players[p].body = -1;
+    bn_game_reset(&s->game);
     bn_rng_seed(&s->rng, seed, UINT64_C(0x42) /* поток симуляции */);
 }
 
@@ -29,6 +31,7 @@ void bn_sim_attach_world(bn_sim_state *s, bn_world *w, const bn_player_params *p
         if (sect < 0) { x = w->start.x; y = w->start.y; sect = w->start.sector; }
         bn_player_spawn(&s->players[p], w, &s->tuning, x, y, sect, w->start.ang);
     }
+    bn_game_init(s);       /* M5: эффекты, актёры, тела игроков */
 }
 
 void bn_sim_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS])
@@ -42,8 +45,7 @@ void bn_sim_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS])
     }
     s->input_digest = h;
     s->last_roll    = bn_rng_u32(&s->rng);
-    if (s->world)
-        for (uint32_t p = 0; p < s->nplayers; ++p) bn_player_tick(&s->players[p], s->world, &s->tuning, &inputs[p]);
+    if (s->world) bn_game_tick(s, inputs);
     s->tick++;
 }
 
@@ -58,7 +60,10 @@ uint64_t bn_sim_hash(const bn_sim_state *s)
     h = bn_hash_u64(h, s->rng.inc);
     h = bn_hash_u64(h, s->input_digest);
     h = bn_hash_u32(h, s->last_roll);
-    if (s->world)
+    if (s->world) {
         for (uint32_t p = 0; p < s->nplayers; ++p) h = bn_player_hash(h, &s->players[p]);
+        h = bn_game_hash(h, &s->game);
+        h = bn_world_hash(h, s->world);
+    }
     return h;
 }

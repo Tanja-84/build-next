@@ -1,6 +1,7 @@
 /* world.c — память мира и двусвязные списки спрайтов по секторам и статусам. */
 #include "bn_world.h"
 #include "bn_geom.h"
+#include "core/bn_hash.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,8 +23,10 @@ bn_world *bn_world_create(void)
     w->next_stat = (int32_t *)zalloc(BN_MAXSPRITES, sizeof(int32_t));
     w->wall_sect = (int32_t *)zalloc(BN_MAXWALLS, sizeof(int32_t));
     w->sect_bbox = (bn_bbox *)zalloc(BN_MAXSECTORS, sizeof(bn_bbox));
+    w->sect_reach = (bn_bbox *)zalloc(BN_MAXSECTORS, sizeof(bn_bbox));
     if (!w->sectors || !w->walls || !w->sprites || !w->portals || !w->head_sect || !w->head_stat ||
-        !w->prev_sect || !w->next_sect || !w->prev_stat || !w->next_stat || !w->wall_sect || !w->sect_bbox) {
+        !w->prev_sect || !w->next_sect || !w->prev_stat || !w->next_stat || !w->wall_sect || !w->sect_bbox ||
+        !w->sect_reach) {
         bn_world_destroy(w);
         return NULL;
     }
@@ -37,7 +40,7 @@ void bn_world_destroy(bn_world *w)
     free(w->sectors);   free(w->walls);     free(w->sprites);   free(w->portals);
     free(w->head_sect); free(w->head_stat);
     free(w->prev_sect); free(w->next_sect); free(w->prev_stat); free(w->next_stat);
-    free(w->wall_sect); free(w->sect_bbox);
+    free(w->wall_sect); free(w->sect_bbox); free(w->sect_reach);
     free(w->grid_start); free(w->grid_items);
     free(w);
 }
@@ -217,4 +220,99 @@ int bn_world_check_lists(const bn_world *w)
     }
     if (seen_sect != used || seen_stat != used || seen_free != BN_MAXSPRITES - used) return 9;
     return 0;
+}
+
+/* ---- хэш состояния ---- */
+
+static uint64_t hash_plane(uint64_t h, const bn_plane *p)
+{
+    h = bn_hash_u32(h, (uint32_t)p->z);
+    h = bn_hash_u32(h, (uint32_t)(uint16_t)p->heinum | ((uint32_t)p->stat << 16));
+    h = bn_hash_u32(h, (uint32_t)p->picnum);
+    h = bn_hash_u32(h, (uint32_t)(uint8_t)p->shade | ((uint32_t)p->pal << 8));
+    h = bn_hash_u32(h, (uint32_t)p->xpan | ((uint32_t)p->ypan << 16));
+    return bn_hash_u32(h, (uint32_t)p->portal);
+}
+
+uint64_t bn_world_hash(uint64_t h, const bn_world *w)
+{
+    h = bn_hash_u32(h, (uint32_t)w->numsectors);
+    h = bn_hash_u32(h, (uint32_t)w->numwalls);
+    h = bn_hash_u32(h, (uint32_t)w->numportals);
+    for (int32_t i = 0; i < w->numsectors; ++i) {
+        const bn_sector *s = &w->sectors[i];
+        h = bn_hash_u32(h, (uint32_t)s->wallptr);
+        h = bn_hash_u32(h, (uint32_t)s->wallnum);
+        h = hash_plane(h, &s->ceiling);
+        h = hash_plane(h, &s->floor);
+        h = bn_hash_u32(h, (uint32_t)s->visibility | ((uint32_t)s->flags << 8));
+        h = bn_hash_u32(h, (uint32_t)(uint16_t)s->lotag | ((uint32_t)(uint16_t)s->hitag << 16));
+        h = bn_hash_u32(h, (uint32_t)s->extra);
+        h = bn_hash_u32(h, (uint32_t)w->head_sect[i]);
+    }
+    for (int32_t i = 0; i < w->numwalls; ++i) {
+        const bn_wall *l = &w->walls[i];
+        h = bn_hash_u32(h, (uint32_t)l->x);
+        h = bn_hash_u32(h, (uint32_t)l->y);
+        h = bn_hash_u32(h, (uint32_t)l->point2);
+        h = bn_hash_u32(h, (uint32_t)l->nextwall);
+        h = bn_hash_u32(h, (uint32_t)l->nextsector);
+        h = bn_hash_u32(h, (uint32_t)l->cstat | ((uint32_t)(uint8_t)l->shade << 16) | ((uint32_t)l->pal << 24));
+        h = bn_hash_u32(h, (uint32_t)l->picnum);
+        h = bn_hash_u32(h, (uint32_t)l->overpicnum);
+        h = bn_hash_u32(h, (uint32_t)l->xrepeat | ((uint32_t)l->yrepeat << 8));
+        h = bn_hash_u32(h, (uint32_t)l->xpan | ((uint32_t)l->ypan << 16));
+        h = bn_hash_u32(h, (uint32_t)l->portal);
+        h = bn_hash_u32(h, (uint32_t)(uint16_t)l->lotag | ((uint32_t)(uint16_t)l->hitag << 16));
+        h = bn_hash_u32(h, (uint32_t)l->extra);
+    }
+    for (int32_t i = 0; i <= BN_MAXSTATUS; ++i)
+        if (w->head_stat[i] >= 0 && i != BN_STAT_FREE) { h = bn_hash_u32(h, (uint32_t)i); h = bn_hash_u32(h, (uint32_t)w->head_stat[i]); }
+    h = bn_hash_u32(h, (uint32_t)w->sprites_used);
+    for (int32_t i = 0; i < w->sprite_hiwater; ++i) {
+        const bn_sprite *sp = &w->sprites[i];
+        if (sp->statnum == BN_STAT_FREE) continue;
+        h = bn_hash_u32(h, (uint32_t)i);
+        h = bn_hash_u32(h, (uint32_t)sp->x);
+        h = bn_hash_u32(h, (uint32_t)sp->y);
+        h = bn_hash_u32(h, (uint32_t)sp->z);
+        h = bn_hash_u32(h, (uint32_t)sp->cstat | ((uint32_t)(uint8_t)sp->shade << 16) | ((uint32_t)sp->pal << 24));
+        h = bn_hash_u32(h, (uint32_t)sp->picnum);
+        h = bn_hash_u32(h, (uint32_t)sp->clipdist | ((uint32_t)sp->xrepeat << 8) | ((uint32_t)sp->yrepeat << 16));
+        h = bn_hash_u32(h, (uint32_t)(uint8_t)sp->xoffset | ((uint32_t)(uint8_t)sp->yoffset << 8));
+        h = bn_hash_u32(h, (uint32_t)sp->sectnum);
+        h = bn_hash_u32(h, (uint32_t)(uint16_t)sp->statnum);
+        h = bn_hash_u32(h, sp->ang);
+        h = bn_hash_u32(h, (uint32_t)sp->owner);
+        h = bn_hash_u32(h, (uint32_t)sp->xvel);
+        h = bn_hash_u32(h, (uint32_t)sp->yvel);
+        h = bn_hash_u32(h, (uint32_t)sp->zvel);
+        h = bn_hash_u32(h, (uint32_t)(uint16_t)sp->lotag | ((uint32_t)(uint16_t)sp->hitag << 16));
+        h = bn_hash_u32(h, (uint32_t)sp->extra);
+        h = bn_hash_u32(h, (uint32_t)w->next_sect[i]);
+        h = bn_hash_u32(h, (uint32_t)w->next_stat[i]);
+    }
+    return h;
+}
+
+int bn_world_copy(bn_world *dst, const bn_world *src)
+{
+    if (dst == src) return 0;
+    dst->numsectors = src->numsectors;
+    dst->numwalls = src->numwalls;
+    dst->numportals = src->numportals;
+    dst->start = src->start;
+    memcpy(dst->sectors, src->sectors, sizeof(bn_sector) * (size_t)src->numsectors);
+    memcpy(dst->walls, src->walls, sizeof(bn_wall) * (size_t)src->numwalls);
+    memcpy(dst->portals, src->portals, sizeof(bn_portal) * (size_t)src->numportals);
+    memcpy(dst->sprites, src->sprites, sizeof(bn_sprite) * BN_MAXSPRITES);
+    memcpy(dst->head_sect, src->head_sect, sizeof(int32_t) * BN_MAXSECTORS);
+    memcpy(dst->head_stat, src->head_stat, sizeof(int32_t) * (BN_MAXSTATUS + 1));
+    memcpy(dst->prev_sect, src->prev_sect, sizeof(int32_t) * BN_MAXSPRITES);
+    memcpy(dst->next_sect, src->next_sect, sizeof(int32_t) * BN_MAXSPRITES);
+    memcpy(dst->prev_stat, src->prev_stat, sizeof(int32_t) * BN_MAXSPRITES);
+    memcpy(dst->next_stat, src->next_stat, sizeof(int32_t) * BN_MAXSPRITES);
+    dst->sprites_used = src->sprites_used;
+    dst->sprite_hiwater = src->sprite_hiwater;
+    return bn_world_rebuild_derived(dst);
 }

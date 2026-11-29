@@ -26,7 +26,7 @@
 
 #define BN_HUD_FNV      UINT64_C(0x0b00a40459e9dea7)
 #define BN_TILT_FNV     UINT64_C(0x38fb9a608e82a58b)
-#define BN_TILES_FNV    UINT64_C(0x2f381b600660a426)
+#define BN_TILES_FNV    UINT64_C(0x1bef3d73a6ecc6e0)
 
 typedef struct {
     bn_testmap_id map;
@@ -41,7 +41,7 @@ static const golden_cam k_golden[] = {
     { BN_TESTMAP_TESTBED, 0,  1800, 1024, -10240,    0,    0, UINT64_C(0x9ab497951eb0ea8b) }, /* A → проём AB → B → C */
     { BN_TESTMAP_TESTBED, 0,  3000, 1024,  -8192,    0,    0, UINT64_C(0x304e37a416e721f5) }, /* B: наклон, ступень в C */
     { BN_TESTMAP_TESTBED, 0,  3584,  700,  -8192,  512, -100, UINT64_C(0x3f57bb97f355cedb) }, /* B: взгляд вниз на наклон */
-    { BN_TESTMAP_TESTBED, 0,  3000, 4300,  -6144, 1700,   80, UINT64_C(0xe373bd6f4fd40c07) }, /* D: небо, взгляд вверх */
+    { BN_TESTMAP_TESTBED, 0,  3000, 4300,  -6144, 1700,   80, UINT64_C(0xb9d936b62a501172) }, /* D: небо, взгляд вверх; M5: тайл 30 («предмет») теперь свой, а не 30 % 25 */
     { BN_TESTMAP_TESTBED, 0,  6500, 1024, -11264, 1024,    0, UINT64_C(0x4ee6e215dbf2bb4b) }, /* C: туман (visibility 16) */
     { BN_TESTMAP_OVERLAP, 0,   512,  512,  -4096,    0,    0, UINT64_C(0x58e78127ae756e11) }, /* нижний «этаж» → сосед */
     { BN_TESTMAP_OVERLAP, 0,   512,  512, -20000,    0,    0, UINT64_C(0x21e7bca4fd564710) }, /* верхний «этаж» (тот же контур) */

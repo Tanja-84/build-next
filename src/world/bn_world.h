@@ -149,6 +149,7 @@ typedef struct bn_world {
     /* Производные данные (bn_world_rebuild_derived). */
     int32_t   *wall_sect;   /* [BN_MAXWALLS] стена → сектор */
     bn_bbox   *sect_bbox;   /* [BN_MAXSECTORS] */
+    bn_bbox   *sect_reach;  /* [BN_MAXSECTORS] куда сектор может дойти (≥ bbox): по ним строится сетка */
     bn_bbox    map_bbox;
     int32_t    grid_n;      /* сетка grid_n × grid_n поверх map_bbox */
     int32_t    grid_cell;   /* размер ячейки в единицах мира */
@@ -181,5 +182,15 @@ int     bn_world_relink_sprites(bn_world *w, int32_t n);
 int     bn_world_check_lists(const bn_world *w);
 
 /* Обход: for (int32_t i = w->head_sect[s]; i >= 0; i = w->next_sect[i]) … */
+
+/* Полная копия мира src в dst (оба созданы bn_world_create): секторы, стены, спрайты, списки,
+ * старт; производные данные пересчитываются. Повтор (replay) и перезапуск уровня берут
+ * свежую копию карты. 0 — успех. */
+int     bn_world_copy(bn_world *dst, const bn_world *src);
+
+/* FNV-1a всего состояния мира: секторы, стены, занятые спрайты и порядок их списков
+ * (M5: эффекты меняют мир, поэтому он входит в хэш симуляции). Производные данные не
+ * входят. Поля хэшируются явно — паддинг и порядок байтов не влияют. */
+uint64_t bn_world_hash(uint64_t h, const bn_world *w);
 
 #endif /* BN_WORLD_H */

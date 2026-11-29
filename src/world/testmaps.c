@@ -1,6 +1,7 @@
 #include "bn_testmaps.h"
 #include "bn_map_builder.h"
 #include "bn_geom.h"
+#include "bn_pics.h"
 #include "core/bn_rng.h"
 #include <string.h>
 
@@ -163,12 +164,12 @@ static int build_grid(bn_world *w, int32_t n)
 
 /* ---- SHOWCASE (M3) ---- */
 
-/* Номера тайлов (render/sw8/sw8_tiles.h, BN_PIC_*): мир не зависит от рендера, поэтому
- * здесь — только числа. */
-enum { PIC_BRICK = 0, PIC_FLOOR = 1, PIC_CEIL = 2, PIC_MOSS = 3, PIC_SKY = 4, PIC_CONCRETE = 5,
-       PIC_PLANKS = 6, PIC_METAL = 7, PIC_F = 8, PIC_GRATE = 9, PIC_GLASS = 10, PIC_MIRROR = 11,
-       PIC_POSTER = 12, PIC_RUG = 13, PIC_LAMP = 14, PIC_BARREL = 15, PIC_SENTRY = 16, PIC_TREE = 21,
-       PIC_VIEWSCREEN = 23 };
+/* Короткие имена тайлов (номера — world/bn_pics.h). */
+enum { PIC_BRICK = BN_PIC_BRICK, PIC_FLOOR = BN_PIC_FLOOR_TILE, PIC_CEIL = BN_PIC_CEIL_PANEL, PIC_MOSS = BN_PIC_MOSS,
+       PIC_SKY = BN_PIC_SKY, PIC_CONCRETE = BN_PIC_CONCRETE, PIC_PLANKS = BN_PIC_PLANKS, PIC_METAL = BN_PIC_METAL,
+       PIC_F = BN_PIC_TEST_F, PIC_GRATE = BN_PIC_GRATE, PIC_GLASS = BN_PIC_GLASS, PIC_MIRROR = BN_PIC_MIRROR,
+       PIC_POSTER = BN_PIC_POSTER, PIC_RUG = BN_PIC_RUG, PIC_LAMP = BN_PIC_LAMP, PIC_BARREL = BN_PIC_BARREL,
+       PIC_SENTRY = BN_PIC_SENTRY, PIC_TREE = BN_PIC_TREE, PIC_VIEWSCREEN = BN_PIC_VIEWSCREEN };
 
 /* Стена сектора s с концами (x1,y1)–(x2,y2) в любом направлении, −1 — нет. */
 static int32_t find_sector_wall(const bn_world *w, int32_t s, bn_coord x1, bn_coord y1, bn_coord x2, bn_coord y2)

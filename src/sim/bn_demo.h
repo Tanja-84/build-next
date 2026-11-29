@@ -57,15 +57,17 @@ void bn_bot_input(bn_bot *b, const bn_world *w, const bn_player *pl, bn_input *o
 /* Проверка на каждом тике (тесты): состояние после тика tick. */
 typedef void (*bn_replay_check_fn)(void *ctx, const bn_sim_state *s, uint32_t tick);
 
-/* Игра ботов: ticks тиков, nplayers игроков (бот p — сид seed + p) на мире w. Ввод пишется
- * в rec (может быть NULL), хэш состояния после каждого тика — в per_tick (может быть
- * NULL). Возвращает свёртку FNV-1a всех хэшей по тикам. s — рабочее состояние. */
-uint64_t bn_replay_record_bots(bn_sim_state *s, bn_world *w, uint64_t seed, uint32_t nplayers, uint32_t ticks,
+/* Игра ботов: ticks тиков, nplayers игроков (бот p — сид seed + p) на карте map. Игра идёт
+ * на копии карты (M5: мир меняется), сама map не меняется. Ввод пишется в rec (может быть
+ * NULL), хэш состояния после каждого тика — в per_tick (может быть NULL). Возвращает
+ * свёртку FNV-1a всех хэшей по тикам. s — рабочее состояние; s->world после вызова —
+ * внутренняя копия (живёт до следующего вызова). 0 при нехватке памяти. */
+uint64_t bn_replay_record_bots(bn_sim_state *s, const bn_world *map, uint64_t seed, uint32_t nplayers, uint32_t ticks,
                                bn_demo *rec, uint64_t *per_tick, bn_replay_check_fn check, void *ctx);
 
-/* Проиграть демо на мире w. expect (может быть NULL) — хэши по тикам: *first_mismatch —
- * первый тик с расхождением или d->ticks, если расхождений нет. Возвращает свёртку. */
-uint64_t bn_replay_play(bn_sim_state *s, bn_world *w, const bn_demo *d, const uint64_t *expect,
+/* Проиграть демо на копии карты map. expect (может быть NULL) — хэши по тикам:
+ * *first_mismatch — первый тик с расхождением или d->ticks, если расхождений нет. */
+uint64_t bn_replay_play(bn_sim_state *s, const bn_world *map, const bn_demo *d, const uint64_t *expect,
                         uint32_t *first_mismatch);
 
 #endif /* BN_DEMO_H */

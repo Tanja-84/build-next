@@ -311,25 +311,35 @@ static int circ_push(const circ_t *ci, int64_t px, int64_t py, int64_t R, int64_
  * сдвиг ищется ТОЧНО, из условий n1·Δ = p1, n2·Δ = p2 (n — направление выталкивания,
  * p — нужная глубина): в остром клине это выход вдоль его оси (сдвиг ≈ p / sin угла), в
  * углу — диагональ. Поочерёдные толчки в клине сходились бы очень медленно. Одно
- * пересечение — простой сдвиг. До 8 проходов; 1 — пересечений не осталось. */
-static int pushout(const obstacles *o, int64_t *px, int64_t *py, int32_t radius)
+ * пересечение — простой сдвиг. До 8 проходов; 1 — пересечений не осталось.
+ *
+ * Стены — жёсткое ограничение, круги спрайтов (тела, бочки) — мягкое (M5): если решения нет
+ * (тело зажато между стеной и другим телом), побеждает стена; из кругов за вызов тело
+ * сдвигается не больше чем на R/4 (меньше запаса коробки BOX_MARGIN, все стены рядом
+ * собраны), а в конце идёт проход только по стенам. Иначе тела, вошедшие друг в друга
+ * (прыжок под летящего на джетпаке), «выстреливали» за пределы собранных стен. */
+static int pushout_pass(const obstacles *o, int64_t *px, int64_t *py, int32_t radius, int with_circles)
 {
     const int64_t R = (int64_t)radius * 16;          /* Q4 */
     for (int pass = 0; pass < 8; ++pass) {
         int64_t vx[2] = { 0, 0 }, vy[2] = { 0, 0 }, vd[2] = { 0, 0 }, dx = 0, dy = 0;
+        int seg[2] = { 0, 0 };
         int n = 0;
-        for (int32_t i = 0; i < o->nseg + o->ncirc; ++i) {
+        const int32_t total = o->nseg + (with_circles ? o->ncirc : 0);
+        for (int32_t i = 0; i < total; ++i) {
             int hit = i < o->nseg ? (seg_active(&o->seg[i], *px, *py) && seg_push(&o->seg[i], *px, *py, R, &dx, &dy))
                                   : circ_push(&o->circ[i - o->nseg], *px, *py, R, &dx, &dy);
             if (!hit) continue;
             const int64_t d = isqrt64s(dx * dx + dy * dy);
-            if (n < 2) { vx[n] = dx; vy[n] = dy; vd[n] = d; ++n; }
-            else if (d > vd[1]) { vx[1] = dx; vy[1] = dy; vd[1] = d; }
+            if (n < 2) { vx[n] = dx; vy[n] = dy; vd[n] = d; seg[n] = i < o->nseg; ++n; }
+            else if (d > vd[1]) { vx[1] = dx; vy[1] = dy; vd[1] = d; seg[1] = i < o->nseg; }
             if (n == 2 && vd[1] > vd[0]) {
                 int64_t t;
+                int u;
                 t = vx[0]; vx[0] = vx[1]; vx[1] = t;
                 t = vy[0]; vy[0] = vy[1]; vy[1] = t;
                 t = vd[0]; vd[0] = vd[1]; vd[1] = t;
+                u = seg[0]; seg[0] = seg[1]; seg[1] = u;
             }
         }
         if (n == 0) return 1;
@@ -337,13 +347,14 @@ static int pushout(const obstacles *o, int64_t *px, int64_t *py, int32_t radius)
         /* направления в Q16 и решение 2×2 */
         const int64_t ax = bn_muldiv64(vx[0], 65536, vd[0]), ay = bn_muldiv64(vy[0], 65536, vd[0]);
         const int64_t bx = bn_muldiv64(vx[1], 65536, vd[1]), by = bn_muldiv64(vy[1], 65536, vd[1]);
-        const int64_t det = ax * by - ay * bx, dot = ax * bx + ay * by;     /* Q32 */
+        const int64_t det = ax * by - ay * bx;                             /* Q32 */
         const int64_t tiny = INT64_C(1) << 26;                             /* ≈ 0,9° */
         if (det < tiny && det > -tiny) {
-            /* почти параллельно: в одну сторону — большее; навстречу — места нет, глубже */
-            *px += vx[0];
-            *py += vy[0];
-            (void)dot;
+            /* почти параллельно: в одну сторону — большее; навстречу места нет — стена важнее
+             * круга, иначе глубже */
+            const int k = (seg[1] && !seg[0]) ? 1 : 0;
+            *px += vx[k];
+            *py += vy[k];
             continue;
         }
         int64_t sx = bn_muldiv64(vd[0] * by - ay * vd[1], 65536, det);
@@ -354,6 +365,18 @@ static int pushout(const obstacles *o, int64_t *px, int64_t *py, int32_t radius)
         *py += sy;
     }
     return 0;
+}
+
+static int pushout(const obstacles *o, int64_t *px, int64_t *py, int32_t radius)
+{
+    if (o->ncirc == 0) return pushout_pass(o, px, py, radius, 0);
+    /* с кругами: сдвиг за вызов не больше R/4 (тела расходятся плавно), потом — стены */
+    const int64_t x0 = *px, y0 = *py, cap = bn_shl64(radius, 8) / 4;
+    int all = pushout_pass(o, px, py, radius, 1);
+    const int64_t mx = *px - x0, my = *py - y0, ml = isqrt64s(mx * mx + my * my);
+    if (ml > cap) { *px = x0 + bn_muldiv64(mx, cap, ml); *py = y0 + bn_muldiv64(my, cap, ml); all = 0; }
+    const int walls = pushout_pass(o, px, py, radius, 0);
+    return all && walls;
 }
 
 static void make_box(const bn_body_pos *p, int64_t dx, int64_t dy, int32_t radius, box_q8 *bx)

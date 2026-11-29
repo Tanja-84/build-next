@@ -78,7 +78,7 @@ static void body_of(const bn_player *pl, const bn_player_tuning *t, bn_body_pos 
     b->radius = t->radius;
     b->step = t->step;
     b->mask = BN_CLIP_BLOCK | BN_CLIP_SPRITES;
-    b->ignore_sprite = -1;
+    b->ignore_sprite = pl->body;
 }
 
 static int32_t eye_for_height(const bn_player_tuning *t, int32_t h)
@@ -256,5 +256,6 @@ uint64_t bn_player_hash(uint64_t h, const bn_player *pl)
     h = bn_hash_u32(h, (uint32_t)pl->use_wall);
     h = bn_hash_u32(h, (uint32_t)pl->use_sector);
     h = bn_hash_u32(h, (uint32_t)pl->use_sprite);
+    h = bn_hash_u32(h, (uint32_t)pl->body);
     return h;
 }

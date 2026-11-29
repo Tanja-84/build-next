@@ -8,6 +8,8 @@
 
 #include <stdint.h>
 
+#define BN_MAX_PLAYERS 8
+
 typedef struct {
     int16_t  fvel;      /* вперёд/назад */
     int16_t  svel;      /* вбок */
