@@ -240,8 +240,9 @@ if(BN_BUILD_APP)
     src/platform/plat_sdl.c
     src/platform/game_ui.c
     src/platform/mods.c
+    src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
-  target_link_libraries(build_next PRIVATE bn_present bn_sw8 bn_world bn_sim bn_audio bn_core ${BN_SDL3_TARGET})
+  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_audio bn_core ${BN_SDL3_TARGET})
   bn_apply_flags(build_next)
   bn_apply_sanitizers(build_next)
 
@@ -253,6 +254,7 @@ if(BN_BUILD_APP)
       -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
       -sENVIRONMENT=web
       -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=['FS','addRunDependency','removeRunDependency']"   # ?mod=: файлы мода (M6)
+      -lidbfs.js                           # редактор (M7): сохранение карты в IndexedDB
       "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")

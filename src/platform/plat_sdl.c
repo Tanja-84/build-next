@@ -16,6 +16,9 @@ static SDL_Window   *g_win;
 static float         g_mouse_fx, g_mouse_fy;   /* дробный остаток движения мыши */
 static SDL_GLContext g_gl;
 static int32_t       g_headless;
+static int32_t       g_editor;                  /* M7: режим редактора */
+static int32_t       g_ptr_x = -1, g_ptr_y = -1;
+static float         g_rdrag_fx, g_rdrag_fy;
 
 int32_t bn_plat_is_web(void)
 {
@@ -121,6 +124,74 @@ static uint32_t held_keys(void)
     return m;
 }
 
+void bn_plat_set_editor(int32_t on)
+{
+    g_editor = on;
+#if !defined(__EMSCRIPTEN__)
+    if (on && g_win && mouse_captured()) SDL_SetWindowRelativeMouseMode(g_win, false);
+#endif
+}
+
+/* Клавиша SDL → BN_K_* (по символу клавиши, с учётом раскладки; цифровой блок — как цифры). */
+static int32_t map_key(SDL_Keycode k)
+{
+    if (k >= SDLK_A && k <= SDLK_Z) return BN_K_A + (int32_t)(k - SDLK_A);
+    if (k >= SDLK_0 && k <= SDLK_9) return BN_K_0 + (int32_t)(k - SDLK_0);
+    if (k >= SDLK_KP_1 && k <= SDLK_KP_9) return BN_K_0 + 1 + (int32_t)(k - SDLK_KP_1);
+    if (k >= SDLK_F1 && k <= SDLK_F10) return BN_K_F1 + (int32_t)(k - SDLK_F1);
+    switch (k) {
+    case SDLK_KP_0:         return BN_K_0;
+    case SDLK_SPACE:        return BN_K_SPACE;
+    case SDLK_RETURN: case SDLK_KP_ENTER: return BN_K_ENTER;
+    case SDLK_ESCAPE:       return BN_K_ESC;
+    case SDLK_TAB:          return BN_K_TAB;
+    case SDLK_BACKSPACE:    return BN_K_BACKSPACE;
+    case SDLK_DELETE:       return BN_K_DELETE;
+    case SDLK_INSERT:       return BN_K_INSERT;
+    case SDLK_LEFT:         return BN_K_LEFT;
+    case SDLK_RIGHT:        return BN_K_RIGHT;
+    case SDLK_UP:           return BN_K_UP;
+    case SDLK_DOWN:         return BN_K_DOWN;
+    case SDLK_PAGEUP:       return BN_K_PGUP;
+    case SDLK_PAGEDOWN:     return BN_K_PGDN;
+    case SDLK_HOME:         return BN_K_HOME;
+    case SDLK_END:          return BN_K_END;
+    case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: return BN_K_PLUS;
+    case SDLK_MINUS: case SDLK_KP_MINUS: return BN_K_MINUS;
+    case SDLK_COMMA:        return BN_K_COMMA;
+    case SDLK_PERIOD:       return BN_K_PERIOD;
+    case SDLK_SLASH:        return BN_K_SLASH;
+    case SDLK_LEFTBRACKET:  return BN_K_LBRACKET;
+    case SDLK_RIGHTBRACKET: return BN_K_RBRACKET;
+    case SDLK_SEMICOLON:    return BN_K_SEMICOLON;
+    case SDLK_APOSTROPHE:   return BN_K_QUOTE;
+    default:                return BN_K_NONE;
+    }
+}
+
+/* Автоповтор нужен клавишам «больше / меньше», а не действиям вроде SPACE или DELETE. */
+static int repeats(int32_t key)
+{
+    switch (key) {
+    case BN_K_LEFT: case BN_K_RIGHT: case BN_K_UP: case BN_K_DOWN: case BN_K_PGUP: case BN_K_PGDN:
+    case BN_K_PLUS: case BN_K_MINUS: case BN_K_LBRACKET: case BN_K_RBRACKET: case BN_K_COMMA:
+    case BN_K_PERIOD: case BN_K_SEMICOLON: case BN_K_QUOTE: case BN_K_BACKSPACE:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* Координаты окна (логические) → пиксели drawable. */
+static void to_pixels(float x, float y, int32_t *px, int32_t *py)
+{
+    int ww = 0, wh = 0, pw = 0, ph = 0;
+    SDL_GetWindowSize(g_win, &ww, &wh);
+    SDL_GetWindowSizeInPixels(g_win, &pw, &ph);
+    *px = ww > 0 ? (int32_t)(x * (float)pw / (float)ww) : (int32_t)x;
+    *py = wh > 0 ? (int32_t)(y * (float)ph / (float)wh) : (int32_t)y;
+}
+
 void bn_plat_poll(bn_plat_events *ev)
 {
     memset(ev, 0, sizeof *ev);
@@ -131,27 +202,57 @@ void bn_plat_poll(bn_plat_events *ev)
         case SDL_EVENT_QUIT:
             ev->quit = 1;
             break;
-        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_DOWN: {
+            const int32_t key = map_key(e.key.key);
+            if (key && ev->nkeys < BN_PLAT_MAX_KEYQ && (!e.key.repeat || repeats(key))) {
+                uint32_t m = 0;
+                if (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) m |= BN_KM_CTRL;
+                if (e.key.mod & SDL_KMOD_SHIFT) m |= BN_KM_SHIFT;
+                if (e.key.mod & SDL_KMOD_ALT) m |= BN_KM_ALT;
+                ev->keyq[ev->nkeys].key = key;
+                ev->keyq[ev->nkeys].mods = m;
+                ev->nkeys++;
+            }
             if (e.key.repeat) break;
+            if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))
+                ev->toggle_fullscreen = 1;
+            if (g_editor) break;            /* остальное в редакторе — его клавиши */
             /* Esc на web принадлежит браузеру (выход из fullscreen/pointer lock), поэтому
              * на native Esc сначала отпускает захваченную мышь и только потом выходит. */
             if (e.key.key == SDLK_ESCAPE && !bn_plat_is_web()) {
                 if (mouse_captured()) SDL_SetWindowRelativeMouseMode(g_win, false);
                 else ev->quit = 1;
             }
-            if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))
-                ev->toggle_fullscreen = 1;
             if (e.key.key == SDLK_F2) ev->toggle_scanlines = 1;
             if (e.key.key == SDLK_F3) ev->toggle_view = 1;
             if (e.key.key == SDLK_F5) ev->reload = 1;
             if (e.key.key == SDLK_T) ev->toggle_tilt = 1;
             if (e.key.key == SDLK_N) ev->toggle_noclip = 1;
             break;
+        }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            const int down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
 #if !defined(__EMSCRIPTEN__)
-            if (e.button.button == SDL_BUTTON_LEFT && g_win && !mouse_captured())
+            if (down && !g_editor && e.button.button == SDL_BUTTON_LEFT && g_win && !mouse_captured())
                 SDL_SetWindowRelativeMouseMode(g_win, true);
 #endif
+            const int32_t b = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0;
+            if (b && ev->nbuttons < BN_PLAT_MAX_BTNQ) {
+                int32_t px, py;
+                to_pixels(e.button.x, e.button.y, &px, &py);
+                ev->btnq[ev->nbuttons].button = b;
+                ev->btnq[ev->nbuttons].down = down;
+                ev->btnq[ev->nbuttons].x = px;
+                ev->btnq[ev->nbuttons].y = py;
+                ev->nbuttons++;
+                g_ptr_x = px;
+                g_ptr_y = py;
+            }
+            break;
+        }
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+            g_ptr_x = g_ptr_y = -1;
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             ev->wheel += e.wheel.y > 0 ? 1 : (e.wheel.y < 0 ? -1 : 0);
@@ -160,6 +261,12 @@ void bn_plat_poll(bn_plat_events *ev)
             if (mouse_captured()) {
                 g_mouse_fx += e.motion.xrel;
                 g_mouse_fy += e.motion.yrel;
+            } else {
+                to_pixels(e.motion.x, e.motion.y, &g_ptr_x, &g_ptr_y);
+                if (e.motion.state & SDL_BUTTON_RMASK) {
+                    g_rdrag_fx += e.motion.xrel;
+                    g_rdrag_fy += e.motion.yrel;
+                }
             }
             break;
         default:
@@ -167,6 +274,12 @@ void bn_plat_poll(bn_plat_events *ev)
         }
     }
     ev->keys = held_keys();
+    ev->ptr_x = g_ptr_x;
+    ev->ptr_y = g_ptr_y;
+    ev->rdrag_dx = (int32_t)g_rdrag_fx;
+    ev->rdrag_dy = (int32_t)g_rdrag_fy;
+    g_rdrag_fx -= (float)ev->rdrag_dx;
+    g_rdrag_fy -= (float)ev->rdrag_dy;
     ev->mouse_captured = mouse_captured();
     ev->mouse_dx = (int32_t)g_mouse_fx;
     ev->mouse_dy = (int32_t)g_mouse_fy;

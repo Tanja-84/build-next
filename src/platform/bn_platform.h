@@ -6,6 +6,7 @@
 #define BN_PLATFORM_H
 
 #include <stdint.h>
+#include "core/bn_keys.h"
 
 typedef struct {
     const char *title;
@@ -41,6 +42,9 @@ enum {
     BN_KEY_3         = 1u << 20
 };
 
+#define BN_PLAT_MAX_KEYQ 32
+#define BN_PLAT_MAX_BTNQ 16
+
 typedef struct {
     int32_t  quit;
     int32_t  toggle_fullscreen;
@@ -53,6 +57,15 @@ typedef struct {
     int32_t  mouse_dx, mouse_dy;/* движение мыши за кадр, только когда указатель захвачен */
     int32_t  mouse_captured;    /* native: клик в окне, Esc — отпустить; web: pointer lock */
     int32_t  wheel;             /* прокрутка колеса за кадр (вверх > 0) */
+    /* M7, редактор: нажатия клавиш за кадр (с автоповтором для стрелок и т. п.), указатель
+     * и кнопки мыши в пикселях drawable (как bn_plat_drawable_size), движение мыши при
+     * зажатой правой кнопке (обзор в 3D). Очередь заполняется всегда; смысл — у приложения. */
+    int32_t  nkeys;
+    struct { int32_t key; uint32_t mods; } keyq[BN_PLAT_MAX_KEYQ];    /* key — BN_K_*, mods — BN_KM_* */
+    int32_t  ptr_x, ptr_y;      /* последнее положение указателя (−1 — вне окна) */
+    int32_t  nbuttons;
+    struct { int32_t button, down, x, y; } btnq[BN_PLAT_MAX_BTNQ];   /* button: 1 — левая, 2 — правая */
+    int32_t  rdrag_dx, rdrag_dy;
 } bn_plat_events;
 
 int      bn_plat_init(const bn_plat_config *cfg);
@@ -65,6 +78,9 @@ void     bn_plat_swap(void);
 void     bn_plat_set_fullscreen(int32_t on);
 void    *bn_plat_gl_getproc(const char *name);
 int32_t  bn_plat_is_web(void);
+/* M7: режим редактора — клик не захватывает мышь, Esc и клавиши-переключатели игры (T, N, F2,
+ * F3, F5) не обрабатываются платформой, а приходят только в keyq. */
+void     bn_plat_set_editor(int32_t on);
 
 /* Звук (M5): стерео int16 с частотой rate. Микшер свой (src/audio), платформа только выводит.
  * В браузере звук начнётся после первого действия пользователя (политика автозапуска). */

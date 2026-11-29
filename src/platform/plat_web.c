@@ -32,6 +32,15 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_hi(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_slice_done(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_ticks(void);
 
+/* M7: редактор — состояние макроса, хэш карты, проход бота по отредактированной карте. */
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_edit_state(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_edit_hash_lo(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_edit_hash_hi(void);
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_edit_bad(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_edit_refusals(void);
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_edit_walk(uint32_t max_ticks);   /* 1 — бот прошёл */
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_edit_walk_ticks(void);
+
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tick(void)    { bn_app_stats s; bn_app_get_stats(&s); return s.tick; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tps(void)     { bn_app_stats s; bn_app_get_stats(&s); return s.tps; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_fps(void)     { bn_app_stats s; bn_app_get_stats(&s); return s.fps; }
@@ -62,3 +71,19 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_hi(void) { return (uint32_t)(g_slic
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_slice_done(void) { return g_slice_done; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_ticks(void) { return g_slice_ticks; }
 EMSCRIPTEN_KEEPALIVE void     bn_debug_reload(void) { bn_app_reload(); }
+
+static uint64_t g_edit_hash;
+static int32_t  g_edit_bad;
+static uint32_t g_edit_refusals, g_edit_walk_ticks;
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_edit_state(void) { return bn_app_edit_state(&g_edit_hash, &g_edit_bad, &g_edit_refusals); }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_edit_hash_lo(void) { return (uint32_t)g_edit_hash; }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_edit_hash_hi(void) { return (uint32_t)(g_edit_hash >> 32); }
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_edit_bad(void) { return g_edit_bad; }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_edit_refusals(void) { return g_edit_refusals; }
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_edit_walk(uint32_t max_ticks)
+{
+    int32_t done = 0;
+    bn_app_edit_walkthrough(max_ticks, &done, &g_edit_walk_ticks);
+    return done;
+}
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_edit_walk_ticks(void) { return g_edit_walk_ticks; }

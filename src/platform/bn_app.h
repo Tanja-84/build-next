@@ -27,5 +27,10 @@ uint64_t bn_app_replay_traps(uint32_t ticks);
 uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *ticks);
 /* M6: горячая перезагрузка сценариев и тайлов (как F5; только в режиме разработки). */
 void     bn_app_reload(void);
+/* M7, редактор: −1 — не редактор; 0 — макрос ещё играет; 1 — готово. *hash — хэш
+ * редактируемой карты, *bad — строк макроса с ошибками + проблем проверки карты. */
+int32_t  bn_app_edit_state(uint64_t *hash, int32_t *bad, uint32_t *refusals);
+/* Бот проходит редактируемую карту (её копию) маршрутом «вертикального среза». */
+uint64_t bn_app_edit_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *ticks);
 
 #endif /* BN_APP_H */

@@ -21,27 +21,17 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "core/bn_keys.h"
 #include "editor/bn_edit.h"
 #include "render/sw8/sw8.h"
 #include "render/sw8/sw8_pal.h"
 #include "render/sw8/sw8_render.h"
 #include "render/sw8/sw8_tiles.h"
 
-/* Клавиши редактора (платформа переводит свои коды в эти). */
-enum {
-    BN_K_NONE = 0,
-    BN_K_A = 1, BN_K_Z = 26,                 /* A..Z — подряд */
-    BN_K_0 = 27, BN_K_9 = 36,                /* 0..9 — подряд */
-    BN_K_SPACE = 40, BN_K_ENTER, BN_K_ESC, BN_K_TAB, BN_K_BACKSPACE, BN_K_DELETE, BN_K_INSERT,
-    BN_K_LEFT, BN_K_RIGHT, BN_K_UP, BN_K_DOWN, BN_K_PGUP, BN_K_PGDN, BN_K_HOME, BN_K_END,
-    BN_K_PLUS, BN_K_MINUS, BN_K_COMMA, BN_K_PERIOD, BN_K_SLASH, BN_K_LBRACKET, BN_K_RBRACKET,
-    BN_K_SEMICOLON, BN_K_QUOTE,
-    BN_K_F1, BN_K_F2, BN_K_F3, BN_K_F4, BN_K_F5, BN_K_F6, BN_K_F7, BN_K_F8, BN_K_F9, BN_K_F10,
-    BN_K_COUNT
-};
-#define BN_UI_CTRL  1u
-#define BN_UI_SHIFT 2u
-#define BN_UI_ALT   4u
+/* Клавиши — core/bn_keys.h (BN_K_*), модификаторы — BN_UI_CTRL/SHIFT/ALT = BN_KM_*. */
+#define BN_UI_CTRL  BN_KM_CTRL
+#define BN_UI_SHIFT BN_KM_SHIFT
+#define BN_UI_ALT   BN_KM_ALT
 
 enum {
     BN_UI_KEY = 1,        /* key, mods */

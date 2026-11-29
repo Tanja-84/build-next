@@ -25,6 +25,12 @@
  *   --scripts DIR          встроенные сценарии читать из DIR (game/scripts) — для правки на лету
  *   --dev                  режим разработки: F5 — перезагрузить сценарии и тайлы, раз в секунду
  *                          проверка, что сценарии не хранят состояние (в debug-сборке — всегда)
+ *   --edit                 редактор карт (M7) для загруженной карты; F9 — играть, F9 в игре — назад
+ *   --new-map              начать с пустой карты (вместе с --edit)
+ *   --save F.bnmap         куда редактор сохраняет (Ctrl+S); по умолчанию --map .bnmap или edited.bnmap
+ *   --export F.bnmap       файл экспорта (Ctrl+E; в браузере — скачивание), по умолчанию export.bnmap
+ *   --edit-macro F         проиграть журнал действий редактора (docs/editor.md)
+ *   --macro-speed N        строк журнала за кадр (0 — весь журнал сразу, по умолчанию)
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
@@ -69,6 +75,7 @@
 #include "game_ui.h"
 #include "mods.h"
 #include "sim/bn_scripts.h"
+#include "edit_app.h"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
@@ -96,6 +103,12 @@ typedef struct {
     const char *mod;            /* --mod DIR (M6) */
     const char *scripts;        /* --scripts DIR */
     int32_t     dev;            /* --dev: F5 и проверка сценариев */
+    int32_t     edit;           /* --edit (M7) */
+    int32_t     new_map;        /* --new-map */
+    const char *save;           /* --save */
+    const char *export_path;    /* --export */
+    const char *edit_macro;     /* --edit-macro */
+    int32_t     macro_speed;    /* --macro-speed */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -150,6 +163,11 @@ static struct {
     char          mod_map[640];
     bn_scripts   *scripts;          /* набор текущей игры (встроенный или с модом) */
     int32_t       scripts_warned;
+    /* M7: редактор */
+    int32_t       editing;          /* 1 — кадр редактора; 0 — игра */
+    int32_t       from_editor;      /* игра запущена из редактора (F9 — назад) */
+    bn_world     *edworld;          /* редактируемая карта */
+    char          save_path[512];
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
@@ -185,6 +203,34 @@ uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *t
     bn_world_destroy(m);
     *done = r.level_done && !r.dead;
     *ticks = r.ticks;
+    return fold;
+}
+
+int32_t bn_app_edit_state(uint64_t *hash, int32_t *bad, uint32_t *refusals)
+{
+    if (!g.args.edit || !g.edworld) return -1;
+    char msg[160];
+    *hash = bn_edapp_world_hash();
+    *bad = bn_edapp_macro_errors() + bn_edit_check(g.edworld, msg, sizeof msg);
+    *refusals = bn_edui_refusals(bn_edapp_ui());
+    return bn_edapp_macro_done();
+}
+
+uint64_t bn_app_edit_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *ticks)
+{
+    static bn_sim_state ws;
+    bn_walk_result r;
+    memset(&r, 0, sizeof r);
+    *done = 0;
+    *ticks = 0;
+    if (!g.edworld) return 0;
+    bn_world *m = bn_world_create();
+    uint64_t fold = 0;
+    if (m && bn_world_copy(m, g.edworld) == 0) fold = bn_walkthrough_run(&ws, m, 5, max_ticks, NULL, NULL, &r);
+    bn_world_destroy(m);
+    *done = r.level_done && !r.dead;
+    *ticks = r.ticks;
+    printf("[bn] editor walkthrough: %s in %u ticks, kills %d/%d\n", *done ? "LEVEL DONE" : "NOT DONE", r.ticks, (int)r.kills, (int)r.kills_total);
     return fold;
 }
 
@@ -549,6 +595,7 @@ static void render_3d_view(void)
 /* 3D-вид рисуется в базовой палитре (M3), карта и тестовый кадр — в тестовой палитре M0. */
 static const bn_palette *view_palette(void)
 {
+    if (g.editing) return bn_edapp_palette();
     return (g.view == VIEW_3D && g.renderer) ? &g.paldata->pal : &g.pal;
 }
 
@@ -565,7 +612,7 @@ static void sync_palette(void)
     int32_t want = view_palette() == &g.pal ? 0 : 1;
     const bn_palette *p = view_palette();
     int32_t flash = 0;
-    if (want == 1 && !g.noclip && g.sim.world) {
+    if (want == 1 && !g.noclip && g.sim.world && !g.editing) {
         p = bn_ui_palette(&g.ui, &g.sim, 0, camera_underwater(), p);
         flash = g.ui.flash_on;
     }
@@ -578,6 +625,7 @@ static void sync_palette(void)
 
 static void render_frame(void)
 {
+    if (g.editing) { bn_edapp_render(); return; }
     if (g.view == VIEW_3D && g.world && g.renderer) { render_3d_view(); return; }
     if (g.view == VIEW_MAP && g.world) { render_map_view(); return; }
     bn_testcard_params tp;
@@ -628,6 +676,14 @@ static void finish(void)
     }
     if (g.args.play) printf("[bn] demo played: %u of %u ticks, sim hash 0x%016llx\n", g.play_pos < g.demo.ticks ? g.play_pos : g.demo.ticks,
                             g.demo.ticks, (unsigned long long)bn_sim_hash(&g.sim));
+    if (g.args.edit) {
+        char msg[160];
+        const int32_t bad = bn_edit_check(g.edworld, msg, sizeof msg);
+        printf("[bn] editor: macro %s, %d sectors, %d walls, %d sprites, check %d, world hash 0x%016llx\n",
+               bn_edapp_macro_done() ? "done" : "NOT DONE", (int)g.edworld->numsectors, (int)g.edworld->numwalls,
+               (int)g.edworld->sprites_used, (int)bad, (unsigned long long)bn_edapp_world_hash());
+        if (g.args.edit_macro && (!bn_edapp_macro_done() || bn_edapp_macro_errors() || bad)) g.exit_code = 1;
+    }
 }
 
 /* Враги уровня по видам (из описаний в сценариях) — видно, что мод подключился. */
@@ -731,12 +787,52 @@ static void restart_level(void)
     log_enemies();
 }
 
+/* M7: F9 в редакторе — играть на редактируемой карте (после проверки); F9 в игре — назад. */
+static void edit_play(void)
+{
+    char msg[160];
+    const int32_t bad = bn_edit_check(g.edworld, msg, sizeof msg);
+    if (bad || g.edworld->numsectors == 0 || g.edworld->start.sector < 0) {
+        char m[200];
+        snprintf(m, sizeof m, "! cannot play: %s", bad ? msg : "no sectors or no player start");
+        bn_edapp_message(m);
+        return;
+    }
+    if (bn_world_copy(g.map, g.edworld)) { bn_edapp_message("! out of memory"); return; }
+    restart_level();
+    g.editing = 0;
+    g.from_editor = 1;
+    g.view = VIEW_3D;
+    g.noclip = 0;
+    bn_plat_set_editor(0);
+    printf("[bn] editor: playing the edited map (F9 - back to the editor)\n");
+}
+
+static void edit_resume(void)
+{
+    g.editing = 1;
+    bn_plat_set_editor(1);
+    bn_edapp_message("editor (F9 - play again)");
+    printf("[bn] editor: back to editing\n");
+}
+
 static void bn_frame(void)
 {
     bn_plat_events ev;
     bn_plat_poll(&ev);
     if (ev.quit) g.running = 0;
     if (ev.toggle_fullscreen) { g.fullscreen = !g.fullscreen; bn_plat_set_fullscreen(g.fullscreen); }
+    if (g.editing) {
+        int32_t w = 0, h = 0;
+        bn_plat_drawable_size(&w, &h);
+        bn_edapp_events(&ev, w, h);
+        const uint32_t r = bn_edapp_requests();
+        if (r & BN_UI_REQ_QUIT) g.running = 0;
+        if (r & BN_UI_REQ_PLAY) edit_play();
+    } else if (g.from_editor) {
+        for (int32_t i = 0; i < ev.nkeys; ++i)
+            if (ev.keyq[i].key == BN_K_F9) { edit_resume(); break; }
+    }
     if (ev.toggle_view) g.view = (g.view + 1) % VIEW_COUNT;
     if (ev.toggle_tilt) g.tilt_on = !g.tilt_on;
     if (ev.reload) reload_content();
@@ -762,6 +858,12 @@ static void bn_frame(void)
     int32_t due = bn_clock_steps_due(&g.clock, now);
     g.last_clock_ns = now;
     for (int32_t i = 0; i < due; ++i) {
+        if (g.editing) {                       /* редактор: симуляция стоит, тик двигает камеру 3D */
+            bn_edapp_tick(g.keys);
+            bn_clock_consume(&g.clock);
+            g.win_ticks++;
+            continue;
+        }
         /* Ввод тика (lockstep в будущем: bn_net_exchange → bn_sim_tick). В демо — из файла. */
         memset(g.inputs, 0, sizeof g.inputs);
         if (g.args.play) {
@@ -800,10 +902,10 @@ static void bn_frame(void)
     g.last_sim_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
 
     /* M5: перезапуск уровня — игрок погиб и нажал E, или уровень пройден и нажата E */
-    if (g.sim.world && !g.args.play &&
+    if (g.sim.world && !g.args.play && !g.editing &&
         (g.sim.game.restart || (g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 60 && (pressed_keys & BN_KEY_E))))
         restart_level();
-    if (g.sim.world && !g.args.headless) {
+    if (g.sim.world && !g.args.headless && !g.editing) {
         bn_camera lc;
         if (g.noclip) lc = g.cam; else player_camera(&lc);
         bn_ui_audio_frame(&g.ui, &g.sim, &lc, camera_underwater());
@@ -891,7 +993,9 @@ static int load_world(void)
     if (!g.map || !g.world) { fprintf(stderr, "[bn] out of memory (world)\n"); return 0; }
     bn_world *loaded = g.world;
     const char *label;
-    if (g.args.map_path) {
+    if (g.args.new_map) {
+        label = "new";
+    } else if (g.args.map_path) {
         size_t size = 0;
         uint8_t *data = read_file(g.args.map_path, &size);
         if (!data) { fprintf(stderr, "[bn] cannot read %s\n", g.args.map_path); return 0; }
@@ -929,8 +1033,40 @@ static int load_world(void)
         printf("[bn]   %s %s\n", r.issues[i].level == BN_VAL_ERROR ? "ERROR" : "warn ", r.issues[i].msg);
 #if !defined(NDEBUG)
     /* debug-сборка: карта с ошибками инвариантов не загружается (HANDBOOK §6) */
-    if (r.errors) { fprintf(stderr, "[bn] map has invariant errors (debug build refuses it)\n"); return 0; }
+    if (r.errors && !g.args.new_map) { fprintf(stderr, "[bn] map has invariant errors (debug build refuses it)\n"); return 0; }
 #endif
+    return 1;
+}
+
+/* M7: редактор — своя копия карты, путь сохранения, макрос. */
+static int edit_setup(void)
+{
+    g.edworld = bn_world_create();
+    if (!g.edworld || bn_world_copy(g.edworld, g.map)) { fprintf(stderr, "[bn] out of memory (editor)\n"); return 0; }
+    const char *mp = g.args.map_path;
+    const size_t ml = mp ? strlen(mp) : 0;
+    const char *sp = g.args.save ? g.args.save : (ml > 6 && !strcmp(mp + ml - 6, ".bnmap") ? mp : "edited.bnmap");
+    snprintf(g.save_path, sizeof g.save_path, "%s", sp);
+    bn_edapp_cfg ec;
+    ec.frame = &g.frame;
+    ec.renderer = g.renderer;
+    ec.paldata = g.paldata;
+    ec.pal2d = &g.pal;
+    ec.save_path = g.save_path;
+    ec.export_name = g.args.export_path ? g.args.export_path : "export.bnmap";
+    if (bn_edapp_init(&ec, g.edworld)) { fprintf(stderr, "[bn] out of memory (editor)\n"); return 0; }
+    if (g.args.edit_macro) {
+        size_t size = 0;
+        uint8_t *data = read_file(g.args.edit_macro, &size);
+        if (!data) { fprintf(stderr, "[bn] cannot read %s\n", g.args.edit_macro); return 0; }
+        const int rc = bn_edapp_macro((const char *)data, size, g.args.macro_speed);
+        free(data);
+        if (rc) return 0;
+        printf("[bn] editor macro %s: %u bytes, %d line(s) per frame\n", g.args.edit_macro, (unsigned)size, (int)g.args.macro_speed);
+    }
+    g.editing = 1;
+    bn_plat_set_editor(1);
+    printf("[bn] editor: %d sectors, save to %s (F1 - help, F9 - play)\n", (int)g.edworld->numsectors, g.save_path);
     return 1;
 }
 
@@ -965,6 +1101,12 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
+        else if (!strcmp(s, "--edit"))                a->edit = 1;
+        else if (!strcmp(s, "--new-map"))             a->new_map = 1;
+        else if (!strcmp(s, "--save") && v)         { a->save = v; ++i; }
+        else if (!strcmp(s, "--export") && v)       { a->export_path = v; ++i; }
+        else if (!strcmp(s, "--edit-macro") && v)   { a->edit_macro = v; ++i; }
+        else if (!strcmp(s, "--macro-speed") && v)  { a->macro_speed = (int32_t)strtol(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--cam") && v) {
             if (sscanf(v, "%ld,%ld,%ld,%ld,%ld", &a->cam[0], &a->cam[1], &a->cam[2], &a->cam[3], &a->cam[4]) != 5) return 0;
             a->have_cam = 1;
@@ -974,6 +1116,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else { fprintf(stderr, "[bn] unknown or incomplete argument: %s\n", s); return 0; }
     }
     if (a->screenshot && !a->seconds) { fprintf(stderr, "[bn] --screenshot requires --seconds\n"); return 0; }
+    if ((a->new_map || a->edit_macro) && !a->edit) { fprintf(stderr, "[bn] --new-map and --edit-macro require --edit\n"); return 0; }
     return 1;
 }
 
@@ -981,7 +1124,7 @@ int main(int argc, char **argv)
 {
     if (!parse_args(argc, argv, &g.args)) return 2;
 
-    bn_plat_config cfg = { "Build-Next M5", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
+    bn_plat_config cfg = { "Build-Next M7", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
     if (!bn_plat_init(&cfg)) return 1;
 
     bn_clock_init(&g.clock, BN_SIM_HZ, BN_MAX_STEPS_PER_FRAME);
@@ -1038,7 +1181,7 @@ int main(int argc, char **argv)
     } else if (g.args.record) {
         bn_demo_init(&g.demo, UINT64_C(0xB0175EED), 1, map_hash);
     }
-    bn_sim_attach_world(&g.sim, g.world, NULL);
+    if (!g.args.edit) bn_sim_attach_world(&g.sim, g.world, NULL);   /* редактор: мир — по F9 */
     g.look_ang = g.sim.players[0].ang;
     g.look_horiz = 0;
     g.noclip = g.args.have_cam && !g.args.play && !g.args.walkthrough;
@@ -1048,12 +1191,13 @@ int main(int argc, char **argv)
         bn_walker_init(&g.walker, route, n);
     }
     interp_register();
-    log_enemies();
+    if (!g.args.edit) log_enemies();
     g.frame.width  = BN_SW8_DEFAULT_W;
     g.frame.height = BN_SW8_DEFAULT_H;
     g.frame.pitch  = BN_SW8_DEFAULT_W;
     g.frame.pixels = (uint8_t *)calloc((size_t)g.frame.pitch * (size_t)g.frame.height, 1);
     if (!g.frame.pixels) return 1;
+    if (g.args.edit && !edit_setup()) return 1;
 
     if (!g.args.headless) {
         const char *missing = NULL;
@@ -1078,7 +1222,7 @@ int main(int argc, char **argv)
             bn_plat_swap();
         }
     }
-    printf("[bn] Build-Next M5: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
+    printf("[bn] Build-Next M7: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
            BN_SIM_HZ, BN_CLOCK_HZ, (int)g.frame.width, (int)g.frame.height,
            g.args.headless ? "headless" : (bn_plat_is_web() ? "WebGL2" : "OpenGL 3.3"));
 
@@ -1097,6 +1241,8 @@ int main(int argc, char **argv)
     bn_tileset_free(&g.tiles);
     free(g.paldata);
     free(g.tilt_pixels);
+    bn_edapp_shutdown();
+    bn_world_destroy(g.edworld);
     bn_world_destroy(g.world);
     bn_world_destroy(g.map);
     bn_ui_shutdown(&g.ui);

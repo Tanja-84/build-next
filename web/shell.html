@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Build-Next M0</title>
+  <title>Build-Next</title>
   <style>
     :root { --bg: #0b0d11; --fg: #d8dee9; --muted: #7b8597; --accent: #f59e0b; --panel: #141821; --border: #262c38; }
     * { box-sizing: border-box; }
@@ -32,19 +32,30 @@
     <span>fps <b id="fps">—</b></span>
     <span>3D-кадр <b id="rus">—</b> мс</span>
     <button id="fs" type="button">Fullscreen</button>
-    <span>клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии)</span>
+    <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
+    <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?macro=slice.journal — собрать «срез» по журналу</span>
   </div>
   <script>
     function modName() {
       var m = new URLSearchParams(location.search).get('mod');
       return m && /^[A-Za-z0-9_-]+$/.test(m) ? m : null;     /* только имя каталога в mods/ */
     }
+    /* Редактор (M7): ?edit=1 — сохранённая в браузере карта или ?map= (по умолчанию slice),
+       ?edit=new — пустая, ?edit=NAME — тестовая карта NAME; ?macro=FILE — журнал действий
+       (файл рядом со страницей), ?speed=N — строк журнала за кадр. */
+    var Q = new URLSearchParams(location.search);
+    var EDIT = Q.get('edit');
+    var EDIT_SAVE = '/save/edit.bnmap';
+    function macroName() {
+      var m = Q.get('macro');
+      return m && /^[A-Za-z0-9_.-]+$/.test(m) && m.indexOf('..') < 0 ? m : null;
+    }
     var Module = {
       canvas: document.getElementById('canvas'),
       /* ?map=slice|zoo|testbed|overlap|grid:N|showcase|traps, ?view=3d|map|card, ?cam=x,y,z,ang,horiz → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
-        if (q.get('map')) a.push('--testmap', q.get('map'));
+        if (q.get('map') && !EDIT) a.push('--testmap', q.get('map'));
         if (q.get('view')) a.push('--view', q.get('view'));
         if (q.get('cam')) a.push('--cam', q.get('cam'));
         if (modName()) a.push('--mod', '/mods/' + modName());
@@ -53,6 +64,35 @@
       })(),
       /* ?mod=NAME (M6): файлы мода — по списку mods/NAME/mod.txt — в виртуальную ФС до main() */
       preRun: [function () {
+        if (!EDIT) return;
+        var a = Module.arguments, FS = Module.FS;
+        a.push('--edit', '--save', EDIT_SAVE, '--export', (EDIT === 'new' ? 'new' : (Q.get('map') || 'slice')) + '-edited.bnmap');
+        if (Q.get('speed')) a.push('--macro-speed', String(parseInt(Q.get('speed'), 10) || 0));
+        Module.addRunDependency('save');
+        FS.mkdir('/save');
+        FS.mount(IDBFS, {}, '/save');
+        FS.syncfs(true, function (err) {
+          if (err) console.error('[shell] IndexedDB: ' + err);
+          var saved = !err && FS.analyzePath(EDIT_SAVE).exists;
+          if (EDIT === 'new') a.push('--new-map');
+          else if (EDIT === '1' && saved && !macroName()) { a.push('--map', EDIT_SAVE); console.log('[shell] editor: map from IndexedDB'); }
+          else a.push('--testmap', EDIT === '1' ? (Q.get('map') || 'slice') : EDIT);
+          Module.removeRunDependency('save');
+        });
+        var macro = macroName();
+        if (macro) {
+          Module.addRunDependency('macro');
+          fetch(macro).then(function (r) {
+            if (!r.ok) throw new Error(macro + ': HTTP ' + r.status);
+            return r.arrayBuffer();
+          }).then(function (b) {
+            FS.writeFile('/macro.txt', new Uint8Array(b));
+            a.push('--edit-macro', '/macro.txt');
+            console.log('[shell] editor macro ' + macro + ': ' + b.byteLength + ' bytes');
+          }, function (e) { console.error('[shell] ' + e.message); })
+            .then(function () { Module.removeRunDependency('macro'); });
+        }
+      }, function () {
         var name = modName();
         if (!name) return;
         Module.addRunDependency('mod');
@@ -92,9 +132,21 @@
     /* Захват мыши: requestPointerLock работает только из обработчика жеста пользователя,
        поэтому его вызывает оболочка. SDL3 сам видит pointer lock и шлёт относительное
        движение (movementX/Y); отпускает — Esc (браузер). */
+    if (EDIT) {
+      document.getElementById('help-game').hidden = true;
+      document.getElementById('help-edit').hidden = false;
+      document.title = 'Build-Next — редактор';
+      /* браузерные сочетания (сохранить страницу, поиск, справка) — редактору */
+      window.addEventListener('keydown', function (e) {
+        var k = e.key.toLowerCase();
+        if ((e.ctrlKey || e.metaKey) && 'secqzyv'.indexOf(k) >= 0 && k.length === 1) e.preventDefault();
+        if (e.key === 'F1' || e.key === 'F9' || e.key === 'Tab' || e.key === ' ') e.preventDefault();
+      }, true);
+    }
     document.getElementById('canvas').addEventListener('click', function (e) {
       var c = e.currentTarget;
       c.focus();
+      if (EDIT) return;                                   /* редактор: указатель свободен */
       if (document.pointerLockElement !== c && c.requestPointerLock) {
         var p = c.requestPointerLock();
         if (p && p.catch) p.catch(function () {});
