@@ -54,6 +54,10 @@ void bn_bot_input(bn_bot *b, const bn_world *w, const bn_player *pl, bn_input *o
 
 /* ---- replay ---- */
 
+/* Рабочая копия карты для повторов и прохождений: одна на процесс, перезаписывается при
+ * каждом вызове (свежая копия map). NULL при нехватке памяти. */
+bn_world *bn_demo_work_world(const bn_world *map);
+
 /* Проверка на каждом тике (тесты): состояние после тика tick. */
 typedef void (*bn_replay_check_fn)(void *ctx, const bn_sim_state *s, uint32_t tick);
 

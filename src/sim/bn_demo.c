@@ -174,7 +174,7 @@ void bn_bot_input(bn_bot *b, const bn_world *w, const bn_player *pl, bn_input *o
 /* ---- replay ---- */
 
 /* Рабочая копия карты для повторов (одна на процесс, создаётся при первом вызове). */
-static bn_world *work_copy(const bn_world *map)
+bn_world *bn_demo_work_world(const bn_world *map)
 {
     static bn_world *work;
     if (!work) work = bn_world_create();
@@ -187,7 +187,7 @@ uint64_t bn_replay_record_bots(bn_sim_state *s, const bn_world *map, uint64_t se
 {
     static bn_bot bots[BN_MAX_PLAYERS];
     bn_input in[BN_MAX_PLAYERS];
-    bn_world *w = work_copy(map);
+    bn_world *w = bn_demo_work_world(map);
     if (!w) return 0;
     if (nplayers > BN_MAX_PLAYERS) nplayers = BN_MAX_PLAYERS;
     bn_sim_init(s, seed, nplayers);
@@ -211,7 +211,7 @@ uint64_t bn_replay_play(bn_sim_state *s, const bn_world *map, const bn_demo *d, 
                         uint32_t *first_mismatch)
 {
     bn_input in[BN_MAX_PLAYERS];
-    bn_world *w = work_copy(map);
+    bn_world *w = bn_demo_work_world(map);
     if (!w) return 0;
     bn_sim_init(s, d->seed, d->nplayers);
     bn_sim_attach_world(s, w, NULL);

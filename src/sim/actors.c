@@ -774,7 +774,9 @@ static void enemy_tick(bn_sim_state *s, int32_t ai)
         bn_clipmove(w, &bp, vx, vy, &body, &hit);
         if (hit.type != BN_HIT_NONE && a->wander == 0) {
             a->wander = bn_g_rand(s, 20, 45);
-            a->wander_ang = (int32_t)(mang + (bn_g_rand(s, 0, 1) ? BN_ANG_90 : BN_ANG_270) + (bn_angle)(bn_g_rand(s, -16, 16) * (1 << 24)));
+            const bn_angle side = bn_g_rand(s, 0, 1) ? BN_ANG_90 : BN_ANG_270;   /* по одному ГПСЧ на оператор */
+            const bn_angle jitter = (bn_angle)(bn_g_rand(s, -16, 16) * (1 << 24));
+            a->wander_ang = (int32_t)(mang + side + jitter);
         }
         if (!seen && dist < 96) { a->gx = mx + bn_g_rand(s, -600, 600); a->gy = my + bn_g_rand(s, -600, 600); }
     }

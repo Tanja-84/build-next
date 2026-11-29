@@ -13,6 +13,7 @@
 #include "sim/bn_sounds.h"
 #include "world/bn_clip.h"
 #include "world/bn_geom.h"
+#include "world/bn_map_builder.h"
 #include "world/bn_map_validate.h"
 #include "world/bn_testmaps.h"
 #include "world/bn_pics.h"
@@ -446,6 +447,44 @@ static void test_determinism(void)
     BN_CHECK(lerp_ok == 3);
 }
 
+/* Лифты ST 16/18/19 и дверь ST 21 на маленькой карте: нижний зал A (пол 0), сектор
+ * эффекта E посередине, верхний зал B (пол −384). */
+static void test_lifts(void)
+{
+    static const struct { int16_t lotag; bn_coord ef, ec; bn_coord want_f, want_c; } k[] = {
+        { 16, 0, -20000, Z16(256), -20000 },            /* платформа вниз: до пола ниже (яма C) */
+        { 18, 0, -12000, Z16(256), -12000 + Z16(256) },  /* лифт вниз: пол и потолок вместе */
+        { 19, 0, -12000, -Z16(384), -12000 - Z16(384) },/* лифт вверх */
+        { 21, -12000, -12000, -Z16(384), -12000 },      /* дверь: пол до ближайшего пола соседа под потолком (B) */
+    };
+    for (int i = 0; i < 4; ++i) {
+        bn_world_clear(g_w);
+        if (bn_mb_begin_sector(g_w, -20000, 0) < 0 || bn_mb_add_rect(g_w, 0, 0, 1024, 1024)) { BN_CHECK(0); return; }
+        const int32_t e = bn_mb_begin_sector(g_w, k[i].ec, k[i].ef);
+        static const bn_point ep[5] = { {1024,0},{1536,0},{1536,512},{1536,1024},{1024,1024} };   /* вершина стыка B и C */
+        if (e < 0 || bn_mb_add_loop(g_w, ep, 5)) { BN_CHECK(0); return; }
+        g_w->sectors[e].lotag = k[i].lotag;
+        if (bn_mb_begin_sector(g_w, -20000, -Z16(384)) < 0 || bn_mb_add_rect(g_w, 1536, 0, 2560, 512)) { BN_CHECK(0); return; }
+        if (bn_mb_begin_sector(g_w, -20000, Z16(256)) < 0 || bn_mb_add_rect(g_w, 1536, 512, 2560, 1024)) { BN_CHECK(0); return; }
+        int32_t amb = 0;
+        bn_mb_link_portals(g_w, &amb);
+        BN_CHECK(amb == 0 && bn_world_rebuild_derived(g_w) == 0);
+        g_w->start.x = 512; g_w->start.y = 512; g_w->start.sector = 0;
+        bn_sim_init(&g_sim, 7, 1);
+        bn_sim_attach_world(&g_sim, g_w, NULL);
+        BN_CHECK(bn_game_operate_sector(&g_sim, e, 0));
+        idle(150);
+        printf("lotag %d: floor %d ceiling %d (want %d %d)\n", (int)k[i].lotag, (int)g_w->sectors[e].floor.z,
+               (int)g_w->sectors[e].ceiling.z, (int)k[i].want_f, (int)k[i].want_c);
+        BN_CHECK_EQ_I64(g_w->sectors[e].floor.z, k[i].want_f);
+        BN_CHECK_EQ_I64(g_w->sectors[e].ceiling.z, k[i].want_c);
+        BN_CHECK(bn_game_operate_sector(&g_sim, e, 0));          /* и обратно */
+        idle(150);
+        BN_CHECK_EQ_I64(g_w->sectors[e].floor.z, k[i].ef);
+        BN_CHECK_EQ_I64(g_w->sectors[e].ceiling.z, k[i].ec);
+    }
+}
+
 int main(void)
 {
     g_map = bn_world_create();
@@ -467,6 +506,7 @@ int main(void)
     BN_RUN(test_conveyor);
     BN_RUN(test_transport_exit);
     BN_RUN(test_determinism);
+    BN_RUN(test_lifts);
     bn_world_destroy(g_w);
     bn_world_destroy(g_map);
     BN_TEST_MAIN_END();

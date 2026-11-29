@@ -321,6 +321,7 @@ static void door_init(bn_sim_state *s, int32_t sect)
     const int32_t c = sec->ceiling.z, fl = sec->floor.z;
     f->p0 = c; f->p1 = fl; f->p2 = c; f->p3 = fl;
     f->key = (int16_t)(sec->extra & (int32_t)(BN_KEY_RED | BN_KEY_BLUE));
+    f->switch_only = (sec->extra & BN_DOOR_SWITCH_ONLY) != 0;
     f->speed = is_lift(sec->lotag) ? LIFT_SPEED : DOOR_SPEED;
     bn_coord z;
     switch (sec->lotag) {
@@ -840,6 +841,10 @@ int bn_fx_operate_sector(bn_sim_state *s, int32_t sector, int32_t player, int ch
         bn_fx *f = &g->fx[fi];
         if (f->sector != sector || (f->type != BN_FX_DOOR && f->type != BN_FX_SWING && f->type != BN_FX_SLIDE)) continue;
         if ((f->type == BN_FX_SWING || f->type == BN_FX_SLIDE) && f->sprite < 0) return 0;
+        if (check_key && f->switch_only) {                     /* ворота открывает только выключатель */
+            sound_sector(s, BN_SND_LOCKED, sector);
+            return 1;
+        }
         if (check_key && f->key && player >= 0 && !(g->pl[player].keys & (uint32_t)f->key)) {
             bn_g_message(g, f->key & (int16_t)BN_KEY_RED ? BN_MSG_LOCKED_RED : BN_MSG_LOCKED_BLUE, player);
             sound_sector(s, BN_SND_LOCKED, sector);
@@ -1026,6 +1031,7 @@ void bn_fx_player_sectors(bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t
         /* нырнуть: присесть, стоя на воде */
         if (!(buttons & BN_BTN_CROUCH) || !(pl->flags & BN_PL_ON_GROUND)) return;
         const int64_t feet = bn_shl64((int64_t)w->sectors[dsec].ceiling.z + pl->height + Z16(16), 8);
+        if (!bn_inside(w, (bn_coord)((pl->x_q8 + ox) >> 8), (bn_coord)((pl->y_q8 + oy) >> 8), dsec)) return;
         player_teleport(s, p, pl->x_q8 + ox, pl->y_q8 + oy, feet, dsec);
         pl->vz_q8 = bn_shl64(Z16(2), 8);
         pl->flags &= ~BN_PL_ON_GROUND;
@@ -1035,6 +1041,8 @@ void bn_fx_player_sectors(bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t
         if (!(buttons & BN_BTN_JUMP)) return;
         const int32_t top = (int32_t)(pl->z_q8 >> 8) - pl->height;
         if (top > sec->ceiling.z + Z16(48)) return;
+        /* всплыть можно только там, где над тобой парный бассейн */
+        if (!bn_inside(w, (bn_coord)((pl->x_q8 + ox) >> 8), (bn_coord)((pl->y_q8 + oy) >> 8), dsec)) return;
         player_teleport(s, p, pl->x_q8 + ox, pl->y_q8 + oy, bn_shl64(w->sectors[dsec].floor.z, 8), dsec);
         pl->vz_q8 = 0;
         pl->flags |= BN_PL_ON_GROUND;
@@ -1055,6 +1063,7 @@ uint64_t bn_fx_hash(uint64_t h, const bn_game *g)
         const bn_fx *f = &g->fx[i];
         h = bn_hash_u32(h, (uint32_t)f->type | ((uint32_t)f->state << 8) | ((uint32_t)f->flags << 16));
         h = bn_hash_u32(h, (uint32_t)(uint16_t)f->channel | ((uint32_t)(uint16_t)f->key << 16));
+        h = bn_hash_u32(h, (uint32_t)f->switch_only);
         h = bn_hash_u32(h, (uint32_t)f->sector);
         h = bn_hash_u32(h, (uint32_t)f->sprite);
         h = bn_hash_u32(h, (uint32_t)f->timer);

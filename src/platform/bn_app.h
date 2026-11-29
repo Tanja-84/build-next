@@ -22,5 +22,8 @@ void bn_app_get_stats(bn_app_stats *out);
 
 /* Игра двух ботов на карте traps (как test_replay): свёртка хэшей по тикам. */
 uint64_t bn_app_replay_traps(uint32_t ticks);
+/* Приёмка M5: бот проходит «вертикальный срез» (как test_slice). *done — дошёл до выхода
+ * живым, *ticks — сколько тиков. Возвращает свёртку хэшей по тикам. */
+uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *ticks);
 
 #endif /* BN_APP_H */

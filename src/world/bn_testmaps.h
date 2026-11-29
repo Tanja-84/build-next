@@ -24,6 +24,9 @@
  *             SE 4), землетрясение SE 2, подрыв трещины SE 13 в тайник-секрет, фонарь SE 3,
  *             вода ST 1 ↔ ST 2 (SE 7) и телепорт-площадки, конвейер SE 24, транспорт ST 15,
  *             выход. Теги — docs/formats/TAGS.md.
+ *   SLICE    — «вертикальный срез» M5: законченный уровень от старта до выхода (двери, лифт,
+ *             рычаг и ворота, бассейн и подводный тоннель, красный ключ, телепорт, тайник за
+ *             трещиной, конвейер, 12 врагов, предметы). Прохождение — src/sim/bn_walk.c.
  */
 #ifndef BN_TESTMAPS_H
 #define BN_TESTMAPS_H
@@ -36,7 +39,8 @@ typedef enum {
     BN_TESTMAP_GRID    = 2,
     BN_TESTMAP_SHOWCASE = 3,
     BN_TESTMAP_TRAPS   = 4,
-    BN_TESTMAP_ZOO     = 5
+    BN_TESTMAP_ZOO     = 5,
+    BN_TESTMAP_SLICE   = 6
 } bn_testmap_id;
 
 /* «Зоопарк»: комната i — x от BN_ZOO_X0(i) до +1024, y от −1536 до −256, проём шириной 256
@@ -55,7 +59,7 @@ enum {
  * Пересчитывает производные данные. 0 — успех. */
 int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param);
 
-/* "testbed" | "overlap" | "grid" | "grid:N" | "showcase" | "traps" | "zoo" → id/param. 0 — успех. */
+/* "testbed" | "overlap" | "grid" | "grid:N" | "showcase" | "traps" | "zoo" | "slice" → id/param. 0 — успех. */
 int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param);
 
 #endif /* BN_TESTMAPS_H */

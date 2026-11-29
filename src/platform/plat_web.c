@@ -24,6 +24,12 @@ EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_cam(int32_t i);   /* 0 — x, 1 — y, 2 
 EMSCRIPTEN_KEEPALIVE void     bn_debug_replay_run(uint32_t ticks);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_lo(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_hi(void);
+/* Приёмка M5 в браузере: бот проходит «вертикальный срез». */
+EMSCRIPTEN_KEEPALIVE void     bn_debug_slice_run(uint32_t max_ticks);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_lo(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_hi(void);
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_slice_done(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_ticks(void);
 
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tick(void)    { bn_app_stats s; bn_app_get_stats(&s); return s.tick; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tps(void)     { bn_app_stats s; bn_app_get_stats(&s); return s.tps; }
@@ -45,3 +51,12 @@ static uint64_t g_replay_fold;
 EMSCRIPTEN_KEEPALIVE void     bn_debug_replay_run(uint32_t ticks) { g_replay_fold = bn_app_replay_traps(ticks); }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_lo(void) { return (uint32_t)g_replay_fold; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_replay_hi(void) { return (uint32_t)(g_replay_fold >> 32); }
+
+static uint64_t g_slice_fold;
+static int32_t  g_slice_done;
+static uint32_t g_slice_ticks;
+EMSCRIPTEN_KEEPALIVE void     bn_debug_slice_run(uint32_t max_ticks) { g_slice_fold = bn_app_slice_walkthrough(max_ticks, &g_slice_done, &g_slice_ticks); }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_lo(void) { return (uint32_t)g_slice_fold; }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_hi(void) { return (uint32_t)(g_slice_fold >> 32); }
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_slice_done(void) { return g_slice_done; }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_ticks(void) { return g_slice_ticks; }

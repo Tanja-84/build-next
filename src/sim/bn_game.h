@@ -80,6 +80,7 @@ enum {
 /* sector.extra: какой ключ нужен, чтобы открыть дверь рукой */
 #define BN_KEY_RED   1u
 #define BN_KEY_BLUE  2u
+#define BN_DOOR_SWITCH_ONLY 256    /* sector.extra: рукой не открыть, только выключателем (канал) */
 
 /* ---- кнопки (продолжение BN_BTN_* из bn_player.h) ---- */
 #define BN_BTN_WEAPON1  (1u << 6)
@@ -152,6 +153,7 @@ typedef struct {
     uint16_t flags;
     int16_t  channel;         /* hitag */
     int16_t  key;             /* нужный ключ (двери) */
+    int32_t  switch_only;     /* дверь открывает только канал */
     int32_t  sector;
     int32_t  sprite;          /* SE-спрайт или −1 */
     int32_t  timer, delay, speed;

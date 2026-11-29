@@ -20,6 +20,9 @@
 #include "world/bn_testmaps.h"
 
 #define Z16(u) ((u) * 16)
+/* Эталон: 2 минуты боя бота на арене. Одинаков на native (gcc, clang) и wasm — ловит
+ * платформенные расхождения (например, порядок вычисления аргументов с ГПСЧ). */
+#define BN_BATTLE_FNV UINT64_C(0x5cb1d86de21d0306)
 
 static bn_world *g_map, *g_w;
 static bn_sim_state g_sim;
@@ -331,6 +334,7 @@ static void test_battle_determinism(void)
     printf("battle fold 0x%016llx\n", (unsigned long long)a);
     BN_CHECK_EQ_U64(a, b);
     BN_CHECK(k1 >= 3);
+    BN_CHECK_EQ_U64(a, BN_BATTLE_FNV);
 }
 
 int main(void)

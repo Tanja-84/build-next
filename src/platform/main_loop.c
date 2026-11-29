@@ -44,6 +44,7 @@
 #include "core/bn_fixed.h"
 #include "sim/bn_sim.h"
 #include "sim/bn_demo.h"
+#include "sim/bn_walk.h"
 #include "core/bn_interp.h"
 #include "render/palette.h"
 #include "render/present.h"
@@ -84,6 +85,7 @@ typedef struct {
     int32_t     tilt;           /* --tilt: начать с наклоном экрана */
     const char *record;         /* --record */
     const char *play;           /* --play */
+    int32_t     walkthrough;    /* --walkthrough: уровень проходит бот (приёмка M5, видно в окне) */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -131,6 +133,7 @@ static struct {
     uint32_t      prev_keys;
     int32_t       wheel;            /* колесо мыши: накоплено до следующего тика */
     int32_t       shown_flash;      /* в present сейчас палитра со вспышкой */
+    bn_walker     walker;           /* --walkthrough */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
@@ -152,6 +155,20 @@ uint64_t bn_app_replay_traps(uint32_t ticks)
     if (!w || bn_testmap_build(w, BN_TESTMAP_TRAPS, 0)) { bn_world_destroy(w); return 0; }
     const uint64_t fold = bn_replay_record_bots(&rs, w, UINT64_C(0x4D34), 2, ticks, NULL, NULL, NULL, NULL);
     bn_world_destroy(w);
+    return fold;
+}
+
+uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *ticks)
+{
+    static bn_sim_state ws;
+    bn_walk_result r;
+    memset(&r, 0, sizeof r);
+    bn_world *m = bn_world_create();
+    uint64_t fold = 0;
+    if (m && bn_testmap_build(m, BN_TESTMAP_SLICE, 0) == 0) fold = bn_walkthrough_run(&ws, m, 5, max_ticks, NULL, NULL, &r);
+    bn_world_destroy(m);
+    *done = r.level_done && !r.dead;
+    *ticks = r.ticks;
     return fold;
 }
 
@@ -587,6 +604,12 @@ static void finish(void)
         if (f) fclose(f);
         bn_wbuf_free(&b);
     }
+    if (g.args.walkthrough) {
+        const int ok = g.sim.game.level_done && !g.sim.game.pl[0].dead;
+        printf("[bn] walkthrough: %s at tick %u, kills %d/%d, health %d\n", ok ? "LEVEL DONE" : "NOT DONE", g.sim.tick,
+               (int)g.sim.game.pl[0].kills, (int)g.sim.game.kills_total, (int)g.sim.game.pl[0].health);
+        if (!ok) g.exit_code = 1;
+    }
     if (g.args.play) printf("[bn] demo played: %u of %u ticks, sim hash 0x%016llx\n", g.play_pos < g.demo.ticks ? g.play_pos : g.demo.ticks,
                             g.demo.ticks, (unsigned long long)bn_sim_hash(&g.sim));
 }
@@ -642,6 +665,10 @@ static void bn_frame(void)
             else
                 g.inputs[0].ang = (uint16_t)(g.sim.players[0].ang >> 16);   /* демо кончилось: стоим */
             g.play_pos++;
+        } else if (g.args.walkthrough && g.sim.world) {
+            bn_walker_input(&g.walker, &g.sim, 0, &g.inputs[0]);
+            g.look_ang = (bn_angle)g.inputs[0].ang << 16;
+            g.look_horiz = 0;
         } else if (!g.noclip && g.sim.world) {
             player_input(g.keys, &g.inputs[0]);
         } else {
@@ -714,6 +741,10 @@ static void bn_frame(void)
 
     if (g.args.seconds && now - g.run_start_ns >= (uint64_t)g.args.seconds * NS_PER_SEC)
         g.running = 0;
+    /* --walkthrough: бот дошёл (или погиб, или сбился) — через 2 с выход */
+    if (g.args.walkthrough && g.sim.world &&
+        ((g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 120) || g.sim.game.pl[0].dead > 120 || g.walker.failed))
+        g.running = 0;
 
 #if defined(__EMSCRIPTEN__)
     if (!g.running) {
@@ -766,7 +797,7 @@ static int load_world(void)
     } else {
         bn_testmap_id id;
         int32_t param;
-        label = g.args.testmap ? g.args.testmap : "testbed";
+        label = g.args.testmap ? g.args.testmap : "slice";
         if (bn_testmap_parse(label, &id, &param) || bn_testmap_build(g.world, id, param)) {
             fprintf(stderr, "[bn] unknown test map: %s\n", label);
             return 0;
@@ -820,6 +851,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--tilt"))                a->tilt = 1;
         else if (!strcmp(s, "--record") && v)       { a->record = v; ++i; }
         else if (!strcmp(s, "--play") && v)         { a->play = v; ++i; }
+        else if (!strcmp(s, "--walkthrough"))         a->walkthrough = 1;
         else if (!strcmp(s, "--cam") && v) {
             if (sscanf(v, "%ld,%ld,%ld,%ld,%ld", &a->cam[0], &a->cam[1], &a->cam[2], &a->cam[3], &a->cam[4]) != 5) return 0;
             a->have_cam = 1;
@@ -890,7 +922,12 @@ int main(int argc, char **argv)
     bn_sim_attach_world(&g.sim, g.world, NULL);
     g.look_ang = g.sim.players[0].ang;
     g.look_horiz = 0;
-    g.noclip = g.args.have_cam && !g.args.play;
+    g.noclip = g.args.have_cam && !g.args.play && !g.args.walkthrough;
+    if (g.args.walkthrough) {
+        int32_t n = 0;
+        const bn_walk_step *route = bn_walk_route_slice(&n);
+        bn_walker_init(&g.walker, route, n);
+    }
     interp_register();
     g.frame.width  = BN_SW8_DEFAULT_W;
     g.frame.height = BN_SW8_DEFAULT_H;

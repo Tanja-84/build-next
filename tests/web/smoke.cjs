@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * smoke.cjs — приёмочный тест web-сборки (M0–M4) в настоящем браузере.
+ * smoke.cjs — приёмочный тест web-сборки (M0–M5) в настоящем браузере.
  *
  *   node tests/web/smoke.cjs <build-dir> [seconds=5] [screenshot.png]
  *
@@ -10,6 +10,8 @@
  *     SW8 640×400 (bn_debug_render_us);
  *   - (M4) 10 минут игры двух ботов на карте traps дают ту же свёртку хэшей по тикам,
  *     что native (REPLAY_TRAPS_FNV = BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c);
+ *   - (M5) бот проходит «вертикальный срез» до выхода живым, свёртка хэшей — та же, что
+ *     native (SLICE_FNV = BN_SLICE_FNV в tests/unit/test_slice.c);
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -50,10 +52,13 @@ function serve() {
 
 /* Эталон replay M4 — тот же, что BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c. */
 const REPLAY_TRAPS_FNV = '0x9a303f2faa18ec00';
+/* Эталон приёмки M5 — тот же, что BN_SLICE_FNV в tests/unit/test_slice.c. */
+const SLICE_FNV = '0x28ad5a17e9ac56a9';
 
 (async () => {
   const srv = await serve();
-  const url = `http://127.0.0.1:${srv.address().port}/build_next.html`;
+  /* проверки движения и темпа — на testbed (взгляд на восток), игра по умолчанию — slice */
+  const url = `http://127.0.0.1:${srv.address().port}/build_next.html?map=testbed`;
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1024, height: 860 } });
   const errors = [], logs = [];
@@ -89,6 +94,14 @@ const REPLAY_TRAPS_FNV = '0x9a303f2faa18ec00';
     const hi = Module._bn_debug_replay_hi() >>> 0, lo = Module._bn_debug_replay_lo() >>> 0;
     return { hex: '0x' + hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'), ms: performance.now() - t0 };
   });
+  /* Приёмка M5: бот проходит «вертикальный срез» (до 6 минут игры) */
+  const slice = await page.evaluate(() => {
+    const t0 = performance.now();
+    Module._bn_debug_slice_run(21600);
+    const hi = Module._bn_debug_slice_hi() >>> 0, lo = Module._bn_debug_slice_lo() >>> 0;
+    return { hex: '0x' + hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'), ms: performance.now() - t0,
+             done: Module._bn_debug_slice_done(), ticks: Module._bn_debug_slice_ticks() };
+  });
   if (shot) await page.screenshot({ path: shot });
   await browser.close();
   srv.close();
@@ -103,7 +116,10 @@ const REPLAY_TRAPS_FNV = '0x9a303f2faa18ec00';
 
   console.log(`view=${view} camera ${c0} -> ${c1}; 3D render ${(renderUs / 1000).toFixed(2)} ms/frame (640x400)`);
   console.log(`replay traps 36000 ticks x 2 bots: ${replay.hex} in ${replay.ms.toFixed(0)} ms (expected ${REPLAY_TRAPS_FNV})`);
+  console.log(`slice walkthrough: done ${slice.done} in ${slice.ticks} ticks, ${slice.hex} in ${slice.ms.toFixed(0)} ms (expected ${SLICE_FNV})`);
   const fail = [];
+  if (slice.done !== 1) fail.push('slice walkthrough did not reach the exit');
+  if (slice.hex !== SLICE_FNV) fail.push(`slice hash ${slice.hex} != ${SLICE_FNV} (native)`);
   if (replay.hex !== REPLAY_TRAPS_FNV) fail.push(`replay hash ${replay.hex} != ${REPLAY_TRAPS_FNV} (native)`);
   if (view === 0 && !(c1[0] > c0[0] + 100)) fail.push(`camera did not move forward on W: ${c0} -> ${c1}`);
   if (view === 0 && renderUs === 0) fail.push('3D render time not reported');

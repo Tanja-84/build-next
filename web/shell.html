@@ -32,12 +32,12 @@
     <span>fps <b id="fps">—</b></span>
     <span>3D-кадр <b id="rus">—</b> мс</span>
     <button id="fs" type="button">Fullscreen</button>
-    <span>клик — мышь · WASD — ходьба · Shift — бег · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · T — наклон · F3 — вид</span>
+    <span>клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · ?map=zoo — «Зоопарк эффектов»</span>
   </div>
   <script>
     var Module = {
       canvas: document.getElementById('canvas'),
-      /* ?map=testbed|overlap|grid:N, ?view=3d|map|card, ?cam=x,y,z,ang,horiz → аргументы main() */
+      /* ?map=slice|zoo|testbed|overlap|grid:N|showcase|traps, ?view=3d|map|card, ?cam=x,y,z,ang,horiz → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
         if (q.get('map')) a.push('--testmap', q.get('map'));

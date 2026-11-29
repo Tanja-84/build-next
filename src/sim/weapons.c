@@ -201,7 +201,11 @@ static void fire(bn_sim_state *s, int32_t p)
     case BN_WPN_PISTOL: {
         const bn_angle ang = pl->ang + (bn_angle)(bn_g_rand(s, -2, 2) * (1 << 22));
         bn_g_sound_at(g, BN_SND_PISTOL, ex, ey, ez);
-        bn_g_shoot_hitscan(s, pl->body, ex, ey, ez, pl->sector, ang, vz + bn_g_rand(s, -48, 48), bn_g_rand(s, 9, 14));
+        /* порядок вычисления аргументов функции в C не задан: случайные числа — по одному
+         * в отдельных операторах, иначе native (справа налево) и wasm (слева направо) расходятся */
+        const int32_t jitter = bn_g_rand(s, -48, 48);
+        const int32_t damage = bn_g_rand(s, 9, 14);
+        bn_g_shoot_hitscan(s, pl->body, ex, ey, ez, pl->sector, ang, vz + jitter, damage);
         break;
     }
     case BN_WPN_LAUNCHER: {
