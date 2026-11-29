@@ -59,6 +59,8 @@ static const sfx_def k_sfx[BN_SND_COUNT] = {
     [BN_SND_DEMOLISH]     = { 1500, 256, { L(W_NOISE, E_EXP, 0, 4, 1450, 0, 0, 32000, 3500, 0), L(W_SINE, E_EXP, 0, 4, 1000, 60, 25, 30000, 0, 0), L(W_NOISE, E_EXP, 300, 50, 900, 0, 0, 12000, 12000, 0), NONE } },
     [BN_SND_TRAIN]        = { 800, 200, { L(W_SQUARE, E_HOLD, 0, 20, 760, 233, 233, 9000, 0, 2), L(W_SQUARE, E_HOLD, 0, 20, 760, 294, 294, 9000, 0, 2), NONE, NONE } },
     [BN_SND_EMPTY]        = { 50, 160, { L(W_SQUARE, E_EXP, 0, 1, 30, 2000, 2000, 10000, 0, 0), NONE, NONE, NONE } },
+    [BN_SND_STARTER]      = { 90, 190, { L(W_NOISE, E_EXP, 0, 1, 18, 0, 0, 26000, 28000, 0), L(W_SQUARE, E_EXP, 0, 1, 12, 2400, 1800, 9000, 0, 0), L(W_NOISE, E_EXP, 38, 1, 16, 0, 0, 17000, 22000, 0), NONE } },
+    [BN_SND_TUBE_ON]      = { 320, 170, { L(W_SQUARE, E_EXP, 0, 1, 280, 100, 100, 9000, 0, 0), L(W_SINE, E_EXP, 0, 1, 200, 2300, 1900, 7000, 0, 0), L(W_NOISE, E_EXP, 0, 1, 70, 0, 0, 12000, 20000, 0), NONE } },
     [BN_SND_HUM]          = { 1600, 160, { L(W_SINE, E_HOLD, 0, 400, 1580, 60, 60, 16000, 0, 1), L(W_SINE, E_HOLD, 0, 400, 1580, 120, 121, 9000, 0, 0), L(W_NOISE, E_HOLD, 0, 400, 1580, 0, 0, 4000, 900, 0), NONE } },
 };
 

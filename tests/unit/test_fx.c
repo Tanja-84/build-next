@@ -311,10 +311,23 @@ static void test_lights(void)
     BN_CHECK(sw >= 0 && g_w->walls[sw].picnum == BN_PIC_SWITCH_ON);
     press(BN_BTN_USE);
     BN_CHECK_EQ_I64(g_w->sectors[r].floor.shade, base);
-    int lit = 0, dark = 0;
-    for (int i = 0; i < 300; ++i) { idle(1); if (g_w->sectors[d].floor.shade == base) lit++; else dark++; }
-    printf("flicker: lit %d dark %d ticks of 300\n", lit, dark);
-    BN_CHECK(lit > 50 && dark > 10);
+    /* SE 4 — лампа дневного света: гаснет, стартер щёлкает, короткие вспышки, зажигание ярче
+     * обычного, потом ровный свет (не короче 2 с) */
+    const int32_t dbase = g_sim.game.sect_shade0[d][1];
+    const int32_t starters0 = g_events[BN_SND_STARTER], ignitions0 = g_events[BN_SND_TUBE_ON];
+    int lit = 0, dark = 0, bright = 0, run = 0, longest = 0;
+    for (int i = 0; i < 900; ++i) {
+        idle(1);
+        const int32_t sh = g_w->sectors[d].floor.shade;
+        if (sh == dbase) { lit++; run++; if (run > longest) longest = run; }
+        else { run = 0; if (sh > dbase) dark++; else bright++; }
+    }
+    const int32_t starters = g_events[BN_SND_STARTER] - starters0, ignitions = g_events[BN_SND_TUBE_ON] - ignitions0;
+    printf("flicker: lit %d dark %d bright %d ticks of 900, longest lit %d, starter clicks %d, ignitions %d\n",
+           lit, dark, bright, longest, (int)starters, (int)ignitions);
+    BN_CHECK(lit > 200 && dark > 20 && bright > 0);
+    BN_CHECK(longest >= 120);                              /* после зажигания — ровный свет */
+    BN_CHECK(ignitions >= 1 && starters >= 2 * ignitions); /* до зажигания — хотя бы одна неудачная попытка */
 }
 
 static void test_quake_demolish(void)

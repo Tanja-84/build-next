@@ -10,7 +10,7 @@
 #include "core/bn_hash.h"
 
 /* Эталоны: при намеренном изменении звука — обновить отдельным коммитом с записью в DEVLOG. */
-#define BN_SOUNDBANK_FNV UINT64_C(0xa69cd0078bf3d4e5)
+#define BN_SOUNDBANK_FNV UINT64_C(0x42747d0674a5be64)
 #define BN_MIX_FNV       UINT64_C(0x7fd56c3b019aeacb)
 
 static bn_soundbank g_bank;

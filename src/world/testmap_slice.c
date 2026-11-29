@@ -202,7 +202,9 @@ int bn_testmap_build_slice(bn_world *w)
     w->sectors[r3].ceiling.picnum = BN_PIC_SKY;
     w->sectors[r3].ceiling.stat |= BN_PLANE_PARALLAX;
     w->sectors[r5].floor.picnum = BN_PIC_METAL;
+    /* коридор — тусклый, с одной капризной лампой дневного света (SE 4): заметна и тьма, и вспышка */
     w->sectors[r2].floor.shade = w->sectors[r2].ceiling.shade = 6;
+    for (int32_t i = w->sectors[r2].wallptr; i < w->sectors[r2].wallptr + w->sectors[r2].wallnum; ++i) w->walls[i].shade = 6;
     for (int32_t k = 0; k < w->numsectors; ++k) {
         bn_sector *sec = &w->sectors[k];
         if (sec->lotag == 1) sec->floor.picnum = BN_PIC_WATER;

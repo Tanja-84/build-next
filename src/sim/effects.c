@@ -26,6 +26,7 @@
 #define BUILD_DEG(b)      ((int64_t)(b) * (1 << 21))   /* единицы угла Build (2048 = 360°) → BAM; без сдвига отрицательных (UB) */
 #define MAX_BODIES        64
 #define DEFAULT_DARK      16
+#define DEFAULT_FLASH     10                      /* SE 4: насколько ярче вспышка зажигания */
 
 /* ---- мелочи ---- */
 
@@ -518,14 +519,62 @@ static void quake_tick(bn_sim_state *s, int32_t fi)
     }
 }
 
+/* SE 4 — лампа дневного света со стартером. Горит ровно, потом гаснет; стартер замыкается
+ * («клац»), концы трубки тлеют; стартер размыкается — трубка коротко вспыхивает и гаснет снова;
+ * с последней попытки зажигается — вспышка ярче обычного («дзынь») — и горит ровно.
+ * p0 — насколько темнее без света, p1 — насколько ярче вспышка, p2 — неудачных попыток осталось. */
+enum { FL_LIT = 0, FL_OFF, FL_PREHEAT, FL_BLINK, FL_IGNITE, FL_SETTLE };
+
 static void flicker_tick(bn_sim_state *s, int32_t fi)
 {
     bn_fx *f = &G(s)->fx[fi];
     if (f->flags & BN_FXF_OFF) return;
     if (--f->timer > 0) return;
-    f->flags ^= BN_FXF_DARK;
-    f->timer = (f->flags & BN_FXF_DARK) ? bn_g_rand(s, 2, 8) : bn_g_rand(s, 4, 40);
-    apply_light(s, f->sector, (f->flags & BN_FXF_DARK) ? f->p0 : 0);
+    int32_t light;
+    switch (f->state) {
+    case FL_LIT:                                   /* погасла */
+        f->state = FL_OFF;
+        f->timer = bn_g_rand(s, 20, 70);
+        f->p2 = bn_g_rand(s, 1, 3);
+        light = f->p0;
+        break;
+    case FL_OFF:                                   /* стартер замкнулся: щелчок, концы тлеют */
+        f->state = FL_PREHEAT;
+        f->timer = bn_g_rand(s, 10, 24);
+        light = f->p0 * 2 / 3;
+        sound_sector(s, BN_SND_STARTER, f->sector);
+        break;
+    case FL_PREHEAT:                               /* стартер разомкнулся: удар напряжения */
+        if (f->p2 > 0) {
+            f->p2--;
+            f->state = FL_BLINK;
+            f->timer = bn_g_rand(s, 2, 4);
+            light = -f->p1 / 2;
+        } else {
+            f->state = FL_IGNITE;
+            f->timer = bn_g_rand(s, 5, 8);
+            light = -f->p1;
+            sound_sector(s, BN_SND_TUBE_ON, f->sector);
+        }
+        break;
+    case FL_BLINK:                                 /* не зажглась: снова темно, ещё попытка */
+        f->state = FL_OFF;
+        f->timer = bn_g_rand(s, 6, 16);
+        light = f->p0;
+        break;
+    case FL_IGNITE:                                /* вспышка спадает */
+        f->state = FL_SETTLE;
+        f->timer = 4;
+        light = -f->p1 / 3;
+        break;
+    default:                                       /* ровный свет */
+        f->state = FL_LIT;
+        f->timer = bn_g_rand(s, 120, 420);
+        light = 0;
+        break;
+    }
+    f->flags = (uint16_t)(light > 0 ? (f->flags | BN_FXF_DARK) : (f->flags & ~BN_FXF_DARK));
+    apply_light(s, f->sector, light);
 }
 
 static void conveyor_tick(bn_sim_state *s, int32_t fi)
@@ -605,6 +654,7 @@ static void se_init(bn_sim_state *s, int32_t j)
                     sect, j, sp->hitag);
         if (fi >= 0) {
             g->fx[fi].p0 = sp->extra != 0 ? sp->extra : DEFAULT_DARK;
+            if (sp->lotag == BN_SE_LIGHT_FLICKER) g->fx[fi].p1 = sp->xvel > 0 ? sp->xvel : DEFAULT_FLASH;
             g->fx[fi].timer = 1;
             if (sp->lotag == BN_SE_LIGHT_SWITCH && (sp->xvel & 1)) { g->fx[fi].flags |= BN_FXF_DARK; apply_light(s, sect, g->fx[fi].p0); }
         }
@@ -875,7 +925,12 @@ void bn_fx_activate(bn_sim_state *s, int32_t channel, int32_t player)
             break;
         case BN_FX_FLICKER:
             f->flags ^= BN_FXF_OFF;
-            if (f->flags & BN_FXF_OFF) { f->flags &= ~BN_FXF_DARK; apply_light(s, f->sector, 0); }
+            if (f->flags & BN_FXF_OFF) {                  /* выключили: ровный свет; включат — цикл заново */
+                f->flags &= ~BN_FXF_DARK;
+                f->state = FL_LIT;
+                f->timer = 1;
+                apply_light(s, f->sector, 0);
+            }
             break;
         case BN_FX_QUAKE:
             if (f->timer <= 0) sound_sector(s, BN_SND_QUAKE, f->sector);
