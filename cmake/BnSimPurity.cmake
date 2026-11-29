@@ -1,7 +1,7 @@
 # BnSimPurity.cmake — проверка «чистоты» детерминированного кода (HANDBOOK §6, ADR-0002).
 # Запуск: cmake -DBN_SOURCE_DIR=<корень> -P cmake/BnSimPurity.cmake
 #
-# В src/core, src/sim, src/world, src/script и в рендере SW8 (src/render/sw8, src/render/vis:
+# В src/core, src/sim, src/world, src/script, src/audio (звук M5: эталон native = wasm) и в рендере SW8 (src/render/sw8, src/render/vis:
 # кадр обязан совпадать побайтно на native и wasm) запрещены:
 #   float/double, <math.h>, <time.h>, rand/srand/time/clock, вызовы SDL и Emscripten.
 # Комментарии и строковые литералы перед проверкой вырезаются.
@@ -10,7 +10,7 @@ if(NOT BN_SOURCE_DIR)
   message(FATAL_ERROR "BN_SOURCE_DIR is not set")
 endif()
 
-set(_dirs core sim world script render/sw8 render/vis)
+set(_dirs core sim world script audio render/sw8 render/vis)
 set(_violations "")
 set(_checked 0)
 

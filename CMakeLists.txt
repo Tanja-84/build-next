@@ -52,6 +52,11 @@ target_include_directories(bn_core PUBLIC src)
 bn_apply_flags(bn_core)
 bn_apply_sanitizers(bn_core)
 
+# Звук (M5): микшер, синтез звуков и музыки. Целочисленный (проверяется sim_purity), без SDL.
+add_library(bn_audio STATIC src/audio/sfx.c src/audio/mixer.c)
+target_link_libraries(bn_audio PUBLIC bn_core)
+bn_apply_flags(bn_audio)
+
 add_library(bn_sim STATIC src/sim/bn_sim.c src/sim/bn_player.c src/sim/bn_demo.c
             src/sim/game.c src/sim/effects.c src/sim/actors.c src/sim/weapons.c)
 target_link_libraries(bn_sim PUBLIC bn_world bn_core)
@@ -144,7 +149,7 @@ if(BN_BUILD_APP)
     src/platform/main_loop.c
     src/platform/plat_sdl.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
-  target_link_libraries(build_next PRIVATE bn_present bn_sw8 bn_world bn_sim bn_core ${BN_SDL3_TARGET})
+  target_link_libraries(build_next PRIVATE bn_present bn_sw8 bn_world bn_sim bn_audio bn_core ${BN_SDL3_TARGET})
   bn_apply_flags(build_next)
   bn_apply_sanitizers(build_next)
 
@@ -174,10 +179,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game pal render)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio pal render)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_audio bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
