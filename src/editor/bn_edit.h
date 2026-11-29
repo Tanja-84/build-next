@@ -89,6 +89,8 @@ const char *bn_edit_field_name(int kind, int field);          /* латиниц�
 /* Значение поля; углы — в единицах Build 0..2047. 0 — успех. */
 int         bn_edit_get(const bn_world *w, int kind, int32_t index, int field, int32_t *value);
 int         bn_edit_set(bn_edit *ed, int kind, int32_t index, int field, int32_t value);
+/* Старт игрока целиком (точка должна быть внутри сектора; угол — Build 0..2047). */
+int         bn_edit_set_start(bn_edit *ed, bn_coord x, bn_coord y, bn_coord z, int32_t ang);
 
 /* ---- запросы ---- */
 /* Стены, начинающиеся в точке (x, y), — до max индексов; возвращает их число. */

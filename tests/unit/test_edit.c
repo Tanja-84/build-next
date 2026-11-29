@@ -154,7 +154,6 @@ static void test_split_join_points(void)
 /* ---- срез заново: только операциями редактора ---- */
 
 typedef struct { bn_world *w; int32_t sect; int64_t area; } sref;
-static const bn_world *g_ref;
 
 static int64_t loop_area(const bn_world *w, int32_t first)
 {
@@ -345,7 +344,6 @@ static void test_rebuild_slice(void)
 {
     bn_world *ref = bn_world_create();
     BN_CHECK(ref && bn_testmap_build(ref, BN_TESTMAP_SLICE, 0) == 0);
-    g_ref = ref;
     bn_world_clear(g_w);
     bn_edit *ed = bn_edit_create(g_w);
     const int rc = rebuild_slice(ed, ref);

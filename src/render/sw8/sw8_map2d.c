@@ -17,6 +17,7 @@
 #define C_SPRITE   ((uint8_t)(6 * 16 + 13))
 #define C_START    ((uint8_t)(5 * 16 + 15))
 #define C_PROBE    ((uint8_t)(BN_TC_ACCENT + 6))
+#define line       bn_sw8_line
 
 /* Мир → экран: sx = cx + (x - wx) * scale, sy = cy + (y - wy) * scale * 5/6 (пиксель 1:1,2). */
 static void w2s(const bn_map2d_view *v, int64_t x, int64_t y, int64_t *sx, int64_t *sy)
@@ -39,7 +40,7 @@ static int outcode(const bn_frame8 *f, int64_t x, int64_t y)
     return c;
 }
 
-static void line(bn_frame8 *f, int64_t x0, int64_t y0, int64_t x1, int64_t y1, uint8_t c)
+void bn_sw8_line(bn_frame8 *f, int64_t x0, int64_t y0, int64_t x1, int64_t y1, uint8_t c)
 {
     int64_t xmax = f->width - 1, ymax = f->height - 1;
     int o0 = outcode(f, x0, y0), o1 = outcode(f, x1, y1);

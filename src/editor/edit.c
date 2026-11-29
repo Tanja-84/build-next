@@ -1247,3 +1247,19 @@ int bn_edit_set(bn_edit *ed, int kind, int32_t index, int field, int32_t value)
     }
     return op_finish(ed, NULL);
 }
+
+int bn_edit_set_start(bn_edit *ed, bn_coord x, bn_coord y, bn_coord z, int32_t ang)
+{
+    bn_world *w = ed->w;
+    if (ang < 0 || ang > 2047) return fail(ed, "angle must be 0..2047");
+    if (z <= -BN_COORD_HARD_LIMIT * 16 || z >= BN_COORD_HARD_LIMIT * 16) return fail(ed, "start z out of range");
+    if (op_begin(ed)) return -1;
+    const int32_t s = bn_updatesector(w, x, y, w->start.sector);
+    if (s < 0) { fail(ed, "the start must be inside a sector"); return op_abort(ed); }
+    w->start.x = x;
+    w->start.y = y;
+    w->start.z = z;
+    w->start.ang = bn_angle_from_build(ang);
+    w->start.sector = s;
+    return op_finish(ed, NULL);
+}

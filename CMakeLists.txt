@@ -134,6 +134,12 @@ target_link_libraries(bn_sw8 PUBLIC bn_vis bn_world bn_core)
 bn_apply_flags(bn_sw8)
 bn_apply_sanitizers(bn_sw8)
 
+# Интерфейс редактора (M7): 2D/3D, ввод, оверлеи, панель свойств, журнал. Без SDL, целочисленный.
+add_library(bn_edui STATIC src/editor/edui.c)
+target_link_libraries(bn_edui PUBLIC bn_editor bn_sw8 bn_vis bn_world bn_core)
+bn_apply_flags(bn_edui)
+bn_apply_sanitizers(bn_edui)
+
 # Инструмент карт (M1): info/validate/dump/import/export/gen. В web-сборке — для node.
 add_executable(bnmaptool tools/bnmaptool/bnmaptool.c)
 target_link_libraries(bnmaptool PRIVATE bn_world bn_core)
@@ -266,10 +272,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_editor bn_content bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_edui bn_editor bn_content bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)

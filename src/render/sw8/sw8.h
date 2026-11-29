@@ -34,5 +34,7 @@ void bn_sw8_testcard(bn_frame8 *f, const bn_testcard_params *p);
 /* Утилиты рисования (целочисленные). */
 void bn_sw8_fill_rect(bn_frame8 *f, int32_t x, int32_t y, int32_t w, int32_t h, uint8_t c);
 void bn_sw8_text(bn_frame8 *f, int32_t x, int32_t y, int32_t scale, uint8_t c, const char *s);
+/* Отрезок с отсечением по кадру (концы могут быть далеко за кадром). */
+void bn_sw8_line(bn_frame8 *f, int64_t x0, int64_t y0, int64_t x1, int64_t y1, uint8_t c);
 
 #endif /* BN_SW8_H */
