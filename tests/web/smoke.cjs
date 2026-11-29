@@ -49,7 +49,7 @@ function serve() {
 }
 
 /* Эталон replay M4 — тот же, что BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c. */
-const REPLAY_TRAPS_FNV = '0x9098f226c5dfa191';
+const REPLAY_TRAPS_FNV = '0x9a303f2faa18ec00';
 
 (async () => {
   const srv = await serve();

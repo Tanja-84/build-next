@@ -12,6 +12,7 @@ enum { MODE_HITSCAN, MODE_CANSEE, MODE_NEARTAG };
 
 typedef struct {
     int64_t x0, y0, z0, vx, vy, vz, tmax;
+    int32_t ignore;             /* спрайт, в который луч не попадает (стрелок), −1 */
 } ray_t;
 
 static int64_t rx_at(const ray_t *r, int64_t t) { return r->x0 + bn_muldiv64(r->vx, t, 65536); }
@@ -72,7 +73,7 @@ static int32_t sprite_hit(const bn_world *w, int32_t s, const ray_t *r, int64_t 
     const int64_t vv = r->vx * r->vx + r->vy * r->vy;
     for (int32_t j = w->head_sect[s]; j >= 0; j = w->next_sect[j]) {
         const bn_sprite *sp = &w->sprites[j];
-        if (!(sp->cstat & BN_SPR_HITSCAN) || (sp->cstat & BN_SPR_INVISIBLE)) continue;
+        if (!(sp->cstat & BN_SPR_HITSCAN) || (sp->cstat & BN_SPR_INVISIBLE) || j == r->ignore) continue;
         const int64_t h = (int64_t)sp->yrepeat * SPRITE_H_PER_REPEAT;
         const int64_t zb = sp->z + ((sp->cstat & BN_SPR_CENTER) ? h / 2 : 0), zt = zb - h;
         const int64_t half = (int64_t)sp->xrepeat * 8;        /* полуширина тайла 64 */
@@ -98,13 +99,15 @@ static int32_t sprite_hit(const bn_world *w, int32_t s, const ray_t *r, int64_t 
             t = bn_muldiv64(ex * qy - ey * qx, 65536, D);
             if (t < tcur || t > bt) continue;
         } else {
-            /* FACE: «щит» через центр перпендикулярно лучу, ширина 2·half */
+            /* FACE: «щит» через центр перпендикулярно лучу, ширина 2·half. У блокирующих
+             * спрайтов (тела, M5) — тот же круг clipdist·4, что в физике. */
             if (vv == 0) continue;
+            const int64_t hf = ((sp->cstat & BN_SPR_BLOCK) && sp->clipdist) ? (int64_t)sp->clipdist * 4 : half;
             const int64_t cx = sp->x - r->x0, cy = sp->y - r->y0;
             t = bn_muldiv64(cx * r->vx + cy * r->vy, 65536, vv);
             if (t < tcur || t > bt) continue;
             const int64_t dx = rx_at(r, t) - sp->x, dy = ry_at(r, t) - sp->y;
-            if (dx * dx + dy * dy > half * half) continue;
+            if (dx * dx + dy * dy > hf * hf) continue;
         }
         const int64_t z = rz_at(r, t);
         if (type != BN_SPR_TYPE_FLOOR && (z < zt || z > zb)) continue;
@@ -217,13 +220,22 @@ static void ray_init(ray_t *r, bn_coord x, bn_coord y, bn_coord z, int64_t vx, i
     r->vx = vx; r->vy = vy; r->vz = vz;
     const int64_t vl = (int64_t)bn_isqrt64((uint64_t)(vx * vx + vy * vy));
     r->tmax = (range > 0 && vl > 0) ? bn_muldiv64(range, 65536, vl) : T_INF / 2;
+    r->ignore = -1;
 }
 
 int32_t bn_hitscan(const bn_world *w, bn_coord x, bn_coord y, bn_coord z, int32_t sect,
                    int32_t vx, int32_t vy, int32_t vz, uint32_t mask, int32_t range, bn_rayhit *hit)
 {
+    return bn_hitscan_ex(w, x, y, z, sect, vx, vy, vz, mask, range, -1, hit);
+}
+
+int32_t bn_hitscan_ex(const bn_world *w, bn_coord x, bn_coord y, bn_coord z, int32_t sect,
+                      int32_t vx, int32_t vy, int32_t vz, uint32_t mask, int32_t range, int32_t ignore_sprite,
+                      bn_rayhit *hit)
+{
     ray_t r;
     ray_init(&r, x, y, z, vx, vy, vz, range);
+    r.ignore = ignore_sprite;
     return march(w, &r, sect, MODE_HITSCAN, mask, hit, NULL);
 }
 

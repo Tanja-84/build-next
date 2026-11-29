@@ -284,6 +284,7 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
     h = bn_hash_u32(h, (uint32_t)g->kills_total);
     h = bn_hash_u32(h, (uint32_t)g->secrets_total);
     h = bn_hash_u32(h, g->level_done);
+    h = bn_hash_u32(h, (uint32_t)g->restart);
     return h;
 }
 

@@ -121,6 +121,10 @@ typedef struct {
     int64_t  x_q8, y_q8, z_q8;
     int64_t  vx_q8, vy_q8, vz_q8;
     uint32_t born;            /* тик появления */
+    int32_t  gx, gy;          /* куда идёт (враг: где последний раз видел цель) */
+    int32_t  cooldown;        /* до следующей атаки, тиков */
+    int32_t  unseen;          /* тиков без прямой видимости цели */
+    int32_t  wander, wander_ang;   /* обход препятствия: тиков и направление (BAM) */
 } bn_actor;
 
 /* ---- игровое состояние игрока (движение — в bn_player) ---- */
@@ -193,6 +197,7 @@ typedef struct {
     int8_t    sect_shade0[BN_MAXSECTORS][2];   /* потолок, пол */
     int32_t   kills_total, secrets_total;
     uint32_t  level_done;                      /* тик завершения уровня, 0 — нет */
+    int32_t   restart;                         /* 1 — игрок мёртв и просит перезапуск уровня */
     uint32_t  overflow;                        /* счётчик отказов из-за лимитов (диагностика) */
 
     /* ---- выход тика, не входит в хэш ---- */

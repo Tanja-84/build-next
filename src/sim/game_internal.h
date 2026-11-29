@@ -42,8 +42,12 @@ enum {
     BN_ACT_DEBRIS,
     BN_ACT_ITEM,        /* предмет */
     BN_ACT_LAMP,        /* разбиваемый фонарь (SE 3) */
-    BN_ACT_CORPSE       /* труп врага (неподвижен) */
+    BN_ACT_CORPSE,      /* труп врага (неподвижен) */
+    BN_ACT_BARREL       /* взрывающаяся бочка */
 };
+
+/* состояния врагов */
+enum { BN_ES_SLEEP = 0, BN_ES_CHASE, BN_ES_ATTACK, BN_ES_PAIN, BN_ES_DYING };
 
 /* состояния дверей и двухпозиционных эффектов */
 enum { BN_DS_CLOSED = 0, BN_DS_OPENING, BN_DS_OPEN, BN_DS_CLOSING };
@@ -111,6 +115,20 @@ void    bn_act_body_moved(struct bn_sim_state *s, int32_t actor, int32_t sector)
 void    bn_act_spawn_debris(struct bn_sim_state *s, int32_t x, int32_t y, int32_t z, int32_t sector, int32_t n);
 void    bn_act_free_sprite(struct bn_sim_state *s, int32_t sprite);   /* удалить спрайт и актёра */
 uint64_t bn_act_hash(uint64_t h, const bn_game *g);
+
+/* ---- бой (actors.c, weapons.c) ---- */
+void    bn_g_damage_sprite(struct bn_sim_state *s, int32_t sprite, int32_t damage, int32_t attacker);
+void    bn_g_damage_player(struct bn_sim_state *s, int32_t p, int32_t damage, int32_t attacker);
+void    bn_g_explode(struct bn_sim_state *s, int32_t x, int32_t y, int32_t z, int32_t sect, int32_t radius,
+                     int32_t damage, int32_t owner);
+/* Выстрел лучом из точки: угол, наклон (Z на 16384 единиц XY), урон. Возвращает спрайт попадания или −1. */
+int32_t bn_g_shoot_hitscan(struct bn_sim_state *s, int32_t shooter, int32_t x, int32_t y, int32_t z, int32_t sect,
+                           bn_angle ang, int32_t vz, int32_t damage);
+int32_t bn_act_spawn_projectile(struct bn_sim_state *s, uint8_t kind, int32_t owner, int32_t x, int32_t y, int32_t z,
+                                int32_t sect, int64_t vx_q8, int64_t vy_q8, int64_t vz_q8);
+void    bn_act_noise(struct bn_sim_state *s, int32_t x, int32_t y, int32_t radius, int32_t player);
+int32_t bn_act_spawn_item(struct bn_sim_state *s, int32_t picnum, int32_t x, int32_t y, int32_t z, int32_t sect);
+int32_t bn_act_player_of_sprite(const struct bn_sim_state *s, int32_t sprite);   /* −1 — не игрок */
 
 /* ---- weapons.c ---- */
 void    bn_wpn_player_init(bn_pgame *pg);

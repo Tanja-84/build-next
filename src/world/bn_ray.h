@@ -35,6 +35,11 @@ typedef struct {
 int32_t bn_hitscan(const bn_world *w, bn_coord x, bn_coord y, bn_coord z, int32_t sect,
                    int32_t vx, int32_t vy, int32_t vz, uint32_t mask, int32_t range, bn_rayhit *hit);
 
+/* То же, но луч не попадает в спрайт ignore_sprite (стрелок; −1 — нет). M5. */
+int32_t bn_hitscan_ex(const bn_world *w, bn_coord x, bn_coord y, bn_coord z, int32_t sect,
+                      int32_t vx, int32_t vy, int32_t vz, uint32_t mask, int32_t range, int32_t ignore_sprite,
+                      bn_rayhit *hit);
+
 /* Прямая видимость между двумя точками (только стены и плоскости). 1 — видно. */
 int bn_cansee(const bn_world *w, bn_coord x1, bn_coord y1, bn_coord z1, int32_t s1,
               bn_coord x2, bn_coord y2, bn_coord z2, int32_t s2);
