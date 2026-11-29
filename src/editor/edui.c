@@ -466,7 +466,7 @@ static void to_3d(bn_edui *ui)
     ui->cam = c;
     ui->mode = BN_UI_MODE_3D;
     ui->ndraw = 0;
-    say(ui, "3D: arrows/WASD fly, Q/E up/down, ENTER - back to 2D");
+    say(ui, "3D: arrows/WASD fly, E/Q up/down, ENTER - back to 2D");
 }
 
 static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
@@ -989,7 +989,7 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
         "CTRL+S  save   CTRL+E  export BNMAP   CTRL+Q  quit", NULL
     };
     static const char *const k3d[] = {
-        "3D MODE", "W S A D / arrows  fly   Q E  up/down   SHIFT  fast", "PGUP PGDN  floor/ceiling height (CTRL fine)",
+        "3D MODE", "W S A D / arrows  fly   E Q  up/down   SHIFT  fast", "PGUP PGDN  floor/ceiling height (CTRL fine)",
         "+ -  shade   , .  tile   [ ]  pan (SHIFT vertical)   ; '  repeat", "F flip   B block   M masked   P parallax sky",
         "/  align textures along the walls   CTRL+C/V  copy/paste look", "TAB  properties   ENTER  2D mode", NULL
     };

@@ -6,10 +6,10 @@
 >
 > | | |
 > |---|---|
-> | Версия HANDBOOK | 1.7 |
+> | Версия HANDBOOK | 1.8 |
 > | Последнее обновление | 2026-11-29 |
-> | Фаза проекта | **M6 завершена** (сценарии Lua в детерминированном режиме: враги, оружие, предметы; конвейер контента BNTILES + tilepack + spritebake; мод «Шагоход» — новый враг без пересборки движка, native и браузер) в ветке `m6-scripts`. M5 слита в `main`, внешний тестер M5 — за автором. Следующая — **M7 «Редактор»** |
-> | Последняя запись DEVLOG | [#010 — 2026-11-29](DEVLOG.md#010) |
+> | Фаза проекта | **M7 завершена** (редактор карт в игре: 2D и 3D, панель свойств, отмена, проверка при сохранении, IndexedDB и экспорт BNMAP; «вертикальный срез» собирается в браузере журналом действий интерфейса, бот его проходит) в ветке `m7-editor`. M6 слита в `main`, внешний тестер M5 — за автором. Следующая — **M8 «TROR и неевклидовы порталы»** |
+> | Последняя запись DEVLOG | [#011 — 2026-11-29](DEVLOG.md#011) |
 
 ---
 
@@ -70,7 +70,7 @@
 | Спецификация движка | ✅ v2 (заменяет v1) | `docs/spec/build-next-spec-v2.html` |
 | Архитектурные решения | ✅ ADR-0001…0007 приняты (DEVLOG #002), ADR-0008 (Lua) — DEVLOG #009 | `docs/adr/` |
 | Сборка native + web, пресеты, «одна кнопка» | ✅ M0 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `scripts/build_all.sh` |
-| Git и GitHub | ✅ приватный `github.com/Tanja-84/build-next`: `main` (M5), ветка `m6-scripts` (M6) | — |
+| Git и GitHub | ✅ приватный `github.com/Tanja-84/build-next`: `main` (M6), ветка `m7-editor` (M7). Демо для телефона — публичный `Tanja-84/build-next-demo` (GitHub Pages) | — |
 | CI (GitHub Actions) | ✅ работает: core gcc/clang, native (ASan/UBSan + Xvfb), web (node + Chromium), macOS и Windows (experimental) | `.github/workflows/ci.yml` |
 | Детерминированное ядро: fixed-point, углы, sintab, ГПСЧ, хэш, часы | ✅ M0 | `src/core/`, `tools/sintab_gen/` |
 | Симуляция | ✅ M5–M6: тик, ГПСЧ, ввод, игроки, игровой слой (`bn_game`), мир в хэше; демо, боты, повтор; связка со сценариями (`scripts.c`) | `src/sim/` |
@@ -83,15 +83,16 @@
 | Игрок | ✅ M4: ходьба, бег, прыжок, приседание, ступеньки, вода, джетпак; параметры «в секунду» | `src/sim/bn_player.[ch]` |
 | Мир и карты: структуры, списки спрайтов, геометрия, BNMAP, MAP v7, валидатор, тестовые карты | ✅ M1 | `src/world/`, `docs/formats/BNMAP.md` |
 | Инструмент карт `bnmaptool` | ✅ M1; M6: `sprite` — поставить спрайты в карту | `tools/bnmaptool/` |
+| **Редактор карт** | ✅ M7: ядро операций с инвариантами и отменой (рисование, разбиение и соединение секторов, точки, спрайты, поля), интерфейс 2D/3D с панелью свойств и журналом действий, режим приложения `--edit` / `?edit=` (IndexedDB, экспорт BNMAP, F9 — играть), робот-пользователь и журнал «среза» | `src/editor/`, `src/platform/edit_app.[ch]`, `tools/edmacro/`, `docs/editor.md` |
 | Конвейер контента: пакеты тайлов BNTILES, `tilepack` (TGA ↔ пакет, перевод в палитру), `spritebake` (OBJ/MTL → 5 или 8 направлений) | ✅ M6: целочисленный, запечённые спрайты одинаковы на native и wasm | `tools/content/`, `tools/tilepack/`, `tools/spritebake/`, `docs/formats/BNTILES.md` |
 | Фронтенд видимости (bunches, wallfront, порядок «спереди назад») | ✅ M2 | `src/render/vis/` |
 | Рендер SW8 | ✅ M2–M3: стены, порталы, полы и потолки, точные наклоны, небо-цилиндр, туман, спрайты FACE/WALL/FLOOR (8 направлений), маски, прозрачность, перекраски, зеркала (глубина 2), камера в тайл, HUD-блиттер, наклон экрана. Воксели — позже | `src/render/sw8/` |
 | Палитра и таблицы (тени, перекраски, transluc) | ✅ M3: своя базовая палитра, `tools/palgen`, файл `.bnpal` | `src/render/sw8/sw8_pal.[ch]`, `tools/palgen/` |
 | Тайлы | 🟡 98 процедурных тайлов (номера — `src/world/bn_pics.h`) + пакеты BNTILES во время работы (до 4096 номеров, `ROT5`/`ROT8`). Художественный набор игры — с контентом | `src/render/sw8/sw8_tiles*.c`, `sw8_tilepack.c` |
 | Вывод на экран (R8 + палитра в шейдере, 4:3) | ✅ M0: GL 3.3 core и WebGL2 | `src/render/present.c`, `shaders/` |
-| Платформа: SDL3, главный цикл 60 Гц, web-оболочка | ✅ M0–M5: игрок, HUD, звук, вспышки палитры, перезапуск уровня, свободная камера (N), демо, `--walkthrough` | `src/platform/`, `web/shell.html` |
+| Платформа: SDL3, главный цикл 60 Гц, web-оболочка | ✅ M0–M5: игрок, HUD, звук, вспышки палитры, перезапуск уровня, свободная камера (N), демо, `--walkthrough`; M7: очередь клавиш с модификаторами, указатель и кнопки мыши, режим редактора | `src/platform/`, `web/shell.html` |
 | Карты | ✅ синтетические: testbed, overlap, grid, showcase, traps, **zoo** («Зоопарк эффектов»), **slice** (законченный уровень, по умолчанию) | `src/world/testmap*.c` |
-| Тесты | ✅ 26 native / 24 wasm + браузерный smoke; golden-кадры, физика, replay 10 минут, эффекты, бой, звук, прохождение уровня ботом native = web; M6: VM и песочница, моды и ошибки сценариста, конвейер контента (эталон запекания), мод в приложении и в Chromium | `tests/` |
+| Тесты | ✅ core 26 / native 29 / wasm 26 + браузерный smoke; golden-кадры, физика, replay 10 минут, эффекты, бой, звук, прохождение уровня ботом native = web; M6: VM и песочница, моды и ошибки сценариста, конвейер контента (эталон запекания), мод в приложении и в Chromium; M7: операции редактора и отказы, интерфейс по журналу, кадры редактора, «срез» из журнала робота (native, приложение, Chromium) | `tests/` |
 | Ассеты игры | ⬜ | `assets/` (появится) |
 
 Легенда: ✅ готово · 🟡 в работе или ждёт решения · ⬜ не начато.
@@ -109,7 +110,7 @@ build-next/
 ├── DEVLOG.md                   ← дневник разработки (хронология, решения, «почему»)
 ├── README.md                   ← короткая витрина: что это и куда смотреть
 ├── CLAUDE.md                   ← инструкции для новых сессий Claude (загружается автоматически)
-├── CMakeLists.txt              ← единая сборка native + web (цели: bn_core, bn_lua, bn_script, bn_sim, bn_world, bn_vis, bn_sw8, bn_content, bn_present, build_next, bnmaptool, tilepack, spritebake, renderbench, mod_strider, тесты)
+├── CMakeLists.txt              ← единая сборка native + web (цели: bn_core, bn_lua, bn_script, bn_sim, bn_world, bn_vis, bn_sw8, bn_editor, bn_edui, bn_edrobot, bn_content, bn_present, build_next, bnmaptool, tilepack, spritebake, edmacro, renderbench, mod_strider, edmacro_slice, тесты)
 ├── CMakePresets.json           ← пресеты: core-only, native-debug/-release, web-release/-debug; workflow: core, native, web
 ├── .github/workflows/ci.yml    ← CI: core (gcc+clang), native (ASan/UBSan + Xvfb), web (node + Chromium), experimental
 ├── cmake/
@@ -117,7 +118,7 @@ build-next/
 │   ├── BnSDL3.cmake            ← SDL3: системный или FetchContent (тег release-3.4.20)
 │   ├── BnEmbed.cmake, BnEmbedRun.cmake ← встраивание шейдеров в бинарник как C-строк
 │   ├── BnEmbedScripts*.cmake   ← M6: game/scripts/*.lua в бинарник (байтовые массивы, порядок загрузки)
-│   └── BnSimPurity.cmake       ← тест «чистоты»: нет float/double, rand/time, SDL_, emscripten_ в core/sim/world/script/audio, render/sw8, render/vis и tools/content
+│   └── BnSimPurity.cmake       ← тест «чистоты»: нет float/double, rand/time, SDL_, emscripten_ в core/sim/world/script/audio, render/sw8, render/vis, editor и tools/{content,edmacro}
 ├── src/
 │   ├── core/                   ← ДЕТЕРМИНИРОВАННО, без float (проверяется тестом sim_purity)
 │   │   ├── bn_fixed.h          ← mulscale/dmulscale/divscale/scale, isqrt64, muldiv64 (128 бит), границы мира
@@ -127,6 +128,7 @@ build-next/
 │   │   ├── bn_buf.[ch]         ← буферы сериализации (little-endian, «залипающие» ошибки)
 │   │   ├── bn_hash.[ch]        ← FNV-1a 64 (хэши состояния и эталонов), bn_hash_mix32 (быстрый хэш мира)
 │   │   ├── bn_clock.[ch]       ← фиксированный шаг: 60 Гц без дрейфа, alpha, защита от «спирали»
+│   │   ├── bn_keys.h           ← M7: коды клавиш BN_K_* и модификаторы (платформа ↔ редактор)
 │   │   ├── bn_atan.c           ← bn_atan2 (CORDIC) — угол направления в BAM
 │   │   └── bn_interp.[ch]      ← реестр интерполяции (до/после тика, alpha, сброс при телепорте)
 │   ├── sim/                    ← ДЕТЕРМИНИРОВАННО: bn_sim.[ch] (состояние, тик, хэш), bn_input.h (ввод, кнопки),
@@ -139,6 +141,12 @@ build-next/
 │   │   ├── bn_scripts.h, scripts.c ← M6: связка со сценариями — виды актёра и игрока, службы bn.*, описания
 │   │   │                              (bn.actor/weapon/item), вызов хуков, встроенный и активный набор
 │   │   └── bn_walk.[ch]        ← M5: бот-проходчик и маршрут «вертикального среза» (приёмка)
+│   ├── editor/                 ← M7, ДЕТЕРМИНИРОВАННО (docs/editor.md)
+│   │   ├── bn_edit.h, edit.c   ← ядро: «модель» секторов и контуров, пересборка мира с порталами, операции
+│   │   │                          (сектор, разбиение, соединение, точки, спрайты, поля, старт), валидатор и
+│   │   │                          проверка пересечений после каждой, отмена снимками BNMAP (256 шагов / 64 МБ)
+│   │   └── bn_edui.h, edui.c   ← интерфейс: 2D/3D, наведение, рисование, панель свойств, оверлеи в кадр SW8,
+│   │                              журнал действий (запись и воспроизведение). Без SDL и часов
 │   ├── script/                 ← M6, ДЕТЕРМИНИРОВАННО: bn_vm.h, vm.c — VM Lua: песочница, предел инструкций и
 │   │                              памяти, математика bn.*, «заморозка» и хэш окружения (ADR-0008)
 │   ├── audio/                  ← M5, ДЕТЕРМИНИРОВАННО: bn_audio.h, sfx.c (синтез 35 звуков), mixer.c (32 голоса,
@@ -176,6 +184,8 @@ build-next/
 │       ├── main_loop.c         ← main(), bn_frame(): часы → симуляция → SW8 → present; свободная камера, виды (F3), CLI
 │       ├── game_ui.[ch]        ← M5: HUD, сообщения, звук по событиям, вспышки палитры
 │       ├── mods.[ch]           ← M6: моды — mod.txt, сценарии мода после встроенных, пакеты тайлов, карта
+│       ├── edit_app.[ch]       ← M7: редактор в приложении — события → bn_edui, сохранение (файл / IndexedDB),
+│       │                          экспорт BNMAP, макросы, F9 — игра на редактируемой карте
 │       ├── bn_app.h            ← диагностика (tick, tps, fps, dropped, hash, вид, камера, время 3D-кадра)
 │       └── plat_web.c          ← экспорт диагностики в JS (Module._bn_debug_*) — только web
 ├── shaders/present.vert, present.frag ← GLSL (общее подмножество ES 3.00 / 3.30; #version добавляется в коде)
@@ -186,6 +196,8 @@ build-next/
 ├── tools/content/              ← M6, ДЕТЕРМИНИРОВАННО: TGA, OBJ/MTL (числа без float), запекание спрайтов
 ├── tools/tilepack/             ← M6: build / list / unpack / quantize — пакеты BNTILES из картинок TGA
 ├── tools/spritebake/           ← M6: модель OBJ/MTL → кадры 1/5/8 направлений → пакет или TGA для доводки
+├── tools/edmacro/              ← M7, ДЕТЕРМИНИРОВАННО: edrobot.c — «робот-пользователь» редактора; edmacro пишет
+│                                  журнал сборки тестовой карты через интерфейс (build/<пресет>/slice.journal)
 ├── third_party/lua-5.4.7/      ← M6: Lua 5.4.7 (MIT) с правками BN-PATCH (README.BN.md): без float, зерно, сортировка
 ├── game/scripts/               ← M6: встроенные сценарии — weapons.lua, items.lua, enemies.lua
 ├── mods/strider/               ← M6: мод-пример «Шагоход» — модель, сценарий, mod.txt (сборка — цель mod_strider)
@@ -205,11 +217,17 @@ build-next/
 │   ├── unit/test_script.c      ← M6: VM — правки Lua (без float), песочница, предел, заморозка, эталон native = wasm
 │   ├── unit/test_mod.c         ← M6: новый враг из файла Lua, ошибки сценариста, «память» в замыкании, мод strider с диска
 │   ├── unit/test_content.c     ← M6: BNTILES, ROT8, TGA, числа OBJ/MTL, запекание (ориентация, эталон native = wasm)
+│   ├── unit/test_edit.c        ← M7: операции ядра редактора, отказы, отмена; «срез» пересобирается операциями
+│   ├── unit/test_edui.c        ← M7: интерфейс по событиям и журналу, 2D/3D, панель, кадры редактора, робот
+│   │                              собирает «срез» через интерфейс, бот проходит (эталоны журнала и карты)
 │   └── web/smoke.cjs           ← приёмочный тест в Chromium (Playwright): 60 тиков/с, без ошибок, W двигает игрока,
-│                                  replay 10 минут и прохождение среза дают те же хэши, что native; мод ?mod=strider и F5
-├── web/shell.html              ← web-оболочка (canvas 4:3, статус, время 3D-кадра, pointer lock по клику, fullscreen)
+│                                  replay 10 минут и прохождение среза дают те же хэши, что native; мод ?mod=strider и F5;
+│                                  M7: ?edit=new&macro=slice.journal, IndexedDB, экспорт, F9
+├── web/shell.html              ← web-оболочка (canvas 4:3, статус, время 3D-кадра, pointer lock по клику, fullscreen;
+│                                  M7: ?edit=, ?macro=, IndexedDB для карты редактора)
 ├── scripts/build_all.sh        ← «одна кнопка»: core + native + web + smoke
-└── docs/                       (+ formats/BNMAP.md, TAGS.md, BNTILES.md — форматы; scripting.md — руководство сценариста)
+└── docs/                       (+ formats/BNMAP.md, TAGS.md, BNTILES.md — форматы; scripting.md — руководство сценариста;
+                                   editor.md — редактор карт: запуск, клавиши, журнал действий)
     ├── spec/
     │   ├── build-next-spec-v2.html          ← ДЕЙСТВУЮЩАЯ спецификация (откройте в браузере)
     │   └── build-next-spec-v1-original.html ← исходная v1 автора проекта, только для истории
@@ -235,7 +253,6 @@ build-next/
 │   ├── audio/      (есть с M5; вывод — SDL3)
 │   ├── net/        lockstep.c, transport_*.c
 │   ├── ui/         hud.c, menu.c, console.c
-│   ├── editor/     (M7)
 │   └── platform/   plat_sdl.c, plat_web.c (main loop, ввод, ФС, pointer lock)
 ├── shaders/        present.frag (палитра + аспект), gl/*.vert|frag
 ├── tools/          map7import/, grptool/ (только локально, ADR-0001)
@@ -367,6 +384,15 @@ build-next/
    `bn.rand` в одном выражении — как 8e.
 8m. Запечённые спрайты и пакеты тайлов (`tools/content`) целочисленные: эталон
    `BN_BAKE_FNV` одинаков на native и wasm.
+
+**Редактор (M7):**
+8n. Карта меняется только операциями ядра (`bn_edit_*`): каждая проходит валидатор и проверку
+   пересечений стен и при ухудшении откатывается. Интерфейс (`edui.c`) и приложение сами мир
+   не трогают. Новая операция — в `edit.c` с тестом в `test_edit.c`.
+8o. Редактор целочисленный и без часов (`sim_purity` проверяет `src/editor` и `tools/edmacro`):
+   журнал действий даёт одну и ту же карту на native и wasm на кадре любого размера. От
+   масштаба 2D-вида зависит только радиус наведения, поэтому журнал пишет строку `view`.
+   Эталоны — `BN_EDMACRO_*`, `BN_EDUI_*_FNV` в `test_edui.c`, `EDMACRO_WORLD_FNV` в `smoke.cjs`.
 
 **Форматы:**
 9. Все файлы little-endian, со своей версией. Изменение формата — новая версия, чтение
@@ -512,6 +538,22 @@ Native без окна, проверка темпа (так же работае�
 `--scripts game/scripts` — встроенные сценарии тоже с диска. В браузере: `build_next.html?mod=strider`,
 `&dev=1` — режим разработки.
 
+**Редактор карт (M7, `docs/editor.md`).** Enter — 2D ↔ 3D, F1 — подсказка, Ctrl+S — сохранить,
+Ctrl+E — экспорт BNMAP, F9 — играть на этой карте и обратно:
+
+```bash
+./build/native-debug/build_next --edit --testmap slice --save my.bnmap
+```
+
+Пустая карта и сборка «среза» по журналу действий (без окна так же работает тест `app_edit_slice`):
+
+```bash
+./build/native-debug/build_next --edit --new-map --edit-macro build/native-debug/slice.journal --macro-speed 20
+```
+
+В браузере: `build_next.html?edit=1` (карта из IndexedDB или `?map=`), `?edit=new`,
+`?edit=new&macro=slice.journal&speed=20`.
+
 Конвейер контента (`docs/formats/BNTILES.md`):
 
 ```bash
@@ -653,7 +695,8 @@ Playwright (Apache-2.0, только для smoke-теста).
 1. ~~Подтвердить ADR-0001…0007~~ — приняты 2026-11-28 (DEVLOG #002).
    ~~Репозиторий на GitHub~~ — `Tanja-84/build-next`, приватный (DEVLOG #004).
    ~~Слияние `m5-interactive` → `main`~~ — по команде автора (DEVLOG #009).
-   **Слияние `m6-scripts` → `main`:** по команде автора после зелёного CI ветки.
+   ~~Слияние `m6-scripts` → `main`~~ — по команде автора (DEVLOG #011).
+   **Слияние `m7-editor` → `main`:** по команде автора после зелёного CI ветки.
    **Внешний тестер M5:** 15 минут игры на срезе (native или браузер) без багов уровня «стоп» —
    ещё не проведён; заодно можно попробовать мод «Шагоход» (`?mod=strider`).
 2. **Название и сеттинг игры.** От них зависят палитра, набор тайлов и тон.
