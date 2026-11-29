@@ -26,7 +26,7 @@
 
 #define BN_HUD_FNV      UINT64_C(0x0b00a40459e9dea7)
 #define BN_TILT_FNV     UINT64_C(0x38fb9a608e82a58b)
-#define BN_TILES_FNV    UINT64_C(0x1bef3d73a6ecc6e0)
+#define BN_TILES_FNV    UINT64_C(0x2de2c7d8eec7d0db)
 
 typedef struct {
     bn_testmap_id map;

@@ -1,14 +1,9 @@
 #include "sw8_tiles.h"
+#include "sw8_tiles_internal.h"
 #include <stdlib.h>
 #include <string.h>
 
-/* Детерминированный «шум»: хэш координат (без ГПСЧ с состоянием). */
-static uint32_t hash2(uint32_t x, uint32_t y, uint32_t seed)
-{
-    uint32_t h = x * 0x9E3779B1u ^ (y + 0x7F4A7C15u) * 0x85EBCA77u ^ seed * 0xC2B2AE3Du;
-    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
-    return h;
-}
+#define hash2 bn_tl_hash2
 
 /* Гладкий периодический шум 0..255: решётка с шагом cell, период period по u. */
 static int32_t smooth_noise(int32_t u, int32_t cell, int32_t period, uint32_t seed)
@@ -22,7 +17,7 @@ static int32_t smooth_noise(int32_t u, int32_t cell, int32_t period, uint32_t se
 
 #define P(ramp, s) bn_pal_index(BN_RAMP_##ramp, (s))
 
-typedef uint8_t (*tile_fn)(int32_t u, int32_t v);
+typedef bn_tile_fn tile_fn;
 
 static uint8_t t_brick(int32_t u, int32_t v)
 {
@@ -101,7 +96,7 @@ static uint8_t t_letter_f(int32_t u, int32_t v)
 
 #define T BN_PAL_TRANSPARENT
 
-static int32_t sq(int32_t v) { return v * v; }
+#define sq bn_tl_sq
 static int32_t in_circle(int32_t u, int32_t v, int32_t cu, int32_t cv, int32_t rad)
 {
     return sq(u - cu) + sq(v - cv) <= sq(rad);
@@ -364,22 +359,8 @@ static uint8_t t_hazard(int32_t u, int32_t v)
     return (((u + v) >> 3) & 1) ? P(GOLD, 12) : P(GRAY, 2);
 }
 
-/* Заглушка для тайлов, нарисованных позже: «?» на клетке (видно сразу, что тайла нет). */
-static uint8_t t_placeholder(int32_t u, int32_t v)
-{
-    const int32_t q = (v >= 8 && v < 12 && u >= 24 && u < 40) || (u >= 36 && u < 40 && v >= 8 && v < 30) ||
-                      (v >= 26 && v < 30 && u >= 28 && u < 40) || (u >= 28 && u < 32 && v >= 26 && v < 42) ||
-                      (u >= 28 && u < 32 && v >= 48 && v < 52);
-    if (q) return (uint8_t)BN_PAL_FULLBRIGHT;
-    return (((u >> 3) ^ (v >> 3)) & 1) ? P(PURPLE, 6) : P(PURPLE, 9);
-}
 
-typedef struct {
-    tile_fn  fn;
-    uint8_t  wlog, hlog;
-    uint16_t flags;
-    int8_t   xoff, yoff;
-} tile_def;
+typedef bn_tile_def tile_def;
 
 static const tile_def k_tiles[] = {
     { t_brick,    6, 6, 0, 0, 0 },
@@ -423,79 +404,23 @@ static const tile_def k_tiles[] = {
     { t_exit,        6, 6, 0, 0, 0 },
     { t_lamp_broken, 5, 6, BN_TILE_MASKED, 0, 0 },
     { t_hazard,      6, 6, 0, 0, 0 },
-    /* M5: враги, снаряды, предметы, оружие — рисуются в M5.3 */
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
-    { t_placeholder, 6, 6, 0, 0, 0 },
 };
 
 int bn_tileset_make_test(bn_tileset *ts)
 {
-    const int32_t n = (int32_t)(sizeof k_tiles / sizeof k_tiles[0]);
-    _Static_assert(sizeof k_tiles / sizeof k_tiles[0] == BN_PIC_COUNT, "k_tiles и BN_PIC_* расходятся");
+    const int32_t n = BN_PIC_COUNT;
+    _Static_assert(sizeof k_tiles / sizeof k_tiles[0] == BN_TILES_M5_FIRST, "k_tiles и BN_PIC_* расходятся");
     size_t total = 0;
-    for (int32_t i = 0; i < n; ++i) total += (size_t)1 << (k_tiles[i].wlog + k_tiles[i].hlog);
+    for (int32_t i = 0; i < n; ++i) {
+        const tile_def *d = i < BN_TILES_M5_FIRST ? &k_tiles[i] : &bn_sw8_tiles_m5[i - BN_TILES_M5_FIRST];
+        total += (size_t)1 << (d->wlog + d->hlog);
+    }
     memset(ts, 0, sizeof *ts);
     ts->storage = (uint8_t *)malloc(total);
     if (!ts->storage) return -1;
     size_t at = 0;
     for (int32_t i = 0; i < n; ++i) {
-        const tile_def *d = &k_tiles[i];
+        const tile_def *d = i < BN_TILES_M5_FIRST ? &k_tiles[i] : &bn_sw8_tiles_m5[i - BN_TILES_M5_FIRST];
         bn_tile *t = &ts->tiles[i];
         t->wlog = d->wlog;
         t->hlog = d->hlog;

@@ -88,6 +88,7 @@ add_library(bn_sw8 STATIC
   src/render/sw8/sw8_map2d.c
   src/render/sw8/sw8_pal.c
   src/render/sw8/sw8_tiles.c
+  src/render/sw8/sw8_tiles_m5.c
   src/render/sw8/sw8_render.c
   src/render/sw8/sw8_masks.c
   src/render/sw8/sw8_hud.c)
