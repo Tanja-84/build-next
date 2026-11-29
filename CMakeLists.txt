@@ -44,6 +44,7 @@ add_library(bn_core STATIC
   src/core/bn_buf.c
   src/core/bn_clock.c
   src/core/bn_hash.c
+  src/core/bn_interp.c
   src/core/bn_rng.c
   src/core/bn_sintab_gen.c
   "${BN_GEN_DIR}/bn_sintab_data.c")
@@ -51,8 +52,8 @@ target_include_directories(bn_core PUBLIC src)
 bn_apply_flags(bn_core)
 bn_apply_sanitizers(bn_core)
 
-add_library(bn_sim STATIC src/sim/bn_sim.c)
-target_link_libraries(bn_sim PUBLIC bn_core)
+add_library(bn_sim STATIC src/sim/bn_sim.c src/sim/bn_player.c)
+target_link_libraries(bn_sim PUBLIC bn_world bn_core)
 bn_apply_flags(bn_sim)
 bn_apply_sanitizers(bn_sim)
 
@@ -170,7 +171,7 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray pal render)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player pal render)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_core)

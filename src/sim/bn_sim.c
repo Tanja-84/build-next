@@ -1,5 +1,7 @@
 #include "bn_sim.h"
 #include "core/bn_hash.h"
+#include "world/bn_geom.h"
+#include <string.h>
 
 void bn_sim_init(bn_sim_state *s, uint64_t seed, uint32_t nplayers)
 {
@@ -7,7 +9,26 @@ void bn_sim_init(bn_sim_state *s, uint64_t seed, uint32_t nplayers)
     s->nplayers     = nplayers > BN_MAX_PLAYERS ? BN_MAX_PLAYERS : nplayers;
     s->input_digest = BN_HASH_INIT;
     s->last_roll    = 0;
+    s->world        = NULL;
+    memset(&s->tuning, 0, sizeof s->tuning);
+    memset(s->players, 0, sizeof s->players);
     bn_rng_seed(&s->rng, seed, UINT64_C(0x42) /* поток симуляции */);
+}
+
+void bn_sim_attach_world(bn_sim_state *s, bn_world *w, const bn_player_params *params)
+{
+    bn_player_params def;
+    if (!params) { bn_player_params_default(&def); params = &def; }
+    s->world = w;
+    bn_player_tune(&s->tuning, params, BN_SIM_HZ);
+    /* старт карты; остальные игроки — рядом, через 256 единиц вправо от взгляда */
+    const int64_t rx = -(int64_t)bn_sin_lerp(w->start.ang) >> 22, ry = (int64_t)bn_cos_lerp(w->start.ang) >> 22;
+    for (uint32_t p = 0; p < s->nplayers; ++p) {
+        bn_coord x = (bn_coord)(w->start.x + rx * (int64_t)p), y = (bn_coord)(w->start.y + ry * (int64_t)p);
+        int32_t sect = bn_updatesector(w, x, y, w->start.sector);
+        if (sect < 0) { x = w->start.x; y = w->start.y; sect = w->start.sector; }
+        bn_player_spawn(&s->players[p], w, &s->tuning, x, y, sect, w->start.ang);
+    }
 }
 
 void bn_sim_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS])
@@ -21,6 +42,8 @@ void bn_sim_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS])
     }
     s->input_digest = h;
     s->last_roll    = bn_rng_u32(&s->rng);
+    if (s->world)
+        for (uint32_t p = 0; p < s->nplayers; ++p) bn_player_tick(&s->players[p], s->world, &s->tuning, &inputs[p]);
     s->tick++;
 }
 
@@ -35,5 +58,7 @@ uint64_t bn_sim_hash(const bn_sim_state *s)
     h = bn_hash_u64(h, s->rng.inc);
     h = bn_hash_u64(h, s->input_digest);
     h = bn_hash_u32(h, s->last_roll);
+    if (s->world)
+        for (uint32_t p = 0; p < s->nplayers; ++p) h = bn_player_hash(h, &s->players[p]);
     return h;
 }
