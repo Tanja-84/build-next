@@ -23,7 +23,7 @@
 #define DOOR_SPEED        (Z16(1024) / 60)      /* Z за тик: 1024 единицы в секунду */
 #define LIFT_SPEED        (Z16(512) / 60)
 #define AUTOCLOSE_TICKS   240
-#define BUILD_DEG(b)      ((int64_t)(b) << 21)   /* единицы угла Build (2048 = 360°) → BAM */
+#define BUILD_DEG(b)      ((int64_t)(b) * (1 << 21))   /* единицы угла Build (2048 = 360°) → BAM; без сдвига отрицательных (UB) */
 #define MAX_BODIES        64
 #define DEFAULT_DARK      16
 
@@ -612,7 +612,7 @@ static void se_init(bn_sim_state *s, int32_t j)
     case BN_SE_TRAIN_CAR:
         fi = fx_new(g, sp->lotag == BN_SE_TRAIN ? BN_FX_TRAIN : BN_FX_TRAIN_CAR, sect, j, sp->hitag);
         if (fi >= 0) {
-            g->fx[fi].speed = (int32_t)(((int64_t)(sp->xvel ? sp->xvel : 512) << 8) / 60);   /* Q8 за тик */
+            g->fx[fi].speed = (int32_t)(((int64_t)(sp->xvel ? sp->xvel : 512) * 256) / 60);   /* Q8 за тик */
             g->fx[fi].pivot_x = sp->x;
             g->fx[fi].pivot_y = sp->y;
             if (sp->extra & 1) g->fx[fi].flags |= BN_FXF_OFF;
@@ -674,7 +674,7 @@ static void se_init(bn_sim_state *s, int32_t j)
         if (fi >= 0) {
             g->fx[fi].dir_x = bn_cos_lerp(sp->ang) >> 16;
             g->fx[fi].dir_y = bn_sin_lerp(sp->ang) >> 16;
-            g->fx[fi].speed = (int32_t)(((int64_t)(sp->xvel ? sp->xvel : 256) << 8) / 60);
+            g->fx[fi].speed = (int32_t)(((int64_t)(sp->xvel ? sp->xvel : 256) * 256) / 60);
             if (sp->extra & 1) g->fx[fi].flags |= BN_FXF_OFF;
         }
         break;
