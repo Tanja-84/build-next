@@ -65,7 +65,8 @@ add_library(bn_world STATIC
   src/world/map_validate.c
   src/world/map_bnmap.c
   src/world/map_v7.c
-  src/world/clip.c)
+  src/world/clip.c
+  src/world/ray.c)
 target_link_libraries(bn_world PUBLIC bn_core)
 bn_apply_flags(bn_world)
 bn_apply_sanitizers(bn_world)
@@ -169,7 +170,7 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip pal render)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray pal render)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_sw8 bn_world bn_sim bn_core)
