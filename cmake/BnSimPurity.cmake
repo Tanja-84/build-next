@@ -2,7 +2,7 @@
 # Запуск: cmake -DBN_SOURCE_DIR=<корень> -P cmake/BnSimPurity.cmake
 #
 # В src/core, src/sim, src/world, src/script, src/audio (звук M5: эталон native = wasm), в рендере SW8 (src/render/sw8, src/render/vis:
-# кадр обязан совпадать побайтно на native и wasm) и в конвейере контента tools/content (запечённые спрайты — тоже) запрещены:
+# кадр обязан совпадать побайтно на native и wasm), в геометрии GPU-бэкенда (src/render/mesh, M9: сетка native = wasm) и в конвейере контента tools/content (запечённые спрайты — тоже) запрещены:
 #   float/double, <math.h>, <time.h>, rand/srand/time/clock, вызовы SDL и Emscripten.
 # Комментарии и строковые литералы перед проверкой вырезаются.
 
@@ -10,7 +10,7 @@ if(NOT BN_SOURCE_DIR)
   message(FATAL_ERROR "BN_SOURCE_DIR is not set")
 endif()
 
-set(_dirs src/core src/sim src/world src/script src/audio src/render/sw8 src/render/vis src/editor tools/content tools/edmacro)
+set(_dirs src/core src/sim src/world src/script src/audio src/render/sw8 src/render/vis src/render/mesh src/editor tools/content tools/edmacro)
 set(_violations "")
 set(_checked 0)
 

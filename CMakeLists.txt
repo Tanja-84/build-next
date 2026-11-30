@@ -120,6 +120,15 @@ target_link_libraries(bn_vis PUBLIC bn_world bn_core)
 bn_apply_flags(bn_vis)
 bn_apply_sanitizers(bn_vis)
 
+# M9 (ADR-0010): геометрия GPU-бэкенда на CPU — триангуляция секторов, таблица плоскостей, части
+# стен. Целочисленная (проверяется sim_purity): сетка одинакова на native и wasm.
+add_library(bn_mesh STATIC
+  src/render/mesh/tri.c
+  src/render/mesh/mesh.c)
+target_link_libraries(bn_mesh PUBLIC bn_world bn_core)
+bn_apply_flags(bn_mesh)
+bn_apply_sanitizers(bn_mesh)
+
 # Программный рендер SW8: только CPU, тестируется побайтно (ADR-0005).
 add_library(bn_sw8 STATIC
   src/render/palette.c
@@ -299,10 +308,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_world bn_sim bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
