@@ -27,6 +27,7 @@ static struct {
     char        *macro;
     size_t       macro_len, macro_pos;
     int32_t      macro_lpf, macro_errors;
+    int32_t      macro_wait;            /* «wait N»: сколько кадров ещё ждать */
 } E;
 
 bn_edui *bn_edapp_ui(void) { return E.ui; }
@@ -62,6 +63,7 @@ int bn_edapp_macro(const char *text, size_t len, int32_t lines_per_frame)
     E.macro_pos = 0;
     E.macro_lpf = lines_per_frame;
     E.macro_errors = 0;
+    E.macro_wait = 0;
     return 0;
 }
 
@@ -69,15 +71,8 @@ static void macro_step(void)
 {
     char line[256];
     int32_t n = 0;
+    if (E.macro_wait > 0) { E.macro_wait--; return; }
     while (E.macro && (E.macro_lpf <= 0 || n < E.macro_lpf)) {
-        if (E.macro_pos >= E.macro_len) {
-            printf("[bn] editor macro done: %d sectors, %d walls, %d sprites, %d bad line(s), %u refusal(s)\n",
-                   (int)E.w->numsectors, (int)E.w->numwalls, (int)E.w->sprites_used, (int)E.macro_errors,
-                   (unsigned)bn_edui_refusals(E.ui));
-            free(E.macro);
-            E.macro = NULL;
-            break;
-        }
         size_t k = 0;
         while (E.macro_pos < E.macro_len && E.macro[E.macro_pos] != '\n') {
             if (k + 1 < sizeof line) line[k++] = E.macro[E.macro_pos];
@@ -87,6 +82,20 @@ static void macro_step(void)
         line[k] = '\0';
         if (bn_edui_play_line(E.ui, line) != 0) E.macro_errors++;
         if (line[0] && line[0] != '#') ++n;
+        /* пауза при показе по кадрам (при мгновенном воспроизведении — без пауз) */
+        /* конец журнала — сразу (последней строкой может быть F9: дальше кадры уже у игры) */
+        if (E.macro_pos >= E.macro_len) {
+            printf("[bn] editor macro done: %d sectors, %d walls, %d sprites, %d bad line(s), %u refusal(s)\n",
+                   (int)E.w->numsectors, (int)E.w->numwalls, (int)E.w->sprites_used, (int)E.macro_errors,
+                   (unsigned)bn_edui_refusals(E.ui));
+            free(E.macro);
+            E.macro = NULL;
+            break;
+        }
+        if (E.macro_lpf > 0 && strncmp(line, "wait ", 5) == 0) {
+            E.macro_wait = (int32_t)strtol(line + 5, NULL, 10);
+            if (E.macro_wait > 0) break;
+        }
     }
 }
 

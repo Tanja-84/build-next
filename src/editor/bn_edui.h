@@ -14,6 +14,7 @@
  *   view CX CY SCALE                  вид 2D: центр и масштаб (Q16) — от него зависит радиус наведения
  *   btn N 1|0                         кнопка указателя нажата / отпущена (перетаскивание)
  *   text 1234                         набор числа (панель свойств)
+ *   wait N                            пауза N кадров при показе журнала (при мгновенном — ничего)
  *   # …                               комментарий
  */
 #ifndef BN_EDUI_H
@@ -97,6 +98,8 @@ void      bn_edui_cursor(const bn_edui *ui, bn_coord *x, bn_coord *y);
 /* Журнал: начать запись (NULL — остановить); строки копятся во внутреннем буфере. */
 void        bn_edui_record(bn_edui *ui, int on);
 const char *bn_edui_journal(const bn_edui *ui, size_t *len);
+/* Дописать в журнал строку как есть (при записи), например «wait 30». */
+void        bn_edui_note(bn_edui *ui, const char *line);
 /* Воспроизвести одну строку журнала. 0 — успех, −1 — непонятная строка. */
 int         bn_edui_play_line(bn_edui *ui, const char *line);
 /* Воспроизвести весь текст журнала. Возвращает число строк с ошибками разбора. */

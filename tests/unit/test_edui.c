@@ -18,7 +18,7 @@
 
 /* Приёмка M7: журнал «робота-пользователя» для «вертикального среза» и карта после его
  * воспроизведения (тот же журнал — build/slice.journal, edmacro; в браузере — smoke.cjs). */
-#define BN_EDMACRO_JOURNAL_FNV UINT64_C(0xcdc3695e8bf852d3)
+#define BN_EDMACRO_JOURNAL_FNV UINT64_C(0xc37f29c9aaa1affb)
 #define BN_EDMACRO_WORLD_FNV   UINT64_C(0x256c9077bcb75b71)
 #define BN_EDUI_2D_FNV UINT64_C(0xa6f8ab33b754fb5e)
 #define BN_EDUI_3D_FNV UINT64_C(0x062f73c1c1a3b38b)
@@ -111,7 +111,7 @@ static void test_2d(void)
     BN_CHECK(play(ui, "ptr 3000 0\nkey SPACE\nptr 4000 1000\nkey SPACE\nptr 4000 0\nkey SPACE\nptr 3000 1000\nkey SPACE\n"
                       "ptr 3000 0\nkey SPACE\nkey ESC\n") == 0);
     BN_CHECK(bn_edui_refusals(ui) == 1 && whash(g_w) == h0);
-    BN_CHECK(play(ui, "bogus line\nkey NOSUCHKEY\n# comment\n\n") == 2);
+    BN_CHECK(play(ui, "bogus line\nkey NOSUCHKEY\n# comment\nwait 30\n\n") == 2);
 
     /* разбить по диагонали и соединить обратно */
     BN_CHECK(play(ui, "ptr 1024 0\nkey SPACE\nptr 2048 1024\nkey SPACE\n") == 0);

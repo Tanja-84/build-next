@@ -18,6 +18,8 @@ typedef struct {
     size_t    errlen;
     bn_coord  fit_cx, fit_cy;
     int32_t   fit_scale;
+    bn_coord  vcx, vcy;                 /* вид, который робот выставил последним */
+    int32_t   vscale;
 } robot;
 
 /* ---- события ---- */
@@ -37,7 +39,53 @@ static void ev(robot *r, uint8_t type, int32_t key, uint32_t mods, int32_t x, in
 
 static void ptr(robot *r, bn_coord x, bn_coord y) { ev(r, BN_UI_PTR_WORLD, 0, 0, x, y, 0); }
 static void key(robot *r, int32_t k, uint32_t mods) { ev(r, BN_UI_KEY, k, mods, 0, 0, 0); }
-static void view(robot *r, bn_coord cx, bn_coord cy, int32_t scale) { ev(r, BN_UI_VIEW, 0, 0, cx, cy, scale); }
+static void view(robot *r, bn_coord cx, bn_coord cy, int32_t scale)
+{
+    ev(r, BN_UI_VIEW, 0, 0, cx, cy, scale);
+    r->vcx = cx;
+    r->vcy = cy;
+    r->vscale = scale;
+}
+
+/* Как человек: вид меняется, только когда нужен другой. look_at — точка в средней части
+ * экрана (640×376, по краям по 20 %) на заданном масштабе; look_room — вся комната (сектор
+ * точки) на экране, масштаб — ступенями ×2, как колесом. Иначе вид скакал бы на каждой стене. */
+static void look_at(robot *r, bn_coord x, bn_coord y, int32_t scale)
+{
+    const int64_t hw = (int64_t)192 * 65536 / scale, hh = (int64_t)113 * 65536 * 6 / 5 / scale;
+    if (scale == r->vscale && x >= r->vcx - hw && x <= r->vcx + hw && y >= r->vcy - hh && y <= r->vcy + hh) return;
+    view(r, x, y, scale);
+}
+
+static int32_t look_room(robot *r, bn_coord x, bn_coord y)
+{
+    const int32_t s = bn_edit_sector_at(r->w, x, y);
+    if (s < 0) { look_at(r, x, y, 1 << 14); return 1 << 14; }
+    bn_coord x0 = x, y0 = y, x1 = x, y1 = y;
+    for (int32_t i = r->w->sectors[s].wallptr; i < r->w->sectors[s].wallptr + r->w->sectors[s].wallnum; ++i) {
+        const bn_wall *wl = &r->w->walls[i];
+        if (wl->x < x0) x0 = wl->x;
+        if (wl->x > x1) x1 = wl->x;
+        if (wl->y < y0) y0 = wl->y;
+        if (wl->y > y1) y1 = wl->y;
+    }
+    int32_t scale = 1 << 16;                      /* крупнее 1 пикселя на единицу не нужно */
+    while (scale > (1 << 10) && ((((int64_t)x1 - x0 + 1) * scale) >> 16 > 560 || (((((int64_t)y1 - y0 + 1) * scale) >> 16) * 5) / 6 > 320))
+        scale >>= 1;
+    const bn_coord cx = (bn_coord)(((int64_t)x0 + x1) / 2), cy = (bn_coord)(((int64_t)y0 + y1) / 2);
+    const int64_t hw = (int64_t)300 * 65536 / scale, hh = (int64_t)170 * 65536 * 6 / 5 / scale;
+    const int inside = r->vscale == scale && x0 >= r->vcx - hw && x1 <= r->vcx + hw && y0 >= r->vcy - hh && y1 <= r->vcy + hh;
+    if (!inside) view(r, cx, cy, scale);
+    return scale;
+}
+
+/* Пауза при показе журнала по кадрам (при мгновенном воспроизведении не действует). */
+static void pause_frames(robot *r, int32_t frames)
+{
+    char line[24];
+    snprintf(line, sizeof line, "wait %d", (int)frames);
+    bn_edui_note(r->ui, line);
+}
 
 static void text(robot *r, int32_t v)
 {
@@ -190,32 +238,45 @@ static int draw_outline(robot *r, const bn_point *p, int32_t n, const char *what
     return 0;
 }
 
-/* Навести курсор на стену wall (крупный масштаб, у середины, со стороны её сектора). */
-static int aim_wall(robot *r, int32_t wall)
+/* Навести курсор на стену wall: сначала на виде всей комнаты, у середины стены со стороны её
+ * сектора; не вышло (короткая стена у вершины) — приблизиться к ней. */
+static int try_wall(robot *r, int32_t wall)
 {
-    static const int32_t scales[] = { 1 << 17, 1 << 19, 1 << 21 };
     static const int32_t ts[][2] = { { 1, 2 }, { 3, 8 }, { 5, 8 }, { 1, 4 }, { 3, 4 } };
     static const int32_t ds[] = { 2, 1, 3 };
-    for (int32_t si = 0; si < 3; ++si)
-        for (int32_t ti = 0; ti < 5; ++ti)
-            for (int32_t di = 0; di < 3; ++di) {
-                bn_coord x, y;
-                beside_wall(r->w, wall, ts[ti][0], ts[ti][1], ds[di], 1, &x, &y);
-                view(r, x, y, scales[si]);
-                ptr(r, x, y);
-                int32_t idx = -1;
-                if (bn_edui_hover(r->ui, &idx, NULL) == BN_UI_HOVER_WALL && idx == wall) return 0;
-            }
+    for (int32_t ti = 0; ti < 5; ++ti)
+        for (int32_t di = 0; di < 3; ++di) {
+            bn_coord x, y;
+            beside_wall(r->w, wall, ts[ti][0], ts[ti][1], ds[di], 1, &x, &y);
+            ptr(r, x, y);
+            int32_t idx = -1;
+            if (bn_edui_hover(r->ui, &idx, NULL) == BN_UI_HOVER_WALL && idx == wall) return 0;
+        }
+    return -1;
+}
+
+static int aim_wall(robot *r, int32_t wall)
+{
+    static const int32_t zooms[] = { 1 << 16, 1 << 18, 1 << 21 };
+    bn_coord x, y;
+    beside_wall(r->w, wall, 1, 2, 2, 1, &x, &y);
+    look_room(r, x, y);
+    if (try_wall(r, wall) == 0) return 0;
+    for (int32_t zi = 0; zi < 3; ++zi) {
+        look_at(r, x, y, zooms[zi]);
+        if (try_wall(r, wall) == 0) return 0;
+    }
     snprintf(r->err, r->errlen, "wall %d: cannot point at it", (int)wall);
     return -1;
 }
 
 static int aim_sprite(robot *r, int32_t sprite)
 {
-    static const int32_t scales[] = { 1 << 17, 1 << 21 };
+    static const int32_t zooms[] = { 0, 1 << 16, 1 << 18, 1 << 21 };
     const bn_sprite *sp = &r->w->sprites[sprite];
-    for (int32_t si = 0; si < 2; ++si) {
-        view(r, sp->x, sp->y, scales[si]);
+    for (int32_t zi = 0; zi < 4; ++zi) {
+        if (zooms[zi]) look_at(r, sp->x, sp->y, zooms[zi]);
+        else look_room(r, sp->x, sp->y);
         ptr(r, sp->x, sp->y);
         int32_t idx = -1;
         if (bn_edui_hover(r->ui, &idx, NULL) == BN_UI_HOVER_SPRITE && idx == sprite) return 0;
@@ -268,6 +329,7 @@ int bn_edrobot_build(bn_edui *ui, const bn_world *ref, char *err, size_t errlen)
         const int32_t n = loop_points(ref, firsts[outer], pts, MAX_PTS);
         if (n > MAX_PTS) { snprintf(err, errlen, "sector %d: too many corners", (int)s); return -1; }
         if (draw_outline(r, pts, n, "sector", s)) return -1;
+        pause_frames(r, 12);
     }
 
     /* 2. колонны: остров без своего сектора — внутренний сектор и CTRL+DELETE в нём */
@@ -288,8 +350,10 @@ int bn_edrobot_build(bn_edui *ui, const bn_world *ref, char *err, size_t errlen)
             key(r, BN_K_DELETE, BN_UI_CTRL);
             if (refused(r, before, "pillar in sector", s)) return -1;
             if (r->w->numsectors != sectors - 1) { snprintf(err, errlen, "pillar in sector %d: not deleted", (int)s); return -1; }
+            pause_frames(r, 12);
         }
     }
+    pause_frames(r, 30);
 
     /* 3. свойства секторов: SHIFT+TAB в точке у первой стены внешнего контура */
     for (int32_t s = 0; s < ref->numsectors; ++s) {
@@ -297,7 +361,7 @@ int bn_edrobot_build(bn_edui *ui, const bn_world *ref, char *err, size_t errlen)
         bn_coord px, py;
         beside_wall(ref, firsts[outer], 1, 2, 4, 1, &px, &py);
         if (!bn_inside(ref, px, py, s)) { snprintf(err, errlen, "sector %d: no probe point", (int)s); return -1; }
-        view(r, px, py, r->fit_scale);
+        look_at(r, px, py, r->fit_scale);
         ptr(r, px, py);
         int32_t ns = -1;
         bn_edui_hover(ui, NULL, &ns);
@@ -328,7 +392,7 @@ int bn_edrobot_build(bn_edui *ui, const bn_world *ref, char *err, size_t errlen)
     for (int32_t i = 0; i < ref->sprite_hiwater; ++i) {
         if (!bn_sprite_is_used(ref, i)) continue;
         const bn_sprite *sp = &ref->sprites[i];
-        view(r, sp->x, sp->y, 1 << 17);
+        look_room(r, sp->x, sp->y);
         ptr(r, sp->x, sp->y);
         static uint8_t was[BN_MAXSPRITES];
         for (int32_t j = 0; j < r->w->sprite_hiwater; ++j) was[j] = (uint8_t)bn_sprite_is_used(r->w, j);
@@ -346,7 +410,7 @@ int bn_edrobot_build(bn_edui *ui, const bn_world *ref, char *err, size_t errlen)
     }
 
     /* 6. старт: P в точке, SHIFT+P — высота и угол */
-    view(r, ref->start.x, ref->start.y, r->fit_scale);
+    look_at(r, ref->start.x, ref->start.y, r->fit_scale);
     ptr(r, ref->start.x, ref->start.y);
     const uint32_t before = bn_edui_refusals(ui);
     key(r, BN_K_A + ('P' - 'A'), 0);
@@ -356,6 +420,7 @@ int bn_edrobot_build(bn_edui *ui, const bn_world *ref, char *err, size_t errlen)
 
     /* напоследок — вся карта на экране */
     key(r, BN_K_HOME, 0);
+    pause_frames(r, 60);
     return 0;
 }
 

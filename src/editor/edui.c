@@ -179,6 +179,13 @@ void bn_edui_record(bn_edui *ui, int on)
     }
 }
 
+void bn_edui_note(bn_edui *ui, const char *line)
+{
+    if (!ui->recording) return;
+    jappend(ui, line);
+    jappend(ui, "\n");
+}
+
 const char *bn_edui_journal(const bn_edui *ui, size_t *len)
 {
     if (len) *len = ui->jlen;
@@ -861,6 +868,7 @@ int bn_edui_play_line(bn_edui *ui, const char *line)
     while (*line == ' ' || *line == '\t') ++line;
     if (!*line || *line == '#' || *line == '\n' || *line == '\r') return 0;
     const int n = sscanf(line, "%15s %31s %15s %15s %15s", cmd, a, b, c, d);
+    if (strcmp(cmd, "wait") == 0 && n == 2) return 0;      /* пауза — забота проигрывателя (кадры) */
     bn_ui_event e;
     memset(&e, 0, sizeof e);
     if (strcmp(cmd, "key") == 0 && n >= 2) {
