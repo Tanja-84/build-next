@@ -213,7 +213,7 @@ int bn_testmap_build_portals(bn_world *w)
     /* предметы для ориентира: фонари на этажах, бочки, дерево в зале L */
     if (put(w, BN_PIC_LAMP, 1024, 1024, FL1, g, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, 4096, 4096, FL1, g, BN_SPR_BLOCK)) return -1;
     if (put(w, BN_PIC_LAMP, 1024, 4096, FL2, u, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, 4096, 1024, FL3, t, BN_SPR_BLOCK)) return -1;
-    if (put(w, BN_PIC_TREE, -14336, 0, FL1, l, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, -13312, 512, FL1, l, BN_SPR_BLOCK)) return -1;
+    if (put(w, BN_PIC_TREE, -15360, 256, FL1, l, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, -13312, 512, FL1, l, BN_SPR_BLOCK)) return -1;
     if (put(w, BN_PIC_BARREL, -4096, 1024, FL1, h, BN_SPR_BLOCK) || put(w, BN_PIC_LAMP, 0, -2816, FL1, b1, BN_SPR_BLOCK)) return -1;
 
     w->start.x = -2560;

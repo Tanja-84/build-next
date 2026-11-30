@@ -17,7 +17,29 @@ void bn_vis_begin(bn_vis *v, const bn_world *w, const bn_camera *cam, const bn_v
     v->alive = 0;
     v->sectors_scanned = 0;
     v->overflow = 0;
+    v->clip_on = 0;
     memset(v->scanned, 0, (size_t)((w->numsectors + 7) / 8));
+}
+
+static int64_t clip_side(const bn_vis *v, int64_t px, int64_t py)
+{
+    return ((int64_t)v->clip_bx - v->clip_ax) * (py - v->clip_ay) - ((int64_t)v->clip_by - v->clip_ay) * (px - v->clip_ax);
+}
+
+void bn_vis_set_clip_line(bn_vis *v, bn_coord ax, bn_coord ay, bn_coord bx, bn_coord by)
+{
+    v->clip_ax = ax; v->clip_ay = ay; v->clip_bx = bx; v->clip_by = by;
+    v->clip_on = 1;
+    const int64_t c = clip_side(v, v->cam->x, v->cam->y);
+    v->clip_cam = c > 0 ? 1 : (c < 0 ? -1 : 0);
+    if (!v->clip_cam) v->clip_on = 0;          /* камера на прямой — окно нулевой ширины */
+}
+
+int bn_vis_beyond_clip(const bn_vis *v, int64_t px, int64_t py)
+{
+    if (!v->clip_on) return 1;
+    const int64_t c = clip_side(v, px, py);
+    return v->clip_cam > 0 ? c < 0 : c > 0;
 }
 
 int bn_vis_is_scanned(const bn_vis *v, int32_t s)
@@ -58,6 +80,9 @@ static int project_wall(const bn_vis *v, int32_t wi, int32_t sector, bn_vis_wall
     /* камера справа от направления стены (внутри сектора) → лицевая сторона */
     int64_t cross = (by - ay) * ax - (bx - ax) * ay;
     if (cross <= 0) return 0;
+
+    /* вид через стену-портал: стена целиком по сторону камеры от портала — не видна */
+    if (v->clip_on && !bn_vis_beyond_clip(v, a->x, a->y) && !bn_vis_beyond_clip(v, b->x, b->y)) return 0;
 
     int64_t f1, r1, f2, r2;
     to_cam(v, a->x, a->y, &f1, &r1);

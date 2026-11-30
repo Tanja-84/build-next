@@ -29,14 +29,25 @@
 #define BN_SW8_SILPOOL     (1 << 18)   /* колонок во всех силуэтах */
 #define BN_SW8_MAXMASKS    2048        /* маскированных стен за кадр */
 #define BN_SW8_MAXVSPR     4096        /* видимых спрайтов за кадр */
-#define BN_SW8_MAXMIRRORS  16          /* зеркальных стен за кадр (на уровень) */
+#define BN_SW8_MAXVIEWS    32          /* вложенных видов за кадр (зеркала и порталы, на уровень) */
 #define BN_SW8_MIRROR_DEPTH 2          /* глубина рекурсии зеркал (зеркало в зеркале — 2) */
+#define BN_SW8_PORTAL_DEPTH 3          /* M8: глубина вложенных видов через порталы (ADR-0009) */
+
+/* Вложенный вид: зеркало, стена-портал или плоскость-портал (M8). */
+enum { BN_SW8_VIEW_MIRROR = 0, BN_SW8_VIEW_WALL, BN_SW8_VIEW_PLANE };
 
 typedef struct {
     int32_t vwall;            /* индекс в vis.walls */
     int32_t x1, x2;
     int32_t off;              /* начало колонок в sil_top/sil_bot */
 } bn_sw8_sil;
+
+typedef struct {
+    bn_sw8_sil sil;           /* колонки окна; строки — в sil_top/sil_bot */
+    int32_t    kind;          /* BN_SW8_VIEW_* */
+    int32_t    portal;        /* портал (стена или плоскость), −1 у зеркала */
+    int32_t    sector, floor; /* плоскость: сектор и какая (1 — пол) — для воды */
+} bn_sw8_view;
 
 typedef struct {
     int32_t sprite;           /* индекс спрайта мира */
@@ -66,13 +77,18 @@ struct bn_sw8_renderer {
     int32_t    nmasks;
     bn_sw8_vspr vspr[BN_SW8_MAXVSPR];
     int32_t     nvspr;
-    /* зеркала: строки стены по колонкам (в sil_top/sil_bot), рисуются после твёрдого прохода */
-    bn_sw8_sil  mirrors[BN_SW8_MAXMIRRORS];
-    int32_t     nmirrors;
-    int32_t     depth;                  /* 0 — основной вид, 1.. — вид в зеркале */
+    /* вложенные виды: окна по колонкам (в sil_top/sil_bot), рисуются после твёрдого прохода */
+    bn_sw8_view views[BN_SW8_MAXVIEWS];
+    int32_t     nviews;
+    int32_t     depth;                  /* 0 — основной вид, 1.. — вложенный (зеркало, портал) */
+    /* M8: вид через плоскость-портал: 1 — сверху (камера над потолками этого вида), 2 — снизу */
+    int32_t     plane_view;
+    /* M8: вид через стену-портал — линия отсечения для фронтенда (ставит родитель) */
+    int32_t     clip_on;
+    bn_coord    clip_ax, clip_ay, clip_bx, clip_by;
     int32_t     square_pixels;          /* рендер в тайл: пиксель 1:1 */
-    struct bn_sw8_renderer *child;      /* рендерер следующего уровня зеркал (лениво) */
-    uint8_t    *scratch;                /* кадр для вида в зеркале */
+    struct bn_sw8_renderer *child;      /* рендерер следующего уровня вложенных видов (лениво) */
+    uint8_t    *scratch;                /* кадр для вложенного вида */
     size_t      scratch_size;
     bn_vis  vis;                     /* ~1 МБ: поэтому рендерер живёт в куче */
 };

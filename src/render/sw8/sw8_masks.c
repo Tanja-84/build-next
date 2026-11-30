@@ -397,6 +397,7 @@ static void collect_sprites(bn_sw8_renderer *r)
         for (int32_t j = w->head_sect[s]; j >= 0; j = w->next_sect[j]) {
             const bn_sprite *sp = &w->sprites[j];
             if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
+            if (!bn_vis_beyond_clip(&r->vis, sp->x, sp->y)) continue;          /* M8: между камерой и порталом */
             if (r->nvspr >= BN_SW8_MAXVSPR) { r->stats.overflow = 1; break; }
             bn_sw8_vspr *v = &r->vspr[r->nvspr++];
             v->sprite = j;

@@ -53,6 +53,12 @@ typedef struct {
     int32_t          scanned_list[BN_MAXSECTORS];   /* просканированные секторы по порядку */
     int32_t          sectors_scanned;
     int32_t          overflow;           /* не хватило места: часть стен пропущена */
+    /* M8: вид через стену-портал. Стены и спрайты, лежащие по сторону камеры от прямой
+     * (clip_a → clip_b) — между камерой и порталом в пространстве вида, — не рисуются.
+     * Ставится после bn_vis_begin (bn_vis_set_clip_line). */
+    int32_t          clip_on;
+    bn_coord         clip_ax, clip_ay, clip_bx, clip_by;
+    int64_t          clip_cam;           /* знак стороны камеры (векторное произведение) */
 } bn_vis;
 
 /* Пересечение луча столбца с линией стены. */
@@ -68,6 +74,11 @@ int     bn_vis_is_scanned(const bn_vis *v, int32_t sector);
 int32_t bn_vis_pick_closest(bn_vis *v);     /* индекс живого bunch или −1 */
 void    bn_vis_kill(bn_vis *v, int32_t bunch);
 void    bn_vis_column_hit(const bn_vis *v, const bn_vis_wall *vw, int32_t x, bn_vis_hit *hit);
+
+/* M8: включить линию отсечения (стена-портал вида). */
+void    bn_vis_set_clip_line(bn_vis *v, bn_coord ax, bn_coord ay, bn_coord bx, bn_coord by);
+/* Точка за линией отсечения (по другую сторону от камеры) или отсечения нет. */
+int     bn_vis_beyond_clip(const bn_vis *v, int64_t px, int64_t py);
 
 /* 1 — стена a спереди b, 0 — b спереди a (индексы стен мира). */
 int     bn_vis_wallfront(const bn_vis *v, int32_t wall_a, int32_t wall_b);

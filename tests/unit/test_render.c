@@ -450,6 +450,7 @@ int main(void)
     no_holes_on(r, &f, BN_TESTMAP_GRID, 12, 200, 2);
     no_holes_on(r, &f, BN_TESTMAP_OVERLAP, 0, 100, 3);
     no_holes_on(r, &f, BN_TESTMAP_SHOWCASE, 0, 200, 4);
+    no_holes_on(r, &f, BN_TESTMAP_PORTALS, 0, 300, 5);     /* M8: вложенные виды порталов и TROR */
 
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&g_ts);

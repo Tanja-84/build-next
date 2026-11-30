@@ -1,5 +1,6 @@
 /* sw8_render.c — бэкенд SW8: стены по колонкам, полы и потолки строками, небо. */
 #include "sw8_internal.h"
+#include "world/bn_portal.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -115,6 +116,25 @@ static int32_t record_silhouette(bn_sw8_renderer *r, int32_t vwi)
     return r->nsils++;
 }
 
+/* Новый вложенный вид с окном в колонках [x1, x2] (пока пустым). Индекс или −1. */
+static int32_t new_view(bn_sw8_renderer *r, int32_t kind, int32_t x1, int32_t x2)
+{
+    const int32_t n = x2 - x1 + 1;
+    if (n <= 0 || r->nviews >= BN_SW8_MAXVIEWS || r->sil_used + n > BN_SW8_SILPOOL) { r->stats.overflow = 1; return -1; }
+    bn_sw8_view *v = &r->views[r->nviews];
+    v->kind = kind;
+    v->portal = -1;
+    v->sector = -1;
+    v->floor = 0;
+    v->sil.vwall = -1;
+    v->sil.x1 = x1;
+    v->sil.x2 = x2;
+    v->sil.off = r->sil_used;
+    for (int32_t k = 0; k < n; ++k) { r->sil_top[v->sil.off + k] = 1; r->sil_bot[v->sil.off + k] = 0; }
+    r->sil_used += n;
+    return r->nviews++;
+}
+
 static void draw_wall(bn_sw8_renderer *r, int32_t vwi)
 {
     const bn_vis_wall *vw = &r->vis.walls[vwi];
@@ -145,21 +165,18 @@ static void draw_wall(bn_sw8_renderer *r, int32_t vwi)
 
     wall_part up, lo;
     up.tile = bn_tileset_get(r->ts, up_pic);
-    /* зеркало: глухая стена с тайлом BN_TILE_MIRROR, пока не исчерпана глубина рекурсии */
+    /* вложенный вид в окне глухой стены: портал (M8) или зеркало (тайл BN_TILE_MIRROR), пока
+     * не исчерпана глубина; иначе стена рисуется своим тайлом */
     bn_sw8_sil *mirror = NULL;
-    if (ns < 0 && (up.tile->flags & BN_TILE_MIRROR) && r->depth < BN_SW8_MIRROR_DEPTH) {
-        const int32_t n = vw->x2 - vw->x1 + 1;
-        if (r->nmirrors < BN_SW8_MAXMIRRORS && r->sil_used + n <= BN_SW8_SILPOOL) {
-            mirror = &r->mirrors[r->nmirrors++];
-            mirror->vwall = vwi;
-            mirror->x1 = vw->x1;
-            mirror->x2 = vw->x2;
-            mirror->off = r->sil_used;
-            for (int32_t k = 0; k < n; ++k) { r->sil_top[mirror->off + k] = 1; r->sil_bot[mirror->off + k] = 0; }
-            r->sil_used += n;
-        } else {
-            r->stats.overflow = 1;
+    if (ns < 0) {
+        int32_t vi = -1;
+        if (wl->portal >= 0 && wl->portal < w->numportals && r->depth < BN_SW8_PORTAL_DEPTH) {
+            vi = new_view(r, BN_SW8_VIEW_WALL, vw->x1, vw->x2);
+            if (vi >= 0) r->views[vi].portal = wl->portal;
+        } else if ((up.tile->flags & BN_TILE_MIRROR) && r->depth < BN_SW8_MIRROR_DEPTH) {
+            vi = new_view(r, BN_SW8_VIEW_MIRROR, vw->x1, vw->x2);
         }
+        if (vi >= 0) { r->views[vi].sil.vwall = vwi; mirror = &r->views[vi].sil; }
     }
     up.zalign = up_align;
     up.yrepeat = up_src->yrepeat;
@@ -185,11 +202,15 @@ static void draw_wall(bn_sw8_renderer *r, int32_t vwi)
         /* потолок [um, cb], пол [ft, dm], между ними — стена или окно портала [mt, mb] */
         const int32_t cb = bn_min32(cy - 1, dm);
         const int32_t ft = bn_max32(bn_max32(fy, um), cb + 1);
-        if (cb >= um) {
+        /* M8: камера над потолком сектора (вид вниз через пол-портал) или под полом (вверх через
+         * потолок-портал): строки за линией плоскости — лучи, проходящие над (под) стеной, а не
+         * потолок (пол). Они остаются открытыми. У обычной камеры внутри сектора так не бывает. */
+        const int over = r->plane_view == 1 && r->cam->z < cz, under = r->plane_view == 2 && r->cam->z > fz;
+        if (cb >= um && !over) {
             if (csky) draw_sky_column(r, x, um, cb, &sec->ceiling);
             else { r->ctop[x] = um; r->cbot[x] = cb; }
         }
-        if (ft <= dm) {
+        if (ft <= dm && !under) {
             if (fsky) draw_sky_column(r, x, ft, dm, &sec->floor);
             else { r->ftop[x] = ft; r->fbot[x] = dm; }
         }
@@ -205,7 +226,9 @@ static void draw_wall(bn_sw8_renderer *r, int32_t vwi)
                 up.shade = bn_sw8i_shade(r, up_src->pal, up_src->shade, d, factor);
                 draw_wall_column(r, x, mt, mb, &up, zpr);
             }
-            close_column(r, x);
+            if (over && cb >= um) { r->umost[x] = um; r->dmost[x] = cb; }
+            else if (under && ft <= dm) { r->umost[x] = ft; r->dmost[x] = dm; }
+            else close_column(r, x);
             continue;
         }
 
@@ -234,12 +257,22 @@ static void draw_wall(bn_sw8_renderer *r, int32_t vwi)
             }
         }
         const int32_t nb = bn_min32(mb, lt - 1);
-        if (nt > nb) {
+        int32_t ot = nt, ob = nb;                       /* открыто после стены: проём ± строки над (под) ней */
+        if (over && cb >= um) {
+            if (ot > ob) { ot = um; ob = cb; }
+            else if (ot == cb + 1) ot = um;             /* без ступени — проём и строки над стеной слитно */
+            else { ot = um; ob = cb; }                  /* ступень между ними — остаются строки над стеной */
+        }
+        if (under && ft <= dm) {
+            if (ot > ob) { ot = ft; ob = dm; }
+            else if (ob == ft - 1) ob = dm;
+        }
+        if (ot > ob) {
             close_column(r, x);
         } else {
-            r->umost[x] = nt;
-            r->dmost[x] = nb;
-            any_open = 1;
+            r->umost[x] = ot;
+            r->dmost[x] = ob;
+            if (nt <= nb) any_open = 1;
         }
     }
     if (!solid && any_open) bn_vis_scan_sector(&r->vis, ns);
@@ -264,6 +297,7 @@ typedef struct {
      * растяжение вдоль наклона (Q16, 65536 — нет) */
     int32_t        align;
     int64_t        ox_q16, oy_q16, ax_q16, ay_q16, stretch_q16;
+    int32_t        trans;       /* M8: поверхность воды — ⅔ тайла поверх вида за ней */
 } plane_ctx;
 
 /* Текстурные координаты (Q16 текселей) из мировой точки (Q16 единиц), без сдвига начала. */
@@ -316,6 +350,17 @@ static void draw_span_flat(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, i
     const uint8_t *data = t->data;
     const uint8_t *tab = bn_sw8i_shade(r, pc->pal, pc->shade, d, pc->factor);
     uint8_t *dst = r->f->pixels + (size_t)y * (size_t)r->f->pitch + (size_t)xa;
+    if (pc->trans) {
+        const uint8_t (*tr)[256] = r->pd->transluc;
+        for (int32_t x = xa; x <= xb; ++x, ++dst) {
+            uint32_t u = (uint32_t)(tu >> 16) & umask, v = (uint32_t)(tv >> 16) & vmask;
+            *dst = tr[*dst][tab[data[(u << hl) | v]]];
+            tu += du;
+            tv += dv;
+        }
+        r->stats.spans++;
+        return;
+    }
     for (int32_t x = xa; x <= xb; ++x) {
         uint32_t u = (uint32_t)(tu >> 16) & umask, v = (uint32_t)(tv >> 16) & vmask;
         *dst++ = tab[data[(u << hl) | v]];
@@ -460,20 +505,72 @@ static void draw_bunch(bn_sw8_renderer *r, int32_t bi)
     for (int32_t i = first; i >= 0; i = v->walls[i].next) draw_wall(r, i);
 
     const bn_sector *sec = &r->w->sectors[s];
-    plane_ctx pc;
-    if (!(sec->ceiling.stat & BN_PLANE_PARALLAX)) {
-        plane_setup(r, s, &sec->ceiling, &pc);
-        make_spans(r, x1, x2, r->ctop, r->cbot, &pc);
-    }
-    if (!(sec->floor.stat & BN_PLANE_PARALLAX)) {
-        plane_setup(r, s, &sec->floor, &pc);
-        make_spans(r, x1, x2, r->ftop, r->fbot, &pc);
+    for (int fl = 0; fl < 2; ++fl) {
+        const bn_plane *pl = fl ? &sec->floor : &sec->ceiling;
+        const int32_t *top = fl ? r->ftop : r->ctop, *bot = fl ? r->fbot : r->cbot;
+        if (pl->stat & BN_PLANE_PARALLAX) continue;
+        plane_ctx pc;
+        plane_setup(r, s, pl, &pc);
+        /* вид через плоскость-портал: камера по другую сторону плоскости — её не видно */
+        if (r->plane_view && (fl ? pc.pz <= r->cam->z : pc.pz >= r->cam->z)) continue;
+        /* M8: плоскость-портал — окно вложенного вида вместо текстуры (вода — потом поверх) */
+        if (pl->portal >= 0 && pl->portal < r->w->numportals && r->depth < BN_SW8_PORTAL_DEPTH) {
+            const int32_t vi = new_view(r, BN_SW8_VIEW_PLANE, x1, x2);
+            if (vi >= 0) {
+                bn_sw8_view *nv = &r->views[vi];
+                nv->portal = pl->portal;
+                nv->sector = s;
+                nv->floor = fl;
+                for (int32_t x = x1; x <= x2; ++x) {
+                    r->sil_top[nv->sil.off + x - x1] = (int16_t)top[x];
+                    r->sil_bot[nv->sil.off + x - x1] = (int16_t)bot[x];
+                }
+                continue;
+            }
+        }
+        make_spans(r, x1, x2, top, bot, &pc);
     }
     r->stats.bunches++;
 }
 
 static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, const bn_camera *cam,
                         const bn_sw8_opts *opts, const int16_t *win_top, const int16_t *win_bot);
+
+/* Строки окна вложенного вида в его кадре — маркером: что вид не нарисует, останется видно
+ * (тест «без дыр»), и кадр не зависит от того, что было в буфере раньше. */
+static void clear_window(bn_sw8_renderer *r, const bn_sw8_sil *m, int mirrored)
+{
+    const int32_t W = r->view.w;
+    for (int32_t x = m->x1; x <= m->x2; ++x) {
+        const int32_t y0 = r->sil_top[m->off + x - m->x1], y1 = r->sil_bot[m->off + x - m->x1];
+        uint8_t *col = r->scratch + (mirrored ? W - 1 - x : x);
+        for (int32_t y = y0; y <= y1; ++y) col[(size_t)y * (size_t)W] = BN_PAL_TRANSPARENT;
+    }
+}
+
+/* Дочерний рендерер и кадр для вложенного вида. 0 — готово. */
+static int prepare_child(bn_sw8_renderer *r)
+{
+    const size_t need = (size_t)r->view.w * (size_t)r->view.h;
+    if (!r->child) {
+        r->child = bn_sw8_renderer_create(r->ts, r->pd);
+        if (!r->child) { r->stats.overflow = 1; return -1; }
+    }
+    if (r->scratch_size < need) {
+        free(r->scratch);
+        r->scratch = (uint8_t *)malloc(need);
+        r->scratch_size = r->scratch ? need : 0;
+        if (!r->scratch) { r->stats.overflow = 1; return -1; }
+    }
+    return 0;
+}
+
+static void child_done(bn_sw8_renderer *r)
+{
+    r->stats.mirrors += 1 + r->child->stats.mirrors;
+    r->stats.mirror_depth = bn_max32(r->stats.mirror_depth, bn_max32(r->depth + 1, r->child->stats.mirror_depth));
+    r->stats.sprites += r->child->stats.sprites;
+}
 
 /* Вид в зеркале (как preparemirror / completemirror в Build, реализация своя): камера
  * отражается относительно прямой стены (позиция и угол), вид рисуется дочерним
@@ -483,17 +580,7 @@ static void draw_mirror(bn_sw8_renderer *r, const bn_sw8_sil *m)
 {
     const bn_world *w = r->w;
     const int32_t W = r->view.w, H = r->view.h;
-    if (!r->child) {
-        r->child = bn_sw8_renderer_create(r->ts, r->pd);
-        if (!r->child) { r->stats.overflow = 1; return; }
-    }
-    const size_t need = (size_t)W * (size_t)H;
-    if (r->scratch_size < need) {
-        free(r->scratch);
-        r->scratch = (uint8_t *)malloc(need);
-        r->scratch_size = r->scratch ? need : 0;
-        if (!r->scratch) { r->stats.overflow = 1; return; }
-    }
+    if (prepare_child(r)) return;
     const bn_vis_wall *vw = &r->vis.walls[m->vwall];
     const bn_wall *a = &w->walls[vw->wall], *b = &w->walls[a->point2];
     const int64_t dx = (int64_t)b->x - a->x, dy = (int64_t)b->y - a->y, len2 = dx * dx + dy * dy;
@@ -520,10 +607,11 @@ static void draw_mirror(bn_sw8_renderer *r, const bn_sw8_sil *m)
     o.clear_color = 0;
     r->child->depth = r->depth + 1;
     r->child->square_pixels = r->square_pixels;
+    r->child->clip_on = 0;
+    r->child->plane_view = r->plane_view;
+    clear_window(r, m, 1);
     render_into(r->child, &sf, w, &rc, &o, wt, wb);
-    r->stats.mirrors += 1 + r->child->stats.mirrors;
-    r->stats.mirror_depth = bn_max32(r->stats.mirror_depth, bn_max32(r->depth + 1, r->child->stats.mirror_depth));
-    r->stats.sprites += r->child->stats.sprites;
+    child_done(r);
 
     /* обратно с отражением по X, только строки зеркала */
     for (int32_t x = m->x1; x <= m->x2; ++x) {
@@ -531,6 +619,70 @@ static void draw_mirror(bn_sw8_renderer *r, const bn_sw8_sil *m)
         const uint8_t *src = r->scratch + (W - 1 - x);
         uint8_t *dst = r->f->pixels + x;
         for (int32_t y = y0; y <= y1; ++y) dst[(size_t)y * (size_t)r->f->pitch] = src[(size_t)y * (size_t)W];
+    }
+}
+
+/* M8 (ADR-0009): вид через портал стены или плоскости. Камера переносится преобразованием
+ * портала, вид начинается с сектора за порталом, окно — открытые строки стены или строки
+ * плоскости. У стены-портала то, что лежит в пространстве T между камерой и стеной B, не
+ * рисуется (линия отсечения). Вода — полупрозрачная плоскость поверх вида. */
+static void draw_portal_view(bn_sw8_renderer *r, const bn_sw8_view *v)
+{
+    const bn_world *w = r->w;
+    const int32_t W = r->view.w, H = r->view.h;
+    const bn_portal *p = &w->portals[v->portal];
+    if (p->dst_sector < 0 || p->dst_sector >= w->numsectors) return;
+    if (prepare_child(r)) return;
+    const bn_sw8_sil *m = &v->sil;
+    bn_xform t;
+    bn_xform_of_portal(p, &t);
+    bn_camera pc = *r->cam;
+    bn_xform_xy(&t, r->cam->x, r->cam->y, &pc.x, &pc.y);
+    pc.z = r->cam->z + t.dz;
+    pc.ang = bn_xform_angle(&t, r->cam->ang);
+    pc.sector = p->dst_sector;
+
+    int16_t *wt = r->child->sil_top, *wb = r->child->sil_bot;
+    for (int32_t x = 0; x < W; ++x) { wt[x] = 1; wb[x] = 0; }
+    for (int32_t x = m->x1; x <= m->x2; ++x) {
+        wt[x] = r->sil_top[m->off + x - m->x1];
+        wb[x] = r->sil_bot[m->off + x - m->x1];
+    }
+    r->child->clip_on = 0;
+    r->child->plane_view = v->kind == BN_SW8_VIEW_PLANE ? (v->floor ? 1 : 2) : r->plane_view;
+    if (v->kind == BN_SW8_VIEW_WALL && p->dst_wall >= 0 && p->dst_wall < w->numwalls) {
+        const bn_wall *b0 = &w->walls[p->dst_wall], *b1 = &w->walls[b0->point2];
+        r->child->clip_on = 1;
+        r->child->clip_ax = b0->x; r->child->clip_ay = b0->y;
+        r->child->clip_bx = b1->x; r->child->clip_by = b1->y;
+    }
+    bn_frame8 sf = { r->scratch, W, H, W };
+    bn_sw8_opts o;
+    o.no_clear = 1;
+    o.clear_color = 0;
+    r->child->depth = r->depth + 1;
+    r->child->square_pixels = r->square_pixels;
+    clear_window(r, m, 0);
+    render_into(r->child, &sf, w, &pc, &o, wt, wb);
+    child_done(r);
+
+    for (int32_t x = m->x1; x <= m->x2; ++x) {
+        const int32_t y0 = r->sil_top[m->off + x - m->x1], y1 = r->sil_bot[m->off + x - m->x1];
+        const uint8_t *src = r->scratch + x;
+        uint8_t *dst = r->f->pixels + x;
+        for (int32_t y = y0; y <= y1; ++y) dst[(size_t)y * (size_t)r->f->pitch] = src[(size_t)y * (size_t)W];
+    }
+    /* поверхность воды: плоскость полупрозрачно поверх вида (ctop/cbot свободны после прохода) */
+    if (v->kind == BN_SW8_VIEW_PLANE && (p->flags & BN_PORTAL_WATER) && v->sector >= 0) {
+        const bn_sector *sec = &w->sectors[v->sector];
+        plane_ctx pcx;
+        plane_setup(r, v->sector, v->floor ? &sec->floor : &sec->ceiling, &pcx);
+        pcx.trans = 1;
+        for (int32_t x = m->x1; x <= m->x2; ++x) {
+            r->ctop[x] = r->sil_top[m->off + x - m->x1];
+            r->cbot[x] = r->sil_bot[m->off + x - m->x1];
+        }
+        make_spans(r, m->x1, m->x2, r->ctop, r->cbot, &pcx);
     }
 }
 
@@ -557,10 +709,11 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
         if (r->umost[x] <= r->dmost[x]) r->open++;
         r->col_ang[x] = bn_atan2(2 * (int64_t)x + 1 - 2 * (int64_t)r->view.cx, 2 * (int64_t)r->view.focal);
     }
-    r->nsils = r->sil_used = r->nmasks = r->nvspr = r->nmirrors = 0;
+    r->nsils = r->sil_used = r->nmasks = r->nvspr = r->nviews = 0;
 
     if (cam->sector >= 0 && cam->sector < w->numsectors && W > 0 && H > 0) {
         bn_vis_begin(&r->vis, w, cam, &r->view);
+        if (r->clip_on) bn_vis_set_clip_line(&r->vis, r->clip_ax, r->clip_ay, r->clip_bx, r->clip_by);
         bn_vis_scan_sector(&r->vis, cam->sector);
         while (r->open > 0) {
             int32_t b = bn_vis_pick_closest(&r->vis);
@@ -568,7 +721,10 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
             draw_bunch(r, b);
             bn_vis_kill(&r->vis, b);
         }
-        for (int32_t i = 0; i < r->nmirrors; ++i) draw_mirror(r, &r->mirrors[i]);
+        for (int32_t i = 0; i < r->nviews; ++i) {
+            if (r->views[i].kind == BN_SW8_VIEW_MIRROR) draw_mirror(r, &r->views[i].sil);
+            else draw_portal_view(r, &r->views[i]);
+        }
         bn_sw8i_draw_masks(r);
         r->stats.sectors = r->vis.sectors_scanned;
         r->stats.walls = r->vis.nwalls;
@@ -581,6 +737,8 @@ void bn_sw8_render_view(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w,
                         const bn_camera *cam, const bn_sw8_opts *opts, bn_sw8_stats *stats)
 {
     r->depth = 0;
+    r->clip_on = 0;
+    r->plane_view = 0;
     r->square_pixels = 0;
     render_into(r, f, w, cam, opts, NULL, NULL);
     if (stats) *stats = r->stats;
@@ -594,6 +752,8 @@ int bn_sw8_render_to_tile(bn_sw8_renderer *r, bn_tile *t, const bn_world *w, con
     if (!buf) return -1;
     bn_frame8 f = { buf, tw, th, tw };
     r->depth = 0;
+    r->clip_on = 0;
+    r->plane_view = 0;
     r->square_pixels = 1;
     render_into(r, &f, w, cam, NULL, NULL, NULL);
     r->square_pixels = 0;

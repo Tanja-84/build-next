@@ -5,6 +5,7 @@
  */
 #include "bn_test.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "core/bn_buf.h"
 #include "core/bn_hash.h"
@@ -14,6 +15,7 @@
 #include "world/bn_map_validate.h"
 #include "world/bn_portal.h"
 #include "world/bn_testmaps.h"
+#include "render/sw8/sw8_render.h"
 
 static bn_world *g_w;
 
@@ -216,6 +218,58 @@ static void test_bnmap(void)
     bn_wbuf_free(&b);
 }
 
+/* Golden-кадры M8: вложенные виды через порталы (эталоны native = wasm). Меняются только
+ * намеренно и с записью в DEVLOG (CLAUDE.md, п. 7). */
+typedef struct { const char *name; int32_t x, y, z, ang, horiz, views; uint64_t fnv; } pgolden;
+static const pgolden k_golden[] = {
+    { "booth: hall inside a small booth",    -2560,  3200, -10240, 1536,    0, 1, UINT64_C(0x4b719084cc89dd24) },
+    { "hall: back through the vestibule",   -14336,   800, -10240, 1536,    0, 2, UINT64_C(0xe514363cd82fbca8) },
+    { "loop J: east wall shows corridor C1",  -1400,  -256, -10240,    0,    0, 1, UINT64_C(0x6045437f010dd1ae) },
+    { "loop C1: south end shows J",            1280, -2400, -10240,  512,    0, 1, UINT64_C(0x1a64550a9bc29ce5) },
+    { "floor 3 looking down two floors",       1600,  2560, -43008,    0, -120, 2, UINT64_C(0x397f467aaed4f610) },
+    { "floor 1 looking up the atrium",         2300,  2560, -10240,    0,  180, 2, UINT64_C(0xf863fd1aa5092fbb) },
+    { "pool: water from above",               -2560,  5300,  -9000,  512, -110, 1, UINT64_C(0x44020e3510e586d4) },
+    { "under water looking up",               -2560,  6000,   4000,  512,  120, 1, UINT64_C(0x03af53628e0ad6bc) },
+};
+
+static void test_golden(void)
+{
+    static bn_paldata pd;
+    static bn_tileset ts;
+    bn_pal_make_base(&pd);
+    BN_CHECK(bn_tileset_make_test(&ts) == 0);
+    bn_sw8_renderer *r = bn_sw8_renderer_create(&ts, &pd);
+    bn_frame8 f;
+    f.width = BN_SW8_DEFAULT_W;
+    f.height = BN_SW8_DEFAULT_H;
+    f.pitch = BN_SW8_DEFAULT_W;
+    f.pixels = (uint8_t *)calloc((size_t)f.pitch * (size_t)f.height, 1);
+    BN_CHECK(r != NULL && f.pixels != NULL && bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    if (!r || !f.pixels) return;
+    for (size_t i = 0; i < sizeof k_golden / sizeof k_golden[0]; ++i) {
+        const pgolden *gd = &k_golden[i];
+        bn_camera c;
+        c.x = gd->x; c.y = gd->y; c.z = gd->z;
+        c.ang = bn_angle_from_build(gd->ang);
+        c.horiz = gd->horiz;
+        c.sector = bn_updatesector_z(g_w, c.x, c.y, c.z, -1);
+        bn_sw8_stats st;
+        bn_sw8_render_view(r, &f, g_w, &c, NULL, &st);
+        uint64_t h = BN_HASH_INIT;
+        int32_t marker = 0;
+        for (int32_t y = 0; y < f.height; ++y) h = bn_hash_bytes(h, f.pixels + (size_t)y * (size_t)f.pitch, (size_t)f.width);
+        for (int32_t k = 0; k < f.pitch * f.height; ++k) marker += f.pixels[k] == BN_PAL_TRANSPARENT;
+        printf("portal golden %d (%s): sector %d, views %d (depth %d), open %d, FNV=0x%016llx\n", (int)i, gd->name, (int)c.sector,
+               (int)st.mirrors, (int)st.mirror_depth, (int)st.open_columns, (unsigned long long)h);
+        BN_CHECK(c.sector >= 0 && st.open_columns == 0 && marker == 0 && !st.overflow);
+        BN_CHECK(st.mirrors >= gd->views);
+        BN_CHECK_EQ_U64(h, gd->fnv);
+    }
+    bn_sw8_renderer_destroy(r);
+    bn_tileset_free(&ts);
+    free(f.pixels);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -226,6 +280,7 @@ int main(void)
     BN_RUN(test_settle_and_path);
     BN_RUN(test_validator_catches);
     BN_RUN(test_bnmap);
+    BN_RUN(test_golden);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }
