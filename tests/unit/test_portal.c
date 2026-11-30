@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "core/bn_buf.h"
+#include "core/bn_fixed.h"
 #include "core/bn_hash.h"
 #include "core/bn_rng.h"
 #include "world/bn_geom.h"
@@ -16,6 +17,8 @@
 #include "world/bn_portal.h"
 #include "world/bn_testmaps.h"
 #include "render/sw8/sw8_render.h"
+#include "sim/bn_sim.h"
+#include "world/bn_ray.h"
 
 static bn_world *g_w;
 
@@ -270,6 +273,126 @@ static void test_golden(void)
     free(f.pixels);
 }
 
+/* ---- физика через порталы (M8.3) ---- */
+
+static bn_sim_state g_sim;
+
+static bn_player *P(void) { return &g_sim.players[0]; }
+
+static void spawn(bn_coord x, bn_coord y, int32_t sector, int32_t ang_build)
+{
+    bn_sim_init(&g_sim, 1, 1);
+    bn_sim_attach_world(&g_sim, g_w, NULL);
+    bn_player_spawn(P(), g_w, &g_sim.tuning, x, y, sector, bn_angle_from_build(ang_build));
+}
+
+/* Тики с вводом; угол ввода — как у приложения: после перехода через портал берётся новый угол
+ * игрока (look_ang = ang при смене teleports). */
+static void ticks(int32_t n, int16_t fvel, uint32_t buttons)
+{
+    bn_input in[BN_MAX_PLAYERS];
+    for (int32_t i = 0; i < n; ++i) {
+        memset(in, 0, sizeof in);
+        in[0].fvel = fvel;
+        in[0].ang = (uint16_t)(P()->ang >> 16);
+        in[0].buttons = buttons;
+        bn_sim_tick(&g_sim, in);
+    }
+}
+
+/* Идти к точке (в пространстве, где игрок сейчас), пока не дойдёт или не кончатся тики.
+ * Возвращает число тиков (−1 — не дошёл). */
+static int32_t walk_to(bn_coord x, bn_coord y, int32_t max_ticks, int32_t stop_sector)
+{
+    bn_input in[BN_MAX_PLAYERS];
+    for (int32_t i = 0; i < max_ticks; ++i) {
+        if (stop_sector >= 0 && P()->sector == stop_sector) return i;
+        const int64_t dx = (int64_t)x * 256 - P()->x_q8, dy = (int64_t)y * 256 - P()->y_q8;
+        if (stop_sector < 0 && dx * dx + dy * dy < (int64_t)48 * 48 * 65536) return i;
+        memset(in, 0, sizeof in);
+        in[0].fvel = 127;
+        in[0].ang = (uint16_t)(bn_atan2(dy, dx) >> 16);
+        bn_sim_tick(&g_sim, in);
+    }
+    return -1;
+}
+
+static void test_physics(void)
+{
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    const int32_t h = sect(-2560, 3840, -100), v = sect(-14336, -1280, -100), l = sect(-14336, 0, -100);
+    const int32_t j = sect(-1280, -256, -100), c1 = sect(1280, -2000, -100);
+    const int32_t u = sect(1500, 2560, -16484), ga = sect(2560, 2560, -100);
+    const int32_t pr = sect(-2560, 5300, -100), pa = sect(-2560, 6000, -100), pw = sect(-2560, 6000, 4000);
+
+    /* будка: идём на север в грань — оказываемся в тамбуре зала, лицом на юг (поворот 180°) */
+    spawn(-2560, 2600, h, 1536);
+    const uint32_t tp0 = P()->teleports;
+    int32_t n = walk_to(-2560, 1000, 200, v);
+    printf("booth: entered sector %d after %d ticks at (%d,%d) ang %d\n", (int)P()->sector, (int)n, (int)(P()->x_q8 >> 8),
+           (int)(P()->y_q8 >> 8), (int)bn_angle_to_build(P()->ang));
+    BN_CHECK(n > 0 && P()->sector == v && P()->teleports == tp0 + 1);
+    BN_CHECK(bn_abs32(bn_angle_to_build(P()->ang + (1u << 20)) - 512) <= 1 && (P()->y_q8 >> 8) > -1536 && (P()->y_q8 >> 8) < -1300);
+    BN_CHECK(walk_to(-14336, 512, 200, -1) > 0 && P()->sector == l);                 /* в зал */
+    /* и обратно: на север через тамбур — снова у будки в зале H, лицом на юг */
+    n = walk_to(-14336, -1700, 300, h);
+    BN_CHECK(n > 0 && P()->sector == h && bn_abs32(bn_angle_to_build(P()->ang + (1u << 20)) - 512) <= 1);
+    BN_CHECK((P()->y_q8 >> 8) > 1792 && (P()->y_q8 >> 8) < 2000 && (P()->x_q8 >> 8) > -2816 && (P()->x_q8 >> 8) < -2304);
+
+    /* петля: на юг по C1 — выходим в J, идём на запад (поворот 90°) */
+    spawn(1280, -2000, c1, 512);
+    n = walk_to(1280, -500, 200, j);
+    BN_CHECK(n > 0 && P()->sector == j && bn_abs32(bn_angle_to_build(P()->ang + (1u << 20)) - 1024) <= 1);
+    /* полный круг: J → север A1 → CA → восток B1 → CB → юг C1 → портал → снова J */
+    int32_t n1 = walk_to(-1280, -2816, 300, -1);
+    printf("loop leg 1: %d ticks, at (%d,%d) sector %d\n", (int)n1, (int)(P()->x_q8 >> 8), (int)(P()->y_q8 >> 8), (int)P()->sector);
+    int32_t n2 = walk_to(1280, -2816, 400, -1);
+    printf("loop leg 2: %d ticks, at (%d,%d) sector %d\n", (int)n2, (int)(P()->x_q8 >> 8), (int)(P()->y_q8 >> 8), (int)P()->sector);
+    int32_t n3 = walk_to(1280, -2000, 300, -1);
+    BN_CHECK(n1 > 0 && n2 > 0 && n3 > 0);
+    n = walk_to(1280, -500, 200, j);
+    BN_CHECK(n > 0 && P()->sector == j);
+
+    /* атриум: со второго этажа шаг в дыру — падение на первый */
+    spawn(1500, 2560, u, 0);
+    BN_CHECK(P()->sector == u && (P()->z_q8 >> 8) == -16384);
+    walk_to(2560, 2560, 60, -1);
+    ticks(120, 0, 0);
+    printf("atrium: fell to sector %d, feet z %d\n", (int)P()->sector, (int)(P()->z_q8 >> 8));
+    BN_CHECK(P()->sector == ga && (P()->z_q8 >> 8) == 0 && (P()->flags & BN_PL_ON_GROUND));
+
+    /* бассейн: по колено, нырнуть (присесть), всплыть (прыжок), выйти */
+    spawn(-2560, 5300, pr, 512);
+    walk_to(-2560, 6000, 200, -1);
+    ticks(30, 0, 0);
+    printf("pool: wading in sector %d, feet z %d\n", (int)P()->sector, (int)(P()->z_q8 >> 8));
+    BN_CHECK(P()->sector == pa && (P()->z_q8 >> 8) == BN_CLIP_WADE && !(P()->flags & BN_PL_IN_WATER));
+    ticks(90, 0, BN_BTN_CROUCH);
+    ticks(1, 0, 0);
+    printf("pool: dived to sector %d, feet z %d\n", (int)P()->sector, (int)(P()->z_q8 >> 8));
+    BN_CHECK(P()->sector == pw && (P()->flags & BN_PL_IN_WATER));
+    ticks(240, 0, BN_BTN_JUMP);
+    printf("pool: surfaced in sector %d, feet z %d\n", (int)P()->sector, (int)(P()->z_q8 >> 8));
+    BN_CHECK(P()->sector == pa);
+    BN_CHECK(walk_to(-2560, 5300, 200, -1) > 0 && P()->sector == pr && (P()->z_q8 >> 8) == 0);
+
+    /* лучи: из зала на север сквозь грань будки — в зале L (поворот 180°) */
+    bn_rayhit hit;
+    bn_hitscan(g_w, -2560, 2600, -10240, h, 0, -16384, 0, 0, 0, &hit);
+    printf("ray through the booth: hit type %d sector %d at (%d,%d), xf q %d\n", (int)hit.type, (int)hit.sector, (int)hit.x, (int)hit.y, (int)hit.xf.q);
+    BN_CHECK(hit.type == BN_HIT_WALL && hit.sector == l && hit.xf.q == 2 && hit.y == 1024);
+    /* сквозь два пола-портала: из Ta виден пол Ga; из кольца T — нет (сплошное перекрытие) */
+    const int32_t ta = sect(2560, 2560, -32868), t = sect(1600, 2560, -32868);
+    BN_CHECK(bn_cansee(g_w, 2300, 2560, -40000, ta, 2600, 2560, -100, ga));
+    BN_CHECK(!bn_cansee(g_w, 1600, 2560, -40000, t, 2600, 2560, -100, ga));
+    /* луч вниз сквозь атриум попадает в пол первого этажа */
+    bn_hitscan(g_w, 2560, 2560, -40000, ta, 0, 0, 16384, 0, 0, &hit);
+    BN_CHECK(hit.type == BN_HIT_SECTOR && hit.sector == ga && hit.plane == BN_PLANE_FLOOR && hit.z == 0);
+    /* петля: из J на восток — коридор C1 и его северный конец */
+    bn_hitscan(g_w, -1280, -256, -8000, j, 16384, 0, 0, 0, 0, &hit);
+    BN_CHECK(hit.type == BN_HIT_WALL && hit.xf.q == 3);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -281,6 +404,7 @@ int main(void)
     BN_RUN(test_validator_catches);
     BN_RUN(test_bnmap);
     BN_RUN(test_golden);
+    BN_RUN(test_physics);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }

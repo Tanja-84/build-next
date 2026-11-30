@@ -126,14 +126,39 @@ static void fill_point(bn_rayhit *h, const ray_t *r, int64_t t)
     h->z = (bn_coord)rz_at(r, t);
 }
 
-static int32_t march(const bn_world *w, const ray_t *r, int32_t s, int mode, uint32_t mask,
+/* M8: луч за порталом — то же уравнение в пространстве за ним: начало переносится, направление
+ * поворачивается (преобразование аффинное и сохраняет длины), параметр t тот же. */
+static void ray_through(ray_t *r, const bn_portal *pt, bn_xform *acc)
+{
+    bn_xform t;
+    bn_xform_of_portal(pt, &t);
+    int64_t rx, ry;
+    bn_xform_rotate(t.q, r->x0, r->y0, &rx, &ry);
+    r->x0 = rx + t.dx;
+    r->y0 = ry + t.dy;
+    r->z0 += t.dz;
+    bn_xform_rotate(t.q, r->vx, r->vy, &r->vx, &r->vy);
+    bn_xform_then(acc, &t, acc);
+}
+
+static const bn_portal *ray_portal(const bn_world *w, const bn_portal *pt)
+{
+    if (!pt || (pt->flags & BN_PORTAL_BLOCK) || pt->dst_sector < 0 || pt->dst_sector >= w->numsectors) return NULL;
+    return pt;
+}
+
+static int32_t march(const bn_world *w, const ray_t *r0, int32_t s, int mode, uint32_t mask,
                      bn_rayhit *hit, bn_neartag_result *nt)
 {
     memset(hit, 0, sizeof *hit);
     hit->wall = hit->sprite = -1;
     hit->sector = s;
+    bn_xform_identity(&hit->xf);
+    ray_t rr = *r0;
+    ray_t *const r = &rr;
     if (s < 0 || s >= w->numsectors) return BN_HIT_NONE;
     int64_t tcur = 0;
+    int32_t entered = BN_PLANE_NONE;                   /* M8: плоскость, через которую луч только что вошёл */
     for (int32_t step = 0; step < MAX_SECTORS_PER_RAY; ++step) {
         hit->sector = s;
         const bn_sector *sec = &w->sectors[s];
@@ -143,7 +168,9 @@ static int32_t march(const bn_world *w, const ray_t *r, int32_t s, int mode, uin
         int32_t plane = BN_PLANE_NONE;
         int64_t tp = T_INF;
         if (mode != MODE_NEARTAG) {
-            const int64_t tc = plane_t(w, s, &sec->ceiling, 0, r, tcur), tf = plane_t(w, s, &sec->floor, 1, r, tcur);
+            int64_t tc = plane_t(w, s, &sec->ceiling, 0, r, tcur), tf = plane_t(w, s, &sec->floor, 1, r, tcur);
+            if (entered == BN_PLANE_CEIL && tc == tcur) tc = T_INF;       /* та же плоскость с той стороны */
+            if (entered == BN_PLANE_FLOOR && tf == tcur) tf = T_INF;
             if (tc <= tf) { tp = tc; plane = BN_PLANE_CEIL; } else { tp = tf; plane = BN_PLANE_FLOOR; }
             /* видимость: касание плоскости в самом конце отрезка не мешает */
             if (mode == MODE_CANSEE && tp >= r->tmax - 1) tp = T_INF;
@@ -174,6 +201,14 @@ static int32_t march(const bn_world *w, const ray_t *r, int32_t s, int mode, uin
             return hit->type;
         }
         if (plane != BN_PLANE_NONE && tp <= tlim) {
+            const bn_portal *pp = ray_portal(w, bn_plane_xportal(w, s, plane == BN_PLANE_FLOOR));
+            if (pp) {                                  /* M8: сквозь пол или потолок-портал */
+                ray_through(r, pp, &hit->xf);
+                s = pp->dst_sector;
+                tcur = tp;
+                entered = plane == BN_PLANE_FLOOR ? BN_PLANE_CEIL : BN_PLANE_FLOOR;
+                continue;
+            }
             hit->type = BN_HIT_SECTOR;
             hit->plane = plane;
             hit->sky = ((plane == BN_PLANE_CEIL ? sec->ceiling.stat : sec->floor.stat) & BN_PLANE_PARALLAX) != 0;
@@ -192,6 +227,16 @@ static int32_t march(const bn_world *w, const ray_t *r, int32_t s, int mode, uin
             nt->wall = wi;
             nt->wall_dist = (int32_t)bn_muldiv64(tw, vl, 65536);
         }
+        if (wl->nextsector < 0) {
+            const bn_portal *wp = ray_portal(w, bn_wall_xportal(w, wi));
+            if (wp && wp->dst_wall >= 0) {             /* M8: сквозь стену-портал */
+                ray_through(r, wp, &hit->xf);
+                s = wp->dst_sector;
+                tcur = tw;
+                entered = BN_PLANE_NONE;
+                continue;
+            }
+        }
         int blocked = wl->nextsector < 0 || ((mask & BN_RAY_MASKED) && (wl->cstat & BN_WALL_HITSCAN));
         if (!blocked) {
             const int32_t n = wl->nextsector;
@@ -209,6 +254,7 @@ static int32_t march(const bn_world *w, const ray_t *r, int32_t s, int mode, uin
         }
         s = wl->nextsector;
         tcur = tw;
+        entered = BN_PLANE_NONE;
     }
     hit->type = BN_HIT_NONE;
     return hit->type;

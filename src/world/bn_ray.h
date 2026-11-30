@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include "bn_world.h"
 #include "bn_clip.h"   /* BN_HIT_* */
+#include "bn_portal.h"
 
 #define BN_RAY_SPRITES  (1u << 0)   /* спрайты с cstat HITSCAN */
 #define BN_RAY_MASKED   (1u << 1)   /* стены-порталы с cstat HITSCAN (решётки) останавливают */
@@ -27,6 +28,7 @@ typedef struct {
     int32_t  sky;           /* 1 — попали в небо (плоскость с PARALLAX) */
     bn_coord x, y, z;
     int64_t  t_q16;
+    bn_xform xf;            /* M8: преобразование пройденных порталов (точка и сектор — уже за ними) */
 } bn_rayhit;
 
 /* Луч из (x, y, z) сектора sect в направлении (vx, vy, vz) — vz в Z-единицах на тот же
@@ -40,7 +42,9 @@ int32_t bn_hitscan_ex(const bn_world *w, bn_coord x, bn_coord y, bn_coord z, int
                       int32_t vx, int32_t vy, int32_t vz, uint32_t mask, int32_t range, int32_t ignore_sprite,
                       bn_rayhit *hit);
 
-/* Прямая видимость между двумя точками (только стены и плоскости). 1 — видно. */
+/* Прямая видимость между двумя точками (только стены и плоскости). 1 — видно.
+ * M8: лучи проходят порталы стен и плоскостей (кроме BN_PORTAL_BLOCK); точка 2 задаётся в
+ * пространстве точки 1 (видимое положение, bn_portal_path), s2 — её настоящий сектор. */
 int bn_cansee(const bn_world *w, bn_coord x1, bn_coord y1, bn_coord z1, int32_t s1,
               bn_coord x2, bn_coord y2, bn_coord z2, int32_t s2);
 

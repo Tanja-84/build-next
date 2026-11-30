@@ -1,10 +1,12 @@
 /* clip.c — bn_clipmove / bn_pushmove / bn_getzrange (см. bn_clip.h). Целочисленно. */
 #include "bn_clip.h"
 #include "bn_geom.h"
+#include "bn_portal.h"
 #include "core/bn_fixed.h"
 #include <string.h>
 
 #define MAX_SEGS   1024
+#define MAX_XP     16          /* M8: проходимых стен-порталов в коробке */
 #define MAX_CIRCS  256
 #define MAX_QUEUE  512
 #define BOX_MARGIN 64          /* запас коробки сверх радиуса, единицы XY */
@@ -14,7 +16,13 @@ typedef struct {
     int64_t ax, ay, bx, by;    /* мир, Q8 (обрезано коробкой) */
     int32_t oneside;           /* действует, только если тело справа от A→B (сторона сектора) */
     int32_t type, index;
+    int32_t far;               /* M8: стена из пространства за порталом (перенесена в пространство тела) */
 } seg_t;
+
+typedef struct {               /* M8: проходимая стена-портал в пространстве тела */
+    int32_t wall;
+    int64_t ax, ay, bx, by;    /* Q8 */
+} xp_t;
 
 typedef struct {
     int64_t x, y;              /* мир, Q8 */
@@ -25,7 +33,8 @@ typedef struct {
 typedef struct {
     seg_t   seg[MAX_SEGS];
     circ_t  circ[MAX_CIRCS];
-    int32_t nseg, ncirc, overflow;
+    xp_t    xp[MAX_XP];
+    int32_t nseg, ncirc, nxp, overflow;
 } obstacles;
 
 typedef struct { int64_t x0, y0, x1, y1; } box_q8;
@@ -96,6 +105,33 @@ static void add_seg(obstacles *o, const box_q8 *bx, int64_t ax, int64_t ay, int6
     s->oneside = oneside;
     s->type = type;
     s->index = index;
+    s->far = 0;
+}
+
+/* M8: отрезок (p, q) целиком позади стены (a → b) — по ту сторону от её сектора (или на прямой),
+ * в полосе напротив стены. Такая геометрия «за порталом» тела не касается: там другое
+ * пространство. */
+static int behind_line(int64_t ax, int64_t ay, int64_t bx, int64_t by, int64_t px, int64_t py, int64_t qx, int64_t qy)
+{
+    const int64_t ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
+    if (l2 == 0) return 0;
+    /* стороны в Q4 (координаты Q8 → произведения могут не влезть) */
+    const int64_t sp = ((ex >> 4) * ((py - ay) >> 4)) - ((ey >> 4) * ((px - ax) >> 4));
+    const int64_t sq = ((ex >> 4) * ((qy - ay) >> 4)) - ((ey >> 4) * ((qx - ax) >> 4));
+    if (sp > 0 || sq > 0 || (sp == 0 && sq == 0)) return 0;
+    const int64_t up = ((px - ax) >> 4) * (ex >> 4) + ((py - ay) >> 4) * (ey >> 4);
+    const int64_t uq = ((qx - ax) >> 4) * (ex >> 4) + ((qy - ay) >> 4) * (ey >> 4);
+    const int64_t ll = (ex >> 4) * (ex >> 4) + (ey >> 4) * (ey >> 4);
+    return up >= 0 && up <= ll && uq >= 0 && uq <= ll;
+}
+
+/* Проходимый стеновой портал (для тел). */
+static const bn_portal *passable_xportal(const bn_world *w, int32_t wall)
+{
+    const bn_portal *pt = bn_wall_xportal(w, wall);
+    if (!pt || (pt->flags & BN_PORTAL_BLOCK) || w->walls[wall].nextsector >= 0) return NULL;
+    if (pt->dst_sector < 0 || pt->dst_sector >= w->numsectors || pt->dst_wall < 0 || pt->dst_wall >= w->numwalls) return NULL;
+    return pt;
 }
 
 static void sprite_z_extent(const bn_sprite *sp, int32_t *top, int32_t *bot)
@@ -107,30 +143,94 @@ static void sprite_z_extent(const bn_sprite *sp, int32_t *top, int32_t *bot)
     *top = b - h;
 }
 
-static void gather(const bn_world *w, const bn_body_pos *p, const bn_body *b, const box_q8 *bx, obstacles *o)
+/* Сбор препятствий в коробке. Обход секторов — через обычные порталы; с portals = 1 (M8) и
+ * через проходимые стены-порталы: стены пространства за порталом переносятся в пространство
+ * тела, сам портал препятствием не считается (тело переходит его, move_once), а стены своего
+ * пространства позади портала (стенки будки за дверью-порталом) отбрасываются. */
+typedef struct {
+    int32_t  sector;
+    bn_xform m;               /* пространство сектора → пространство тела */
+    int32_t  entry;           /* стена-портал, через которую вошли в это пространство, −1 — своё */
+} qent;
+
+static void xf_q8(const bn_xform *m, int64_t x, int64_t y, int64_t *ox, int64_t *oy)
 {
-    uint8_t visited[(BN_MAXSECTORS + 7) / 8];
-    int32_t queue[MAX_QUEUE];
+    if (bn_xform_is_identity(m)) { *ox = x; *oy = y; return; }
+    bn_xform_q8(m, x, y, ox, oy);
+}
+
+static void gather(const bn_world *w, const bn_body_pos *p, const bn_body *b, const box_q8 *bx, obstacles *o, int portals)
+{
+    static qent queue[MAX_QUEUE];
+    uint8_t visited[(BN_MAXSECTORS + 7) / 8];        /* только для своего пространства */
     int32_t qh = 0, qt = 0;
-    o->nseg = o->ncirc = o->overflow = 0;
+    o->nseg = o->ncirc = o->nxp = o->overflow = 0;
     if (p->sector < 0 || p->sector >= w->numsectors) { o->overflow = 1; return; }
     memset(visited, 0, (size_t)((w->numsectors + 7) / 8));
     visited[p->sector >> 3] |= (uint8_t)(1u << (p->sector & 7));
-    queue[qt++] = p->sector;
+    queue[qt].sector = p->sector;
+    bn_xform_identity(&queue[qt].m);
+    queue[qt].entry = -1;
+    qt++;
     while (qh < qt) {
-        const int32_t s = queue[qh++];
+        const qent e = queue[qh++];
+        const int32_t s = e.sector;
+        const int own = bn_xform_is_identity(&e.m) && e.entry < 0;
+        bn_body_pos lp = *p;                          /* высоты тела в пространстве сектора */
+        lp.ztop -= e.m.dz;
+        lp.zbot -= e.m.dz;
         const bn_sector *sec = &w->sectors[s];
         for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
             const bn_wall *a = &w->walls[i], *c = &w->walls[a->point2];
-            const int64_t ax = q8(a->x), ay = q8(a->y), cx = q8(c->x), cy = q8(c->y);
+            int64_t ax, ay, cx, cy;
+            xf_q8(&e.m, q8(a->x), q8(a->y), &ax, &ay);
+            xf_q8(&e.m, q8(c->x), q8(c->y), &cx, &cy);
             if (!box_hits_seg(bx, ax, ay, cx, cy)) continue;
-            const int blk = wall_blocks(w, i, p, b);
-            if (blk) { add_seg(o, bx, ax, ay, cx, cy, blk == 1, BN_HIT_WALL, i); continue; }
+            if (e.entry >= 0) {                       /* в чужом пространстве — не то, что позади входа */
+                const bn_wall *ea = &w->walls[e.entry], *eb = &w->walls[ea->point2];
+                if (i == e.entry || behind_line(q8(ea->x), q8(ea->y), q8(eb->x), q8(eb->y), q8(a->x), q8(a->y), q8(c->x), q8(c->y))) continue;
+            }
+            const bn_portal *pt = portals ? passable_xportal(w, i) : NULL;
+            if (pt) {
+                if (own && o->nxp < MAX_XP) {
+                    xp_t *x = &o->xp[o->nxp++];
+                    x->wall = i; x->ax = ax; x->ay = ay; x->bx = cx; x->by = cy;
+                }
+                bn_xform pf, pinv, nm;
+                bn_xform_of_portal(pt, &pf);
+                bn_xform_invert(&pf, &pinv);
+                bn_xform_then(&pinv, &e.m, &nm);
+                int seen = 0;
+                for (int32_t k = 0; k < qt && !seen; ++k) seen = queue[k].sector == pt->dst_sector && bn_xform_equal(&queue[k].m, &nm);
+                if (seen) continue;
+                if (qt >= MAX_QUEUE) { o->overflow = 1; return; }
+                queue[qt].sector = pt->dst_sector;
+                queue[qt].m = nm;
+                queue[qt].entry = pt->dst_wall;
+                qt++;
+                continue;
+            }
+            const int blk = wall_blocks(w, i, &lp, b);
+            if (blk) {
+                const int32_t before = o->nseg;
+                add_seg(o, bx, ax, ay, cx, cy, blk == 1, BN_HIT_WALL, i);
+                if (o->nseg > before) o->seg[o->nseg - 1].far = !own;
+                continue;
+            }
             const int32_t n = a->nextsector;
-            if (visited[n >> 3] & (1u << (n & 7))) continue;
+            if (own) {
+                if (visited[n >> 3] & (1u << (n & 7))) continue;
+                visited[n >> 3] |= (uint8_t)(1u << (n & 7));
+            } else {
+                int seen = 0;
+                for (int32_t k = 0; k < qt && !seen; ++k) seen = queue[k].sector == n && bn_xform_equal(&queue[k].m, &e.m);
+                if (seen) continue;
+            }
             if (qt >= MAX_QUEUE) { o->overflow = 1; return; }
-            visited[n >> 3] |= (uint8_t)(1u << (n & 7));
-            queue[qt++] = n;
+            queue[qt].sector = n;
+            queue[qt].m = e.m;
+            queue[qt].entry = e.entry;
+            qt++;
         }
         if (!(b->mask & BN_CLIP_SPRITES)) continue;
         for (int32_t j = w->head_sect[s]; j >= 0; j = w->next_sect[j]) {
@@ -138,7 +238,7 @@ static void gather(const bn_world *w, const bn_body_pos *p, const bn_body *b, co
             if (j == b->ignore_sprite || !(b->mask & BN_CLIP_BLOCK) || !(sp->cstat & BN_SPR_BLOCK)) continue;
             int32_t st, sb;
             sprite_z_extent(sp, &st, &sb);
-            if (sb <= p->ztop || st >= p->zbot) continue;           /* не пересекаются по высоте */
+            if (sb <= lp.ztop || st >= lp.zbot) continue;           /* не пересекаются по высоте */
             const uint16_t type = sp->cstat & BN_SPR_TYPE_MASK;
             if (type == BN_SPR_TYPE_FLOOR) continue;                  /* мосты — в getzrange */
             if (type == BN_SPR_TYPE_WALL) {
@@ -146,16 +246,33 @@ static void gather(const bn_world *w, const bn_body_pos *p, const bn_body *b, co
                 const int64_t ca = bn_cos_lerp(sp->ang), sa = bn_sin_lerp(sp->ang);
                 const int64_t half = (int64_t)sp->xrepeat * 8;        /* единицы XY */
                 const int64_t ex = (sa * half) >> 22, ey = (-ca * half) >> 22;   /* Q8 */
-                add_seg(o, bx, q8(sp->x) - ex, q8(sp->y) - ey, q8(sp->x) + ex, q8(sp->y) + ey, 0, BN_HIT_SPRITE, j);
+                int64_t ax, ay, cx, cy;
+                xf_q8(&e.m, q8(sp->x) - ex, q8(sp->y) - ey, &ax, &ay);
+                xf_q8(&e.m, q8(sp->x) + ex, q8(sp->y) + ey, &cx, &cy);
+                add_seg(o, bx, ax, ay, cx, cy, 0, BN_HIT_SPRITE, j);
                 continue;
             }
             const int32_t r = (int32_t)sp->clipdist * 4;
-            const int64_t sx = q8(sp->x), sy = q8(sp->y), rq = bn_shl64(r, 8);
+            int64_t sx, sy;
+            xf_q8(&e.m, q8(sp->x), q8(sp->y), &sx, &sy);
+            const int64_t rq = bn_shl64(r, 8);
             if (sx + rq < bx->x0 || sx - rq > bx->x1 || sy + rq < bx->y0 || sy - rq > bx->y1) continue;
             if (o->ncirc >= MAX_CIRCS) { o->overflow = 1; return; }
             circ_t *ci = &o->circ[o->ncirc++];
             ci->x = sx; ci->y = sy; ci->r = r; ci->index = j;
         }
+    }
+    /* стены своего пространства позади проходимых порталов — не препятствия */
+    if (o->nxp) {
+        int32_t k = 0;
+        for (int32_t i = 0; i < o->nseg; ++i) {
+            const seg_t *sg = &o->seg[i];
+            int drop = 0;
+            for (int32_t x = 0; x < o->nxp && !drop && !sg->far; ++x)
+                drop = behind_line(o->xp[x].ax, o->xp[x].ay, o->xp[x].bx, o->xp[x].by, sg->ax, sg->ay, sg->bx, sg->by);
+            if (!drop) o->seg[k++] = *sg;
+        }
+        o->nseg = k;
     }
 }
 
@@ -398,12 +515,32 @@ static int32_t settle_sector(const bn_world *w, const bn_body_pos *p, int32_t hi
     return s;
 }
 
-static int32_t move_once(const bn_world *w, bn_body_pos *p, int64_t dx, int64_t dy, const bn_body *b, bn_cliphit *hit)
+/* M8: центр тела прошёл через проходимую стену-портал (с её стороны сектора на обратную) на
+ * пути start → (x, y)? Индекс в o->xp или −1. */
+static int32_t crossed_xportal(const obstacles *o, int64_t sx, int64_t sy, int64_t x, int64_t y)
+{
+    for (int32_t k = 0; k < o->nxp; ++k) {
+        const xp_t *q = &o->xp[k];
+        const int64_t ex = (q->bx - q->ax) >> 4, ey = (q->by - q->ay) >> 4;
+        const int64_t s0 = ex * ((sy - q->ay) >> 4) - ey * ((sx - q->ax) >> 4);
+        const int64_t s1 = ex * ((y - q->ay) >> 4) - ey * ((x - q->ax) >> 4);
+        if (!(s0 > 0 && s1 <= 0)) continue;
+        /* точка пересечения пути с прямой портала — в пределах стены */
+        const int64_t ix = sx + bn_muldiv64(x - sx, s0, s0 - s1), iy = sy + bn_muldiv64(y - sy, s0, s0 - s1);
+        const int64_t u = ((ix - q->ax) >> 4) * ex + ((iy - q->ay) >> 4) * ey, ll = ex * ex + ey * ey;
+        if (u >= 0 && u <= ll) return k;
+    }
+    return -1;
+}
+
+static int32_t move_once(const bn_world *w, bn_body_pos *p, int64_t dx, int64_t dy, const bn_body *b, bn_cliphit *hit,
+                         int portals, bn_xform *xf, int32_t *crossed)
 {
     static obstacles o;   /* ~60 КБ: не на стеке (wasm). Не реентерабельно — физика однопоточна. */
     box_q8 bx;
+    *crossed = 0;
     make_box(p, dx, dy, b->radius, &bx);
-    gather(w, p, b, &bx, &o);
+    gather(w, p, b, &bx, &o, portals);
     if (o.overflow) { hit->type = BN_HIT_WALL; hit->index = -1; return hit->type; }
     const bn_body_pos start = *p;
     hit->type = BN_HIT_NONE;
@@ -436,6 +573,25 @@ static int32_t move_once(const bn_world *w, bn_body_pos *p, int64_t dx, int64_t 
             ry -= bn_muldiv64(c.ny, dot, nn);
         }
     }
+    /* M8: переход через стену-портал — тело в пространство за ним, дальше всё там */
+    const int32_t k = portals ? crossed_xportal(&o, start.x_q8, start.y_q8, p->x_q8, p->y_q8) : -1;
+    if (k >= 0) {
+        const bn_portal *pt = passable_xportal(w, o.xp[k].wall);
+        bn_xform t;
+        bn_xform_of_portal(pt, &t);
+        bn_xform_q8(&t, p->x_q8, p->y_q8, &p->x_q8, &p->y_q8);
+        p->ztop += t.dz;
+        p->zbot += t.dz;
+        p->sector = pt->dst_sector;
+        if (xf) bn_xform_then(xf, &t, xf);
+        *crossed = 1 + t.q;
+        make_box(p, 0, 0, b->radius, &bx);
+        gather(w, p, b, &bx, &o, portals);
+        if (!o.overflow) pushout(&o, &p->x_q8, &p->y_q8, b->radius);
+        const int32_t ns = settle_sector(w, p, pt->dst_sector);
+        if (ns >= 0) p->sector = ns;
+        return hit->type;
+    }
     pushout(&o, &p->x_q8, &p->y_q8, b->radius);
     const int32_t s = settle_sector(w, p, start.sector);
     if (s < 0) {                                   /* за пределы карты не выпускаем */
@@ -447,21 +603,38 @@ static int32_t move_once(const bn_world *w, bn_body_pos *p, int64_t dx, int64_t 
     return hit->type;
 }
 
-int32_t bn_clipmove(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t dy_q8, const bn_body *b, bn_cliphit *hit)
+static int32_t clipmove_impl(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t dy_q8, const bn_body *b,
+                             bn_cliphit *hit, int portals, bn_xform *xf)
 {
     bn_cliphit first = { BN_HIT_NONE, -1 };
+    if (xf) bn_xform_identity(xf);
     const int64_t ax = dx_q8 < 0 ? -dx_q8 : dx_q8, ay = dy_q8 < 0 ? -dy_q8 : dy_q8;
     const int64_t maxd = ax > ay ? ax : ay;
     const int64_t nsub = maxd / ((int64_t)BN_CLIP_MAXSTEP << 8) + 1;
+    int32_t q = 0;                                  /* поворот после переходов: подшаги — уже там */
     for (int64_t k = 0; k < nsub; ++k) {
-        const int64_t sx = bn_muldiv64(dx_q8, k + 1, nsub) - bn_muldiv64(dx_q8, k, nsub);
-        const int64_t sy = bn_muldiv64(dy_q8, k + 1, nsub) - bn_muldiv64(dy_q8, k, nsub);
+        int64_t sx = bn_muldiv64(dx_q8, k + 1, nsub) - bn_muldiv64(dx_q8, k, nsub);
+        int64_t sy = bn_muldiv64(dy_q8, k + 1, nsub) - bn_muldiv64(dy_q8, k, nsub);
+        if (q) bn_xform_rotate(q, sx, sy, &sx, &sy);
         bn_cliphit h;
-        move_once(w, p, sx, sy, b, &h);
+        int32_t crossed = 0;
+        move_once(w, p, sx, sy, b, &h, portals, xf, &crossed);
+        if (crossed) q = (q + crossed - 1) & 3;
         if (first.type == BN_HIT_NONE && h.type != BN_HIT_NONE) first = h;
     }
     if (hit) *hit = first;
     return first.type;
+}
+
+int32_t bn_clipmove(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t dy_q8, const bn_body *b, bn_cliphit *hit)
+{
+    return clipmove_impl(w, p, dx_q8, dy_q8, b, hit, 0, NULL);
+}
+
+int32_t bn_clipmove_xf(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t dy_q8, const bn_body *b, bn_cliphit *hit,
+                       bn_xform *xf)
+{
+    return clipmove_impl(w, p, dx_q8, dy_q8, b, hit, 1, xf);
 }
 
 int32_t bn_pushmove(const bn_world *w, bn_body_pos *p, const bn_body *b)
@@ -469,7 +642,7 @@ int32_t bn_pushmove(const bn_world *w, bn_body_pos *p, const bn_body *b)
     static obstacles o;
     box_q8 bx;
     make_box(p, 0, 0, b->radius, &bx);
-    gather(w, p, b, &bx, &o);
+    gather(w, p, b, &bx, &o, 0);
     if (o.overflow) return -1;
     const bn_body_pos start = *p;
     const int ok = pushout(&o, &p->x_q8, &p->y_q8, b->radius);
@@ -508,9 +681,30 @@ int64_t bn_clip_dist2_to_wall(const bn_world *w, int32_t wall, int64_t x_q8, int
     return closest_on_wall(w, wall, x_q8, y_q8, NULL, NULL);
 }
 
+/* M8: высота пола (потолка) сектора s в точке — сквозь проходимые плоскости-порталы: пол этажа
+ * ниже (потолок выше), пересчитанный в пространство s. Вода держит на BN_CLIP_WADE под
+ * поверхностью, если тело не ныряет. */
+static bn_coord plane_through(const bn_world *w, int32_t s, int64_t x_q8, int64_t y_q8, int is_floor, const bn_body *b)
+{
+    int32_t dz = 0;
+    for (int k = 0; k < 8; ++k) {
+        bn_coord cz, fz;
+        bn_getzsofslope(w, s, (bn_coord)(x_q8 >> 8), (bn_coord)(y_q8 >> 8), &cz, &fz);
+        const bn_coord z = is_floor ? fz : cz;
+        const bn_portal *pt = bn_plane_xportal(w, s, is_floor);
+        if (!pt || (pt->flags & BN_PORTAL_BLOCK) || pt->dst_sector < 0 || pt->dst_sector >= w->numsectors) return z - dz;
+        if ((pt->flags & BN_PORTAL_WATER) && is_floor && !(b->mask & BN_CLIP_DIVE)) return z + BN_CLIP_WADE - dz;
+        bn_xform t;
+        bn_xform_of_portal(pt, &t);
+        bn_xform_q8(&t, x_q8, y_q8, &x_q8, &y_q8);
+        dz += t.dz;
+        s = pt->dst_sector;
+    }
+    return is_floor ? INT32_MAX / 2 : INT32_MIN / 2;
+}
+
 void bn_getzrange(const bn_world *w, const bn_body_pos *p, const bn_body *b, bn_zrange *out)
 {
-    const bn_coord x = (bn_coord)(p->x_q8 >> 8), y = (bn_coord)(p->y_q8 >> 8);
     out->ceilhit.type = out->florhit.type = BN_HIT_SECTOR;
     out->ceilhit.index = out->florhit.index = p->sector;
     if (p->sector < 0 || p->sector >= w->numsectors) {
@@ -518,10 +712,8 @@ void bn_getzrange(const bn_world *w, const bn_body_pos *p, const bn_body *b, bn_
         out->florz = INT32_MAX / 2;
         return;
     }
-    bn_coord cz, fz;
-    bn_getzsofslope(w, p->sector, x, y, &cz, &fz);
-    out->ceilz = cz;
-    out->florz = fz;
+    out->ceilz = plane_through(w, p->sector, p->x_q8, p->y_q8, 0, b);
+    out->florz = plane_through(w, p->sector, p->x_q8, p->y_q8, 1, b);
 
     /* соседи считаются, если круг заходит на них больше чем на 1 единицу: касание на доли
      * единицы (округление у непроходимой ступеньки) не должно поднимать тело на чужой пол */
@@ -541,9 +733,8 @@ void bn_getzrange(const bn_world *w, const bn_body_pos *p, const bn_body *b, bn_
             if (n < 0 || (visited[n >> 3] & (1u << (n & 7)))) continue;
             bn_coord ox, oy;
             if (closest_on_wall(w, i, p->x_q8, p->y_q8, &ox, &oy) >= r2) continue;
-            const bn_sector *ns = &w->sectors[n];
-            const bn_coord nf = bn_plane_z_at(w, n, &ns->floor, ox, oy);
-            const bn_coord nc = bn_plane_z_at(w, n, &ns->ceiling, ox, oy);
+            const bn_coord nf = plane_through(w, n, bn_shl64(ox, 8), bn_shl64(oy, 8), 1, b);
+            const bn_coord nc = plane_through(w, n, bn_shl64(ox, 8), bn_shl64(oy, 8), 0, b);
             /* пол соседа, на который можно встать (не выше ступеньки), и потолок над головой */
             if (nf < out->florz && nf >= p->zbot - b->step) { out->florz = nf; out->florhit.type = BN_HIT_SECTOR; out->florhit.index = n; }
             if (nc > out->ceilz && nc <= p->ztop) { out->ceilz = nc; out->ceilhit.type = BN_HIT_SECTOR; out->ceilhit.index = n; }

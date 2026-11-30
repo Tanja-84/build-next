@@ -1,5 +1,6 @@
 /* bn_player.c — движение игрока (см. bn_player.h). Целочисленно, детерминированно. */
 #include "bn_player.h"
+#include "world/bn_portal.h"
 #include "core/bn_fixed.h"
 #include "core/bn_hash.h"
 #include "world/bn_clip.h"
@@ -137,6 +138,7 @@ void bn_player_tick(bn_player *pl, const bn_world *w, const bn_player_tuning *t,
     bn_body body;
     bn_zrange zr;
     body_of(pl, t, &bp, &body);
+    if (btn & BN_BTN_CROUCH) body.mask |= BN_CLIP_DIVE;      /* M8: присесть в воде «по колено» — нырнуть */
     bn_getzrange(w, &bp, &body, &zr);
 
     /* рост: присесть по кнопке (на земле), встать — если пускает потолок */
@@ -175,9 +177,17 @@ void bn_player_tick(bn_player *pl, const bn_world *w, const bn_player_tuning *t,
 
     /* XY: движение с отсечением; упёрлись — скорость = фактический сдвиг */
     if (pl->vx_q8 || pl->vy_q8) {
-        const int64_t ox = bp.x_q8, oy = bp.y_q8;
+        int64_t ox = bp.x_q8, oy = bp.y_q8;
         bn_cliphit hit;
-        bn_clipmove(w, &bp, pl->vx_q8, pl->vy_q8, &body, &hit);
+        bn_xform xf;
+        bn_clipmove_xf(w, &bp, pl->vx_q8, pl->vy_q8, &body, &hit, &xf);
+        if (!bn_xform_is_identity(&xf)) {               /* M8: прошёл стену-портал — всё «едет» с ним */
+            bn_xform_q8(&xf, ox, oy, &ox, &oy);
+            bn_xform_rotate(xf.q, pl->vx_q8, pl->vy_q8, &pl->vx_q8, &pl->vy_q8);
+            pl->ang = bn_xform_angle(&xf, pl->ang);
+            pl->z_q8 += bn_shl64(xf.dz, 8);
+            pl->teleports++;
+        }
         if (hit.type != BN_HIT_NONE) { pl->vx_q8 = bp.x_q8 - ox; pl->vy_q8 = bp.y_q8 - oy; }
         pl->x_q8 = bp.x_q8;
         pl->y_q8 = bp.y_q8;
@@ -223,6 +233,25 @@ void bn_player_tick(bn_player *pl, const bn_world *w, const bn_player_tuning *t,
     if (ground && on_ground && z < oz) pl->view_dz += (int32_t)((oz - z) >> 8);
     pl->view_dz = (int32_t)(((int64_t)pl->view_dz * 180) >> 8);
 
+    /* M8: центр тела ушёл за пол-портал (потолок-портал) — на этаж ниже (выше) */
+    {
+        int64_t sx = pl->x_q8, sy = pl->y_q8;
+        int32_t zc = (int32_t)(z >> 8) - pl->height / 2;
+        bn_xform acc;
+        const int32_t ps = bn_portal_settle_z(w, pl->sector, &sx, &sy, &zc, &acc);
+        if (ps != pl->sector && ps >= 0) {
+            if (!bn_xform_is_identity(&acc)) {
+                pl->x_q8 = sx;
+                pl->y_q8 = sy;
+                pl->z_q8 += bn_shl64(acc.dz, 8);
+                z = pl->z_q8;
+                bn_xform_rotate(acc.q, pl->vx_q8, pl->vy_q8, &pl->vx_q8, &pl->vy_q8);
+                pl->ang = bn_xform_angle(&acc, pl->ang);
+                pl->teleports++;
+            }
+            pl->sector = ps;
+        }
+    }
     const bn_coord px = (bn_coord)(pl->x_q8 >> 8), py = (bn_coord)(pl->y_q8 >> 8);
     const int32_t sz = bn_updatesector_z(w, px, py, (int32_t)(z >> 8) - pl->height / 2, pl->sector);
     if (sz >= 0) pl->sector = sz;

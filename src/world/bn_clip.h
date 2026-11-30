@@ -26,9 +26,13 @@
 
 #include <stdint.h>
 #include "bn_world.h"
+#include "bn_portal.h"
 
 #define BN_CLIP_BLOCK    (1u << 0)    /* учитывать BLOCK у стен-порталов и спрайтов */
 #define BN_CLIP_SPRITES  (1u << 1)    /* учитывать спрайты */
+#define BN_CLIP_DIVE     (1u << 2)    /* M8: тело ныряет — поверхность воды (портал WATER) не держит */
+
+#define BN_CLIP_WADE     1024         /* M8: глубина «по колено» под поверхностью воды-портала, Z */
 
 #define BN_CLIP_MAXSTEP  256          /* единиц XY за один подшаг */
 #define BN_CLIP_EPS_Q8   32           /* отход от стены после касания: 1/8 единицы */
@@ -58,6 +62,14 @@ typedef struct {
 int32_t bn_clipmove(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t dy_q8,
                     const bn_body *b, bn_cliphit *hit);
 
+/* M8 (ADR-0009): то же, но проходимые стены-порталы тело проходит: центр, пересёкший портал,
+ * переносится в пространство за ним (позиция, высоты, сектор), остаток хода — там же.
+ * *xf — накопленное преобразование (тождество — переходов не было); скорость и угол
+ * вызывающий поворачивает сам (bn_xform_rotate, bn_xform_angle). bn_clipmove порталы не
+ * проходит (для них это стены): толкатели и конвейеры не переносят тела через порталы. */
+int32_t bn_clipmove_xf(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t dy_q8, const bn_body *b,
+                       bn_cliphit *hit, bn_xform *xf);
+
 /* Вытолкнуть тело из стен и спрайтов. 0 — свободно (или уже было), −1 — выйти не удалось
  * (тело зажато). */
 int32_t bn_pushmove(const bn_world *w, bn_body_pos *p, const bn_body *b);
@@ -67,7 +79,9 @@ typedef struct {
     bn_cliphit ceilhit, florhit;      /* сектор или спрайт */
 } bn_zrange;
 
-/* Потолок и пол под кругом тела. */
+/* Потолок и пол под кругом тела. M8: пол-портал (TROR) — пол этажа под ним, потолок-портал —
+ * потолок над ним (в пространстве тела); вода-портал держит тело на BN_CLIP_WADE под
+ * поверхностью, пока оно не ныряет (BN_CLIP_DIVE). */
 void bn_getzrange(const bn_world *w, const bn_body_pos *p, const bn_body *b, bn_zrange *out);
 
 /* Расстояние² (Q8²) от точки (Q8) до отрезка стены — для тестов и отладки. */

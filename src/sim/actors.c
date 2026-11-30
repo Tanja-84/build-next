@@ -16,6 +16,7 @@
  *
  * Код и числа свои (ADR-0001); всё целочисленно, случайность — ГПСЧ симуляции.
  */
+#include "world/bn_portal.h"
 #include "game_internal.h"
 #include "core/bn_fixed.h"
 #include "core/bn_hash.h"
@@ -100,6 +101,36 @@ static int32_t spawn(bn_sim_state *s, int32_t sector, int16_t stat, uint8_t kind
     G(s)->actors[a].y_q8 = bn_shl64(y, 8);
     G(s)->actors[a].z_q8 = bn_shl64(z, 8);
     return j;
+}
+
+/* M8: актёр прошёл портал (стену или плоскость) — скорость, угол спрайта, цель и обход едут с
+ * ним; интерполяция спрайта на этом тике не нужна (иначе «размазало» бы между пространствами). */
+static void actor_through(bn_sim_state *s, bn_actor *a, const bn_xform *xf)
+{
+    if (bn_xform_is_identity(xf)) return;
+    bn_sprite *sp = &s->world->sprites[a->sprite];
+    bn_xform_rotate(xf->q, a->vx_q8, a->vy_q8, &a->vx_q8, &a->vy_q8);
+    sp->ang = bn_xform_angle(xf, sp->ang);
+    a->wander_ang = (int32_t)bn_xform_angle(xf, (bn_angle)a->wander_ang);
+    bn_xform_xy(xf, a->gx, a->gy, &a->gx, &a->gy);
+    bn_g_lerp_forget_sprite(G(s), a->sprite);
+}
+
+/* M8: центр актёра (высоты z — ноги, h — рост) ушёл за плоскость-портал — перенести. Сектор. */
+static int32_t actor_settle_z(bn_sim_state *s, bn_actor *a, int32_t sector, int32_t h)
+{
+    int64_t x = a->x_q8, y = a->y_q8;
+    int32_t zc = (int32_t)(a->z_q8 >> 8) - h / 2;
+    bn_xform acc;
+    const int32_t ns = bn_portal_settle_z(s->world, sector, &x, &y, &zc, &acc);
+    if (ns == sector || ns < 0) return sector;
+    if (!bn_xform_is_identity(&acc)) {
+        a->x_q8 = x;
+        a->y_q8 = y;
+        a->z_q8 += bn_shl64(acc.dz, 8);
+        actor_through(s, a, &acc);
+    }
+    return ns;
 }
 
 static void place(bn_sim_state *s, bn_actor *a, int32_t sector)
@@ -522,7 +553,11 @@ static void projectile_tick(bn_sim_state *s, int32_t ai)
         bn_coord cz, fz;
         bn_getzsofslope(w, sect, x, y, &cz, &fz);
         const int64_t nz = a->z_q8 + a->vz_q8;
-        if (nz >= bn_shl64(fz, 8) || nz <= bn_shl64(cz, 8)) {
+        /* M8: пол или потолок — проходимый портал: падаем (летим) дальше, сектор найдётся по высоте */
+        const bn_portal *fp = bn_plane_xportal(w, sect, 1), *cp = bn_plane_xportal(w, sect, 0);
+        const int through = (nz >= bn_shl64(fz, 8) && fp && !(fp->flags & BN_PORTAL_BLOCK)) ||
+                            (nz <= bn_shl64(cz, 8) && cp && !(cp->flags & BN_PORTAL_BLOCK));
+        if (!through && (nz >= bn_shl64(fz, 8) || nz <= bn_shl64(cz, 8))) {
             h.type = BN_HIT_SECTOR;
             h.plane = nz >= bn_shl64(fz, 8) ? BN_PLANE_FLOOR : BN_PLANE_CEIL;
             h.sector = sect;
@@ -572,7 +607,15 @@ static void projectile_tick(bn_sim_state *s, int32_t ai)
     a->x_q8 += a->vx_q8;
     a->y_q8 += a->vy_q8;
     a->z_q8 += a->vz_q8;
-    int32_t ns = bn_updatesector(w, (bn_coord)(a->x_q8 >> 8), (bn_coord)(a->y_q8 >> 8), sect);
+    int32_t hint = sect;
+    if (!bn_xform_is_identity(&h.xf)) {                 /* M8: путь прошёл через портал — снаряд за ним */
+        bn_xform_q8(&h.xf, a->x_q8, a->y_q8, &a->x_q8, &a->y_q8);
+        a->z_q8 += bn_shl64(h.xf.dz, 8);
+        actor_through(s, a, &h.xf);
+        hint = h.sector;
+    }
+    int32_t ns = bn_updatesector_z(w, (bn_coord)(a->x_q8 >> 8), (bn_coord)(a->y_q8 >> 8), (int32_t)(a->z_q8 >> 8), hint);
+    if (ns < 0) ns = bn_updatesector(w, (bn_coord)(a->x_q8 >> 8), (bn_coord)(a->y_q8 >> 8), hint);
     if (ns < 0) { bn_act_free_sprite(s, j); return; }
     /* граната на полу: катится и тормозит */
     if (a->kind == BN_ACT_GRENADE) {
@@ -669,9 +712,14 @@ int bn_act_move(bn_sim_state *s, int32_t ai, bn_angle ang, int32_t speed)
     const int64_t v = PER_TICK(speed);
     const int64_t vx = ((int64_t)bn_cos_lerp(ang) >> 14) * v >> 16, vy = ((int64_t)bn_sin_lerp(ang) >> 14) * v >> 16;
     bn_cliphit hit;
-    bn_clipmove(s->world, &bp, vx, vy, &body, &hit);
+    bn_xform xf;
+    bn_clipmove_xf(s->world, &bp, vx, vy, &body, &hit, &xf);
     a->x_q8 = bp.x_q8;
     a->y_q8 = bp.y_q8;
+    if (!bn_xform_is_identity(&xf)) {                   /* M8: шагнул через стену-портал */
+        a->z_q8 += bn_shl64(xf.dz, 8);
+        actor_through(s, a, &xf);
+    }
     place(s, a, bp.sector);
     return hit.type != BN_HIT_NONE;
 }
@@ -690,7 +738,7 @@ void bn_act_fall(bn_sim_state *s, int32_t ai)
     a->flags &= ~1u;
     if (z >= fl || (fl - z <= bn_shl64(body.step, 8) && a->vz_q8 >= 0)) { z = fl; a->vz_q8 = 0; a->flags |= 1u; }
     a->z_q8 = z;
-    place(s, a, bp.sector);
+    place(s, a, actor_settle_z(s, a, bp.sector, bp.zbot - bp.ztop));   /* M8: упал сквозь пол-портал */
 }
 
 void bn_act_hover(bn_sim_state *s, int32_t ai, int32_t p)
@@ -709,7 +757,7 @@ void bn_act_hover(bn_sim_state *s, int32_t ai, int32_t p)
     int64_t z = a->z_q8;
     z = z < tz ? (z + vz < tz ? z + vz : tz) : (z - vz > tz ? z - vz : tz);
     a->z_q8 = z;
-    place(s, a, bp.sector);
+    place(s, a, actor_settle_z(s, a, bp.sector, bp.zbot - bp.ztop));
 }
 
 void bn_act_set_state(bn_sim_state *s, int32_t ai, uint8_t state)
