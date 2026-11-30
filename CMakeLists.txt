@@ -263,6 +263,9 @@ if(BN_BUILD_APP)
   # M9 (ADR-0010): GPU-бэкенд «Millennium» — шейдеры мира
   bn_embed_text("${BN_GEN_DIR}/bn_shader_world_vert.c" bn_shader_world_vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/world.vert")
   bn_embed_text("${BN_GEN_DIR}/bn_shader_world_frag.c" bn_shader_world_frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/world.frag")
+  # M9.4 (ADR-0011): карта владельцев пикселей из отрезков SW8
+  bn_embed_text("${BN_GEN_DIR}/bn_shader_owner_vert.c" bn_shader_owner_vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/owner.vert")
+  bn_embed_text("${BN_GEN_DIR}/bn_shader_owner_frag.c" bn_shader_owner_frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/owner.frag")
 
   # GL-слой: вывод кадра (present) и GPU-бэкенд (src/render/gl). Float разрешён только здесь.
   add_library(bn_present STATIC
@@ -272,7 +275,9 @@ if(BN_BUILD_APP)
     "${BN_GEN_DIR}/bn_shader_present_vert.c"
     "${BN_GEN_DIR}/bn_shader_present_frag.c"
     "${BN_GEN_DIR}/bn_shader_world_vert.c"
-    "${BN_GEN_DIR}/bn_shader_world_frag.c")
+    "${BN_GEN_DIR}/bn_shader_world_frag.c"
+    "${BN_GEN_DIR}/bn_shader_owner_vert.c"
+    "${BN_GEN_DIR}/bn_shader_owner_frag.c")
   target_link_libraries(bn_present PUBLIC bn_mesh bn_sw8 bn_world bn_core)
   bn_apply_flags(bn_present)
 

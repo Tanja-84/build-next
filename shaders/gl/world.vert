@@ -6,6 +6,13 @@
 // строит CPU каждый кадр — как SW8). Проекция — как у SW8: горизонтальный фокус W/2 (90°),
 // вертикальный — с пикселем 1:1,2, наклон взгляда — сдвиг горизонта (Y-shearing).
 // Координаты камеры: f — вперёд, r — вправо, u — вниз (Z/16), как в bn_vis.
+//
+// M9.4 (ADR-0011): кадр рисуется по видам SW8 (основной, зеркала, порталы). У каждого вида своя
+// камера; отражённый вид — с отражённой по X проекцией (u_flip); у вида через стену-портал стена
+// целиком по сторону камеры от прямой портала не видна (как bn_vis_set_clip_line у SW8).
+// Окна TROR и стен-порталов рисуются как обычные плоскости и стены: где SW8 открыл вид, пиксели
+// принадлежат ему и фрагменты родителя отбрасываются (world.frag). Решётки — только по списку
+// вида (u_only), спрайты — тоже по списку вида (строит CPU).
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -18,6 +25,10 @@ uniform vec3  u_cam;          // x, y, z камеры (Z — в Z-единица
 uniform vec2  u_dir;          // cos, sin угла взгляда
 uniform vec4  u_proj;         // focal, focal_y, cx, horizon (пиксели)
 uniform vec4  u_size;         // W, H, near, far
+uniform float u_flip;         // 1 — обычный вид, −1 — отражённый по X (зеркало)
+uniform int   u_only;         // ≥ 0 — рисовать только эту плоскость (часть стены), −1 — все
+uniform vec4  u_clip;         // прямая отсечения вида через стену-портал: a.xy, b.xy
+uniform float u_clip_cam;     // сторона камеры: ±1, 0 — отсечения нет
 
 layout(location = 0) in vec2  a_xy;      // точка (мир)
 layout(location = 1) in int   a_id;      // плоскость / часть стены / спрайт
@@ -35,6 +46,13 @@ flat out int v_id;
 
 vec4 fetch(sampler2D s, int i) { return texelFetch(s, ivec2(i & 4095, i >> 12), 0); }
 
+// как bn_vis_beyond_clip: точка по ту сторону прямой портала, что и вид (не со стороны камеры)
+bool beyond_clip(vec2 p)
+{
+    float c = (u_clip.z - u_clip.x) * (p.y - u_clip.y) - (u_clip.w - u_clip.y) * (p.x - u_clip.x);
+    return u_clip_cam > 0.0 ? c < 0.0 : c > 0.0;
+}
+
 float plane_z(int p, vec2 xy)
 {
     vec4 a = fetch(u_planes, 8 * p), b = fetch(u_planes, 8 * p + 1);
@@ -50,12 +68,10 @@ void main()
     bool vis = true;
     if (u_mode == 0) {
         z = plane_z(a_id, a_xy);
-        // плоскость видна только со своей стороны: пол — сверху, потолок — снизу;
-        // плоскость-портал (TROR) — окно, её не рисуем (в M9.2 — просто видно, что за ней)
+        // плоскость видна только со своей стороны: пол — сверху, потолок — снизу
         float zc = plane_z(a_id, u_cam.xy);
         bool is_floor = (a_id & 1) == 1;
         vis = is_floor ? zc > u_cam.z : zc < u_cam.z;
-        if (fetch(u_planes, 8 * a_id + 3).w > 0.5) vis = false;
     } else if (u_mode == 1) {
         vec4 t0 = fetch(u_parts, 5 * a_id);              // верх, низ, сектор, вид
         int top = int(t0.x), bot = int(t0.y), sec = int(t0.z), kind = int(t0.w);
@@ -75,9 +91,12 @@ void main()
         // полупрозрачная решётка — только в своём проходе (сзади вперёд, по одной)
         bool trans = (int(fetch(u_parts, 5 * a_id + 1).w) & 128) != 0;
         if (u_pass == 0 && kind == 3 && trans) vis = false;
+        if (kind == 3 && u_only < 0) vis = false;           // решётки — только по списку вида SW8
+        if (u_clip_cam != 0.0 && !beyond_clip(a_xy) && !beyond_clip(a_other)) vis = false;
     } else {
         z = a_z;                                          // спрайт: точки — от CPU
     }
+    if (u_mode != 2 && u_only >= 0 && a_id != u_only) vis = false;
     v_xy = a_xy;
     v_z = z;
     float dx = a_xy.x - u_cam.x, dy = a_xy.y - u_cam.y;
@@ -87,7 +106,7 @@ void main()
     v_f = f;
     float W = u_size.x, H = u_size.y, n = u_size.z, fa = u_size.w;
     vec4 clip;
-    clip.x = r * (2.0 * u_proj.x / W) + f * (2.0 * u_proj.z / W - 1.0);
+    clip.x = (r * (2.0 * u_proj.x / W) + f * (2.0 * u_proj.z / W - 1.0)) * u_flip;
     clip.y = -u * (2.0 * u_proj.y / H) + f * (1.0 - 2.0 * u_proj.w / H);
     clip.z = f * (fa + n) / (fa - n) - 2.0 * fa * n / (fa - n);
     clip.w = f;

@@ -31,6 +31,9 @@
  *             пандусы между этажами, будка «больше внутри» (стеновой портал с поворотом),
  *             петля коридоров «три поворота», бассейн с прозрачной водой. Описание —
  *             src/world/testmap_portals.c.
+ *   SPIRAL   — M9.4: перекрывающиеся секторы на одной высоте без порталов (приём Build): коридор
+ *             из пяти колен обходит комнату и последним коленом входит в её же участок плоскости,
+ *             не будучи с ней связан. Проверка видимости GPU-бэкенда (ADR-0011).
  */
 #ifndef BN_TESTMAPS_H
 #define BN_TESTMAPS_H
@@ -45,7 +48,8 @@ typedef enum {
     BN_TESTMAP_TRAPS   = 4,
     BN_TESTMAP_ZOO     = 5,
     BN_TESTMAP_SLICE   = 6,
-    BN_TESTMAP_PORTALS = 7
+    BN_TESTMAP_PORTALS = 7,
+    BN_TESTMAP_SPIRAL  = 8
 } bn_testmap_id;
 
 /* «Зоопарк»: комната i — x от BN_ZOO_X0(i) до +1024, y от −1536 до −256, проём шириной 256
@@ -64,7 +68,8 @@ enum {
  * Пересчитывает производные данные. 0 — успех. */
 int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param);
 
-/* "testbed" | "overlap" | "grid" | "grid:N" | "showcase" | "traps" | "zoo" | "slice" | "portals" → id/param. 0 — успех. */
+/* "testbed" | "overlap" | "grid" | "grid:N" | "showcase" | "traps" | "zoo" | "slice" | "portals" | "spiral"
+ * → id/param. 0 — успех. */
 int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param);
 
 #endif /* BN_TESTMAPS_H */

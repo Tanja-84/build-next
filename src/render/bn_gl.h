@@ -101,6 +101,10 @@
   #define GL_COLOR_ATTACHMENT1     0x8CE1
   #define GL_RG32UI                0x823C
   #define GL_RG_INTEGER            0x8228
+  #define GL_R32UI                 0x8236
+  #define GL_RED_INTEGER           0x8D94
+  #define GL_RGBA32UI              0x8D70
+  #define GL_RGBA_INTEGER          0x8D99
 
   /* X-список функций: (возвращаемый тип, имя, аргументы) */
   #define BN_GL_FUNCS(X) \

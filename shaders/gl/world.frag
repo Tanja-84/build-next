@@ -12,6 +12,14 @@
 // спрайт может торчать сквозь свой потолок). Поэтому мир пишет во второй буфер (o_id), какая
 // поверхность в пикселе: часть стены (номер + 1) или плоскость (сектор и глубина); шейдер
 // спрайта читает его (u_id) и решает, как SW8. Спрайты рисуются сзади вперёд, как в SW8.
+//
+// M9.4 (ADR-0011): видимость — от SW8. Карта владельцев (u_own) говорит, какой вид и какой сектор
+// закрасил пиксель у SW8. Стена, пол, потолок, небо вида v проходят, только если пиксель — вида v;
+// фрагмент своего сектора всегда ближе чужого (глубина чужого сдвинута на 0,5): так перекрывающиеся
+// секторы и окна порталов совпадают с SW8, а на границах, где растеризация GPU и SW8 расходятся на
+// пиксель, дыры закрывает ближайшая поверхность вида. Решётки и спрайты — во всём поддереве вида
+// (могут лечь поверх окна зеркала), дальше — правило SW8 по буферу поверхностей. Окно вложенного
+// вида (u_test 2): поверхность окна в буфер поверхностей и глубины, вода — ещё и полупрозрачно.
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -32,6 +40,13 @@ uniform vec2  u_dir;          // cos, sin угла взгляда
 uniform vec4  u_proj;         // focal, focal_y, cx, horizon
 uniform vec4  u_size;         // W, H, near, far
 uniform float u_cam_turns;    // угол взгляда в оборотах (BAM / 2^32)
+uniform highp usampler2D u_own; // R32UI: владелец пикселя у SW8 — вид << 16 | (сектор + 1) (owner.vert)
+uniform int   u_test;         // 1 — мир вида (u_vrange.x), 2 — окно вложенного вида (поддерево u_vrange)
+uniform ivec2 u_vrange;       // вид и последний вид его поддерева
+uniform float u_flip;         // −1 — отражённый вид
+uniform int   u_water;        // окно — вода: transluc[под пикселем][плоскость]
+uniform vec4  u_clip;
+uniform float u_clip_cam;
 
 in vec2  v_xy;
 in float v_z;
@@ -49,6 +64,28 @@ vec4 fetch(sampler2D s, int i) { return texelFetch(s, ivec2(i & 4095, i >> 12), 
 // отброшенной дробью — значение чуть меньше точного (−TIE). Сверено --gpu-check: так совпадает
 // больше всего пикселей (99,0 % в среднем по 42 видам).
 const float TIE = 1.0 / 4096.0;
+
+bool beyond_clip(vec2 p)
+{
+    float c = (u_clip.z - u_clip.x) * (p.y - u_clip.y) - (u_clip.w - u_clip.y) * (p.x - u_clip.x);
+    return u_clip_cam > 0.0 ? c < 0.0 : c > 0.0;
+}
+
+// Владелец пикселя (ADR-0011). Возвращает сдвиг глубины: 0 — свой сектор, 0,5 — чужой.
+float own_test(int sector, bool subtree)
+{
+    uint own = texelFetch(u_own, ivec2(gl_FragCoord.xy), 0).r;
+    if (own == 0u) discard;
+    int ov = int(own >> 16u), os = int(own & 0xffffu) - 1;
+    if (subtree || u_test == 2) {
+        if (ov < u_vrange.x || ov > u_vrange.y) discard;
+        return 0.0;
+    }
+    if (ov != u_vrange.x) discard;
+    if (os == sector) return 0.0;
+    if (u_clip_cam != 0.0 && !beyond_clip(v_xy)) discard;   // чужое между камерой и порталом
+    return 0.5;
+}
 
 int texel(int pic, int u, int v)
 {
@@ -89,7 +126,8 @@ int sky(int pic, int pal, int shade, float xpan)
 {
     vec4 t = fetch(u_tiles, pic);
     float tw = exp2(t.z), th = exp2(t.w);
-    float x = gl_FragCoord.x, y = u_size.y - gl_FragCoord.y;          // центр пикселя, строки сверху
+    float x = u_flip > 0.0 ? gl_FragCoord.x : u_size.x - gl_FragCoord.x; // центр пикселя в кадре вида
+    float y = u_size.y - gl_FragCoord.y;                                // строки сверху
     float turns = u_cam_turns + atan(x - u_proj.z, u_proj.x) / 6.28318530718 + xpan / 65536.0;
     int u = int(floor(fract(turns) * 4.0 * tw));
     float v = th * 0.5 + (y - u_proj.w) * th / (2.4 * u_proj.y);
@@ -100,7 +138,9 @@ int sky(int pic, int pal, int shade, float xpan)
 void main()
 {
     int idx;
+    float bias = 0.0;
     if (u_mode == 0) {
+        bias = own_test(v_id >> 1, false);
         vec4 p1 = fetch(u_planes, 8 * v_id + 1);   // x0, y0
         vec4 p2 = fetch(u_planes, 8 * v_id + 2);   // picnum, shade, pal, stat
         vec4 p3 = fetch(u_planes, 8 * v_id + 3);   // xpan, ypan, factor, портал
@@ -122,8 +162,10 @@ void main()
             t += vec2(p3.x, p3.y) / 256.0;
             idx = lookup(pal, depth_shade(shade, p3.z), texel(pic, int(floor(t.x - TIE)), int(floor(t.y - TIE))));
         }
+        if (u_water != 0) idx = blend(2, idx);
     } else if (u_mode == 1) {
         vec4 t0 = fetch(u_parts, 5 * v_id);        // верх, низ, сектор, вид
+        bias = own_test(int(t0.z), int(t0.w) == 3);
         vec4 t1 = fetch(u_parts, 5 * v_id + 1);    // picnum, shade, pal, cstat
         vec4 t2 = fetch(u_parts, 5 * v_id + 2);    // xrepeat (своей стены), yrepeat, xpan, ypan
         vec4 t3 = fetch(u_parts, 5 * v_id + 3);    // zalign, factor, небо (1), плоскость неба
@@ -153,6 +195,7 @@ void main()
         vec4 s1 = fetch(u_sprites, 4 * v_id + 1);  // вид (0 — лицо, 1 — стена, 2 — пол), прозрачность, глубина лица
         vec4 s2 = fetch(u_sprites, 4 * v_id + 2);  // лицо: Z потолка и пола своего сектора
         int pic = int(s0.x), kind = int(s1.x);
+        own_test(-1, true);
         if (kind == 0 && (v_z < s2.x || v_z >= s2.y)) discard;   // лицо: пол и потолок своего сектора
         {                                                         // любой спрайт: правило SW8 по центру
             uvec2 sid = texelFetch(u_id, ivec2(gl_FragCoord.xy), 0).xy;
@@ -179,12 +222,12 @@ void main()
         // лицо — одна глубина на весь спрайт (как сравнение SW8 по центру); стена и пол —
         // своя глубина, чуть ближе к камере: наклейка на стене или полу не мерцает
         float f = kind == 0 ? s1.z : v_f;
-        gl_FragDepth = clamp((f - 0.5 - f / 512.0) / u_size.w, 0.0, 1.0);
+        gl_FragDepth = clamp((f - 0.5 - f / 512.0) / u_size.w, 0.0, 1.0) * 0.5;
         o_color = vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
         o_id = uvec2(0u);
         return;
     }
     o_color = vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
     o_id = u_mode == 1 ? uvec2(uint(v_id + 1), 0u) : uvec2(0x80000000u | uint(v_id >> 1), uint(max(v_f, 0.0) * 16.0) + 1u);
-    gl_FragDepth = clamp(v_f / u_size.w, 0.0, 1.0);
+    gl_FragDepth = clamp(v_f / u_size.w, 0.0, 1.0) * 0.5 + bias;
 }

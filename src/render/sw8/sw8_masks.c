@@ -434,9 +434,32 @@ static void draw_sprite(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
     }
 }
 
+/* M9.4 (ADR-0011): спрайты и маскированные стены вида — в список видов для GPU. */
+static void export_view_lists(bn_sw8_renderer *r)
+{
+    bn_sw8_visibility *vo = r->vout;
+    bn_sw8_viewinfo *vi = &vo->views[r->vid];
+    vi->spr0 = vo->nsprites;
+    vi->nspr = 0;
+    for (int32_t i = 0; i < r->nvspr; ++i) {
+        if (vo->nsprites >= BN_SW8_VIS_MAXSPRITES) { vo->overflow = 1; break; }
+        vo->sprites[vo->nsprites++] = r->vspr[i].sprite;
+        vi->nspr++;
+    }
+    vi->mask0 = vo->nmasks;
+    vi->nmask = 0;
+    for (int32_t k = 0; k < r->nmasks; ++k) {
+        if (vo->nmasks >= BN_SW8_VIS_MAXMASKS) { vo->overflow = 1; break; }
+        vo->masks[vo->nmasks++] = r->vis.walls[r->sils[r->masks[k]].vwall].wall;
+        vi->nmask++;
+    }
+}
+
 void bn_sw8i_draw_masks(bn_sw8_renderer *r)
 {
     collect_sprites(r);
+    if (r->vout && r->vid >= 0) export_view_lists(r);
+    if (r->owner_only) return;
     /* Маски — в обратном порядке рисования (сзади вперёд). Перед каждой маской рисуются
      * все спрайты дальше последнего спрайта, стоящего за ней: спрайты остаются в порядке
      * глубины, маска ложится поверх тех, что за ней. */

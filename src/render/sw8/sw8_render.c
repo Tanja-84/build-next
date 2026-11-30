@@ -23,6 +23,24 @@ void bn_sw8_renderer_destroy(bn_sw8_renderer *r)
 
 /* ---- колонки ---- */
 
+/* M9.4: владелец отрезка колонки [y0, y1] (ADR-0011) — в координатах экрана. */
+static void own_column(bn_sw8_renderer *r, int32_t x, int32_t y0, int32_t y1)
+{
+    bn_sw8_visibility *vo = r->vout;
+    if (vo->nruns >= vo->runs_cap) {
+        const int32_t cap = vo->runs_cap ? 2 * vo->runs_cap : 4096;
+        uint32_t *p = (uint32_t *)realloc(vo->runs, (size_t)cap * 4 * sizeof(uint32_t));
+        if (!p) { vo->overflow = 1; return; }
+        vo->runs = p;
+        vo->runs_cap = cap;
+    }
+    uint32_t *e = vo->runs + 4 * (size_t)vo->nruns++;
+    e[0] = (uint32_t)(r->mirrored ? r->view.w - 1 - x : x);
+    e[1] = (uint32_t)y0;
+    e[2] = (uint32_t)y1;
+    e[3] = r->own_cur;
+}
+
 typedef struct {
     const bn_tile *tile;
     int32_t        u;            /* столбец тайла (уже по маске) */
@@ -37,6 +55,8 @@ static void draw_wall_column(bn_sw8_renderer *r, int32_t x, int32_t y0, int32_t 
                              const wall_part *p, int64_t zpr_q16)
 {
     if (y0 > y1) return;
+    if (r->vid >= 0) own_column(r, x, y0, y1);
+    if (r->owner_only) { r->stats.wall_columns++; return; }
     const bn_tile *t = p->tile;
     const uint32_t vmask = (1u << t->hlog) - 1u;
     const uint8_t *col = t->data + ((size_t)p->u << t->hlog);
@@ -64,6 +84,8 @@ static void draw_wall_column(bn_sw8_renderer *r, int32_t x, int32_t y0, int32_t 
 static void draw_sky_column(bn_sw8_renderer *r, int32_t x, int32_t y0, int32_t y1, const bn_plane *pl)
 {
     if (y0 > y1) return;
+    if (r->vid >= 0) own_column(r, x, y0, y1);
+    if (r->owner_only) return;
     const bn_tile *t = bn_tileset_get(r->ts, pl->picnum);
     const int32_t th = 1 << t->hlog;
     const uint32_t a = r->cam->ang + r->col_ang[x] + ((uint32_t)pl->xpan << 16);
@@ -413,6 +435,7 @@ static void draw_span_slope(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, 
 
 static void draw_span(bn_sw8_renderer *r, const plane_ctx *pc, int32_t y, int32_t xa, int32_t xb)
 {
+    if (r->owner_only) { r->stats.spans++; return; }
     if (pc->sloped) draw_span_slope(r, pc, y, xa, xb);
     else draw_span_flat(r, pc, y, xa, xb);
 }
@@ -498,6 +521,7 @@ static void draw_bunch(bn_sw8_renderer *r, int32_t bi)
     const int32_t x1 = v->bunches[bi].x1, x2 = v->bunches[bi].x2;
     const int32_t first = v->bunches[bi].first;
     const int32_t s = v->walls[first].sector;
+    r->own_cur = BN_SW8_OWNER(r->vid, s);
     for (int32_t x = x1; x <= x2; ++x) {
         r->ctop[x] = 1; r->cbot[x] = 0;
         r->ftop[x] = 1; r->fbot[x] = 0;
@@ -528,6 +552,8 @@ static void draw_bunch(bn_sw8_renderer *r, int32_t bi)
                 continue;
             }
         }
+        if (r->vid >= 0)                              /* владельцы — колонками (ADR-0011) */
+            for (int32_t x = x1; x <= x2; ++x) if (top[x] <= bot[x]) own_column(r, x, top[x], bot[x]);
         make_spans(r, x1, x2, top, bot, &pc);
     }
     r->stats.bunches++;
@@ -548,6 +574,19 @@ static void clear_window(bn_sw8_renderer *r, const bn_sw8_sil *m, int mirrored)
     }
 }
 
+/* Окно вложенного вида — обратно в кадр, с отражением по X у зеркала. Владельцев копировать не
+ * нужно: вложенный вид выдаёт их сразу в координатах экрана и только внутри окна. */
+static void copy_window(bn_sw8_renderer *r, const bn_sw8_sil *m, int mirrored)
+{
+    const int32_t W = r->view.w;
+    for (int32_t x = m->x1; x <= m->x2; ++x) {
+        const int32_t y0 = r->sil_top[m->off + x - m->x1], y1 = r->sil_bot[m->off + x - m->x1];
+        const uint8_t *src = r->scratch + (mirrored ? W - 1 - x : x);
+        uint8_t *dst = r->f->pixels + x;
+        for (int32_t y = y0; y <= y1; ++y) dst[(size_t)y * (size_t)r->f->pitch] = src[(size_t)y * (size_t)W];
+    }
+}
+
 /* Дочерний рендерер и кадр для вложенного вида. 0 — готово. */
 static int prepare_child(bn_sw8_renderer *r)
 {
@@ -556,13 +595,37 @@ static int prepare_child(bn_sw8_renderer *r)
         r->child = bn_sw8_renderer_create(r->ts, r->pd);
         if (!r->child) { r->stats.overflow = 1; return -1; }
     }
-    if (r->scratch_size < need) {
+    if (!r->owner_only && r->scratch_size < need) {
         free(r->scratch);
         r->scratch = (uint8_t *)malloc(need);
         r->scratch_size = r->scratch ? need : 0;
         if (!r->scratch) { r->stats.overflow = 1; return -1; }
     }
     return 0;
+}
+
+/* M9.4: вложенный вид в списке видов (ADR-0011) и настройка дочернего рендерера: номер,
+ * отражение. Камера, отсечение и плоскость записываются в render_into. */
+static bn_sw8_viewinfo *child_view(bn_sw8_renderer *r, int32_t kind, int mirror)
+{
+    bn_sw8_renderer *c = r->child;
+    bn_sw8_visibility *vo = r->vout;
+    c->vout = vo;
+    c->owner_only = r->owner_only;
+    c->mirrored = r->mirrored ^ (mirror ? 1 : 0);
+    c->vid = -1;
+    if (!vo || r->vid < 0) return NULL;
+    if (vo->nviews >= BN_SW8_VIS_MAXVIEWS) { vo->overflow = 1; return NULL; }
+    c->vid = vo->nviews++;
+    bn_sw8_viewinfo *vi = &vo->views[c->vid];
+    memset(vi, 0, sizeof *vi);
+    vi->kind = kind;
+    vi->parent = r->vid;
+    vi->end = c->vid;
+    vi->depth = r->depth + 1;
+    vi->wall = -1;
+    vi->sector = -1;
+    return vi;
 }
 
 static void child_done(bn_sw8_renderer *r)
@@ -609,17 +672,14 @@ static void draw_mirror(bn_sw8_renderer *r, const bn_sw8_sil *m)
     r->child->square_pixels = r->square_pixels;
     r->child->clip_on = 0;
     r->child->plane_view = r->plane_view;
-    clear_window(r, m, 1);
+    bn_sw8_viewinfo *vi = child_view(r, BN_SW8_VK_MIRROR, 1);
+    if (vi) vi->wall = vw->wall;
+    if (!r->owner_only) clear_window(r, m, 1);
     render_into(r->child, &sf, w, &rc, &o, wt, wb);
     child_done(r);
 
     /* обратно с отражением по X, только строки зеркала */
-    for (int32_t x = m->x1; x <= m->x2; ++x) {
-        const int32_t y0 = r->sil_top[m->off + x - m->x1], y1 = r->sil_bot[m->off + x - m->x1];
-        const uint8_t *src = r->scratch + (W - 1 - x);
-        uint8_t *dst = r->f->pixels + x;
-        for (int32_t y = y0; y <= y1; ++y) dst[(size_t)y * (size_t)r->f->pitch] = src[(size_t)y * (size_t)W];
-    }
+    if (!r->owner_only) copy_window(r, m, 1);
 }
 
 /* M8 (ADR-0009): вид через портал стены или плоскости. Камера переносится преобразованием
@@ -662,18 +722,20 @@ static void draw_portal_view(bn_sw8_renderer *r, const bn_sw8_view *v)
     o.clear_color = 0;
     r->child->depth = r->depth + 1;
     r->child->square_pixels = r->square_pixels;
-    clear_window(r, m, 0);
+    const int water = v->kind == BN_SW8_VIEW_PLANE && (p->flags & BN_PORTAL_WATER) && v->sector >= 0;
+    bn_sw8_viewinfo *vi = child_view(r, v->kind == BN_SW8_VIEW_PLANE ? BN_SW8_VK_PLANE : BN_SW8_VK_WALL, 0);
+    if (vi) {
+        if (v->kind == BN_SW8_VIEW_PLANE) { vi->sector = v->sector; vi->floor = v->floor; }
+        else vi->wall = r->vis.walls[m->vwall].wall;
+        vi->water = water;
+    }
+    if (!r->owner_only) clear_window(r, m, 0);
     render_into(r->child, &sf, w, &pc, &o, wt, wb);
     child_done(r);
 
-    for (int32_t x = m->x1; x <= m->x2; ++x) {
-        const int32_t y0 = r->sil_top[m->off + x - m->x1], y1 = r->sil_bot[m->off + x - m->x1];
-        const uint8_t *src = r->scratch + x;
-        uint8_t *dst = r->f->pixels + x;
-        for (int32_t y = y0; y <= y1; ++y) dst[(size_t)y * (size_t)r->f->pitch] = src[(size_t)y * (size_t)W];
-    }
+    if (!r->owner_only) copy_window(r, m, 0);
     /* поверхность воды: плоскость полупрозрачно поверх вида (ctop/cbot свободны после прохода) */
-    if (v->kind == BN_SW8_VIEW_PLANE && (p->flags & BN_PORTAL_WATER) && v->sector >= 0) {
+    if (water && !r->owner_only) {
         const bn_sector *sec = &w->sectors[v->sector];
         plane_ctx pcx;
         plane_setup(r, v->sector, v->floor ? &sec->floor : &sec->ceiling, &pcx);
@@ -692,7 +754,7 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
 {
     const int32_t W = bn_min32(f->width, BN_SW8_MAXW), H = bn_min32(f->height, BN_SW8_MAXH);
     memset(&r->stats, 0, sizeof(r->stats));
-    if (!opts || !opts->no_clear) {
+    if (f->pixels && (!opts || !opts->no_clear)) {
         uint8_t c = opts ? opts->clear_color : 0;
         for (int32_t y = 0; y < f->height; ++y) memset(f->pixels + (size_t)y * (size_t)f->pitch, c, (size_t)f->width);
     }
@@ -710,6 +772,14 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
         r->col_ang[x] = bn_atan2(2 * (int64_t)x + 1 - 2 * (int64_t)r->view.cx, 2 * (int64_t)r->view.focal);
     }
     r->nsils = r->sil_used = r->nmasks = r->nvspr = r->nviews = 0;
+    if (r->vout && r->vid >= 0) {
+        bn_sw8_viewinfo *vi = &r->vout->views[r->vid];
+        vi->cam = *cam;
+        vi->mirrored = r->mirrored;
+        vi->plane_view = r->plane_view;
+        vi->clip_on = r->clip_on;
+        vi->clip_ax = r->clip_ax; vi->clip_ay = r->clip_ay; vi->clip_bx = r->clip_bx; vi->clip_by = r->clip_by;
+    }
 
     if (cam->sector >= 0 && cam->sector < w->numsectors && W > 0 && H > 0) {
         bn_vis_begin(&r->vis, w, cam, &r->view);
@@ -730,6 +800,7 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
         r->stats.walls = r->vis.nwalls;
         if (r->vis.overflow) r->stats.overflow = 1;
     }
+    if (r->vout && r->vid >= 0) r->vout->views[r->vid].end = r->vout->nviews - 1;
     r->stats.open_columns = r->open;
 }
 
@@ -740,8 +811,64 @@ void bn_sw8_render_view(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w,
     r->clip_on = 0;
     r->plane_view = 0;
     r->square_pixels = 0;
+    r->vout = NULL;
+    r->owner_only = 0;
+    r->vid = -1;
+    r->mirrored = 0;
     render_into(r, f, w, cam, opts, NULL, NULL);
     if (stats) *stats = r->stats;
+}
+
+void bn_sw8_render_visibility(bn_sw8_renderer *r, bn_sw8_visibility *v, bn_frame8 *f, int32_t W, int32_t H,
+                              const bn_world *w, const bn_camera *cam, bn_sw8_stats *stats)
+{
+    if (f) { W = f->width; H = f->height; }
+    W = bn_max32(0, bn_min32(W, BN_SW8_MAXW));
+    H = bn_max32(0, bn_min32(H, BN_SW8_MAXH));
+    v->width = W;
+    v->height = H;
+    v->nviews = 1;
+    v->nsprites = v->nmasks = 0;
+    v->overflow = 0;
+    v->nruns = 0;
+    memset(&v->views[0], 0, sizeof v->views[0]);
+    v->views[0].kind = BN_SW8_VK_MAIN;
+    v->views[0].parent = -1;
+    v->views[0].wall = -1;
+    v->views[0].sector = -1;
+    r->depth = 0;
+    r->clip_on = 0;
+    r->plane_view = 0;
+    r->square_pixels = 0;
+    r->vout = v;
+    r->owner_only = f == NULL;
+    r->vid = 0;
+    r->mirrored = 0;
+    bn_frame8 none = { NULL, W, H, W };
+    render_into(r, f ? f : &none, w, cam, NULL, NULL, NULL);
+    if (r->stats.overflow) v->overflow = 1;
+    r->vout = NULL;
+    r->owner_only = 0;
+    r->vid = -1;
+    if (stats) *stats = r->stats;
+}
+
+void bn_sw8_visibility_owner_map(const bn_sw8_visibility *v, uint32_t *map)
+{
+    const size_t W = (size_t)v->width;
+    memset(map, 0, W * (size_t)v->height * sizeof(uint32_t));
+    for (int32_t i = 0; i < v->nruns; ++i) {
+        const uint32_t *e = v->runs + 4 * (size_t)i;
+        for (uint32_t y = e[1]; y <= e[2]; ++y) map[(size_t)y * W + e[0]] = e[3];
+    }
+}
+
+void bn_sw8_visibility_free(bn_sw8_visibility *v)
+{
+    if (!v) return;
+    free(v->runs);
+    v->runs = NULL;
+    v->nruns = v->runs_cap = 0;
 }
 
 int bn_sw8_render_to_tile(bn_sw8_renderer *r, bn_tile *t, const bn_world *w, const bn_camera *cam)
@@ -755,6 +882,10 @@ int bn_sw8_render_to_tile(bn_sw8_renderer *r, bn_tile *t, const bn_world *w, con
     r->clip_on = 0;
     r->plane_view = 0;
     r->square_pixels = 1;
+    r->vout = NULL;
+    r->owner_only = 0;
+    r->vid = -1;
+    r->mirrored = 0;
     render_into(r, &f, w, cam, NULL, NULL, NULL);
     r->square_pixels = 0;
     for (int32_t u = 0; u < tw; ++u)

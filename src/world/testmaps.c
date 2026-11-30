@@ -133,6 +133,55 @@ static int build_overlap(bn_world *w)
     return 0;
 }
 
+/* M9.4: «спираль» — перекрывающиеся секторы на одной высоте без порталов (приём Build): коридор
+ * из пяти колен выходит из комнаты A на восток, обходит её по кругу и последним коленом C5 входит
+ * в тот же участок плоскости, где стоит A, — на той же высоте, но с A не связан. Из A коридора C5
+ * не видно, из C5 не видно A; рендер с одним буфером глубины рисует их друг в друге. */
+static int build_spiral(bn_world *w)
+{
+    static const bn_point room[] = { {0, 0}, {1536, 0}, {1536, 512}, {1536, 1024}, {1536, 1536}, {0, 1536} };
+    static const bn_point c1[] = { {1536, 512}, {3072, 512}, {3072, 1024}, {2560, 1024}, {1536, 1024} };
+    static const bn_point c3[] = { {-1024, 2560}, {-512, 2560}, {2560, 2560}, {3072, 2560}, {3072, 3072}, {-1024, 3072} };
+    static const bn_point c4[] = { {-1024, 512}, {-512, 512}, {-512, 1024}, {-512, 2560}, {-1024, 2560} };
+    int32_t s;
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0 || bn_mb_add_loop(w, room, 6)) return -1;          /* A */
+    set_planes(w, s, 1, 2);
+    set_wall_pics(w, s, 0, 5);
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0 || bn_mb_add_loop(w, c1, 5)) return -1;            /* C1 → восток */
+    set_planes(w, s, 3, 7);
+    set_wall_pics(w, s, 0, 6);
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0 || bn_mb_add_rect(w, 2560, 1024, 3072, 2560)) return -1;  /* C2 */
+    set_planes(w, s, 3, 7);
+    set_wall_pics(w, s, 0, 6);
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0 || bn_mb_add_loop(w, c3, 6)) return -1;            /* C3 → запад */
+    set_planes(w, s, 3, 7);
+    set_wall_pics(w, s, 0, 6);
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0 || bn_mb_add_loop(w, c4, 5)) return -1;            /* C4 */
+    set_planes(w, s, 3, 7);
+    set_wall_pics(w, s, 0, 6);
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0 || bn_mb_add_rect(w, -512, 512, 1024, 1024)) return -1;   /* C5 — внутри A */
+    set_planes(w, s, 3, 7);
+    set_wall_pics(w, s, 0, 6);
+    int32_t amb = 0;
+    if (bn_mb_link_portals(w, &amb) != 5 || amb != 0) return -1;
+    if (bn_world_rebuild_derived(w)) return -1;
+    /* «предметы»: в A и в C5 (в общем участке плоскости) — каждый виден только из своего сектора */
+    static const bn_coord items[2][3] = { { 0, 400, 1300 }, { 5, 600, 768 } };   /* сектор, x, y */
+    for (int k = 0; k < 2; ++k) {
+        const int32_t i = bn_sprite_insert(w, items[k][0], 0);
+        if (i < 0) return -1;
+        bn_sprite *sp = &w->sprites[i];
+        sp->x = items[k][1]; sp->y = items[k][2]; sp->z = 0;
+        sp->picnum = 30;
+        sp->xrepeat = sp->yrepeat = 64;
+        sp->clipdist = 32;
+    }
+    w->start.x = 1300; w->start.y = 768; w->start.z = -(40 << 8);
+    w->start.ang = bn_angle_from_build(1024);
+    w->start.sector = 0;
+    return 0;
+}
+
 static int build_grid(bn_world *w, int32_t n)
 {
     if (n < 2 || n > 120) return -1;
@@ -408,6 +457,7 @@ int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
     case BN_TESTMAP_ZOO:     rc = bn_testmap_build_zoo(w); break;
     case BN_TESTMAP_SLICE:   rc = bn_testmap_build_slice(w); break;
     case BN_TESTMAP_PORTALS: rc = bn_testmap_build_portals(w); break;
+    case BN_TESTMAP_SPIRAL:  rc = build_spiral(w); break;
     default:                 rc = -1; break;
     }
     if (rc) bn_world_clear(w);
@@ -424,6 +474,7 @@ int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param)
     if (!strcmp(name, "zoo")) { *id = BN_TESTMAP_ZOO; return 0; }
     if (!strcmp(name, "slice")) { *id = BN_TESTMAP_SLICE; return 0; }
     if (!strcmp(name, "portals")) { *id = BN_TESTMAP_PORTALS; return 0; }
+    if (!strcmp(name, "spiral")) { *id = BN_TESTMAP_SPIRAL; return 0; }
     if (!strncmp(name, "grid", 4)) {
         *id = BN_TESTMAP_GRID;
         *param = 16;

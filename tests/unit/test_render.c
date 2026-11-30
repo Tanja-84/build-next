@@ -27,6 +27,7 @@
 #define BN_HUD_FNV      UINT64_C(0x0b00a40459e9dea7)
 #define BN_TILT_FNV     UINT64_C(0x38fb9a608e82a58b)
 #define BN_TILES_FNV    UINT64_C(0x2de2c7d8eec7d0db)
+#define BN_VISMAP_FNV   UINT64_C(0x84ca65d400a7cdcd)   /* M9.4: карты владельцев и виды (ADR-0011) */
 
 typedef struct {
     bn_testmap_id map;
@@ -424,6 +425,117 @@ static void no_holes_on(bn_sw8_renderer *r, bn_frame8 *f, bn_testmap_id id, int3
     bn_world_destroy(w);
 }
 
+/* M9.4 (ADR-0011): SW8 как оракул видимости для GPU. На golden-камерах (включая зеркала) и на
+ * карте порталов (стены-порталы, TROR, вода):
+ *   - кадр с картой владельцев побайтно тот же, что обычный (golden не меняются);
+ *   - режим «только видимость» даёт те же отрезки владельцев и те же виды;
+ *   - отрезки не пересекаются и лежат в кадре;
+ *   - видов столько же, сколько вложенных у SW8 + основной; дерево видов согласовано;
+ *   - закрытый кадр — у каждого пикселя есть владелец; владелец — существующий вид и сектор;
+ *   - общий хэш карт и видов — эталон native = wasm. */
+static bn_sw8_visibility g_visout;
+
+static void test_visibility(bn_sw8_renderer *r, bn_frame8 *f)
+{
+    static const struct { bn_testmap_id map; int32_t x, y, z, ang, horiz; } extra[] = {
+        { BN_TESTMAP_SHOWCASE, -1280,  2800,  -8192, 1536,    0 },   /* зал зеркал: глубина 2 */
+        { BN_TESTMAP_PORTALS,  -2560,  3200, -10240, 1536,    0 },   /* будка: зал внутри */
+        { BN_TESTMAP_PORTALS, -14336,   800, -10240, 1536,    0 },   /* зал через тамбур */
+        { BN_TESTMAP_PORTALS,  -1400,  -256, -10240,    0,    0 },   /* петля */
+        { BN_TESTMAP_PORTALS,   1600,  2560, -43008,    0, -120 },   /* 3-й этаж: вниз на два этажа */
+        { BN_TESTMAP_PORTALS,   2300,  2560, -10240,    0,  180 },   /* атриум снизу */
+        { BN_TESTMAP_PORTALS,  -2560,  5300,  -9000,  512, -110 },   /* бассейн сверху */
+        { BN_TESTMAP_PORTALS,  -2560,  6000,   4000,  512,  120 },   /* из-под воды вверх */
+        { BN_TESTMAP_SPIRAL,    1300,   768, -10240, 1024,    0 },   /* «спираль»: комната A (в ней же — коридор C5) */
+        { BN_TESTMAP_SPIRAL,    -256,   768, -10240,    0,    0 },   /* «спираль»: коридор C5 внутри A */
+    };
+    const int32_t W = f->width, H = f->height, n = NGOLDEN + (int32_t)(sizeof extra / sizeof extra[0]);
+    uint32_t *own1 = (uint32_t *)malloc((size_t)W * (size_t)H * sizeof(uint32_t));
+    uint32_t *own2 = (uint32_t *)malloc((size_t)W * (size_t)H * sizeof(uint32_t));
+    bn_world *w = bn_world_create();
+    BN_CHECK(own1 && own2 && w);
+    if (!own1 || !own2 || !w) { free(own1); free(own2); bn_world_destroy(w); return; }
+    uint64_t fold = BN_HASH_INIT;
+    int32_t nested = 0, maxviews = 0, maxruns = 0;
+    for (int32_t i = 0; i < n; ++i) {
+        bn_camera c;
+        if (i < NGOLDEN) {
+            const golden_cam *g = &k_golden[i];
+            BN_CHECK(bn_testmap_build(w, g->map, g->param) == 0);
+            c = make_cam(w, g->x, g->y, g->z, g->ang_build, g->horiz);
+        } else {
+            BN_CHECK(bn_testmap_build(w, extra[i - NGOLDEN].map, 0) == 0);
+            c = make_cam(w, extra[i - NGOLDEN].x, extra[i - NGOLDEN].y, extra[i - NGOLDEN].z, extra[i - NGOLDEN].ang,
+                         extra[i - NGOLDEN].horiz);
+            c.sector = bn_updatesector_z(w, c.x, c.y, c.z, -1);
+        }
+        bn_sw8_stats sa, sb, sc;
+        bn_sw8_render_view(r, f, w, &c, NULL, &sa);
+        const uint64_t ha = frame_hash(f);
+        bn_sw8_render_visibility(r, &g_visout, f, 0, 0, w, &c, &sb);
+        BN_CHECK_EQ_U64(frame_hash(f), ha);
+        const int32_t nv = g_visout.nviews, nruns = g_visout.nruns;
+        const uint64_t hruns = bn_hash_bytes(BN_HASH_INIT, g_visout.runs, (size_t)nruns * 4 * sizeof(uint32_t));
+        BN_CHECK(!g_visout.overflow);
+        BN_CHECK_EQ_I64(nv, sa.mirrors + 1);
+        bn_sw8_visibility_owner_map(&g_visout, own1);
+        bn_sw8_render_visibility(r, &g_visout, NULL, W, H, w, &c, &sc);
+        BN_CHECK_EQ_I64(g_visout.nviews, nv);
+        BN_CHECK_EQ_I64(g_visout.nruns, nruns);
+        BN_CHECK_EQ_U64(bn_hash_bytes(BN_HASH_INIT, g_visout.runs, (size_t)nruns * 4 * sizeof(uint32_t)), hruns);
+        /* отрезки в кадре и не пересекаются: сумма длин = закрашенные пиксели карты */
+        int64_t covered = 0;
+        int32_t badrun = 0;
+        for (int32_t k = 0; k < g_visout.nruns; ++k) {
+            const uint32_t *e = g_visout.runs + 4 * (size_t)k;
+            if (e[0] >= (uint32_t)W || e[1] > e[2] || e[2] >= (uint32_t)H || !e[3]) badrun++;
+            else covered += (int64_t)(e[2] - e[1] + 1);
+        }
+        BN_CHECK_EQ_I64(badrun, 0);
+        bn_sw8_visibility_owner_map(&g_visout, own2);
+        BN_CHECK(memcmp(own1, own2, (size_t)W * (size_t)H * sizeof(uint32_t)) == 0);
+        int32_t none = 0, badown = 0;
+        for (int32_t k = 0; k < W * H; ++k) {
+            const uint32_t o = own2[k];
+            if (!o) { none++; continue; }
+            if (BN_SW8_OWNER_VIEW(o) >= nv || BN_SW8_OWNER_SECTOR(o) < 0 || BN_SW8_OWNER_SECTOR(o) >= w->numsectors) badown++;
+        }
+        if (sa.open_columns == 0) BN_CHECK_EQ_I64(none, 0);
+        BN_CHECK_EQ_I64(covered, (int64_t)W * H - none);
+        BN_CHECK_EQ_I64(badown, 0);
+        for (int32_t v = 0; v < nv; ++v) {
+            const bn_sw8_viewinfo *vi = &g_visout.views[v];
+            BN_CHECK(vi->end >= v && vi->end < nv);
+            if (v == 0) { BN_CHECK(vi->parent == -1 && vi->kind == BN_SW8_VK_MAIN && vi->end == nv - 1); }
+            else {
+                const bn_sw8_viewinfo *pv = &g_visout.views[vi->parent];
+                BN_CHECK(vi->parent >= 0 && vi->parent < v && vi->end <= pv->end && vi->depth == pv->depth + 1);
+                BN_CHECK(vi->kind == BN_SW8_VK_PLANE ? vi->sector >= 0 : vi->wall >= 0);
+                BN_CHECK_EQ_I64(vi->mirrored, pv->mirrored ^ (vi->kind == BN_SW8_VK_MIRROR));
+            }
+            BN_CHECK(vi->spr0 + vi->nspr <= g_visout.nsprites && vi->mask0 + vi->nmask <= g_visout.nmasks);
+            const int32_t row[] = { vi->cam.x, vi->cam.y, vi->cam.z, (int32_t)vi->cam.ang, vi->cam.sector, vi->kind, vi->parent,
+                                    vi->end, vi->mirrored, vi->plane_view, vi->clip_on, vi->wall, vi->sector, vi->floor,
+                                    vi->water, vi->nspr, vi->nmask };
+            fold = bn_hash_bytes(fold, row, sizeof row);
+        }
+        fold = bn_hash_bytes(fold, own2, (size_t)W * (size_t)H * sizeof(uint32_t));
+        fold = bn_hash_bytes(fold, g_visout.sprites, (size_t)g_visout.nsprites * sizeof(int32_t));
+        fold = bn_hash_bytes(fold, g_visout.masks, (size_t)g_visout.nmasks * sizeof(int32_t));
+        nested += nv > 1;
+        if (nv > maxviews) maxviews = nv;
+        if (g_visout.nruns > maxruns) maxruns = g_visout.nruns;
+    }
+    printf("visibility: %d cameras, %d with nested views (up to %d views), up to %d runs, FNV=0x%016llx\n", (int)n,
+           (int)nested, (int)maxviews, (int)maxruns, (unsigned long long)fold);
+    BN_CHECK(nested >= 8);
+    BN_CHECK_EQ_U64(fold, BN_VISMAP_FNV);
+    bn_world_destroy(w);
+    bn_sw8_visibility_free(&g_visout);
+    free(own1);
+    free(own2);
+}
+
 int main(void)
 {
     bn_pal_make_base(&g_pd);
@@ -444,6 +556,7 @@ int main(void)
     BN_RUN(test_rot_frames);
     test_golden(r, &f);
     test_mirrors(r, &f);
+    test_visibility(r, &f);
     test_rotatesprite(&f);
     test_hud_and_tilt(r, &f);
     no_holes_on(r, &f, BN_TESTMAP_TESTBED, 0, 300, 1);
@@ -451,6 +564,7 @@ int main(void)
     no_holes_on(r, &f, BN_TESTMAP_OVERLAP, 0, 100, 3);
     no_holes_on(r, &f, BN_TESTMAP_SHOWCASE, 0, 200, 4);
     no_holes_on(r, &f, BN_TESTMAP_PORTALS, 0, 300, 5);     /* M8: вложенные виды порталов и TROR */
+    no_holes_on(r, &f, BN_TESTMAP_SPIRAL, 0, 200, 6);      /* M9.4: перекрывающиеся секторы на одной высоте */
 
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&g_ts);

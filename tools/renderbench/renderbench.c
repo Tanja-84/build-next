@@ -189,6 +189,28 @@ int main(int argc, char **argv)
     printf("stats: sectors=%d bunches=%d walls=%d wall_columns=%d spans=%d sprites=%d masks=%d mirrors=%d depth=%d open=%d overflow=%d\n",
            (int)sts.sectors, (int)sts.bunches, (int)sts.walls, (int)sts.wall_columns, (int)sts.spans,
            (int)sts.sprites, (int)sts.masks, (int)sts.mirrors, (int)sts.mirror_depth, (int)sts.open_columns, (int)sts.overflow);
+    /* M9.4 (ADR-0011): тот же обход в режиме «только видимость» — оракул GPU-бэкенда */
+    {
+        static bn_sw8_visibility vis;
+        uint64_t vtotal = 0, vbest_sum = 0;
+        for (int32_t k = 0; k < turn; ++k) {
+            bn_camera c = cam;
+            c.ang = cam.ang + (bn_angle)((uint64_t)k * 0x100000000ull / (uint64_t)turn);
+            uint64_t best = UINT64_MAX;
+            for (int32_t i = 0; i < frames; ++i) {
+                uint64_t t0 = now_ns();
+                bn_sw8_render_visibility(r, &vis, NULL, W, H, w, &c, NULL);
+                uint64_t dt = now_ns() - t0;
+                vtotal += dt;
+                if (dt < best) best = dt;
+            }
+            vbest_sum += best;
+        }
+        printf("visibility only (GPU oracle): avg %.3f ms, best %.3f ms, views %d, owner runs %d\n",
+               (double)vtotal / 1e6 / (double)(frames * turn), (double)vbest_sum / 1e6 / (double)turn, (int)vis.nviews,
+               (int)vis.nruns);
+        bn_sw8_visibility_free(&vis);
+    }
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&ts);
     free(pix);

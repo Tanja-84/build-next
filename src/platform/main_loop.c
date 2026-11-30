@@ -233,6 +233,100 @@ uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *t
  * отличия — «ничьи» на границах текселей и алиасинг вдали, разные у разных реализаций float. */
 #define BN_GPU_PSNR_MIN 35.0
 #define BN_GPU_SAME_MIN 98.0
+#define BN_GPU_TOUR_STEP 24        /* M9.4: кадр сверки по маршруту бота — каждые 24 тика */
+/* Порог кадра в движении ниже: ракурсы вдоль осей карты чаще попадают на «ничью» строки потолочной
+ * сетки (вся строка на шве текселя — тёмная линия сдвигается на пиксель; Chromium SwiftShader — до
+ * 35,5 дБ). Ошибки видимости (чужой сектор, нет окна портала) дают 15–28 дБ — их порог ловит. */
+#define BN_GPU_TOUR_PSNR_MIN 32.0
+
+/* PSNR по цветам базовой палитры и доля совпавших индексов (%). */
+static double frame_psnr(const uint8_t *pa, const uint8_t *pb, int32_t n, double *same_pct)
+{
+    double se = 0.0;
+    int64_t same = 0;
+    for (int32_t p = 0; p < n; ++p) {
+        const uint8_t *ca = g.paldata->pal.rgb[pa[p]], *cb = g.paldata->pal.rgb[pb[p]];
+        same += pa[p] == pb[p];
+        for (int ch = 0; ch < 3; ++ch) { const double d = (double)ca[ch] - (double)cb[ch]; se += d * d; }
+    }
+    *same_pct = 100.0 * (double)same / (double)n;
+    const double mse = se / (3.0 * n);
+    return mse <= 0.0 ? 99.0 : 10.0 * log10(255.0 * 255.0 / mse);
+}
+
+/* M9.4: сверка на ходу — бот проходит экскурсию по порталам (будка, петля, этажи, бассейн), на
+ * каждом BN_GPU_TOUR_STEP-м тике и на тиках перехода через стену-портал кадр GPU сравнивается с SW8
+ * (камера — глаза игрока, как в игре; своё тело невидимо). */
+typedef struct {
+    bn_frame8 fa, fb;
+    int32_t   frames, bad, gl_fail, worst_tick, dumped;
+    uint32_t  tp;                 /* счётчик переходов игрока на прошлом тике */
+    double    worst, sum, same_sum;
+} gpu_tour_ctx;
+
+static void gpu_tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
+{
+    gpu_tour_ctx *t = (gpu_tour_ctx *)ctx;
+    const bn_player *pl = &s->players[0];
+    const int seam = pl->teleports != t->tp;
+    t->tp = pl->teleports;
+    if (!seam && tick % BN_GPU_TOUR_STEP != 0) return;
+    bn_world *w = (bn_world *)s->world;
+    bn_camera c;
+    c.x = (bn_coord)(pl->x_q8 >> 8);
+    c.y = (bn_coord)(pl->y_q8 >> 8);
+    c.z = bn_player_eye_z(pl);
+    c.ang = pl->ang;
+    c.horiz = pl->horiz;
+    int64_t ex = bn_shl64(c.x, 8), ey = bn_shl64(c.y, 8);
+    int32_t ez = c.z;
+    bn_xform acc;
+    const int32_t hint = bn_portal_settle_z(w, pl->sector, &ex, &ey, &ez, &acc);
+    if (!bn_xform_is_identity(&acc)) {
+        c.x = (bn_coord)(ex >> 8);
+        c.y = (bn_coord)(ey >> 8);
+        c.z = ez;
+        c.ang = bn_xform_angle(&acc, c.ang);
+    }
+    int32_t sc = bn_updatesector_z(w, c.x, c.y, c.z, hint);
+    if (sc < 0) sc = bn_updatesector(w, c.x, c.y, hint);
+    c.sector = sc >= 0 ? sc : hint;
+    if (c.sector < 0) return;
+    const int32_t body = pl->body;
+    uint16_t cs = 0;
+    if (body >= 0) { cs = w->sprites[body].cstat; w->sprites[body].cstat |= BN_SPR_INVISIBLE; }
+    bn_sw8_render_view(g.renderer, &t->fa, w, &c, NULL, NULL);
+    const int ok = bn_gpu_render_view(g.gpu, &t->fb, w, &c, NULL) == 0;
+    if (body >= 0) w->sprites[body].cstat = cs;
+    if (!ok) { t->gl_fail++; return; }
+    double same;
+    const double psnr = frame_psnr(t->fa.pixels, t->fb.pixels, t->fa.width * t->fa.height, &same);
+    if (psnr < t->worst) { t->worst = psnr; t->worst_tick = (int32_t)tick; }
+    /* BN_GPU_DUMP и BN_GPU_TOUR_TICK=N — кадры SW8 и GPU этого тика маршрута (PPM) */
+    const char *dump = getenv("BN_GPU_DUMP"), *want = getenv("BN_GPU_TOUR_TICK");
+    if (dump && *dump && want && (uint32_t)atoi(want) == tick && !t->dumped) {
+        for (int kind = 0; kind < 2; ++kind) {
+            char path[512];
+            snprintf(path, sizeof path, "%s/tour-%u-%s.ppm", dump, tick, kind ? "gpu" : "sw8");
+            FILE *fp = fopen(path, "wb");
+            if (!fp) continue;
+            fprintf(fp, "P6 %d %d 255\n", (int)t->fa.width, (int)t->fa.height);
+            const uint8_t *px = kind ? t->fb.pixels : t->fa.pixels;
+            for (int32_t p = 0; p < t->fa.width * t->fa.height; ++p) fwrite(g.paldata->pal.rgb[px[p]], 1, 3, fp);
+            fclose(fp);
+        }
+        t->dumped = 1;
+    }
+    if (psnr < BN_GPU_TOUR_PSNR_MIN) {
+        t->bad++;
+        printf("[bn] gpu-check tour tick %u: PSNR %.1f dB, same pixels %.1f%% (camera %d,%d,%d sector %d)\n", tick, psnr, same,
+               (int)c.x, (int)c.y, (int)c.z, (int)c.sector);
+    }
+    t->sum += psnr;
+    t->same_sum += same;
+    t->frames++;
+}
+
 int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
 {
     static const struct { const char *name; bn_testmap_id id; int32_t param; } maps[] = {
@@ -240,6 +334,30 @@ int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
         { "zoo", BN_TESTMAP_ZOO, 0 }, { "slice", BN_TESTMAP_SLICE, 0 }, { "grid:8", BN_TESTMAP_GRID, 8 },
         { "portals", BN_TESTMAP_PORTALS, 0 },
     };
+    /* M9.4: прицельные виды — перекрывающиеся секторы (два «этажа» с одним контуром; «спираль» —
+     * коридор в той же комнате на той же высоте), зеркала (зал:
+     * зеркало в зеркале), порталы M8 (будка, тамбур, петля, этажи TROR сверху и снизу, бассейн сверху
+     * и из-под воды); x, y, z, угол Build, horiz */
+    static const struct { const char *name; bn_testmap_id id; int32_t x, y, z, ang, horiz; } spots[] = {
+        { "overlap-lo", BN_TESTMAP_OVERLAP, 512, 512, -4096, 0, 0 },
+        { "overlap-hi", BN_TESTMAP_OVERLAP, 512, 512, -20000, 0, 0 },
+        { "overlap-up", BN_TESTMAP_OVERLAP, 512, 512, -4096, 0, 150 },
+        { "spiral-a", BN_TESTMAP_SPIRAL, 1300, 768, -10240, 1024, 0 },
+        { "spiral-a2", BN_TESTMAP_SPIRAL, 1400, 1400, -10240, 1200, 0 },
+        { "spiral-c5", BN_TESTMAP_SPIRAL, -256, 768, -10240, 0, 0 },
+        { "spiral-c4", BN_TESTMAP_SPIRAL, -768, 2200, -10240, 1536, 0 },
+        { "mirrors", BN_TESTMAP_SHOWCASE, -1280, 2800, -8192, 1536, 0 },
+        { "house", BN_TESTMAP_SHOWCASE, 2048, -300, -8192, 1536, 0 },
+        { "booth", BN_TESTMAP_PORTALS, -2560, 3200, -10240, 1536, 0 },
+        { "hall", BN_TESTMAP_PORTALS, -14336, 800, -10240, 1536, 0 },
+        { "loop-j", BN_TESTMAP_PORTALS, -1400, -256, -10240, 0, 0 },
+        { "loop-c1", BN_TESTMAP_PORTALS, 1280, -2400, -10240, 512, 0 },
+        { "floor3", BN_TESTMAP_PORTALS, 1600, 2560, -43008, 0, -120 },
+        { "atrium", BN_TESTMAP_PORTALS, 2300, 2560, -10240, 0, 180 },
+        { "pool", BN_TESTMAP_PORTALS, -2560, 5300, -9000, 512, -110 },
+        { "underwater", BN_TESTMAP_PORTALS, -2560, 6000, 4000, 512, 120 },
+    };
+    const int32_t nmaps = (int32_t)(sizeof maps / sizeof maps[0]), nspots = (int32_t)(sizeof spots / sizeof spots[0]);
     if (min_psnr_x100) *min_psnr_x100 = 0;
     if (nviews) *nviews = 0;
     if (!g.gpu || !g.renderer) return -1;
@@ -251,43 +369,48 @@ int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
     fb.pixels = pb;
     double worst = 1e9, sum = 0.0, same_sum = 0.0;
     int32_t n = 0, bad = 0, skipped = 0;
-    for (size_t k = 0; k < sizeof maps / sizeof maps[0]; ++k) {
-        if (bn_testmap_build(w, maps[k].id, maps[k].param)) continue;
+    for (int32_t k = 0; k < nmaps + nspots; ++k) {
+        const int spot = k >= nmaps;
+        const char *name = spot ? spots[k - nmaps].name : maps[k].name;
+        if (bn_testmap_build(w, spot ? spots[k - nmaps].id : maps[k].id, spot ? 0 : maps[k].param)) continue;
         bn_coord cz, fz;
         const int32_t ss = w->start.sector >= 0 ? w->start.sector : bn_updatesector(w, w->start.x, w->start.y, -1);
         if (ss < 0) continue;
         bn_getzsofslope(w, ss, w->start.x, w->start.y, &cz, &fz);
-        for (int v = 0; v < 6; ++v) {
+        for (int v = 0; v < (spot ? 1 : 6); ++v) {
             bn_camera c;
-            c.x = w->start.x;
-            c.y = w->start.y;
-            c.z = fz - 10240;
-            if (c.z < cz + 512) c.z = cz + 512;
-            c.ang = w->start.ang + (bn_angle)(v < 4 ? v : 0) * BN_ANG_90;
-            c.horiz = v == 4 ? -100 : (v == 5 ? 100 : 0);
-            c.sector = bn_updatesector_z(w, c.x, c.y, c.z, ss);
+            if (spot) {
+                c.x = spots[k - nmaps].x;
+                c.y = spots[k - nmaps].y;
+                c.z = spots[k - nmaps].z;
+                c.ang = bn_angle_from_build(spots[k - nmaps].ang);
+                c.horiz = spots[k - nmaps].horiz;
+                c.sector = bn_updatesector_z(w, c.x, c.y, c.z, -1);
+                if (c.sector < 0) continue;
+            } else {
+                c.x = w->start.x;
+                c.y = w->start.y;
+                c.z = fz - 10240;
+                if (c.z < cz + 512) c.z = cz + 512;
+                c.ang = w->start.ang + (bn_angle)(v < 4 ? v : 0) * BN_ANG_90;
+                c.horiz = v == 4 ? -100 : (v == 5 ? 100 : 0);
+                c.sector = bn_updatesector_z(w, c.x, c.y, c.z, ss);
+            }
             bn_sw8_stats sst;
             bn_sw8_render_view(g.renderer, &fa, w, &c, NULL, &sst);
-            const int nested = sst.mirrors > 0;            /* вложенные виды SW8 (порталы, зеркала) — GPU в M9.4 */
+            const int nested = sst.mirrors > 0;            /* вложенные виды SW8 (порталы, зеркала) — с M9.4 считаются */
             if (bn_gpu_render_view(g.gpu, &fb, w, &c, NULL)) { bad++; continue; }
-            double se = 0.0;
-            int64_t same = 0;
-            for (int32_t p = 0; p < W * H; ++p) {
-                const uint8_t *ca = g.paldata->pal.rgb[pa[p]], *cb = g.paldata->pal.rgb[pb[p]];
-                same += pa[p] == pb[p];
-                for (int ch = 0; ch < 3; ++ch) { const double d = (double)ca[ch] - (double)cb[ch]; se += d * d; }
-            }
-            const double mse = se / (3.0 * W * H);
-            const double psnr = mse <= 0.0 ? 99.0 : 10.0 * log10(255.0 * 255.0 / mse);
-            printf("[bn] gpu-check %-8s view %d: PSNR %5.1f dB, same pixels %5.1f%%%s\n", maps[k].name, v, psnr,
-                   100.0 * (double)same / (double)(W * H), nested ? " (portal or mirror view: GPU in M9.4, not counted)" : "");
-            if (nested) { skipped++; continue; }
+            double same_pct;
+            const double psnr = frame_psnr(pa, pb, W * H, &same_pct);
+            printf("[bn] gpu-check %-10s view %d: PSNR %5.1f dB, same pixels %5.1f%%%s\n", name, v, psnr, same_pct,
+                   nested ? " (portals or mirrors)" : "");
+            if (nested) skipped++;
             /* BN_GPU_DUMP=каталог — кадры SW8, GPU и отличия (красным) в PPM для разбора */
             const char *dump = getenv("BN_GPU_DUMP");
             if (dump && *dump) {
                 for (int kind = 0; kind < 3; ++kind) {
                     char path[512];
-                    snprintf(path, sizeof path, "%s/%s-%d-%s.ppm", dump, maps[k].name[0] == 'g' ? "grid" : maps[k].name, v,
+                    snprintf(path, sizeof path, "%s/%s-%d-%s.ppm", dump, name[0] == 'g' ? "grid" : name, v,
                              kind == 0 ? "sw8" : (kind == 1 ? "gpu" : "diff"));
                     FILE *fp = fopen(path, "wb");
                     if (!fp) continue;
@@ -309,12 +432,35 @@ int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
             if (psnr < worst) worst = psnr;
             if (psnr < BN_GPU_PSNR_MIN) bad++;
             sum += psnr;
-            same_sum += 100.0 * (double)same / (double)(W * H);
+            same_sum += same_pct;
             n++;
         }
     }
+    /* M9.4: на ходу — экскурсия бота по порталам */
+    gpu_tour_ctx tour;
+    memset(&tour, 0, sizeof tour);
+    tour.fa = fa;
+    tour.fb = fb;
+    tour.worst = 99.0;
+    {
+        static bn_sim_state ws;
+        bn_walk_result r;
+        memset(&r, 0, sizeof r);
+        int32_t nsteps = 0;
+        const bn_walk_step *route = bn_walk_route_portals(&nsteps);
+        if (bn_testmap_build(w, BN_TESTMAP_PORTALS, 0) == 0)
+            (void)bn_walkthrough_route(&ws, w, route, nsteps, 8, 8000, NULL, NULL, &r, gpu_tour_check, &tour);
+        printf("[bn] gpu-check tour (bot through the portals, %u ticks, route done %d): %d frames, PSNR min %.1f dB, "
+               "mean %.1f dB, same pixels %.2f%% on average (thresholds %.0f dB, %.0f%%), below threshold %d; worst at tick %d\n",
+               r.ticks, (int)r.route_done, (int)tour.frames, tour.frames ? tour.worst : 0.0,
+               tour.frames ? tour.sum / tour.frames : 0.0, tour.frames ? tour.same_sum / tour.frames : 0.0,
+               BN_GPU_TOUR_PSNR_MIN, BN_GPU_SAME_MIN, (int)tour.bad, (int)tour.worst_tick);
+        if (!r.route_done || tour.frames == 0) bad++;
+        bad += tour.bad + tour.gl_fail;
+        if (tour.frames && tour.same_sum / tour.frames < BN_GPU_SAME_MIN) bad++;
+    }
     const double same_mean = n ? same_sum / n : 0.0;
-    printf("[bn] gpu-check: %d views (+%d with portals or mirrors), PSNR min %.1f dB, mean %.1f dB (threshold %.0f dB), "
+    printf("[bn] gpu-check: %d views (%d with portals or mirrors), PSNR min %.1f dB, mean %.1f dB (threshold %.0f dB), "
            "same pixels %.2f%% on average (threshold %.0f%%), below threshold %d\n", (int)n, (int)skipped, n ? worst : 0.0,
            n ? sum / n : 0.0, BN_GPU_PSNR_MIN, same_mean, BN_GPU_SAME_MIN, (int)bad);
     if (min_psnr_x100) *min_psnr_x100 = n ? (int32_t)(worst * 100.0) : 0;

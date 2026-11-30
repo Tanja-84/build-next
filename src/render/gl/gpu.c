@@ -11,8 +11,15 @@
  *     которые изменились;
  *   - спрайты (M9.3) — четырёхугольники, которые CPU строит каждый кадр по формулам SW8
  *     (sw8_masks.c), и их таблица (4 texel на спрайт).
- * Кадр: свой кадровый буфер (R8 + глубина и стенсил) размером с кадр SW8. Порядок: полы и
- * потолки, стены и непрозрачные решётки, непрозрачные спрайты (по вызову на группу), затем
+ * Кадр: свой кадровый буфер (R8 + глубина и стенсил) размером с кадр SW8.
+ *
+ * M9.4 (ADR-0011): видимость — от SW8. Каждый кадр SW8 проходит карту в режиме «только
+ * видимость» и даёт владельцев пикселей (вид, сектор) отрезками колонок и список видов: основной,
+ * зеркала, стены-порталы, плоскости-порталы (TROR, вода) — с камерами, спрайтами и решётками
+ * каждого. Отрезки разворачиваются в карту владельцев (R32UI) на GPU (owner.vert).
+ * GPU рисует виды от листьев к корню (поддерево вида — раньше него). Для вида: окна его детей
+ * (поверхность окна — в буфер поверхностей и глубины, вода — ещё и полупрозрачно поверх),
+ * полы, потолки и стены в пикселях вида, непрозрачные решётки, непрозрачные спрайты, затем
  * полупрозрачные спрайты и решётки по одному, сзади вперёд: перед каждым кадр копируется в
  * текстуру — шейдеру нужен индекс под пикселем для таблицы transluc. Кадр остаётся текстурой
  * (bn_gpu_color_texture → present) или читается обратно в bn_frame8.
@@ -23,12 +30,15 @@
 #include <string.h>
 #include "render/bn_gl.h"
 #include "render/mesh/bn_mesh.h"
+#include "render/sw8/sw8_render.h"
 #include "core/bn_fixed.h"
 #include "core/bn_hash.h"
 #include "world/bn_geom.h"
 
 extern const char bn_shader_world_vert[];
 extern const char bn_shader_world_frag[];
+extern const char bn_shader_owner_vert[];
+extern const char bn_shader_owner_frag[];
 
 #define TEXW          4096         /* ширина таблиц данных (texel) */
 #define PLANE_TEXELS  8
@@ -45,6 +55,8 @@ typedef struct { float f; int32_t kind, index; } titem;    /* kind: 0 — спр
 /* спрайт кадра до построения: группа (1 — непрозрачные, 2 — полупрозрачные; оба — сзади вперёд,
  * видимость — правило SW8 в шейдере), глубина центра, номер в мире */
 typedef struct { float f; int32_t grp, j; } sref;
+/* вид кадра у GPU: квадраты спрайтов (сначала непрозрачные), полупрозрачные предметы, решётки */
+typedef struct { int32_t q0, nq, ti0, nti, om0, nom; } gview;
 
 /* Таблица данных RGBA32F и её копия на CPU: в GPU уходят только изменившиеся строки. */
 typedef struct { GLuint tex; int32_t rows; float *shadow; size_t shadow_cap; } table;
@@ -55,6 +67,7 @@ struct bn_gpu {
     GLuint prog;
     GLint  u_planes, u_parts, u_atlas, u_tiles, u_lookup, u_mode, u_cam, u_dir, u_proj, u_size, u_turns;
     GLint  u_sprites, u_trans, u_dst, u_id, u_pass;
+    GLint  u_own, u_test, u_vrange, u_flip, u_only, u_water, u_clip, u_clip_cam;
     table  t_planes, t_parts, t_sprites;
     GLuint tex_atlas, tex_tiles, tex_lookup, tex_trans, tex_dst, tex_id;
     float *tile_info;             /* тайл → (x, y, wlog, hlog) в атласе — для обновления одного тайла */
@@ -83,6 +96,22 @@ struct bn_gpu {
     uint8_t *rb;
     size_t   rb_cap;
     int32_t  tiles_dirty;
+    /* M9.4: оракул видимости SW8 и виды кадра */
+    bn_sw8_renderer   *oracle;
+    bn_sw8_visibility *vis;
+    GLuint    prog_own, vao_e, fbo_o;
+    GLint     uo_runs, uo_size;
+    GLuint    tex_own;            /* карта владельцев (R32UI) — разворачивается из отрезков */
+    GLuint    tex_runs;           /* отрезки владельцев (RGBA32UI, TEXW в строке) */
+    int32_t   runs_rows;
+    int32_t  *wall_part0;         /* стена → её первая часть (−1 — нет) */
+    size_t    wall_part0_cap;
+    int32_t  *sec_idx0, *sec_nidx;/* сектор → индексы его полов и потолков в ibo_p */
+    size_t    sec_cap;
+    gview    *gv;
+    size_t    gv_cap;
+    int32_t  *omask;              /* непрозрачные решётки видов (номера частей) */
+    size_t    omask_cap;
 };
 
 /* ---- шейдеры ---- */
@@ -106,9 +135,9 @@ static GLuint compile(GLenum type, const char *body)
     return sh;
 }
 
-static GLuint link_program(void)
+static GLuint link_program(const char *vsrc, const char *fsrc)
 {
-    GLuint vs = compile(GL_VERTEX_SHADER, bn_shader_world_vert), fs = compile(GL_FRAGMENT_SHADER, bn_shader_world_frag);
+    GLuint vs = compile(GL_VERTEX_SHADER, vsrc), fs = compile(GL_FRAGMENT_SHADER, fsrc);
     if (!vs || !fs) { if (vs) glDeleteShader(vs); if (fs) glDeleteShader(fs); return 0; }
     GLuint p = glCreateProgram();
     glAttachShader(p, vs);
@@ -168,6 +197,8 @@ BN_DEFINE_GROW(grow_parts, bn_wall_part)
 BN_DEFINE_GROW(grow_sv, svert)
 BN_DEFINE_GROW(grow_ti, titem)
 BN_DEFINE_GROW(grow_sr, sref)
+BN_DEFINE_GROW(grow_i32, int32_t)
+BN_DEFINE_GROW(grow_gv, gview)
 #undef BN_DEFINE_GROW
 
 /* ---- атлас тайлов ---- */
@@ -270,8 +301,12 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     if (!g) return NULL;
     g->ts = ts;
     g->pd = pd;
-    g->prog = link_program();
+    g->prog = link_program(bn_shader_world_vert, bn_shader_world_frag);
     if (!g->prog) { free(g); return NULL; }
+    g->prog_own = link_program(bn_shader_owner_vert, bn_shader_owner_frag);
+    if (!g->prog_own) { glDeleteProgram(g->prog); free(g); return NULL; }
+    g->uo_runs = glGetUniformLocation(g->prog_own, "u_runs");
+    g->uo_size = glGetUniformLocation(g->prog_own, "u_size");
     g->u_planes = glGetUniformLocation(g->prog, "u_planes");
     g->u_parts = glGetUniformLocation(g->prog, "u_parts");
     g->u_atlas = glGetUniformLocation(g->prog, "u_atlas");
@@ -288,6 +323,24 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->u_proj = glGetUniformLocation(g->prog, "u_proj");
     g->u_size = glGetUniformLocation(g->prog, "u_size");
     g->u_turns = glGetUniformLocation(g->prog, "u_cam_turns");
+    g->u_own = glGetUniformLocation(g->prog, "u_own");
+    g->u_test = glGetUniformLocation(g->prog, "u_test");
+    g->u_vrange = glGetUniformLocation(g->prog, "u_vrange");
+    g->u_flip = glGetUniformLocation(g->prog, "u_flip");
+    g->u_only = glGetUniformLocation(g->prog, "u_only");
+    g->u_water = glGetUniformLocation(g->prog, "u_water");
+    g->u_clip = glGetUniformLocation(g->prog, "u_clip");
+    g->u_clip_cam = glGetUniformLocation(g->prog, "u_clip_cam");
+    g->oracle = bn_sw8_renderer_create(ts, pd);
+    g->vis = (bn_sw8_visibility *)calloc(1, sizeof *g->vis);
+    if (!g->oracle || !g->vis) {
+        bn_sw8_renderer_destroy(g->oracle);
+        free(g->vis);
+        glDeleteProgram(g->prog);
+        glDeleteProgram(g->prog_own);
+        free(g);
+        return NULL;
+    }
     g->t_planes.tex = new_texture();
     g->t_parts.tex = new_texture();
     g->t_sprites.tex = new_texture();
@@ -297,10 +350,13 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->tex_trans = new_texture();
     g->tex_dst = new_texture();
     g->tex_id = new_texture();
+    g->tex_own = new_texture();
+    g->tex_runs = new_texture();
     upload_tiles(g);
     upload_lookup(g);
-    GLuint vao[3], buf[6];
-    glGenVertexArrays(3, vao);
+    GLuint vao[4], buf[6];
+    glGenVertexArrays(4, vao);
+    g->vao_e = vao[3];                                    /* без атрибутов: отрезки — по gl_VertexID */
     glGenBuffers(6, buf);
     g->vao_p = vao[0]; g->vao_w = vao[1]; g->vao_s = vao[2];
     g->vbo_p = buf[0]; g->vbo_w = buf[1]; g->vbo_s = buf[2]; g->ibo_p = buf[3]; g->ibo_w = buf[4]; g->ibo_s = buf[5];
@@ -338,14 +394,16 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
 void bn_gpu_destroy(bn_gpu *g)
 {
     if (!g) return;
-    GLuint tex[10] = { g->t_planes.tex, g->t_parts.tex, g->t_sprites.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup,
-                       g->tex_trans, g->tex_dst, g->tex_color, g->tex_id };
-    glDeleteTextures(10, tex);
+    GLuint tex[12] = { g->t_planes.tex, g->t_parts.tex, g->t_sprites.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup,
+                       g->tex_trans, g->tex_dst, g->tex_color, g->tex_id, g->tex_own, g->tex_runs };
+    glDeleteTextures(12, tex);
     GLuint buf[6] = { g->vbo_p, g->vbo_w, g->vbo_s, g->ibo_p, g->ibo_w, g->ibo_s };
     glDeleteBuffers(6, buf);
-    GLuint vao[3] = { g->vao_p, g->vao_w, g->vao_s };
-    glDeleteVertexArrays(3, vao);
+    GLuint vao[4] = { g->vao_p, g->vao_w, g->vao_s, g->vao_e };
+    glDeleteVertexArrays(4, vao);
     if (g->fbo) glDeleteFramebuffers(1, &g->fbo);
+    if (g->fbo_o) glDeleteFramebuffers(1, &g->fbo_o);
+    glDeleteProgram(g->prog_own);
     if (g->fbo_s) glDeleteFramebuffers(1, &g->fbo_s);
     if (g->rb_depth) glDeleteRenderbuffers(1, &g->rb_depth);
     glDeleteProgram(g->prog);
@@ -353,6 +411,9 @@ void bn_gpu_destroy(bn_gpu *g)
     free(g->parts); free(g->pbuf); free(g->wbuf); free(g->rb); free(g->tile_info);
     free(g->sv); free(g->sbuf); free(g->ti); free(g->six); free(g->sr);
     free(g->t_planes.shadow); free(g->t_parts.shadow); free(g->t_sprites.shadow);
+    bn_sw8_renderer_destroy(g->oracle);
+    if (g->vis) bn_sw8_visibility_free(g->vis);
+    free(g->vis); free(g->wall_part0); free(g->sec_idx0); free(g->sec_nidx); free(g->gv); free(g->omask);
     free(g);
 }
 
@@ -377,8 +438,18 @@ static int upload_planes_mesh(bn_gpu *g, const bn_world *w)
                 p->plane = 2 * s + fl;
             }
     }
+    if (g->sec_cap < (size_t)w->numsectors + 1) {
+        const size_t c = grow_size(g->sec_cap, (size_t)w->numsectors + 1);
+        int32_t *a = (int32_t *)realloc(g->sec_idx0, c * sizeof(int32_t)), *b = a ? (int32_t *)realloc(g->sec_nidx, c * sizeof(int32_t)) : NULL;
+        if (a) g->sec_idx0 = a;
+        if (b) g->sec_nidx = b;
+        if (!a || !b) { free(v); free(ix); return -1; }
+        g->sec_cap = c;
+    }
     int32_t n = 0;
     for (int32_t s = 0; s < w->numsectors; ++s) {
+        g->sec_idx0[s] = n;
+        g->sec_nidx[s] = 6 * m->sec_ntri[s];
         const int32_t *t = m->tri + 3 * (size_t)m->sec_tri0[s];
         for (int32_t k = 0; k < 3 * m->sec_ntri[s]; k += 3)
             for (int fl = 0; fl < 2; ++fl) {
@@ -432,10 +503,12 @@ static int upload_walls_mesh(bn_gpu *g, const bn_world *w)
 static int update_parts(bn_gpu *g, const bn_world *w, int force)
 {
     if (grow_parts(&g->parts, &g->parts_cap, (size_t)w->numwalls * 3 + 1)) return -1;
+    if (grow_i32(&g->wall_part0, &g->wall_part0_cap, (size_t)w->numwalls + 1)) return -1;
     g->nparts = 0;
     uint64_t h = bn_hash_u64(BN_HASH_INIT, (uint64_t)(uint32_t)w->numwalls);
     for (int32_t i = 0; i < w->numwalls; ++i) {
         const int32_t n = bn_wall_parts(w, i, g->parts + g->nparts);
+        g->wall_part0[i] = n > 0 ? g->nparts : -1;
         for (int32_t k = 0; k < n; ++k) {
             const bn_wall_part *p = &g->parts[g->nparts + k];
             h = bn_hash_u64(h, ((uint64_t)(uint32_t)p->wall << 8) ^ ((uint64_t)p->kind << 1) ^ p->sky);
@@ -710,52 +783,76 @@ static int cmp_sref(const void *pa, const void *pb)
     return (a->j > b->j) - (a->j < b->j);
 }
 
-/* Спрайты кадра — квадраты подряд: n[1] непрозрачных (n[0] — 0, запас), затем полупрозрачные
- * (их порядок — в g->ti вместе с полупрозрачными решётками). */
-static int build_sprites(bn_gpu *g, const bn_world *w, const bn_camera *cam, const bn_view *view, int32_t n[2], int32_t *nq,
-                         int32_t *nti)
+/* Решётка стены (часть BN_WP_MASK) или −1. */
+static int32_t mask_part(const bn_gpu *g, int32_t wall)
 {
-    camf c = { (float)cam->x, (float)cam->y, (float)cam->z, (float)view->cos_q30 / 1073741824.0f, (float)view->sin_q30 / 1073741824.0f };
-    int32_t cnt = 0;
-    for (int32_t j = 0; j < BN_MAXSPRITES; ++j) {
-        if (!bn_sprite_is_used(w, j)) continue;
-        const bn_sprite *sp = &w->sprites[j];
-        if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
-        if (sp->sectnum < 0 || sp->sectnum >= w->numsectors) continue;
-        if (grow_sr(&g->sr, &g->sr_cap, (size_t)cnt + 1)) return -1;
-        sref *r = &g->sr[cnt++];
-        r->j = j;
-        r->f = ((float)sp->x - c.cx) * c.co + ((float)sp->y - c.cy) * c.si;
-        r->grp = (sp->cstat & BN_SPR_TRANS) ? 2 : 1;
-    }
-    qsort(g->sr, (size_t)cnt, sizeof(sref), cmp_sref);
-    if (!table_buf(&g->sbuf, &g->sbuf_cap, (cnt + 1) * SPRITE_TEXELS)) return -1;
-    if (grow_ti(&g->ti, &g->ti_cap, (size_t)cnt + (size_t)g->nparts + 1)) return -1;
-    int32_t id = 0, t = 0;
-    n[0] = n[1] = 0;
-    for (int32_t k = 0; k < cnt; ++k) {
-        float f = 0.0f;
-        if (!build_sprite(g, w, cam, &c, g->sr[k].j, id, &f)) continue;
-        if (g->sr[k].grp < 2) n[g->sr[k].grp]++;
-        else {
-            g->ti[t].f = f; g->ti[t].kind = 0; g->ti[t].index = id; ++t;
+    if (wall < 0 || (size_t)wall >= g->wall_part0_cap) return -1;
+    for (int32_t k = g->wall_part0[wall]; k >= 0 && k < g->nparts && g->parts[k].wall == wall; ++k)
+        if (g->parts[k].kind == BN_WP_MASK) return k;
+    return -1;
+}
+
+/* Спрайты и решётки всех видов кадра (списки — от SW8, ADR-0011). Квадраты спрайтов подряд по
+ * видам: у вида сначала непрозрачные, потом полупрозрачные (их порядок — в g->ti вместе с
+ * полупрозрачными решётками вида); непрозрачные решётки вида — в g->omask. */
+static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int32_t *nq)
+{
+    const bn_sw8_visibility *vs = g->vis;
+    if (grow_gv(&g->gv, &g->gv_cap, (size_t)vs->nviews + 1)) return -1;
+    if (!table_buf(&g->sbuf, &g->sbuf_cap, (vs->nsprites + 1) * SPRITE_TEXELS)) return -1;
+    if (grow_ti(&g->ti, &g->ti_cap, (size_t)vs->nsprites + (size_t)vs->nmasks + 1)) return -1;
+    if (grow_i32(&g->omask, &g->omask_cap, (size_t)vs->nmasks + 1)) return -1;
+    if (grow_sr(&g->sr, &g->sr_cap, (size_t)vs->nsprites + 1)) return -1;
+    int32_t id = 0, t = 0, om = 0;
+    for (int32_t v = 0; v < vs->nviews; ++v) {
+        const bn_sw8_viewinfo *vi = &vs->views[v];
+        gview *gw = &g->gv[v];
+        bn_view view;
+        bn_view_setup(&view, &vi->cam, W, H);
+        camf c = { (float)vi->cam.x, (float)vi->cam.y, (float)vi->cam.z, (float)view.cos_q30 / 1073741824.0f,
+                   (float)view.sin_q30 / 1073741824.0f };
+        int32_t cnt = 0;
+        for (int32_t k = vi->spr0; k < vi->spr0 + vi->nspr; ++k) {
+            const int32_t j = vs->sprites[k];
+            if (!bn_sprite_is_used(w, j)) continue;
+            const bn_sprite *sp = &w->sprites[j];
+            if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
+            if (sp->sectnum < 0 || sp->sectnum >= w->numsectors) continue;
+            sref *r = &g->sr[cnt++];
+            r->j = j;
+            r->f = ((float)sp->x - c.cx) * c.co + ((float)sp->y - c.cy) * c.si;
+            r->grp = (sp->cstat & BN_SPR_TRANS) ? 2 : 1;
         }
-        ++id;
+        qsort(g->sr, (size_t)cnt, sizeof(sref), cmp_sref);
+        gw->q0 = id;
+        gw->nq = 0;
+        gw->ti0 = t;
+        for (int32_t k = 0; k < cnt; ++k) {
+            float f = 0.0f;
+            if (!build_sprite(g, w, &vi->cam, &c, g->sr[k].j, id, &f)) continue;
+            if (g->sr[k].grp < 2) gw->nq++;
+            else { g->ti[t].f = f; g->ti[t].kind = 0; g->ti[t].index = id; ++t; }
+            ++id;
+        }
+        /* решётки вида: полупрозрачные — по одной (глубина — середина стены), остальные — сразу */
+        gw->om0 = om;
+        for (int32_t k = vi->mask0; k < vi->mask0 + vi->nmask; ++k) {
+            const int32_t part = mask_part(g, vs->masks[k]);
+            if (part < 0) continue;
+            const bn_wall *a = &w->walls[g->parts[part].wall], *b = &w->walls[a->point2];
+            if (!(a->cstat & BN_WALL_TRANS)) { g->omask[om++] = part; continue; }
+            const float mx = ((float)a->x + (float)b->x) / 2.0f - c.cx, my = ((float)a->y + (float)b->y) / 2.0f - c.cy;
+            g->ti[t].f = mx * c.co + my * c.si;
+            g->ti[t].kind = 1;
+            g->ti[t].index = part;
+            ++t;
+        }
+        gw->nom = om - gw->om0;
+        gw->nti = t - gw->ti0;
+        qsort(g->ti + gw->ti0, (size_t)gw->nti, sizeof(titem), cmp_titem);
     }
-    /* полупрозрачные решётки: глубина — середина стены */
-    for (int32_t k = 0; k < g->nparts; ++k) {
-        const bn_wall_part *p = &g->parts[k];
-        if (p->kind != BN_WP_MASK || !(w->walls[p->wall].cstat & BN_WALL_TRANS)) continue;
-        const bn_wall *a = &w->walls[p->wall], *b = &w->walls[a->point2];
-        const float mx = ((float)a->x + (float)b->x) / 2.0f - c.cx, my = ((float)a->y + (float)b->y) / 2.0f - c.cy;
-        g->ti[t].f = mx * c.co + my * c.si;
-        g->ti[t].kind = 1;
-        g->ti[t].index = k;
-        ++t;
-    }
-    qsort(g->ti, (size_t)t, sizeof(titem), cmp_titem);
     *nq = id;
-    *nti = t;
+    if (grow_sv(&g->sv, &g->sv_cap, (size_t)id * 4 + 4)) return -1;
     if (grow_u32(&g->six, &g->six_cap, (size_t)id * 6 + 6)) return -1;
     for (int32_t k = 0; k < id; ++k) {
         uint32_t *q = g->six + 6 * k, b0 = (uint32_t)(4 * k);
@@ -784,6 +881,8 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
     glBindTexture(GL_TEXTURE_2D, g->tex_id);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32UI, w, h, 0, GL_RG_INTEGER, GL_UNSIGNED_INT, NULL);
+    glBindTexture(GL_TEXTURE_2D, g->tex_own);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, w, h, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, NULL);
     glBindRenderbuffer(GL_RENDERBUFFER, g->rb_depth);
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
     /* мир: кадр (0) и поверхность в пикселе (1); спрайты: тот же кадр и глубина, без поверхностей —
@@ -796,6 +895,14 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, g->rb_depth);
         const GLenum bufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
         glDrawBuffers(k ? 1 : 2, bufs);
+        const GLenum s1 = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (s1 != GL_FRAMEBUFFER_COMPLETE) st = s1;
+    }
+    /* карта владельцев: отрезки SW8 → R32UI */
+    if (!g->fbo_o) glGenFramebuffers(1, &g->fbo_o);
+    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_o);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g->tex_own, 0);
+    {
         const GLenum s1 = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if (s1 != GL_FRAMEBUFFER_COMPLETE) st = s1;
     }
@@ -833,15 +940,46 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     st.rebuilt = rebuilt;
     if (fill_planes(g, w) || fill_parts(g, w)) return -1;
 
-    bn_view view;
-    bn_view_setup(&view, cam, W, H);
-    int32_t ns[2] = { 0, 0 }, nq = 0, nti = 0;
-    if (build_sprites(g, w, cam, &view, ns, &nq, &nti)) return -1;
+    /* оракул видимости (ADR-0011): владельцы пикселей отрезками и виды кадра; отрезки — в
+     * текстуру, GPU разворачивает их в карту владельцев */
+    bn_sw8_render_visibility(g->oracle, g->vis, NULL, W, H, w, cam, NULL);
+    const int32_t nruns = g->vis->nruns, full = nruns / TEXW, rest = nruns % TEXW;
+    const int32_t rows = full + (rest ? 1 : 0);
+    glBindTexture(GL_TEXTURE_2D, g->tex_runs);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (rows > g->runs_rows) {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32UI, TEXW, rows, 0, GL_RGBA_INTEGER, GL_UNSIGNED_INT, NULL);
+        g->runs_rows = rows;
+    }
+    if (full > 0) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, TEXW, full, GL_RGBA_INTEGER, GL_UNSIGNED_INT, g->vis->runs);
+    if (rest > 0)
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, full, rest, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT,
+                        g->vis->runs + (size_t)full * TEXW * 4);
+    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_o);
+    glViewport(0, 0, W, H);
+    glDisable(GL_DEPTH_TEST);
+    {
+        const GLuint none[4] = { 0, 0, 0, 0 };
+        glClearBufferuiv(GL_COLOR, 0, none);
+    }
+    if (nruns > 0) {
+        glUseProgram(g->prog_own);
+        glActiveTexture(GL_TEXTURE0);
+        glUniform1i(g->uo_runs, 0);
+        glUniform2f(g->uo_size, (float)W, (float)H);
+        glBindVertexArray(g->vao_e);
+        glDrawArrays(GL_TRIANGLES, 0, 6 * nruns);
+        st.draws++;
+        st.triangles += 2 * nruns;
+    }
+    int32_t nq = 0;
+    if (build_sprites(g, w, W, H, &nq)) return -1;
 
-    /* мир: кадр и поверхности в пикселе (целочисленный буфер чистится отдельно) */
+    /* кадр, глубина и поверхности в пикселе (целочисленный буфер чистится отдельно) */
     glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
     glViewport(0, 0, W, H);
     const GLenum only0[2] = { GL_COLOR_ATTACHMENT0, GL_NONE }, both[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+    const GLenum only1[2] = { GL_NONE, GL_COLOR_ATTACHMENT1 };
     glDrawBuffers(2, only0);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glEnable(GL_DEPTH_TEST);
@@ -852,63 +990,142 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     const GLuint zero[4] = { 0, 0, 0, 0 };
     glClearBufferuiv(GL_COLOR, 1, zero);
     glUseProgram(g->prog);
-    const GLuint tex[9] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
-                            g->tex_trans, g->tex_dst, 0 };
-    const GLint loc[9] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst, g->u_id };
-    for (int i = 0; i < 9; ++i) {
+    const GLuint tex[10] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
+                             g->tex_trans, g->tex_dst, 0, g->tex_own };
+    const GLint loc[10] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
+                            g->u_id, g->u_own };
+    for (int i = 0; i < 10; ++i) {
         glActiveTexture(GL_TEXTURE0 + (GLenum)i);
         glBindTexture(GL_TEXTURE_2D, tex[i]);              /* 8 (поверхности) — пока пусто: он пишется */
         glUniform1i(loc[i], i);
     }
-    glUniform3f(g->u_cam, (float)cam->x, (float)cam->y, (float)cam->z);
-    glUniform2f(g->u_dir, (float)view.cos_q30 / 1073741824.0f, (float)view.sin_q30 / 1073741824.0f);
-    glUniform4f(g->u_proj, (float)view.focal, (float)view.focal_y_q16 / 65536.0f, (float)view.cx, (float)view.horizon);
     glUniform4f(g->u_size, (float)W, (float)H, GPU_NEAR, GPU_FAR);
-    glUniform1f(g->u_turns, (float)((double)cam->ang / 4294967296.0));
-    glUniform1i(g->u_pass, 0);
-    glUniform1i(g->u_mode, 0);
-    glBindVertexArray(g->vao_p);
-    if (g->np_idx > 0) { glDrawElements(GL_TRIANGLES, g->np_idx, GL_UNSIGNED_INT, (const void *)0); st.draws++; st.triangles += g->np_idx / 3; }
-    glUniform1i(g->u_mode, 1);
-    glBindVertexArray(g->vao_w);
-    if (g->nw_idx > 0) { glDrawElements(GL_TRIANGLES, g->nw_idx, GL_UNSIGNED_INT, (const void *)0); st.draws++; st.triangles += g->nw_idx / 3; }
+    const bn_sw8_visibility *vs = g->vis;
+    /* виды от листьев к корню: в порядке SW8 родитель раньше детей, поэтому — с конца */
+    for (int32_t v = vs->nviews - 1; v >= 0; --v) {
+        const bn_sw8_viewinfo *vi = &vs->views[v];
+        const gview *gw = &g->gv[v];
+        bn_view view;
+        bn_view_setup(&view, &vi->cam, W, H);
+        glUniform3f(g->u_cam, (float)vi->cam.x, (float)vi->cam.y, (float)vi->cam.z);
+        glUniform2f(g->u_dir, (float)view.cos_q30 / 1073741824.0f, (float)view.sin_q30 / 1073741824.0f);
+        glUniform4f(g->u_proj, (float)view.focal, (float)view.focal_y_q16 / 65536.0f, (float)view.cx, (float)view.horizon);
+        glUniform1f(g->u_turns, (float)((double)vi->cam.ang / 4294967296.0));
+        glUniform1f(g->u_flip, vi->mirrored ? -1.0f : 1.0f);
+        float clip_cam = 0.0f;
+        if (vi->clip_on) {
+            const int64_t c = ((int64_t)vi->clip_bx - vi->clip_ax) * ((int64_t)vi->cam.y - vi->clip_ay) -
+                              ((int64_t)vi->clip_by - vi->clip_ay) * ((int64_t)vi->cam.x - vi->clip_ax);
+            clip_cam = c > 0 ? 1.0f : -1.0f;              /* как bn_vis_set_clip_line */
+        }
+        glUniform4f(g->u_clip, (float)vi->clip_ax, (float)vi->clip_ay, (float)vi->clip_bx, (float)vi->clip_by);
+        glUniform1f(g->u_clip_cam, clip_cam);
+        glUniform1i(g->u_pass, 0);
+        glUniform1i(g->u_water, 0);
 
-    /* спрайты: свой кадровый буфер (тот же кадр и глубина), поверхности — текстурой */
-    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_s);
-    glActiveTexture(GL_TEXTURE0 + 8);
-    glBindTexture(GL_TEXTURE_2D, g->tex_id);
-    glUniform1i(g->u_mode, 2);
-    glBindVertexArray(g->vao_s);
-    if (ns[0] > 0) { glDrawElements(GL_TRIANGLES, 6 * ns[0], GL_UNSIGNED_INT, (const void *)0); st.draws++; st.triangles += 2 * ns[0]; }
-    if (ns[1] > 0) {                                     /* сзади вперёд, видимость — правило SW8 в шейдере */
+        /* 1. окна детей: поверхность окна камерой этого вида — в буфер поверхностей и глубины
+         *    (по ней спрайты и решётки вида решают, что перед окном), вода — ещё и поверх вида */
+        glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
+        glActiveTexture(GL_TEXTURE0 + 8);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glUniform1i(g->u_test, 2);
         glDepthFunc(GL_ALWAYS);
-        glDrawElements(GL_TRIANGLES, 6 * ns[1], GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)ns[0] * sizeof(uint32_t)));
+        for (int32_t c = v + 1; c <= vi->end; c = vs->views[c].end + 1) {
+            const bn_sw8_viewinfo *ci = &vs->views[c];
+            glUniform2i(g->u_vrange, c, ci->end);
+            if (ci->water) {
+                glActiveTexture(GL_TEXTURE0 + 7);
+                glBindTexture(GL_TEXTURE_2D, g->tex_dst);
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+                glDrawBuffers(2, both);
+            } else {
+                glDrawBuffers(2, only1);
+            }
+            glUniform1i(g->u_water, ci->water ? 1 : 0);
+            if (ci->kind == BN_SW8_VK_PLANE) {
+                if (ci->sector < 0 || ci->sector >= w->numsectors || (size_t)ci->sector >= g->sec_cap) continue;
+                glUniform1i(g->u_mode, 0);
+                glUniform1i(g->u_only, 2 * ci->sector + (ci->floor ? 1 : 0));
+                glBindVertexArray(g->vao_p);
+                if (g->sec_nidx[ci->sector] > 0) {
+                    glDrawElements(GL_TRIANGLES, g->sec_nidx[ci->sector], GL_UNSIGNED_INT,
+                                   (const void *)(size_t)((size_t)g->sec_idx0[ci->sector] * sizeof(uint32_t)));
+                    st.draws++;
+                    st.triangles += g->sec_nidx[ci->sector] / 3;
+                }
+            } else {
+                const int32_t part = ci->wall >= 0 && ci->wall < w->numwalls ? g->wall_part0[ci->wall] : -1;
+                if (part < 0) continue;
+                glUniform1i(g->u_mode, 1);
+                glUniform1i(g->u_only, part);
+                glBindVertexArray(g->vao_w);
+                glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)part * sizeof(uint32_t)));
+                st.draws++;
+                st.triangles += 2;
+            }
+        }
+        glUniform1i(g->u_water, 0);
+        glDrawBuffers(2, both);
         glDepthFunc(GL_LESS);
-        st.draws++;
-        st.triangles += 2 * ns[1];
-    }
-    st.sprites = nq;
 
-    /* полупрозрачное — по одному сзади вперёд; под пикселем — копия кадра до предмета */
-    if (nti > 0) {
-        glDepthMask(GL_FALSE);
-        glUniform1i(g->u_pass, 1);
-        for (int32_t i = 0; i < nti; ++i) {
-            glActiveTexture(GL_TEXTURE0 + 7);
-            glBindTexture(GL_TEXTURE_2D, g->tex_dst);
-            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
-            const titem *it = &g->ti[i];
-            glUniform1i(g->u_mode, it->kind == 1 ? 1 : 2);
-            glBindVertexArray(it->kind == 1 ? g->vao_w : g->vao_s);
-            glDepthFunc(it->kind == 0 ? GL_ALWAYS : GL_LESS);   /* спрайт — правило SW8, решётка — глубина */
-            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)it->index * sizeof(uint32_t)));
+        /* 2. мир вида: полы, потолки, стены — в пикселях вида; непрозрачные решётки вида */
+        glUniform1i(g->u_test, 1);
+        glUniform2i(g->u_vrange, v, vi->end);
+        glUniform1i(g->u_only, -1);
+        glUniform1i(g->u_mode, 0);
+        glBindVertexArray(g->vao_p);
+        if (g->np_idx > 0) { glDrawElements(GL_TRIANGLES, g->np_idx, GL_UNSIGNED_INT, (const void *)0); st.draws++; st.triangles += g->np_idx / 3; }
+        glUniform1i(g->u_mode, 1);
+        glBindVertexArray(g->vao_w);
+        if (g->nw_idx > 0) { glDrawElements(GL_TRIANGLES, g->nw_idx, GL_UNSIGNED_INT, (const void *)0); st.draws++; st.triangles += g->nw_idx / 3; }
+        for (int32_t k = gw->om0; k < gw->om0 + gw->nom; ++k) {
+            glUniform1i(g->u_only, g->omask[k]);
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)g->omask[k] * sizeof(uint32_t)));
             st.draws++;
             st.triangles += 2;
         }
-        glDepthFunc(GL_LESS);
-        st.translucent = nti;
-        glDepthMask(GL_TRUE);
+
+        /* 3. непрозрачные спрайты вида: свой кадровый буфер (тот же кадр и глубина), поверхности —
+         *    текстурой; сзади вперёд, видимость — правило SW8 в шейдере */
+        glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_s);
+        glActiveTexture(GL_TEXTURE0 + 8);
+        glBindTexture(GL_TEXTURE_2D, g->tex_id);
+        glUniform1i(g->u_mode, 2);
+        glUniform1i(g->u_only, -1);
+        glBindVertexArray(g->vao_s);
+        if (gw->nq > 0) {
+            glDepthFunc(GL_ALWAYS);
+            glDrawElements(GL_TRIANGLES, 6 * gw->nq, GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)gw->q0 * sizeof(uint32_t)));
+            glDepthFunc(GL_LESS);
+            st.draws++;
+            st.triangles += 2 * gw->nq;
+        }
+
+        /* 4. полупрозрачное — по одному сзади вперёд; под пикселем — копия кадра до предмета */
+        if (gw->nti > 0) {
+            glDepthMask(GL_FALSE);
+            glUniform1i(g->u_pass, 1);
+            for (int32_t i = gw->ti0; i < gw->ti0 + gw->nti; ++i) {
+                glActiveTexture(GL_TEXTURE0 + 7);
+                glBindTexture(GL_TEXTURE_2D, g->tex_dst);
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+                const titem *it = &g->ti[i];
+                glUniform1i(g->u_mode, it->kind == 1 ? 1 : 2);
+                glUniform1i(g->u_only, it->kind == 1 ? it->index : -1);
+                glBindVertexArray(it->kind == 1 ? g->vao_w : g->vao_s);
+                glDepthFunc(it->kind == 0 ? GL_ALWAYS : GL_LESS);   /* спрайт — правило SW8, решётка — глубина */
+                glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)it->index * sizeof(uint32_t)));
+                st.draws++;
+                st.triangles += 2;
+            }
+            glDepthFunc(GL_LESS);
+            glUniform1i(g->u_pass, 0);
+            glDepthMask(GL_TRUE);
+            st.translucent += gw->nti;
+        }
     }
+    st.sprites = nq;
+    st.views = vs->nviews;
     glBindVertexArray(0);
     glDisable(GL_DEPTH_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
