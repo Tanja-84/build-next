@@ -18,6 +18,8 @@
 #include "world/bn_testmaps.h"
 #include "render/sw8/sw8_render.h"
 #include "sim/bn_sim.h"
+#include "sim/bn_game.h"
+#include "world/bn_pics.h"
 #include "world/bn_ray.h"
 
 static bn_world *g_w;
@@ -268,6 +270,32 @@ static void test_golden(void)
         BN_CHECK(st.mirrors >= gd->views);
         BN_CHECK_EQ_U64(h, gd->fnv);
     }
+    /* шов: камера на прямой стены-портала и в 1–3 единицах перед ней — кадр без дыр (тело вот-вот
+     * пройдёт портал, стена уходит за ближнюю плоскость) */
+    /* x, y, угол, сдвиг точки-пробы сектора (тело — по эту сторону портала), нужен ли вложенный вид */
+    static const int32_t seams[][6] = {
+        { -2560, 1792, 1536, 0, 8, 1 }, { -2600, 1793, 1536, 0, 8, 1 }, { -2304, 1795, 1500, 0, 8, 1 }, { -2816, 1792, 1600, 0, 8, 1 },
+        { 1280, -1024, 512, 0, -8, 1 }, { 1100, -1025, 520, 0, -8, 1 }, { 1500, -1026, 480, 0, -8, 1 }, { -1024, -300, 0, -8, 0, 1 },
+    };
+    int32_t bad = 0;
+    for (size_t i = 0; i < sizeof seams / sizeof seams[0]; ++i) {
+        bn_camera c;
+        c.x = seams[i][0]; c.y = seams[i][1]; c.z = -10240;
+        c.ang = bn_angle_from_build(seams[i][2]);
+        c.horiz = 0;
+        /* сектор тела — по точке рядом (на самой прямой стены точка принадлежит соседу) */
+        c.sector = bn_updatesector_z(g_w, c.x + seams[i][3], c.y + seams[i][4], c.z, -1);
+        if (c.sector < 0) { printf("  seam camera %d: no sector\n", (int)i); bad++; continue; }
+        bn_sw8_stats st;
+        bn_sw8_render_view(r, &f, g_w, &c, NULL, &st);
+        int32_t marker = 0;
+        for (int32_t k = 0; k < f.pitch * f.height; ++k) marker += f.pixels[k] == BN_PAL_TRANSPARENT;
+        if (st.open_columns || marker || st.mirrors < seams[i][5]) {
+            printf("  seam camera %d: open %d marker %d views %d\n", (int)i, (int)st.open_columns, (int)marker, (int)st.mirrors);
+            bad++;
+        }
+    }
+    BN_CHECK_EQ_I64(bad, 0);
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&ts);
     free(f.pixels);
@@ -393,6 +421,38 @@ static void test_physics(void)
     BN_CHECK(hit.type == BN_HIT_WALL && hit.xf.q == 3);
 }
 
+/* ИИ через портал: пехотинец в зале L видит игрока сквозь будку (видимое положение через
+ * портал), просыпается, идёт к нему, проходит тамбур и стену-портал и стреляет уже в зале H. */
+static void test_ai(void)
+{
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    const int32_t l = sect(-14336, 0, -100), h = sect(-2560, 3840, -100);
+    const int32_t i = bn_sprite_insert(g_w, l, 0);
+    BN_CHECK(i >= 0);
+    if (i < 0) return;
+    bn_sprite *sp = &g_w->sprites[i];
+    sp->x = -14336; sp->y = 400; sp->z = 0;
+    sp->picnum = BN_PIC_TROOPER_WALK_A;
+    sp->xrepeat = sp->yrepeat = 32;
+    sp->clipdist = 16;
+    sp->ang = bn_angle_from_build(1536);
+    spawn(-2560, 2600, h, 1536);
+    const int32_t hp0 = g_sim.game.pl[0].health;
+    int32_t woke = -1, crossed = -1;
+    for (int32_t t = 0; t < 1200; ++t) {
+        ticks(1, 0, 0);
+        const int32_t ai = g_sim.game.actor_of[i];
+        if (ai < 0) break;
+        if (woke < 0 && g_sim.game.actors[ai].state != BN_ES_SLEEP) woke = t;
+        if (crossed < 0 && g_w->sprites[i].sectnum == h) crossed = t;
+    }
+    printf("ai through the booth: woke at tick %d, came into the hall at tick %d, player health %d -> %d\n", (int)woke,
+           (int)crossed, (int)hp0, (int)g_sim.game.pl[0].health);
+    BN_CHECK(woke >= 0 && woke < 120);
+    BN_CHECK(crossed > woke);
+    BN_CHECK(g_sim.game.pl[0].health < hp0);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -405,6 +465,7 @@ int main(void)
     BN_RUN(test_bnmap);
     BN_RUN(test_golden);
     BN_RUN(test_physics);
+    BN_RUN(test_ai);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }

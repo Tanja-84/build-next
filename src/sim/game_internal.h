@@ -135,6 +135,10 @@ int32_t bn_act_player_of_sprite(const struct bn_sim_state *s, int32_t sprite);  
 /* службы движка для сценариев (actors.c): «мозг» решает в Lua, движение и физика — здесь */
 int32_t bn_act_pick_target(struct bn_sim_state *s, const bn_actor *a);   /* живой игрок-цель, −1 */
 int     bn_act_sees(struct bn_sim_state *s, const bn_actor *a, int32_t p);
+/* M8: видимое из пространства актёра положение игрока p (путь через порталы, ADR-0009):
+ * x, y и поправка высоты dz. На карте без порталов — как есть. 0 — путь есть, −1 — нет. */
+#define BN_ACT_PORTAL_SEARCH 256
+int     bn_act_player_seen_at(const struct bn_sim_state *s, const bn_actor *a, int32_t p, bn_coord *x, bn_coord *y, int32_t *dz);
 int32_t bn_act_eye_z(const struct bn_sim_state *s, const bn_actor *a);
 int     bn_act_move(struct bn_sim_state *s, int32_t ai, bn_angle ang, int32_t speed);   /* 1 — упёрся */
 void    bn_act_fall(struct bn_sim_state *s, int32_t ai);                 /* тяжесть, пол под ногами */

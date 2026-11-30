@@ -31,8 +31,8 @@ void bn_vis_set_clip_line(bn_vis *v, bn_coord ax, bn_coord ay, bn_coord bx, bn_c
     v->clip_ax = ax; v->clip_ay = ay; v->clip_bx = bx; v->clip_by = by;
     v->clip_on = 1;
     const int64_t c = clip_side(v, v->cam->x, v->cam->y);
-    v->clip_cam = c > 0 ? 1 : (c < 0 ? -1 : 0);
-    if (!v->clip_cam) v->clip_on = 0;          /* камера на прямой — окно нулевой ширины */
+    /* камера на прямой портала — снаружи сектора за ним (его сторона — положительная) */
+    v->clip_cam = c > 0 ? 1 : -1;
 }
 
 int bn_vis_beyond_clip(const bn_vis *v, int64_t px, int64_t py)
@@ -70,6 +70,8 @@ static int32_t col_from(int64_t sx_q16)
     return (int32_t)c;
 }
 
+static int camera_near_wall(const bn_vis *v, int32_t wi);
+
 /* Проекция одной стены. 0 — не видна. */
 static int project_wall(const bn_vis *v, int32_t wi, int32_t sector, bn_vis_wall *out)
 {
@@ -77,17 +79,29 @@ static int project_wall(const bn_vis *v, int32_t wi, int32_t sector, bn_vis_wall
     const bn_wall *a = &w->walls[wi], *b = &w->walls[a->point2];
     int64_t ax = (int64_t)a->x - v->cam->x, ay = (int64_t)a->y - v->cam->y;
     int64_t bx = (int64_t)b->x - v->cam->x, by = (int64_t)b->y - v->cam->y;
-    /* камера справа от направления стены (внутри сектора) → лицевая сторона */
-    int64_t cross = (by - ay) * ax - (bx - ax) * ay;
-    if (cross <= 0) return 0;
-
     /* вид через стену-портал: стена целиком по сторону камеры от портала — не видна */
     if (v->clip_on && !bn_vis_beyond_clip(v, a->x, a->y) && !bn_vis_beyond_clip(v, b->x, b->y)) return 0;
 
+    /* M8: камера вплотную к стене-порталу или на её прямой (тело вот-вот пройдёт его): стена —
+     * за ближней плоскостью, но окно портала — весь экран */
+    const int near_portal = a->nextsector < 0 && a->portal >= 0 && camera_near_wall(v, wi);
     int64_t f1, r1, f2, r2;
     to_cam(v, a->x, a->y, &f1, &r1);
     to_cam(v, b->x, b->y, &f2, &r2);
-    if (f1 < BN_VIS_NEAR && f2 < BN_VIS_NEAR) return 0;
+
+    /* камера справа от направления стены (внутри сектора) → лицевая сторона */
+    int64_t cross = (by - ay) * ax - (bx - ax) * ay;
+    if (cross < 0 || (cross == 0 && !near_portal)) return 0;
+    if ((f1 < BN_VIS_NEAR && f2 < BN_VIS_NEAR) || cross == 0) {
+        if (!near_portal) return 0;
+        out->wall = wi;
+        out->sector = sector;
+        out->x1 = 0;
+        out->x2 = v->view->w - 1;
+        out->f1 = f1; out->r1 = r1; out->f2 = f2; out->r2 = r2;
+        out->next = -1;
+        return 1;
+    }
 
     int64_t cf1 = f1, cr1 = r1, cf2 = f2, cr2 = r2;
     if (cf1 < BN_VIS_NEAR) {

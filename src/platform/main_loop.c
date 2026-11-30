@@ -69,6 +69,7 @@
 #include "render/vis/bn_camera.h"
 #include "world/bn_world.h"
 #include "world/bn_geom.h"
+#include "world/bn_portal.h"
 #include "world/bn_map_io.h"
 #include "world/bn_map_validate.h"
 #include "world/bn_testmaps.h"
@@ -504,9 +505,23 @@ static void player_camera(bn_camera *c)
         c->y += (bn_coord)((int32_t)((t >> 12) & 15) - 8) * q / 4;
         c->z += (bn_coord)((int32_t)((t >> 16) & 15) - 8) * q * 4;
     }
-    int32_t s = bn_updatesector_z(g.world, c->x, c->y, c->z, pl->sector);
-    if (s < 0) s = bn_updatesector(g.world, c->x, c->y, pl->sector);
-    c->sector = s >= 0 ? s : pl->sector;
+    /* M8: глаза над потолком-порталом (под полом-порталом) — камера на этаже выше (ниже) */
+    int32_t hint = pl->sector;
+    if (hint >= 0 && g.world->numportals > 0) {
+        int64_t ex = bn_shl64(c->x, 8), ey = bn_shl64(c->y, 8);
+        int32_t ez = c->z;
+        bn_xform acc;
+        hint = bn_portal_settle_z(g.world, hint, &ex, &ey, &ez, &acc);
+        if (!bn_xform_is_identity(&acc)) {
+            c->x = (bn_coord)(ex >> 8);
+            c->y = (bn_coord)(ey >> 8);
+            c->z = ez;
+            c->ang = bn_xform_angle(&acc, c->ang);
+        }
+    }
+    int32_t s = bn_updatesector_z(g.world, c->x, c->y, c->z, hint);
+    if (s < 0) s = bn_updatesector(g.world, c->x, c->y, hint);
+    c->sector = s >= 0 ? s : hint;
 }
 
 /* Текст поверх 3D: белый с тёмной тенью, чтобы читался на любой текстуре. */
@@ -599,11 +614,14 @@ static const bn_palette *view_palette(void)
     return (g.view == VIEW_3D && g.renderer) ? &g.paldata->pal : &g.pal;
 }
 
-/* Камера под водой (сектор lotag 2): синяя палитра и глухой звук. */
+/* Камера под водой (сектор lotag 2): синяя палитра и глухой звук. M8: по сектору глаз, а не
+ * тела — у поверхности воды-портала глаза могут быть уже над водой. */
 static int32_t camera_underwater(void)
 {
     if (g.noclip || !g.sim.world) return 0;
-    const int32_t s = g.sim.players[0].sector;
+    bn_camera c;
+    player_camera(&c);
+    const int32_t s = c.sector;
     return s >= 0 && g.world->sectors[s].lotag == BN_LOTAG_WATER;
 }
 

@@ -35,6 +35,7 @@ _Static_assert(BN_ACT_ENEMY0 + BN_MAX_ENEMY_DEFS <= 256, "enemy kinds must fit b
 struct bn_scripts {
     bn_vm         *vm;
     bn_sim_state  *cur;          /* симуляция, в которой идёт хук; NULL — загрузка */
+    int32_t        cur_actor;    /* M8: актёр, чей хук идёт (−1 — не актёр): bn.player — в его пространстве */
     int32_t        depth;
     int32_t        nenemies, nweapons, nitems;
     bn_enemy_def   enemies[BN_MAX_ENEMY_DEFS];
@@ -348,11 +349,18 @@ static int s_sees(lua_State *L)
 static int s_player(lua_State *L)
 {
     bn_sim_state *s = cur_sim(L);
-    const bn_player *pl = &s->players[arg_player_no(L, 1, s)];
-    lua_pushinteger(L, pl->x_q8 >> 8);
-    lua_pushinteger(L, pl->y_q8 >> 8);
-    lua_pushinteger(L, (int32_t)(pl->z_q8 >> 8));
-    lua_pushinteger(L, bn_player_eye_z(pl));
+    const int32_t p = arg_player_no(L, 1, s);
+    const bn_player *pl = &s->players[p];
+    /* M8: в хуке врага — видимое из его пространства положение (через порталы) */
+    bn_coord x = (bn_coord)(pl->x_q8 >> 8), y = (bn_coord)(pl->y_q8 >> 8);
+    int32_t dz = 0;
+    const int32_t ai = sc_of(L)->cur_actor;
+    if (ai >= 0 && ai < s->game.nactors_hi && s->game.actors[ai].sprite >= 0)
+        bn_act_player_seen_at(s, &s->game.actors[ai], p, &x, &y, &dz);
+    lua_pushinteger(L, x);
+    lua_pushinteger(L, y);
+    lua_pushinteger(L, (int32_t)(pl->z_q8 >> 8) + dz);
+    lua_pushinteger(L, bn_player_eye_z(pl) + dz);
     lua_pushinteger(L, pl->height);
     return 5;
 }
@@ -707,9 +715,12 @@ static void enemy_hook(bn_sim_state *s, int32_t ai, int which, const char *name,
     hook_call c;
     if (!hook_begin(&c, s, ref, d->name, name)) return;
     lua_State *L = bn_vm_lua(c.sc->vm);
+    const int32_t prev_actor = c.sc->cur_actor;
+    c.sc->cur_actor = ai;
     push_actor(L, ai, s->game.actors[ai].sprite);
     if (which == 2) lua_pushinteger(L, damage);
     hook_end(&c, which == 2 ? 2 : 1, 0);
+    c.sc->cur_actor = prev_actor;
 }
 
 void bn_sc_think(bn_sim_state *s, int32_t ai) { enemy_hook(s, ai, 0, "think", 0); }
@@ -803,6 +814,7 @@ bn_scripts *bn_scripts_load(const bn_script_src *src, int32_t n, char *err, size
         free(sc);
         return NULL;
     }
+    sc->cur_actor = -1;
     open_api(sc);
     uint64_t h = BN_HASH_INIT;
     for (int32_t i = 0; i < n; ++i) {

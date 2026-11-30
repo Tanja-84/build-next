@@ -1,6 +1,7 @@
 /*
  * game_ui.c — звук по событиям, HUD и вспышки палитры (см. game_ui.h).
  */
+#include "world/bn_portal.h"
 #include "game_ui.h"
 #include "sim/bn_scripts.h"
 #include "bn_platform.h"
@@ -43,11 +44,21 @@ void bn_ui_reset(bn_ui *ui)
     ui->msg_ticks = 0;
 }
 
-static int occluded(const bn_world *w, const bn_camera *l, int32_t x, int32_t y, int32_t z, int32_t hint)
+/* M8: видимое из сектора слушателя положение источника из сектора src (через порталы). */
+static void apparent(const bn_world *w, int32_t src, int32_t lsec, int32_t *x, int32_t *y, int32_t *z)
 {
-    int32_t s = bn_updatesector(w, x, y, hint);
-    if (s < 0 || l->sector < 0) return 0;
-    return !bn_cansee(w, l->x, l->y, l->z, l->sector, x, y, z, s);
+    if (w->numportals == 0 || src < 0 || lsec < 0 || src == lsec) return;
+    bn_xform t;
+    if (bn_portal_path(w, src, lsec, 256, &t)) return;
+    bn_xform_xy(&t, *x, *y, x, y);
+    *z += t.dz;
+}
+
+/* (x, y, z) — уже видимое положение источника из сектора src. */
+static int occluded(const bn_world *w, const bn_camera *l, int32_t x, int32_t y, int32_t z, int32_t src)
+{
+    if (src < 0 || l->sector < 0) return 0;
+    return !bn_cansee(w, l->x, l->y, l->z, l->sector, x, y, z, src);
 }
 
 void bn_ui_tick_events(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_camera *listener)
@@ -59,7 +70,10 @@ void bn_ui_tick_events(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_ca
         const bn_event *e = &g->events[i];
         if (e->type == BN_EV_SOUND && ui->bank_ok) {
             const int32_t hint = e->sprite >= 0 ? w->sprites[e->sprite].sectnum : listener->sector;
-            bn_mixer_play3d(&ui->mixer, e->id, e->x, e->y, e->z, e->sprite, occluded(w, listener, e->x, e->y, e->z, hint));
+            int32_t x = e->x, y = e->y, z = e->z;
+            const int32_t src = bn_updatesector_z(w, x, y, z, hint) >= 0 ? bn_updatesector_z(w, x, y, z, hint) : bn_updatesector(w, x, y, hint);
+            apparent(w, src, listener->sector, &x, &y, &z);
+            bn_mixer_play3d(&ui->mixer, e->id, x, y, z, e->sprite, occluded(w, listener, x, y, z, src));
         } else if (e->type == BN_EV_MESSAGE && (e->player < 0 || e->player == me) && e->id < BN_MSG_COUNT) {
             snprintf(ui->msg, sizeof ui->msg, "%s", k_msg[e->id]);
             ui->msg_ticks = 150;
@@ -77,7 +91,9 @@ void bn_ui_audio_frame(bn_ui *ui, const bn_sim_state *s, const bn_camera *l, int
             if (!v->active || v->sprite < 0) continue;
             const bn_sprite *sp = &s->world->sprites[v->sprite];
             if (sp->statnum == BN_STAT_FREE) { m->v[i].sprite = -1; continue; }
-            bn_mixer_move(m, i, sp->x, sp->y, sp->z, v->occluded);
+            int32_t x = sp->x, y = sp->y, z = sp->z;
+            apparent(s->world, sp->sectnum, l->sector, &x, &y, &z);
+            bn_mixer_move(m, i, x, y, z, v->occluded);
         }
     if (!ui->audio_ok) return;
     static int16_t buf[2 * 4096];

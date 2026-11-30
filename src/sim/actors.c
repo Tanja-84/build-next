@@ -659,19 +659,40 @@ int32_t bn_act_pick_target(bn_sim_state *s, const bn_actor *a)
     int64_t bd = 0;
     for (uint32_t p = 0; p < s->nplayers; ++p) {
         if (G(s)->pl[p].dead || s->players[p].sector < 0) continue;
-        const int64_t dx = (s->players[p].x_q8 - a->x_q8) >> 8, dy = (s->players[p].y_q8 - a->y_q8) >> 8;
+        bn_coord px, py;
+        int32_t dz;
+        bn_act_player_seen_at(s, a, (int32_t)p, &px, &py, &dz);            /* M8: через порталы — видимое */
+        const int64_t dx = (int64_t)px - (a->x_q8 >> 8), dy = (int64_t)py - (a->y_q8 >> 8);
         const int64_t d = dx * dx + dy * dy;
         if (best < 0 || d < bd) { best = (int32_t)p; bd = d; }
     }
     return best;
 }
 
+int bn_act_player_seen_at(const bn_sim_state *s, const bn_actor *a, int32_t p, bn_coord *x, bn_coord *y, int32_t *dz)
+{
+    const bn_player *pl = &s->players[p];
+    const bn_world *w = s->world;
+    *x = (bn_coord)(pl->x_q8 >> 8);
+    *y = (bn_coord)(pl->y_q8 >> 8);
+    *dz = 0;
+    const int32_t as = w->sprites[a->sprite].sectnum;
+    if (w->numportals == 0 || pl->sector == as || pl->sector < 0) return 0;
+    bn_xform t;
+    if (bn_portal_path(w, pl->sector, as, BN_ACT_PORTAL_SEARCH, &t)) return -1;
+    bn_xform_xy(&t, *x, *y, x, y);
+    *dz = t.dz;
+    return 0;
+}
+
 int bn_act_sees(bn_sim_state *s, const bn_actor *a, int32_t p)
 {
     const bn_player *pl = &s->players[p];
     const bn_sprite *sp = &s->world->sprites[a->sprite];
-    return bn_cansee(s->world, sp->x, sp->y, bn_act_eye_z(s, a), sp->sectnum, (bn_coord)(pl->x_q8 >> 8),
-                     (bn_coord)(pl->y_q8 >> 8), bn_player_eye_z(pl), pl->sector);
+    bn_coord px, py;
+    int32_t dz;
+    if (bn_act_player_seen_at(s, a, p, &px, &py, &dz)) return 0;
+    return bn_cansee(s->world, sp->x, sp->y, bn_act_eye_z(s, a), sp->sectnum, px, py, bn_player_eye_z(pl) + dz, pl->sector);
 }
 
 static void sleeper_tick(bn_sim_state *s, int32_t ai)
@@ -681,9 +702,12 @@ static void sleeper_tick(bn_sim_state *s, int32_t ai)
     if (((g->tick + (uint32_t)ai) & 7) != 0) return;
     for (uint32_t p = 0; p < s->nplayers; ++p) {
         if (g->pl[p].dead || s->players[p].sector < 0) continue;
-        const int64_t dx = (s->players[p].x_q8 - a->x_q8) >> 8, dy = (s->players[p].y_q8 - a->y_q8) >> 8;
+        bn_coord px, py;
+        int32_t dz;
+        if (bn_act_player_seen_at(s, a, (int32_t)p, &px, &py, &dz)) continue;   /* M8: видимое через порталы */
+        const int64_t dx = (int64_t)px - (a->x_q8 >> 8), dy = (int64_t)py - (a->y_q8 >> 8);
         if (dx * dx + dy * dy > (int64_t)WAKE_DIST * WAKE_DIST || !bn_act_sees(s, a, (int32_t)p)) continue;
-        wake(s, ai, (int32_t)p, (int32_t)(s->players[p].x_q8 >> 8), (int32_t)(s->players[p].y_q8 >> 8));
+        wake(s, ai, (int32_t)p, px, py);
         return;
     }
 }
