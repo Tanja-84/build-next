@@ -31,6 +31,9 @@
  *   --export F.bnmap       файл экспорта (Ctrl+E; в браузере — скачивание), по умолчанию export.bnmap
  *   --edit-macro F         проиграть журнал действий редактора (docs/editor.md)
  *   --macro-speed N        строк журнала за кадр (0 — весь журнал сразу, по умолчанию)
+ *   --walkthrough          уровень проходит бот (срез; на --testmap portals — экскурсия)
+ *   --takeover             вместе с --walkthrough: режим показа — бот ведёт (маршрут без выхода —
+ *                          по кругу), игровая клавиша, колесо или мышь — управление игроку
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
@@ -101,6 +104,7 @@ typedef struct {
     const char *record;         /* --record */
     const char *play;           /* --play */
     int32_t     walkthrough;    /* --walkthrough: уровень проходит бот (приёмка M5, видно в окне) */
+    int32_t     takeover;       /* --takeover: бот ведёт, пока игрок не нажмёт клавишу (режим показа) */
     const char *mod;            /* --mod DIR (M6) */
     const char *scripts;        /* --scripts DIR */
     int32_t     dev;            /* --dev: F5 и проверка сценариев */
@@ -159,6 +163,9 @@ static struct {
     int32_t       shown_flash;      /* в present сейчас палитра со вспышкой */
     bn_walker     walker;           /* --walkthrough */
     uint32_t      walk_done_tick;   /* M8: тик, когда кончился маршрут без выхода (0 — нет) */
+    int32_t       taken;            /* --takeover: управление у игрока (бот больше не ведёт) */
+    uint32_t      taken_tick;       /* когда игрок взял управление — подсказка гаснет через 3 с */
+    int32_t       laps;             /* --takeover: сколько раз бот прошёл маршрут по кругу */
     /* M6: мод и сценарии */
     bn_mod        mod;
     int32_t       have_mod;
@@ -465,6 +472,23 @@ static void cam_mouse(int32_t dx, int32_t dy)
     g.cam_prev.horiz = g.cam.horiz;
 }
 
+/* Ведёт ли сейчас бот (--walkthrough, и при --takeover — пока игрок не взял управление). */
+static int bot_driving(void)
+{
+    return g.args.walkthrough && !g.taken;
+}
+
+/* --takeover: игрок взял управление — дальше обычная игра с того же места. */
+static void take_over(const char *why)
+{
+    if (!g.args.takeover || g.taken) return;
+    g.taken = 1;
+    g.taken_tick = g.sim.tick;
+    g.look_ang = g.sim.players[0].ang;
+    g.look_horiz = 0;
+    printf("[bn] takeover: %s at tick %u (lap %d of the bot route)\n", why, g.sim.tick, (int)g.laps + 1);
+}
+
 /* Ввод игрока на тик из клавиш (повороты клавишами — здесь, мышь — в cam_mouse). */
 static void player_input(uint32_t keys, bn_input *in)
 {
@@ -637,6 +661,12 @@ static void render_3d_view(void)
     }
     fmt_num(line, "FPS ", g.fps);
     bn_sw8_text(&g.frame, 6, 16, 1, BN_TC_WHITE, line);
+    /* --takeover: подсказка, пока ведёт бот, и 3 с после того, как управление перешло игроку */
+    if (g.args.takeover && g.sim.world && !g.noclip) {
+        const char *tip = bot_driving() ? "BOT TOUR - PRESS ANY KEY TO PLAY"
+                                        : (g.sim.tick - g.taken_tick < 180 ? "YOU HAVE CONTROL" : NULL);
+        if (tip) hud_text((g.frame.width - 8 * (int32_t)strlen(tip)) / 2, 40, tip);
+    }
     if (g.noclip) {
         fmt_num(line, "SECTOR ", c.sector);
         hud_text(6, g.frame.height - 16, line);
@@ -724,7 +754,9 @@ static void finish(void)
         if (f) fclose(f);
         bn_wbuf_free(&b);
     }
-    if (g.args.walkthrough) {
+    if (g.args.walkthrough && g.args.takeover) {
+        printf("[bn] walkthrough: %s at tick %u, bot laps %d\n", g.taken ? "TAKEN OVER" : "BOT DRIVING", g.sim.tick, (int)g.laps);
+    } else if (g.args.walkthrough) {
         const int route = bn_walker_route_done(&g.walker) && !g.walker.failed;
         const int ok = (g.sim.game.level_done || route) && !g.sim.game.pl[0].dead;
         printf("[bn] walkthrough: %s at tick %u, kills %d/%d, health %d\n",
@@ -904,8 +936,14 @@ static void bn_frame(void)
     const uint32_t pressed_keys = ev.keys & ~g.prev_keys;
     g.prev_keys = ev.keys;
     g.keys = ev.keys;
-    g.wheel += ev.wheel;
-    cam_mouse(ev.mouse_dx, ev.mouse_dy);
+    /* --takeover: игровая клавиша, колесо или мышь (захваченная) — управление игроку */
+    if (bot_driving() && g.sim.world && !g.editing) {
+        if (pressed_keys) take_over("key");
+        else if (ev.wheel) take_over("mouse wheel");
+        else if (ev.mouse_captured && (ev.mouse_dx || ev.mouse_dy)) take_over("mouse");
+    }
+    g.wheel += bot_driving() ? 0 : ev.wheel;
+    if (!bot_driving()) cam_mouse(ev.mouse_dx, ev.mouse_dy);
     if (ev.toggle_scanlines && g.present) {
         g.scanlines = g.scanlines ? 0 : 60;
         bn_present_set_scanlines(g.present, g.scanlines);
@@ -922,6 +960,16 @@ static void bn_frame(void)
             g.win_ticks++;
             continue;
         }
+        /* --takeover (режим показа): маршрут без выхода бот проходит по кругу; уровень пройден,
+         * смерть или сбой маршрута — управление игроку */
+        if (g.args.takeover && bot_driving() && g.sim.world && !g.args.play) {
+            if (g.sim.game.level_done || g.sim.game.pl[0].dead || g.walker.failed) take_over("bot finished");
+            else if (bn_walker_route_done(&g.walker)) {
+                bn_walker_init(&g.walker, g.walker.steps, g.walker.nsteps);
+                g.laps++;
+                printf("[bn] tour: lap %d done, the bot goes round again\n", (int)g.laps);
+            }
+        }
         /* Ввод тика (lockstep в будущем: bn_net_exchange → bn_sim_tick). В демо — из файла. */
         memset(g.inputs, 0, sizeof g.inputs);
         if (g.args.play) {
@@ -930,11 +978,11 @@ static void bn_frame(void)
             else
                 g.inputs[0].ang = (uint16_t)(g.sim.players[0].ang >> 16);   /* демо кончилось: стоим */
             g.play_pos++;
-        } else if (g.args.walkthrough && g.sim.world) {
+        } else if (bot_driving() && g.sim.world) {
             bn_walker_input(&g.walker, &g.sim, 0, &g.inputs[0]);
             g.look_ang = (bn_angle)g.inputs[0].ang << 16;
             g.look_horiz = 0;
-            if (!g.walk_done_tick && bn_walker_route_done(&g.walker)) g.walk_done_tick = g.sim.tick + 1;
+            if (!g.args.takeover && !g.walk_done_tick && bn_walker_route_done(&g.walker)) g.walk_done_tick = g.sim.tick + 1;
         } else if (!g.noclip && g.sim.world) {
             player_input(g.keys, &g.inputs[0]);
         } else {
@@ -1017,7 +1065,7 @@ static void bn_frame(void)
     if (g.args.seconds && now - g.run_start_ns >= (uint64_t)g.args.seconds * NS_PER_SEC)
         g.running = 0;
     /* --walkthrough: бот дошёл (или погиб, или сбился) — через 2 с выход */
-    if (g.args.walkthrough && g.sim.world &&
+    if (g.args.walkthrough && !g.args.takeover && g.sim.world &&
         ((g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 120) || g.sim.game.pl[0].dead > 120 || g.walker.failed ||
          (g.walk_done_tick && g.sim.tick > g.walk_done_tick + 120)))
         g.running = 0;
@@ -1162,6 +1210,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--record") && v)       { a->record = v; ++i; }
         else if (!strcmp(s, "--play") && v)         { a->play = v; ++i; }
         else if (!strcmp(s, "--walkthrough"))         a->walkthrough = 1;
+        else if (!strcmp(s, "--takeover"))            a->takeover = 1;
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;

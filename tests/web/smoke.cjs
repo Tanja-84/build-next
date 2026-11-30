@@ -22,7 +22,8 @@
  *     обратно; Ctrl+E скачивает BNMAP; F9 — игра на этой карте;
  *   - (M8) экскурсия бота по карте порталов (здание с TROR, неевклидовы коридоры, вода) —
  *     та же свёртка, что native (TOUR_PORTALS_FNV = BN_TOUR_PORTALS_FNV в
- *     tests/unit/test_portal.c); в окне ?map=portals&walk=1 бот через будку попадает в зал L;
+ *     tests/unit/test_portal.c); в окне ?map=portals&walk=1&takeover=1 бот через будку попадает
+ *     в зал L, нажатие W передаёт управление игроку (бот больше не ведёт);
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -126,13 +127,24 @@ const TOUR_PORTALS_FNV = '0x5800bd2712cbea15';
              done: Module._bn_debug_portals_done(), ticks: Module._bn_debug_portals_ticks() };
   });
   if (shot) await page.screenshot({ path: shot });
-  /* M8 в окне: ?map=portals&walk=1 — бот входит в будку и оказывается в зале L (сектор 22/23) */
+  /* M8 в окне: ?map=portals&walk=1&takeover=1 — бот входит в будку и оказывается в зале L
+     (сектор 22/23); нажатие W — управление игроку: бот больше не ведёт, без клавиш игрок стоит */
   const ptPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
+  const ptLogs = [];
   ptPage.on('pageerror', e => errors.push('portals pageerror: ' + e.message));
-  ptPage.on('console', m => { if (m.type() === 'error') errors.push('portals console: ' + m.text()); });
-  await ptPage.goto(`http://127.0.0.1:${srv.address().port}/build_next.html?map=portals&walk=1`);
+  ptPage.on('console', m => { ptLogs.push(m.text()); if (m.type() === 'error') errors.push('portals console: ' + m.text()); });
+  await ptPage.goto(`http://127.0.0.1:${srv.address().port}/build_next.html?map=portals&walk=1&takeover=1`);
   await ptPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 240, null, { timeout: 30000 });
   const ptSector = await ptPage.evaluate(() => Module._bn_debug_cam(2));
+  const posOf = () => ptPage.evaluate(() => [Module._bn_debug_cam(0), Module._bn_debug_cam(1), Module._bn_debug_tick()]);
+  await ptPage.keyboard.down('w');
+  await ptPage.waitForTimeout(400);
+  await ptPage.keyboard.up('w');
+  await ptPage.waitForTimeout(300);
+  const take0 = await posOf();
+  await ptPage.waitForTimeout(1000);
+  const take1 = await posOf();
+  const took = ptLogs.find(l => l.startsWith('[bn] takeover:')) || null;
   await ptPage.close();
   /* Приёмка M6: мод — новый враг без пересборки движка */
   const modPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
@@ -192,6 +204,7 @@ const TOUR_PORTALS_FNV = '0x5800bd2712cbea15';
   console.log(`slice walkthrough: done ${slice.done} in ${slice.ticks} ticks, ${slice.hex} in ${slice.ms.toFixed(0)} ms (expected ${SLICE_FNV})`);
   console.log(`portals tour: done ${tour.done} in ${tour.ticks} ticks, ${tour.hex} in ${tour.ms.toFixed(0)} ms (expected ${TOUR_PORTALS_FNV}); ` +
               `in the window after the booth: sector ${ptSector}`);
+  console.log(`takeover: ${took}; then without keys ${take0} -> ${take1}`);
   console.log(modLogs.filter(l => /^\[(bn|shell)\] (mod|enemies|F5)/.test(l)).join('\n'));
   console.log(edLogs.filter(l => /^\[(bn|shell)\] editor/.test(l)).join('\n'));
   console.log(`editor: slice from the journal ${ed.hex} (expected ${EDMACRO_WORLD_FNV}), bad ${ed.bad}, refusals ${ed.refusals}; ` +
@@ -211,6 +224,9 @@ const TOUR_PORTALS_FNV = '0x5800bd2712cbea15';
   if (tour.done !== 1) fail.push('portals tour: the bot did not finish the route');
   if (tour.hex !== TOUR_PORTALS_FNV) fail.push(`portals tour hash ${tour.hex} != ${TOUR_PORTALS_FNV} (native)`);
   if (ptSector !== 22 && ptSector !== 23) fail.push(`portals window: the bot is not in the hall behind the booth (sector ${ptSector})`);
+  if (!took || !took.includes('key')) fail.push('takeover: a key press did not give control to the player');
+  if (take0[0] !== take1[0] || take0[1] !== take1[1] || !(take1[2] > take0[2] + 30))
+    fail.push(`takeover: the player moved without keys (${take0} -> ${take1}) or the game stopped`);
   if (slice.hex !== SLICE_FNV) fail.push(`slice hash ${slice.hex} != ${SLICE_FNV} (native)`);
   if (replay.hex !== REPLAY_TRAPS_FNV) fail.push(`replay hash ${replay.hex} != ${REPLAY_TRAPS_FNV} (native)`);
   if (view === 0 && !(c1[0] > c0[0] + 100)) fail.push(`camera did not move forward on W: ${c0} -> ${c1}`);

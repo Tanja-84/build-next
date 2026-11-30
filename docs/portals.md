@@ -1,9 +1,10 @@
 # Порталы: многоэтажность (TROR), неевклидовы коридоры, вода
 
-> Веха M8, решение — [ADR-0009](adr/ADR-0009-portals.md) (статус «Предложено», ждёт автора).
+> Веха M8, решение — [ADR-0009](adr/ADR-0009-portals.md) (принято).
 > Формат записи `PORT` — [formats/BNMAP.md](formats/BNMAP.md). Пример всего сразу —
 > карта `portals` (`src/world/testmap_portals.c`, `--testmap portals`, в браузере
-> `?map=portals`, экскурсия бота — `?map=portals&walk=1`).
+> `?map=portals`, экскурсия бота — `?map=portals&walk=1`, режим показа с перехватом управления —
+> `?map=portals&walk=1&takeover=1`).
 
 ## 1. Что это
 
