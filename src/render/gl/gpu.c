@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "render/bn_gl.h"
 #include "render/mesh/bn_mesh.h"
 #include "render/sw8/sw8_render.h"
@@ -39,6 +40,9 @@ extern const char bn_shader_world_vert[];
 extern const char bn_shader_world_frag[];
 extern const char bn_shader_owner_vert[];
 extern const char bn_shader_owner_frag[];
+extern const char bn_shader_post_vert[];
+extern const char bn_shader_post_frag[];
+extern const char bn_shader_bloom_frag[];
 
 #define TEXW          4096         /* ширина таблиц данных (texel) */
 #define PLANE_TEXELS  8
@@ -104,6 +108,27 @@ struct bn_gpu {
     GLuint    tex_own;            /* карта владельцев (R32UI) — разворачивается из отрезков */
     GLuint    tex_runs;           /* отрезки владельцев (RGBA32UI, TEXW в строке) */
     int32_t   runs_rows;
+    /* M9.5 true color: кадр HDR (RGBA16F, иначе RGBA8) → тон → tex_out (RGBA8 sRGB) */
+    int32_t   tc, tc_exact;           /* режим, который просили */
+    int32_t   fbo_tc;                 /* режим, под который собраны вложения кадра */
+    GLenum    hdr_fmt;
+    GLuint    prog_post, fbo_out, tex_out, tex_palrgb, tex_inv;
+    GLint     up_hdr, up_exact, up_inv, up_palrgb, u_tc, u_tc_exact, u_emissive, u_palrgb;
+    /* M9.5 свет (ADR-0013): источники — спрайты с fullbright-пикселями, списки по секторам */
+    float    *tile_fb;                /* тайл → (число fullbright-пикселей, r, g, b линейные средние); −1 — не считан */
+    size_t    tile_fb_cap;
+    int32_t   tile_fb_dirty;
+    table     t_lights, t_seclist, t_lidx;
+    float    *lbuf, *slbuf, *libuf;
+    size_t    lbuf_cap, slbuf_cap, libuf_cap;
+    int32_t  *lpair, *lqueue, *lseen, *lcount;
+    size_t    lpair_cap, lqueue_cap, lseen_cap, lcount_cap;
+    int32_t   lgen, nlights, lights_on;
+    GLint     u_lights, u_seclist, u_lidx, u_lights_on;
+    /* M9.5 свечение: яркое → половинный размер → размытие X, Y → в тон */
+    GLuint    prog_bloom, tex_bl[2], fbo_bl[2];
+    int32_t   bw, bh, bloom_on;
+    GLint     ub_src, ub_step, ub_texel, ub_threshold, up_bloom, up_bloom_k, up_size;
     int32_t  *wall_part0;         /* стена → её первая часть (−1 — нет) */
     size_t    wall_part0_cap;
     int32_t  *sec_idx0, *sec_nidx;/* сектор → индексы его полов и потолков в ibo_p */
@@ -271,6 +296,7 @@ void bn_gpu_tile_updated(bn_gpu *g, int32_t picnum)
     if (!g || g->tiles_dirty || !g->tile_info) return;
     const int32_t pic = (int32_t)((uint32_t)picnum % (uint32_t)g->ts->count);
     put_tile(g, pic);
+    if (g->tile_fb && (size_t)pic * 4 < g->tile_fb_cap) g->tile_fb[4 * pic] = -1.0f;   /* свет тайла — пересчитать */
 }
 
 static void upload_lookup(bn_gpu *g)
@@ -305,6 +331,32 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     if (!g->prog) { free(g); return NULL; }
     g->prog_own = link_program(bn_shader_owner_vert, bn_shader_owner_frag);
     if (!g->prog_own) { glDeleteProgram(g->prog); free(g); return NULL; }
+    g->prog_post = link_program(bn_shader_post_vert, bn_shader_post_frag);
+    if (!g->prog_post) { glDeleteProgram(g->prog); glDeleteProgram(g->prog_own); free(g); return NULL; }
+    g->prog_bloom = link_program(bn_shader_post_vert, bn_shader_bloom_frag);
+    if (!g->prog_bloom) { glDeleteProgram(g->prog); glDeleteProgram(g->prog_own); glDeleteProgram(g->prog_post); free(g); return NULL; }
+    g->ub_src = glGetUniformLocation(g->prog_bloom, "u_src");
+    g->ub_step = glGetUniformLocation(g->prog_bloom, "u_step");
+    g->ub_texel = glGetUniformLocation(g->prog_bloom, "u_texel");
+    g->ub_threshold = glGetUniformLocation(g->prog_bloom, "u_threshold");
+    g->up_bloom = glGetUniformLocation(g->prog_post, "u_bloom");
+    g->up_bloom_k = glGetUniformLocation(g->prog_post, "u_bloom_k");
+    g->up_size = glGetUniformLocation(g->prog_post, "u_size");
+    g->bloom_on = 1;
+    g->up_hdr = glGetUniformLocation(g->prog_post, "u_hdr");
+    g->up_exact = glGetUniformLocation(g->prog_post, "u_exact");
+    g->up_inv = glGetUniformLocation(g->prog_post, "u_inv");
+    g->up_palrgb = glGetUniformLocation(g->prog_post, "u_palrgb");
+    g->u_tc = glGetUniformLocation(g->prog, "u_tc");
+    g->u_tc_exact = glGetUniformLocation(g->prog, "u_tc_exact");
+    g->u_emissive = glGetUniformLocation(g->prog, "u_emissive");
+    g->u_palrgb = glGetUniformLocation(g->prog, "u_palrgb");
+    g->u_lights = glGetUniformLocation(g->prog, "u_lights");
+    g->u_seclist = glGetUniformLocation(g->prog, "u_seclist");
+    g->u_lidx = glGetUniformLocation(g->prog, "u_lidx");
+    g->u_lights_on = glGetUniformLocation(g->prog, "u_lights_on");
+    g->lights_on = 1;
+    g->tile_fb_dirty = 1;
     g->uo_runs = glGetUniformLocation(g->prog_own, "u_runs");
     g->uo_size = glGetUniformLocation(g->prog_own, "u_size");
     g->u_planes = glGetUniformLocation(g->prog, "u_planes");
@@ -352,6 +404,21 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->tex_id = new_texture();
     g->tex_own = new_texture();
     g->tex_runs = new_texture();
+    g->tex_out = new_texture();
+    g->t_lights.tex = new_texture();
+    g->t_seclist.tex = new_texture();
+    g->t_lidx.tex = new_texture();
+    g->tex_palrgb = new_texture();
+    {   /* базовая палитра для true color (M9.5): RGBA8 256×1, sRGB */
+        uint8_t rgba[256 * 4];
+        for (int i = 0; i < 256; ++i) {
+            rgba[4 * i] = pd->pal.rgb[i][0]; rgba[4 * i + 1] = pd->pal.rgb[i][1]; rgba[4 * i + 2] = pd->pal.rgb[i][2];
+            rgba[4 * i + 3] = 255;
+        }
+        glBindTexture(GL_TEXTURE_2D, g->tex_palrgb);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    }
     upload_tiles(g);
     upload_lookup(g);
     GLuint vao[4], buf[6];
@@ -394,16 +461,26 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
 void bn_gpu_destroy(bn_gpu *g)
 {
     if (!g) return;
-    GLuint tex[12] = { g->t_planes.tex, g->t_parts.tex, g->t_sprites.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup,
-                       g->tex_trans, g->tex_dst, g->tex_color, g->tex_id, g->tex_own, g->tex_runs };
-    glDeleteTextures(12, tex);
+    GLuint tex[15] = { g->t_planes.tex, g->t_parts.tex, g->t_sprites.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup,
+                       g->tex_trans, g->tex_dst, g->tex_color, g->tex_id, g->tex_own, g->tex_runs, g->tex_out, g->tex_palrgb,
+                       g->tex_inv };
+    glDeleteTextures(15, tex);
+    GLuint ltex[3] = { g->t_lights.tex, g->t_seclist.tex, g->t_lidx.tex };
+    glDeleteTextures(3, ltex);
+    free(g->tile_fb); free(g->lbuf); free(g->slbuf); free(g->libuf); free(g->lpair); free(g->lqueue); free(g->lseen);
+    free(g->lcount); free(g->t_lights.shadow); free(g->t_seclist.shadow); free(g->t_lidx.shadow);
     GLuint buf[6] = { g->vbo_p, g->vbo_w, g->vbo_s, g->ibo_p, g->ibo_w, g->ibo_s };
     glDeleteBuffers(6, buf);
     GLuint vao[4] = { g->vao_p, g->vao_w, g->vao_s, g->vao_e };
     glDeleteVertexArrays(4, vao);
     if (g->fbo) glDeleteFramebuffers(1, &g->fbo);
     if (g->fbo_o) glDeleteFramebuffers(1, &g->fbo_o);
+    if (g->fbo_out) glDeleteFramebuffers(1, &g->fbo_out);
     glDeleteProgram(g->prog_own);
+    glDeleteProgram(g->prog_post);
+    glDeleteProgram(g->prog_bloom);
+    if (g->tex_bl[0]) glDeleteTextures(2, g->tex_bl);
+    if (g->fbo_bl[0]) glDeleteFramebuffers(2, g->fbo_bl);
     if (g->fbo_s) glDeleteFramebuffers(1, &g->fbo_s);
     if (g->rb_depth) glDeleteRenderbuffers(1, &g->rb_depth);
     glDeleteProgram(g->prog);
@@ -417,7 +494,10 @@ void bn_gpu_destroy(bn_gpu *g)
     free(g);
 }
 
-void bn_gpu_tiles_changed(bn_gpu *g) { if (g) g->tiles_dirty = 1; }
+void bn_gpu_tiles_changed(bn_gpu *g) { if (g) { g->tiles_dirty = 1; g->tile_fb_dirty = 1; } }
+
+void bn_gpu_set_lights(bn_gpu *g, int on) { if (g) g->lights_on = on ? 1 : 0; }
+void bn_gpu_set_bloom(bn_gpu *g, int on) { if (g) g->bloom_on = on ? 1 : 0; }
 
 /* ---- сетка ---- */
 
@@ -866,17 +946,196 @@ static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int
     return upload_table(&g->t_sprites, g->sbuf, (id + 1) * SPRITE_TEXELS);
 }
 
+/* ---- свет (M9.5, ADR-0013) ---- */
+
+#define MAX_LIGHTS        256
+#define LIGHT_TEXELS      2
+#define LIGHT_SECTORS     64        /* секторов на источник (обход по проёмам) */
+#define SECTOR_LIGHTS     16        /* источников на сектор */
+
+static float srgb_lin(uint8_t v) { const float c = (float)v / 255.0f; return c * c * (0.2f * c + 0.8f); }
+
+/* Fullbright-пиксели тайла (240–254): сколько и их средний цвет (линейный). */
+static const float *tile_light(bn_gpu *g, int32_t pic)
+{
+    const int32_t n = g->ts->count;
+    if (g->tile_fb_dirty || !g->tile_fb) {
+        if (grow_f(&g->tile_fb, &g->tile_fb_cap, (size_t)n * 4 + 4)) return NULL;
+        for (int32_t i = 0; i < n; ++i) g->tile_fb[4 * i] = -1.0f;
+        g->tile_fb_dirty = 0;
+    }
+    float *e = g->tile_fb + 4 * (size_t)pic;
+    if (e[0] >= 0.0f) return e;
+    const bn_tile *t = &g->ts->tiles[pic];
+    double r = 0.0, gg = 0.0, b = 0.0;
+    int32_t cnt = 0;
+    if (t->data) {
+        const size_t np = (size_t)1 << (t->wlog + t->hlog);
+        for (size_t k = 0; k < np; ++k) {
+            const uint8_t c = t->data[k];
+            if (c < BN_PAL_FULLBRIGHT || c == BN_PAL_TRANSPARENT) continue;
+            r += (double)srgb_lin(g->pd->pal.rgb[c][0]);
+            gg += (double)srgb_lin(g->pd->pal.rgb[c][1]);
+            b += (double)srgb_lin(g->pd->pal.rgb[c][2]);
+            cnt++;
+        }
+    }
+    e[0] = (float)cnt;
+    e[1] = cnt ? (float)(r / cnt) : 0.0f; e[2] = cnt ? (float)(gg / cnt) : 0.0f; e[3] = cnt ? (float)(b / cnt) : 0.0f;
+    return e;
+}
+
+typedef struct { float d; int32_t j; } lref;
+
+static int cmp_lref(const void *pa, const void *pb)
+{
+    const lref *a = (const lref *)pa, *b = (const lref *)pb;
+    if (a->d != b->d) return a->d < b->d ? -1 : 1;
+    return (a->j > b->j) - (a->j < b->j);
+}
+
+/* Источники кадра и списки по секторам: источник попадает в сектор, если до него можно дойти
+ * от сектора источника через проёмы (двусторонние стены), пока сектор ближе радиуса. */
+static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
+{
+    const int32_t ns = w->numsectors;
+    static lref refs[BN_MAXSPRITES];
+    int32_t nref = 0;
+    for (int32_t j = 0; j < BN_MAXSPRITES && g->lights_on; ++j) {
+        if (!bn_sprite_is_used(w, j)) continue;
+        const bn_sprite *sp = &w->sprites[j];
+        if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
+        if (sp->sectnum < 0 || sp->sectnum >= ns) continue;
+        const float *e = tile_light(g, pic_index(g, sp->picnum));
+        if (!e || e[0] < 1.0f) continue;
+        const float dx = (float)sp->x - (float)cam->x, dy = (float)sp->y - (float)cam->y;
+        refs[nref].d = dx * dx + dy * dy;
+        refs[nref].j = j;
+        nref++;
+    }
+    qsort(refs, (size_t)nref, sizeof refs[0], cmp_lref);
+    if (nref > MAX_LIGHTS) nref = MAX_LIGHTS;
+    g->nlights = nref;
+    if (!table_buf(&g->lbuf, &g->lbuf_cap, (nref + 1) * LIGHT_TEXELS)) return -1;
+    if (grow_i32(&g->lpair, &g->lpair_cap, (size_t)(nref + 1) * LIGHT_SECTORS * 2)) return -1;
+    if (grow_i32(&g->lqueue, &g->lqueue_cap, (size_t)ns + 1) || grow_i32(&g->lseen, &g->lseen_cap, (size_t)ns + 1) ||
+        grow_i32(&g->lcount, &g->lcount_cap, (size_t)ns + 1)) return -1;
+    if (g->lseen_cap < (size_t)ns + 1) return -1;
+    int32_t npair = 0;
+    for (int32_t k = 0; k < nref; ++k) {
+        const bn_sprite *sp = &w->sprites[refs[k].j];
+        const int32_t pic = pic_index(g, sp->picnum);
+        const bn_tile *t = bn_tileset_get(g->ts, pic);
+        const float *e = tile_light(g, pic);
+        int64_t zt, zb;
+        sprite_z(sp, t, &zt, &zb);
+        const int floor_spr = (sp->cstat & BN_SPR_TYPE_MASK) == BN_SPR_TYPE_FLOOR;
+        const float z = floor_spr ? ((float)sp->z - 256.0f) : (float)(zt + zb) * 0.5f;
+        /* радиус — от числа светящихся пикселей и размера спрайта; цвет — их средний, ярче к 1 */
+        float rad = 1024.0f * sqrtf(e[0] / 40.0f) * (float)sp->xrepeat / 64.0f;
+        if (rad < 512.0f) rad = 512.0f;
+        if (rad > 3072.0f) rad = 3072.0f;
+        float m = e[1] > e[2] ? e[1] : e[2];
+        if (e[3] > m) m = e[3];
+        const float k_i = m > 0.0f ? 1.4f / m : 0.0f;
+        float *row = g->lbuf + (size_t)k * LIGHT_TEXELS * 4;
+        row[0] = (float)sp->x; row[1] = (float)sp->y; row[2] = z / 16.0f; row[3] = rad;
+        row[4] = e[1] * k_i; row[5] = e[2] * k_i; row[6] = e[3] * k_i; row[7] = (float)sp->sectnum;
+        /* обход по проёмам */
+        g->lgen++;
+        int32_t qh = 0, qt = 0, nsec = 0;
+        g->lqueue[qt++] = sp->sectnum;
+        g->lseen[sp->sectnum] = g->lgen;
+        while (qh < qt && nsec < LIGHT_SECTORS) {
+            const int32_t s = g->lqueue[qh++];
+            g->lpair[2 * npair] = s; g->lpair[2 * npair + 1] = k; npair++; nsec++;
+            const bn_sector *sec = &w->sectors[s];
+            for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+                const int32_t nx = w->walls[i].nextsector;
+                if (nx < 0 || nx >= ns || g->lseen[nx] == g->lgen) continue;
+                const bn_bbox *bb = &w->sect_bbox[nx];
+                const float cx = (float)sp->x < (float)bb->x0 ? (float)bb->x0 : ((float)sp->x > (float)bb->x1 ? (float)bb->x1 : (float)sp->x);
+                const float cy = (float)sp->y < (float)bb->y0 ? (float)bb->y0 : ((float)sp->y > (float)bb->y1 ? (float)bb->y1 : (float)sp->y);
+                const float ddx = cx - (float)sp->x, ddy = cy - (float)sp->y;
+                if (ddx * ddx + ddy * ddy >= rad * rad) continue;
+                g->lseen[nx] = g->lgen;
+                if (qt < ns) g->lqueue[qt++] = nx;
+            }
+        }
+    }
+    /* списки по секторам: источники в порядке близости к камере, не больше SECTOR_LIGHTS */
+    memset(g->lcount, 0, (size_t)ns * sizeof(int32_t));
+    for (int32_t i = 0; i < npair; ++i) if (g->lcount[g->lpair[2 * i]] < SECTOR_LIGHTS) g->lcount[g->lpair[2 * i]]++;
+    if (!table_buf(&g->slbuf, &g->slbuf_cap, ns + 1)) return -1;
+    int32_t off = 0;
+    for (int32_t s = 0; s < ns; ++s) {
+        g->slbuf[4 * (size_t)s] = (float)off;
+        g->slbuf[4 * (size_t)s + 1] = 0.0f;
+        off += g->lcount[s];
+    }
+    if (!table_buf(&g->libuf, &g->libuf_cap, off + 1)) return -1;
+    for (int32_t i = 0; i < npair; ++i) {
+        const int32_t s = g->lpair[2 * i];
+        float *sl = g->slbuf + 4 * (size_t)s;
+        if ((int32_t)sl[1] >= g->lcount[s]) continue;
+        g->libuf[4 * (size_t)((int32_t)sl[0] + (int32_t)sl[1])] = (float)g->lpair[2 * i + 1];
+        sl[1] += 1.0f;
+    }
+    if (upload_table(&g->t_lights, g->lbuf, (nref + 1) * LIGHT_TEXELS)) return -1;
+    if (upload_table(&g->t_seclist, g->slbuf, ns + 1)) return -1;
+    return upload_table(&g->t_lidx, g->libuf, off + 1);
+}
+
+int32_t bn_gpu_light_count(const bn_gpu *g) { return g ? g->nlights : 0; }
+
 /* ---- кадр ---- */
 
 static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
 {
-    if (g->fbo && g->fw == w && g->fh == h) return 0;
+    if (g->fbo && g->fw == w && g->fh == h && g->fbo_tc == g->tc) return 0;
     if (!g->fbo) glGenFramebuffers(1, &g->fbo);
     if (!g->fbo_s) glGenFramebuffers(1, &g->fbo_s);
     if (!g->tex_color) g->tex_color = new_texture();
     if (!g->rb_depth) glGenRenderbuffers(1, &g->rb_depth);
+    /* кадр: палитра — индексы R8; true color (M9.5) — линейный цвет RGBA16F (нет — RGBA8) */
     glBindTexture(GL_TEXTURE_2D, g->tex_color);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    if (!g->tc) glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+    else {
+        g->hdr_fmt = GL_RGBA16F;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
+        glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_s);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g->tex_color, 0);
+        if (glGetError() != GL_NO_ERROR || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            g->hdr_fmt = GL_RGBA8;                                  /* без цвета float — без запаса HDR */
+            glBindTexture(GL_TEXTURE_2D, g->tex_color);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+            fprintf(stderr, "[bn] gpu: RGBA16F is not renderable, true color without HDR\n");
+        }
+        glBindTexture(GL_TEXTURE_2D, g->tex_out);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        /* свечение: два кадра половинного размера (тот же формат, что HDR), фильтр LINEAR */
+        g->bw = (w + 1) / 2;
+        g->bh = (h + 1) / 2;
+        if (!g->tex_bl[0]) { g->tex_bl[0] = new_texture(); g->tex_bl[1] = new_texture(); glGenFramebuffers(2, g->fbo_bl); }
+        for (int k = 0; k < 2; ++k) {
+            glBindTexture(GL_TEXTURE_2D, g->tex_bl[k]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            if (g->hdr_fmt == GL_RGBA16F) glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, g->bw, g->bh, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
+            else glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, g->bw, g->bh, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+            glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_bl[k]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g->tex_bl[k], 0);
+        }
+        /* кадр HDR читается и LINEAR (уменьшение для свечения) */
+        glBindTexture(GL_TEXTURE_2D, g->tex_color);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        if (!g->fbo_out) glGenFramebuffers(1, &g->fbo_out);
+        glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_out);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g->tex_out, 0);
+    }
     glBindTexture(GL_TEXTURE_2D, g->tex_dst);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
     glBindTexture(GL_TEXTURE_2D, g->tex_id);
@@ -906,6 +1165,11 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
         const GLenum s1 = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if (s1 != GL_FRAMEBUFFER_COMPLETE) st = s1;
     }
+    if (g->tc) {
+        glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_out);
+        const GLenum s1 = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (s1 != GL_FRAMEBUFFER_COMPLETE) st = s1;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (st != GL_FRAMEBUFFER_COMPLETE) {
         fprintf(stderr, "[bn] gpu: framebuffer incomplete: 0x%04x\n", (unsigned)st);
@@ -913,6 +1177,7 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
     }
     g->fw = w;
     g->fh = h;
+    g->fbo_tc = g->tc;
     return 0;
 }
 
@@ -974,6 +1239,8 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     }
     int32_t nq = 0;
     if (build_sprites(g, w, W, H, &nq)) return -1;
+    g->nlights = 0;
+    if (g->tc && !g->tc_exact && build_lights(g, w, cam)) return -1;
 
     /* кадр, глубина и поверхности в пикселе (целочисленный буфер чистится отдельно) */
     glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
@@ -990,16 +1257,23 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     const GLuint zero[4] = { 0, 0, 0, 0 };
     glClearBufferuiv(GL_COLOR, 1, zero);
     glUseProgram(g->prog);
-    const GLuint tex[10] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
-                             g->tex_trans, g->tex_dst, 0, g->tex_own };
-    const GLint loc[10] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
-                            g->u_id, g->u_own };
-    for (int i = 0; i < 10; ++i) {
+    const GLuint tex[14] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
+                             g->tex_trans, g->tex_dst, 0, g->tex_own, g->tex_palrgb, g->t_lights.tex, g->t_seclist.tex,
+                             g->t_lidx.tex };
+    const GLint loc[14] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
+                            g->u_id, g->u_own, g->u_palrgb, g->u_lights, g->u_seclist, g->u_lidx };
+    for (int i = 0; i < 14; ++i) {
         glActiveTexture(GL_TEXTURE0 + (GLenum)i);
         glBindTexture(GL_TEXTURE_2D, tex[i]);              /* 8 (поверхности) — пока пусто: он пишется */
         glUniform1i(loc[i], i);
     }
     glUniform4f(g->u_size, (float)W, (float)H, GPU_NEAR, GPU_FAR);
+    glUniform1i(g->u_tc, g->tc ? 1 : 0);
+    glUniform1i(g->u_tc_exact, g->tc_exact ? 1 : 0);
+    glUniform1f(g->u_emissive, g->tc_exact ? 1.0f : 2.0f);
+    glUniform1i(g->u_lights_on, g->tc && !g->tc_exact && g->nlights > 0 ? 1 : 0);
+    /* true color: полупрозрачность — смешиванием GL (альфа ⅓ или ⅔ от шейдера), без копий кадра */
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     const bn_sw8_visibility *vs = g->vis;
     /* виды от листьев к корню: в порядке SW8 родитель раньше детей, поэтому — с конца */
     for (int32_t v = vs->nviews - 1; v >= 0; --v) {
@@ -1034,9 +1308,12 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
             const bn_sw8_viewinfo *ci = &vs->views[c];
             glUniform2i(g->u_vrange, c, ci->end);
             if (ci->water) {
-                glActiveTexture(GL_TEXTURE0 + 7);
-                glBindTexture(GL_TEXTURE_2D, g->tex_dst);
-                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+                if (g->tc) glEnable(GL_BLEND);
+                else {
+                    glActiveTexture(GL_TEXTURE0 + 7);
+                    glBindTexture(GL_TEXTURE_2D, g->tex_dst);
+                    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+                }
                 glDrawBuffers(2, both);
             } else {
                 glDrawBuffers(2, only1);
@@ -1065,6 +1342,7 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
             }
         }
         glUniform1i(g->u_water, 0);
+        glDisable(GL_BLEND);
         glDrawBuffers(2, both);
         glDepthFunc(GL_LESS);
 
@@ -1105,10 +1383,13 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
         if (gw->nti > 0) {
             glDepthMask(GL_FALSE);
             glUniform1i(g->u_pass, 1);
+            if (g->tc) glEnable(GL_BLEND);
             for (int32_t i = gw->ti0; i < gw->ti0 + gw->nti; ++i) {
-                glActiveTexture(GL_TEXTURE0 + 7);
-                glBindTexture(GL_TEXTURE_2D, g->tex_dst);
-                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+                if (!g->tc) {
+                    glActiveTexture(GL_TEXTURE0 + 7);
+                    glBindTexture(GL_TEXTURE_2D, g->tex_dst);
+                    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+                }
                 const titem *it = &g->ti[i];
                 glUniform1i(g->u_mode, it->kind == 1 ? 1 : 2);
                 glUniform1i(g->u_only, it->kind == 1 ? it->index : -1);
@@ -1118,6 +1399,7 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
                 st.draws++;
                 st.triangles += 2;
             }
+            glDisable(GL_BLEND);
             glDepthFunc(GL_LESS);
             glUniform1i(g->u_pass, 0);
             glDepthMask(GL_TRUE);
@@ -1126,8 +1408,69 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     }
     st.sprites = nq;
     st.views = vs->nviews;
-    glBindVertexArray(0);
     glDisable(GL_DEPTH_TEST);
+    if (g->tc && g->tc_exact && !g->tex_inv) {
+        /* точный режим (сверка с SW8): ячейка 5 бит на канал → ближайший цвет палитры среди
+         * не-fullbright — так же, как таблица transluc (sw8_pal.c, make_transluc) */
+        uint8_t *inv = (uint8_t *)malloc(32 * 32 * 32);
+        if (inv) {
+            for (int32_t b = 0; b < 32; ++b)                /* строка b, столбец r·32 + g */
+                for (int32_t r = 0; r < 32; ++r)
+                    for (int32_t gg = 0; gg < 32; ++gg)
+                        inv[b * 1024 + r * 32 + gg] = bn_pal_nearest(&g->pd->pal, (r << 3) + 4, (gg << 3) + 4, (b << 3) + 4,
+                                                                      BN_PAL_FULLBRIGHT);
+            g->tex_inv = new_texture();
+            glBindTexture(GL_TEXTURE_2D, g->tex_inv);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 1024, 32, 0, GL_RED, GL_UNSIGNED_BYTE, inv);   /* x = r·32 + g, y = b */
+            free(inv);
+        }
+    }
+    const int bloom = g->tc && !g->tc_exact && g->bloom_on && g->tex_bl[0];
+    if (bloom) {
+        /* M9.5 свечение: яркое (выше 1) → половинный размер → размытие по X → по Y */
+        glUseProgram(g->prog_bloom);
+        glBindVertexArray(g->vao_e);
+        glUniform1i(g->ub_src, 0);
+        glUniform1f(g->ub_threshold, 1.0f);
+        glActiveTexture(GL_TEXTURE0);
+        glViewport(0, 0, g->bw, g->bh);
+        for (int pass = 0; pass < 3; ++pass) {
+            glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_bl[pass == 1 ? 1 : 0]);
+            glBindTexture(GL_TEXTURE_2D, pass == 0 ? g->tex_color : g->tex_bl[pass == 1 ? 0 : 1]);
+            if (pass == 0) glUniform2f(g->ub_texel, 1.0f / (float)W, 1.0f / (float)H);
+            else glUniform2f(g->ub_texel, 1.0f / (float)g->bw, 1.0f / (float)g->bh);
+            glUniform1i(g->ub_step, pass);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            st.draws++;
+        }
+    }
+    if (g->tc) {
+        /* M9.5: HDR (+ свечение) → тон → sRGB (tex_out) */
+        glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_out);
+        glViewport(0, 0, W, H);
+        glUseProgram(g->prog_post);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, g->tex_color);
+        glUniform1i(g->up_hdr, 0);
+        glUniform1i(g->up_exact, g->tc_exact ? 1 : 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, g->tex_inv);
+        glUniform1i(g->up_inv, 1);
+        glActiveTexture(GL_TEXTURE0 + 2);
+        glBindTexture(GL_TEXTURE_2D, g->tex_palrgb);
+        glUniform1i(g->up_palrgb, 2);
+        glActiveTexture(GL_TEXTURE0 + 3);
+        glBindTexture(GL_TEXTURE_2D, bloom ? g->tex_bl[0] : g->tex_palrgb);
+        glUniform1i(g->up_bloom, 3);
+        glUniform1f(g->up_bloom_k, bloom ? 0.8f : 0.0f);
+        glUniform2f(g->up_size, (float)W, (float)H);
+        glActiveTexture(GL_TEXTURE0);
+        glBindVertexArray(g->vao_e);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        st.draws++;
+    }
+    glBindVertexArray(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
     if (stats) *stats = st;
@@ -1160,7 +1503,34 @@ int32_t bn_gpu_owner_mismatch(bn_gpu *g)
     return glGetError() == GL_NO_ERROR ? bad : -1;
 }
 
-uint32_t bn_gpu_color_texture(const bn_gpu *g) { return g ? (uint32_t)g->tex_color : 0u; }
+uint32_t bn_gpu_color_texture(const bn_gpu *g) { return g ? (uint32_t)(g->tc ? g->tex_out : g->tex_color) : 0u; }
+
+void bn_gpu_set_truecolor(bn_gpu *g, int on, int exact)
+{
+    if (!g) return;
+    g->tc = on ? 1 : 0;
+    g->tc_exact = exact ? 1 : 0;
+}
+
+int bn_gpu_color_is_rgb(const bn_gpu *g) { return g && g->tc; }
+
+int bn_gpu_read_rgb(bn_gpu *g, uint8_t *rgb)
+{
+    if (!g || !g->tc || !g->fbo_out) return -1;
+    const int32_t W = g->fw, H = g->fh;
+    if (grow_u8(&g->rb, &g->rb_cap, (size_t)W * (size_t)H * 4)) return -1;
+    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_out);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, g->rb);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    for (int32_t y = 0; y < H; ++y)                         /* строки GL — снизу вверх */
+        for (int32_t x = 0; x < W; ++x) {
+            const uint8_t *s = g->rb + 4 * ((size_t)(H - 1 - y) * (size_t)W + (size_t)x);
+            uint8_t *d = rgb + 3 * ((size_t)y * (size_t)W + (size_t)x);
+            d[0] = s[0]; d[1] = s[1]; d[2] = s[2];
+        }
+    return glGetError() == GL_NO_ERROR ? 0 : -1;
+}
 
 int bn_gpu_read(bn_gpu *g, bn_frame8 *f)
 {

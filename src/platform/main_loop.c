@@ -36,7 +36,9 @@
  *   --walkthrough          уровень проходит бот (срез; на --testmap portals — экскурсия)
  *   --takeover             вместе с --walkthrough: режим показа — бот ведёт (маршрут без выхода —
  *                          по кругу), игровая клавиша, колесо или мышь — управление игроку
- *   --renderer sw8|gpu     3D-вид: SW8 (эталон, по умолчанию) или GPU «Millennium» (M9); F4 — переключить
+ *   --renderer sw8|gpu|truecolor  3D-вид: SW8 (эталон, по умолчанию), GPU «Millennium» палитрой (M9) или
+ *                          true color (M9.5: тень без ступенек, цветной свет, свечение); F4 — по кругу
+ *   --gpu-scale N          true color в N раз крупнее кадра SW8 (1..6, по умолчанию 3 → 1278x720)
  *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
@@ -111,7 +113,8 @@ typedef struct {
     const char *play;           /* --play */
     int32_t     walkthrough;    /* --walkthrough: уровень проходит бот (приёмка M5, видно в окне) */
     int32_t     takeover;       /* --takeover: бот ведёт, пока игрок не нажмёт клавишу (режим показа) */
-    int32_t     gpu;            /* --renderer gpu: GPU-бэкенд «Millennium» (M9), F4 — переключить */
+    int32_t     gpu;            /* --renderer: 0 — sw8, 1 — gpu (палитра), 2 — truecolor (M9.5); F4 — по кругу */
+    int32_t     gpu_scale;      /* --gpu-scale N: true color — в N раз крупнее кадра SW8 (по умолчанию 3) */
     int32_t     gpu_check;      /* --gpu-check: сравнить GPU с SW8 на картах и выйти (M9) */
     const char *mod;            /* --mod DIR (M6) */
     const char *scripts;        /* --scripts DIR */
@@ -174,7 +177,7 @@ static struct {
     uint32_t      walk_done_tick;   /* M8: тик, когда кончился маршрут без выхода (0 — нет) */
     int32_t       taken;            /* --takeover: управление у игрока (бот больше не ведёт) */
     bn_gpu       *gpu;              /* M9: GPU-бэкенд (есть, если есть GL) */
-    int32_t       use_gpu;          /* 3D-вид рисует GPU (F4) */
+    int32_t       use_gpu;          /* 3D-вид рисует GPU (F4): 0 — SW8, 1 — палитра, 2 — true color (M9.5) */
     bn_gpu_stats  gstats;
     int32_t       gpu_overlay;      /* кадр этого вывода — слой HUD поверх текстуры GPU (без чтения обратно) */
     int32_t       gpu_readback;     /* нужен 3D-кадр в памяти (--dump-frame при выходе) */
@@ -258,6 +261,26 @@ static double frame_psnr(const uint8_t *pa, const uint8_t *pb, int32_t n, double
         const uint8_t *ca = g.paldata->pal.rgb[pa[p]], *cb = g.paldata->pal.rgb[pb[p]];
         same += pa[p] == pb[p];
         for (int ch = 0; ch < 3; ++ch) { const double d = (double)ca[ch] - (double)cb[ch]; se += d * d; }
+    }
+    *same_pct = 100.0 * (double)same / (double)n;
+    const double mse = se / (3.0 * n);
+    return mse <= 0.0 ? 99.0 : 10.0 * log10(255.0 * 255.0 / mse);
+}
+
+/* То же для кадра true color (rgb — W·H·3): «совпал» — каждый канал не дальше 2 от цвета палитры. */
+static double frame_psnr_rgb(const uint8_t *pa, const uint8_t *rgb, int32_t n, double *same_pct)
+{
+    double se = 0.0;
+    int64_t same = 0;
+    for (int32_t p = 0; p < n; ++p) {
+        const uint8_t *ca = g.paldata->pal.rgb[pa[p]], *cb = rgb + 3 * (size_t)p;
+        int ok = 1;
+        for (int ch = 0; ch < 3; ++ch) {
+            const double d = (double)ca[ch] - (double)cb[ch];
+            se += d * d;
+            if (d > 2.0 || d < -2.0) ok = 0;
+        }
+        same += ok;
     }
     *same_pct = 100.0 * (double)same / (double)n;
     const double mse = se / (3.0 * n);
@@ -374,6 +397,9 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
     bn_world *w = bn_world_create();
     const int32_t W = fw > 0 ? fw : g.frame.width, H = fh > 0 ? fh : g.frame.height;
     printf("[bn] gpu-check: frame %dx%d\n", (int)W, (int)H);
+    uint8_t *tc_rgb = (uint8_t *)malloc((size_t)W * (size_t)H * 3);
+    double tc_worst = 99.0, tc_sum = 0.0, tc_same_sum = 0.0;
+    int32_t tc_n = 0;
     uint8_t *pa = (uint8_t *)malloc((size_t)W * (size_t)H), *pb = (uint8_t *)malloc((size_t)W * (size_t)H);
     if (!w || !pa || !pb) { bn_world_destroy(w); free(pa); free(pb); return -1; }
     bn_frame8 fa = { pa, W, H, W }, fb = { pa, W, H, W };
@@ -421,6 +447,36 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
             const double psnr = frame_psnr(pa, pb, W * H, &same_pct);
             printf("[bn] gpu-check %-10s view %d: PSNR %5.1f dB, same pixels %5.1f%%%s\n", name, v, psnr, same_pct,
                    nested ? " (portals or mirrors)" : "");
+            /* M9.5: true color в точном режиме (тень Build ступенями, без тона) — цвета SW8. В браузере
+             * (CI — программный SwiftShader) — первый вид карты и прицельные, все — у native */
+#if defined(__EMSCRIPTEN__)
+            const int tc_this = spot || v == 0;
+#else
+            const int tc_this = 1;
+#endif
+            if (tc_rgb && tc_this) {
+                bn_gpu_set_truecolor(g.gpu, 1, 1);
+                double tc_same = 0.0;
+                if (bn_gpu_render(g.gpu, w, &c, W, H, NULL) == 0 && bn_gpu_read_rgb(g.gpu, tc_rgb) == 0) {
+                    const double tp = frame_psnr_rgb(pa, tc_rgb, W * H, &tc_same);
+                    const char *dump = getenv("BN_GPU_DUMP");
+                    if (dump && *dump) {                       /* кадр true color рядом с кадрами SW8 и GPU */
+                        char path[512];
+                        snprintf(path, sizeof path, "%s/%s-%d-tc.ppm", dump, name[0] == 'g' ? "grid" : name, v);
+                        FILE *fp = fopen(path, "wb");
+                        if (fp) { fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H); fwrite(tc_rgb, 1, (size_t)W * (size_t)H * 3, fp); fclose(fp); }
+                    }
+                    if (tp < tc_worst) tc_worst = tp;
+                    if (tp < BN_GPU_PSNR_MIN) {
+                        printf("[bn] gpu-check %s view %d: true color %.1f dB, same pixels %.1f%%\n", name, v, tp, tc_same);
+                        bad++;
+                    }
+                    tc_sum += tp;
+                    tc_same_sum += tc_same;
+                    tc_n++;
+                } else bad++;
+                bn_gpu_set_truecolor(g.gpu, 0, 0);
+            }
             if (nested) skipped++;
             /* BN_GPU_DUMP=каталог — кадры SW8, GPU и отличия (красным) в PPM для разбора */
             const char *dump = getenv("BN_GPU_DUMP");
@@ -476,6 +532,36 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
         bad += tour.bad + tour.gl_fail;
         if (tour.frames && tour.same_sum / tour.frames < BN_GPU_SAME_MIN) bad++;
     }
+    if (tc_n)
+        printf("[bn] gpu-check true color (exact Build shading): %d views, PSNR min %.1f dB, mean %.1f dB, same pixels %.2f%% "
+               "on average\n", (int)tc_n, tc_worst, tc_sum / tc_n, tc_same_sum / tc_n);
+    if (tc_n && tc_same_sum / tc_n < BN_GPU_SAME_MIN) bad++;
+    /* M9.5 свет и свечение (ADR-0013): «витрина» со старта (фонари): источники найдены, со светом кадр
+     * светлее, со свечением — ещё светлее */
+    if (tc_rgb && bn_testmap_build(w, BN_TESTMAP_SHOWCASE, 0) == 0) {
+        bn_camera c;
+        c.x = 2048; c.y = 3800; c.z = -8192; c.ang = bn_angle_from_build(1536); c.horiz = 0;
+        c.sector = bn_updatesector_z(w, c.x, c.y, c.z, -1);
+        double lum[3] = { 0.0, 0.0, 0.0 };
+        int32_t nl = 0;
+        bn_gpu_set_truecolor(g.gpu, 1, 0);
+        for (int k = 0; k < 3; ++k) {
+            bn_gpu_set_lights(g.gpu, k > 0);
+            bn_gpu_set_bloom(g.gpu, k > 1);
+            if (bn_gpu_render(g.gpu, w, &c, W, H, NULL) || bn_gpu_read_rgb(g.gpu, tc_rgb)) { bad++; break; }
+            if (k == 1) nl = bn_gpu_light_count(g.gpu);
+            for (int32_t p = 0; p < W * H; ++p)
+                lum[k] += 0.2126 * tc_rgb[3 * p] + 0.7152 * tc_rgb[3 * p + 1] + 0.0722 * tc_rgb[3 * p + 2];
+            lum[k] /= (double)(W * H);
+        }
+        bn_gpu_set_lights(g.gpu, 1);
+        bn_gpu_set_bloom(g.gpu, 1);
+        printf("[bn] gpu-check true color light: %d light(s), mean luminance %.2f -> %.2f with lights -> %.2f with bloom\n",
+               (int)nl, lum[0], lum[1], lum[2]);
+        if (nl <= 0 || lum[1] <= lum[0] * 1.002 || lum[2] <= lum[1]) bad++;
+    }
+    if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
+    free(tc_rgb);
     const double same_mean = n ? same_sum / n : 0.0;
     printf("[bn] gpu-check: %d views (%d with portals or mirrors), PSNR min %.1f dB, mean %.1f dB (threshold %.0f dB), "
            "same pixels %.2f%% on average (threshold %.0f%%), below threshold %d\n", (int)n, (int)skipped, n ? worst : 0.0,
@@ -874,14 +960,20 @@ static void hud_text(int32_t x, int32_t y, const char *str)
 /* Вывод кадра: обычный (SW8 и всё остальное) или слой HUD поверх текстуры GPU (M9). */
 static void present_current(int32_t w, int32_t h)
 {
-    if (g.gpu_overlay && g.gpu) bn_present_frame_over(g.present, bn_gpu_color_texture(g.gpu), &g.frame, w, h);
+    if (g.gpu_overlay && g.gpu && bn_gpu_color_is_rgb(g.gpu)) {
+        /* M9.5: кадр true color; вспышка урона, бонуса, воды — та же, что у палитры HUD */
+        const int32_t *fk = g.ui.flash_rgbk;
+        const float flash[4] = { (float)fk[0] / 255.0f, (float)fk[1] / 255.0f, (float)fk[2] / 255.0f, (float)fk[3] / 256.0f };
+        bn_present_frame_over_rgb(g.present, bn_gpu_color_texture(g.gpu), flash, &g.frame, w, h);
+    } else if (g.gpu_overlay && g.gpu) bn_present_frame_over(g.present, bn_gpu_color_texture(g.gpu), &g.frame, w, h);
     else bn_present_frame(g.present, &g.frame, w, h);
 }
 
 /* 3D-вид в кадр: SW8 (эталон) или GPU «Millennium» (M9, F4). Сбой GPU — кадр рисует SW8. */
 static void render_world(bn_frame8 *f, const bn_camera *c)
 {
-    if (g.use_gpu && g.gpu && bn_gpu_render_view(g.gpu, f, g.world, c, &g.gstats) == 0) return;
+    /* кадр в память (наклон, --dump-frame) — только палитрой; у true color — SW8 */
+    if (g.use_gpu == 1 && g.gpu && bn_gpu_render_view(g.gpu, f, g.world, c, &g.gstats) == 0) return;
     bn_sw8_render_view(g.renderer, f, g.world, c, NULL, &g.rstats);
 }
 
@@ -924,7 +1016,8 @@ static void render_3d_view(void)
         bn_sw8_rotatesprite(&g.frame, &src, g.paldata, g.frame.width << 15, g.frame.height << 15, 75366, tilt,
                             0, 0, BN_RS_NOSCALE | BN_RS_NOSHADE | BN_RS_NOMASK, NULL);
     } else if (g.use_gpu && g.gpu && !g.gpu_readback &&
-               bn_gpu_render(g.gpu, g.world, &c, g.frame.width, g.frame.height, &g.gstats) == 0) {
+               bn_gpu_render(g.gpu, g.world, &c, g.frame.width * (g.use_gpu == 2 ? g.args.gpu_scale : 1),
+                             g.frame.height * (g.use_gpu == 2 ? g.args.gpu_scale : 1), &g.gstats) == 0) {
         /* M9: кадр остаётся в GPU; в память — только слой HUD (255 — прозрачно), present
          * накладывает его на текстуру кадра */
         memset(g.frame.pixels, 255, (size_t)g.frame.pitch * (size_t)g.frame.height);
@@ -962,7 +1055,7 @@ static void render_3d_view(void)
         st[n] = 0;
         if (n) hud_text(6, 22, st);
     }
-    fmt_num(line, g.use_gpu && g.gpu ? "GPU FPS " : "FPS ", g.fps);
+    fmt_num(line, g.use_gpu && g.gpu ? (g.use_gpu == 2 ? "TC FPS " : "GPU FPS ") : "FPS ", g.fps);
     bn_sw8_text(&g.frame, 6, 16, 1, BN_TC_WHITE, line);
     /* --takeover: подсказка, пока ведёт бот, и 3 с после того, как управление перешло игроку */
     if (g.args.takeover && g.sim.world && !g.noclip) {
@@ -1233,8 +1326,10 @@ static void bn_frame(void)
     if (!g.editing)
         for (int32_t i = 0; i < ev.nkeys; ++i)
             if (ev.keyq[i].key == BN_K_F4 && g.gpu) {
-                g.use_gpu = !g.use_gpu;
-                printf("[bn] renderer: %s\n", g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8");
+                g.use_gpu = (g.use_gpu + 1) % 3;                  /* SW8 → GPU (палитра) → true color → SW8 */
+                bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
+                printf("[bn] renderer: %s\n", g.use_gpu == 2 ? "GPU (Millennium, true color)"
+                                              : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"));
             }
     if (ev.toggle_tilt) g.tilt_on = !g.tilt_on;
     if (ev.reload) reload_content();
@@ -1497,6 +1592,7 @@ static int edit_setup(void)
 static int parse_args(int argc, char **argv, bn_args *a)
 {
     memset(a, 0, sizeof *a);
+    a->gpu_scale = 3;
     a->win_w = 0;                   /* 0 — по кадру: 1280×720 у широкого (ADR-0012), 960×720 у классического */
     a->win_h = 0;
     a->vsync = 1;
@@ -1523,7 +1619,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--play") && v)         { a->play = v; ++i; }
         else if (!strcmp(s, "--walkthrough"))         a->walkthrough = 1;
         else if (!strcmp(s, "--takeover"))            a->takeover = 1;
-        else if (!strcmp(s, "--renderer") && v)     { a->gpu = !strcmp(v, "gpu"); ++i; }
+        else if (!strcmp(s, "--renderer") && v)     { a->gpu = !strcmp(v, "gpu") ? 1 : (!strcmp(v, "truecolor") ? 2 : 0); ++i; }
+        else if (!strcmp(s, "--gpu-scale") && v)    { a->gpu_scale = atoi(v); if (a->gpu_scale < 1 || a->gpu_scale > 6) return 0; ++i; }
         else if (!strcmp(s, "--gpu-check"))           a->gpu_check = 1;
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
@@ -1651,7 +1748,8 @@ int main(int argc, char **argv)
         if (!g.present) return 1;
         g.gpu = bn_gpu_create(&g.tiles, g.paldata);
         if (!g.gpu) fprintf(stderr, "[bn] GPU renderer is not available, SW8 only\n");
-        g.use_gpu = g.args.gpu && g.gpu;
+        g.use_gpu = g.gpu ? g.args.gpu : 0;
+        if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
         if (g.args.gpu_check) {
             const int ok = g.gpu && bn_app_gpu_check(0, 0, NULL, NULL) == 0;
             bn_gpu_destroy(g.gpu);

@@ -226,6 +226,7 @@ const bn_palette *bn_ui_palette(bn_ui *ui, const bn_sim_state *s, int32_t me, in
 {
     const bn_pgame *pg = &s->game.pl[me];
     ui->flash_on = 0;
+    ui->flash_rgbk[3] = 0;
     if (!s->game.active) return base;
     int32_t r = 0, gg = 0, b = 0, k = 0;
     if (pg->dead)             { r = 120; gg = 0;   b = 0;   k = 110; }
@@ -233,6 +234,7 @@ const bn_palette *bn_ui_palette(bn_ui *ui, const bn_sim_state *s, int32_t me, in
     else if (pg->bonus > 0)   { r = 255; gg = 220; b = 80;  k = pg->bonus * 6; }
     else if (underwater)      { r = 20;  gg = 110; b = 140; k = 90; }
     if (k <= 0) return base;
+    ui->flash_rgbk[0] = r; ui->flash_rgbk[1] = gg; ui->flash_rgbk[2] = b; ui->flash_rgbk[3] = k;
     memcpy(&ui->flash, base, sizeof ui->flash);
     blend(&ui->flash, base, r, gg, b, k);
     ui->flash_on = 1;

@@ -27,6 +27,7 @@ typedef struct {
     int32_t      msg_ticks;
     bn_palette   flash;               /* палитра с вспышкой этого кадра */
     int32_t      flash_on;
+    int32_t      flash_rgbk[4];       /* та же вспышка цветом и долей (из 256) — для кадра true color (M9.5) */
 } bn_ui;
 
 /* Создать банк звуков и микшер; audio — открыть устройство вывода. 0 — успех. */

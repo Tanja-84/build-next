@@ -9,7 +9,7 @@ extern const char bn_shader_present_frag[];
 
 struct bn_present {
     GLuint  prog, vao, tex_index, tex_palette;
-    GLint   u_index, u_palette, u_src, u_dst, u_scan, u_base, u_over;
+    GLint   u_index, u_palette, u_src, u_dst, u_scan, u_base, u_over, u_base_rgb, u_flash;
     int32_t w, h;
     int32_t scan_percent;
 };
@@ -82,6 +82,8 @@ bn_present *bn_present_create(int32_t w, int32_t h)
     p->u_scan    = glGetUniformLocation(p->prog, "u_scan");
     p->u_base    = glGetUniformLocation(p->prog, "u_base");
     p->u_over    = glGetUniformLocation(p->prog, "u_over");
+    p->u_base_rgb = glGetUniformLocation(p->prog, "u_base_rgb");
+    p->u_flash   = glGetUniformLocation(p->prog, "u_flash");
 
     /* core profile требует VAO даже для отрисовки без атрибутов */
     glGenVertexArrays(1, &p->vao);
@@ -137,7 +139,8 @@ void bn_present_set_scanlines(bn_present *p, int32_t percent)
     p->scan_percent = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
 }
 
-static void present_draw(bn_present *p, const bn_frame8 *f, uint32_t base_tex, int32_t win_w, int32_t win_h)
+static void present_draw(bn_present *p, const bn_frame8 *f, uint32_t base_tex, int base_rgb, const float flash[4],
+                         int32_t win_w, int32_t win_h)
 {
     glBindTexture(GL_TEXTURE_2D, p->tex_index);
     /* строки кадра — без выравнивания (426 не кратно 4; GPU-бэкенд ставит своё выравнивание) */
@@ -167,6 +170,8 @@ static void present_draw(bn_present *p, const bn_frame8 *f, uint32_t base_tex, i
     glUniform1i(p->u_palette, 1);
     glUniform1i(p->u_base, 2);
     glUniform1i(p->u_over, base_tex ? 1 : 0);
+    glUniform1i(p->u_base_rgb, base_rgb);
+    glUniform4f(p->u_flash, flash ? flash[0] : 0.0f, flash ? flash[1] : 0.0f, flash ? flash[2] : 0.0f, flash ? flash[3] : 0.0f);
     glUniform2f(p->u_src, (float)f->width, (float)f->height);
     glUniform4f(p->u_dst, (float)dst[0], (float)dst[1], (float)dst[2], (float)dst[3]);
     glUniform1f(p->u_scan, (float)p->scan_percent / 100.0f);
@@ -178,10 +183,16 @@ static void present_draw(bn_present *p, const bn_frame8 *f, uint32_t base_tex, i
 
 void bn_present_frame(bn_present *p, const bn_frame8 *f, int32_t win_w, int32_t win_h)
 {
-    present_draw(p, f, 0, win_w, win_h);
+    present_draw(p, f, 0, 0, NULL, win_w, win_h);
 }
 
 void bn_present_frame_over(bn_present *p, uint32_t base_tex, const bn_frame8 *overlay, int32_t win_w, int32_t win_h)
 {
-    present_draw(p, overlay, base_tex, win_w, win_h);
+    present_draw(p, overlay, base_tex, 0, NULL, win_w, win_h);
+}
+
+void bn_present_frame_over_rgb(bn_present *p, uint32_t rgb_tex, const float flash[4], const bn_frame8 *overlay,
+                               int32_t win_w, int32_t win_h)
+{
+    present_draw(p, overlay, rgb_tex, 1, flash, win_w, win_h);
 }

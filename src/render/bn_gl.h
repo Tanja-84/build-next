@@ -105,6 +105,12 @@
   #define GL_RED_INTEGER           0x8D94
   #define GL_RGBA32UI              0x8D70
   #define GL_RGBA_INTEGER          0x8D99
+  #define GL_RGBA16F               0x881A
+  #define GL_HALF_FLOAT            0x140B
+  #define GL_SRC_ALPHA             0x0302
+  #define GL_ONE_MINUS_SRC_ALPHA   0x0303
+  #define GL_ONE                   1
+  #define GL_LINEAR                0x2601
 
   /* X-список функций: (возвращаемый тип, имя, аргументы) */
   #define BN_GL_FUNCS(X) \
@@ -157,6 +163,7 @@
     X(void,           glDrawElements,      (GLenum mode, GLsizei count, GLenum type, const void *indices)) \
     X(void,           glEnable,            (GLenum cap)) \
     X(void,           glDisable,           (GLenum cap)) \
+    X(void,           glBlendFunc,         (GLenum sfactor, GLenum dfactor)) \
     X(void,           glDepthFunc,         (GLenum func)) \
     X(void,           glDepthMask,         (GLboolean flag)) \
     X(void,           glScissor,           (GLint x, GLint y, GLsizei w, GLsizei h)) \
@@ -230,6 +237,7 @@
   #define glDrawElements       bn_glDrawElements
   #define glEnable             bn_glEnable
   #define glDisable            bn_glDisable
+  #define glBlendFunc          bn_glBlendFunc
   #define glDepthFunc          bn_glDepthFunc
   #define glDepthMask          bn_glDepthMask
   #define glScissor            bn_glScissor

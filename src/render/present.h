@@ -27,6 +27,10 @@ void bn_present_frame(bn_present *p, const bn_frame8 *f, int32_t win_w, int32_t 
 /* M9: кадр GPU (текстура R8 того же размера, строки снизу вверх) и поверх — слой overlay
  * (HUD, индекс 255 прозрачен). Кадр GPU не читается обратно в память. */
 void bn_present_frame_over(bn_present *p, uint32_t base_tex, const bn_frame8 *overlay, int32_t win_w, int32_t win_h);
+/* M9.5: кадр true color (текстура RGBA8 sRGB любого размера, строки снизу вверх) с вспышкой
+ * flash (r, g, b, доля 0..1; NULL — нет) и слоем overlay поверх. */
+void bn_present_frame_over_rgb(bn_present *p, uint32_t rgb_tex, const float flash[4], const bn_frame8 *overlay,
+                               int32_t win_w, int32_t win_h);
 
 /* Прямоугольник 4:3 внутри окна (для тестов и ввода мыши). */
 /* Прямоугольник вывода кадра frame_w×frame_h в окне (x, y, w, h): классический кадр — 4:3,

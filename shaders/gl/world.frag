@@ -47,6 +47,16 @@ uniform float u_flip;         // −1 — отражённый вид
 uniform int   u_water;        // окно — вода: transluc[под пикселем][плоскость]
 uniform vec4  u_clip;
 uniform float u_clip_cam;
+// M9.5 true color: 0 — режим палитры (индекс в R8), 1 — цвет в линейном пространстве (HDR)
+uniform int   u_tc;
+uniform int   u_tc_exact;     // 1 — тень Build ступенями (сверка с SW8), 0 — без ступенек
+uniform float u_emissive;     // множитель fullbright-цветов (240–254) — для свечения
+uniform sampler2D u_palrgb;   // RGBA8 256×1: базовая палитра (sRGB)
+// M9.5 свет (ADR-0013): источники и их списки по секторам
+uniform sampler2D u_lights;   // 2 texel на источник: (x, y, z/16, радиус), (r, g, b, сектор)
+uniform sampler2D u_seclist;  // texel на сектор: (начало списка, число)
+uniform sampler2D u_lidx;     // номера источников подряд (.x)
+uniform int   u_lights_on;
 
 in vec2  v_xy;
 in float v_z;
@@ -58,6 +68,9 @@ in float v_t;
 // растеризатор (SwiftShader) интерполирует неверно. У спрайтов — интерполяция.
 vec2  g_xy;
 float g_z, g_f, g_t;
+int   g_sec = -1;                // сектор поверхности (свет — по его списку)
+vec3  g_n = vec3(0.0);           // нормаль (x, y, z/16), 0 — без Ламберта (спрайты)
+bool  g_lit = false;             // небо не освещается
 in vec2  v_uv;
 flat in int v_id;
 layout(location = 0) out vec4  o_color;
@@ -129,8 +142,63 @@ int blend(int mode, int c)
     return int(texelFetch(u_trans, at, 0).r * 255.0 + 0.5);
 }
 
-// небо — цилиндр (draw_sky_column): u — угол колонки, v — строка от горизонта
-int sky(int pic, int pal, int shade, float xpan)
+// цвет палитры в пространстве кадра: линейный; в точном режиме — sRGB как есть (смешивание
+// полупрозрачного тогда повторяет таблицу transluc палитры: ⅓·fg + ⅔·bg в sRGB)
+vec3 pal_lin(int i)
+{
+    vec3 c = texelFetch(u_palrgb, ivec2(i, 0), 0).rgb;
+    return u_tc_exact != 0 ? c : pow(c, vec3(2.2));
+}
+
+// M9.5: цвет true color. Тень s — та же, что у SW8 (shade + глубина·factor/4096), но непрерывная:
+// цвет — между соседними строками таблицы теней палитры (сдвиг оттенка в тень и fullbright
+// сохраняются, ступенек нет). Fullbright (240–254) — излучающий: ×u_emissive.
+vec3 tc_color(int pal, float s, int c)
+{
+    s = clamp(s, 0.0, 31.0);
+    int s0 = int(floor(s)), s1 = min(s0 + 1, 31);
+    int i0 = lookup(pal, s0, c), i1 = lookup(pal, s1, c);
+    vec3 rgb = mix(pal_lin(i0), pal_lin(i1), s - float(s0));
+    if (i0 >= 240 && i0 < 255) rgb *= u_emissive;
+    return rgb;
+}
+
+// Выход пикселя поверхности: палитра — индекс (с transluc), true color — цвет и альфа (⅓ или ⅔:
+// transluc ≈ ⅓·fg + ⅔·bg, смешивает GL). factor — множитель тени по глубине (0 — без неё).
+vec4 surface_out(int pal, int shade, float factor, int c, int mode)
+{
+    if (u_tc == 0) {
+        int idx = lookup(pal, factor > 0.0 ? depth_shade(shade, factor) : shade, c);
+        idx = blend(mode, idx);
+        return vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
+    }
+    float s = u_tc_exact != 0 ? float(factor > 0.0 ? depth_shade(shade, factor) : shade)
+                              : float(shade) + max(g_f, 0.0) * factor / 4096.0;
+    float a = mode == 0 ? 1.0 : (mode == 1 ? 1.0 / 3.0 : 2.0 / 3.0);
+    vec3 rgb = tc_color(pal, s, c);
+    if (u_lights_on != 0 && g_lit && g_sec >= 0) {
+        // свет источников сектора: albedo (цвет без тени) × цвет × (1 − (d/R)²)² × Ламберт
+        vec3 p = vec3(g_xy, g_z / 16.0), sum = vec3(0.0);
+        vec4 sl = fetch(u_seclist, g_sec);
+        int o = int(sl.x), n = int(sl.y);
+        for (int k = 0; k < 16; ++k) {
+            if (k >= n) break;
+            int li = int(fetch(u_lidx, o + k).x);
+            vec4 la = fetch(u_lights, 2 * li), lb = fetch(u_lights, 2 * li + 1);
+            vec3 L = la.xyz - p;
+            float d2 = dot(L, L), r2 = la.w * la.w;
+            if (d2 >= r2) continue;
+            float t = 1.0 - d2 / r2;
+            float lam = dot(g_n, g_n) > 0.0 ? max(dot(g_n, L * inversesqrt(max(d2, 1.0))), 0.0) : 0.75;
+            sum += lb.rgb * (t * t * lam);
+        }
+        rgb += pal_lin(lookup(pal, 0, c)) * sum;
+    }
+    return vec4(rgb, a);
+}
+
+// небо — цилиндр (draw_sky_column): u — угол колонки, v — строка от горизонта; сырой тексель
+int sky(int pic, float xpan)
 {
     vec4 t = fetch(u_tiles, pic);
     float tw = exp2(t.z), th = exp2(t.w);
@@ -140,7 +208,7 @@ int sky(int pic, int pal, int shade, float xpan)
     int u = int(floor(fract(turns) * 4.0 * tw));
     float v = th * 0.5 + (y - u_proj.w) * th / (2.4 * u_proj.y);
     int vi = int(clamp(floor(v), 0.0, th - 1.0));
-    return lookup(pal, shade, texel(pic, u, vi));
+    return texel(pic, u, vi);
 }
 
 // Луч пикселя (в кадре вида: у отражённого — X отражён): точка = камера + f·(d, uz), d — XY на
@@ -186,11 +254,26 @@ bool hit_wall(vec2 a, vec2 b)
 
 void main()
 {
-    int idx;
+    vec4 col;
     float bias = 0.0;
     g_xy = v_xy; g_z = v_z; g_f = v_f; g_t = v_t;
-    if (u_mode == 0) hit_plane(v_id);
-    else if (u_mode == 1) { vec4 e = fetch(u_parts, 5 * v_id + 4); hit_wall(e.xy, e.zw); }
+    if (u_mode == 0) {
+        hit_plane(v_id);
+        vec4 pa = fetch(u_planes, 8 * v_id);                 // dz/dx, dz/dy (Z-единицы на единицу XY)
+        g_sec = v_id >> 1;
+        g_n = normalize((v_id & 1) == 1 ? vec3(pa.x / 16.0, pa.y / 16.0, -1.0) : vec3(-pa.x / 16.0, -pa.y / 16.0, 1.0));
+        g_lit = true;
+    } else if (u_mode == 1) {
+        vec4 e = fetch(u_parts, 5 * v_id + 4);
+        hit_wall(e.xy, e.zw);
+        g_sec = int(fetch(u_parts, 5 * v_id).z);
+        vec2 d = e.zw - e.xy;
+        g_n = normalize(vec3(-d.y, d.x, 0.0) + vec3(0.0, 0.0, 1e-9));
+        g_lit = true;
+    } else {
+        g_sec = int(fetch(u_sprites, 4 * v_id + 1).w);
+        g_lit = true;
+    }
     if (u_mode == 0) {
         bias = own_test(v_id >> 1, false);
         vec4 p1 = fetch(u_planes, 8 * v_id + 1);   // x0, y0
@@ -198,8 +281,10 @@ void main()
         vec4 p3 = fetch(u_planes, 8 * v_id + 3);   // xpan, ypan, factor, портал
         vec4 p4 = fetch(u_planes, 8 * v_id + 4);   // ось U (выравнивание по стене), растяжение
         int pic = int(p2.x), shade = int(p2.y), pal = int(p2.z), stat = int(p2.w);
+        int wmode = u_water != 0 ? 2 : 0;
         if ((stat & 1) != 0) {
-            idx = sky(pic, pal, shade, p3.x);
+            g_lit = false;
+            col = surface_out(pal, shade, 0.0, sky(pic, p3.x), wmode);
         } else {
             vec2 w = g_xy;
             if ((stat & 64) != 0) {                // BN_PLANE_ALIGN: оси от первой стены
@@ -212,9 +297,8 @@ void main()
             if ((stat & 16) != 0) t.x = -t.x;      // XFLIP
             if ((stat & 32) != 0) t.y = -t.y;      // YFLIP
             t += vec2(p3.x, p3.y) / 256.0;
-            idx = lookup(pal, depth_shade(shade, p3.z), texel(pic, int(floor(t.x - TIE)), int(floor(t.y - TIE))));
+            col = surface_out(pal, shade, p3.z, texel(pic, int(floor(t.x - TIE)), int(floor(t.y - TIE))), wmode);
         }
-        if (u_water != 0) idx = blend(2, idx);
     } else if (u_mode == 1) {
         vec4 t0 = fetch(u_parts, 5 * v_id);        // верх, низ, сектор, вид
         bias = own_test(int(t0.z), int(t0.w) == 3);
@@ -224,7 +308,8 @@ void main()
         int pic = int(t1.x), shade = int(t1.y), pal = int(t1.z), cstat = int(t1.w);
         if (t3.z > 0.5) {
             vec4 s2 = fetch(u_planes, 8 * int(t3.w) + 2), s3 = fetch(u_planes, 8 * int(t3.w) + 3);
-            idx = sky(int(s2.x), int(s2.z), int(s2.y), s3.x);
+            g_lit = false;
+            col = surface_out(int(s2.z), int(s2.y), 0.0, sky(int(s2.x), s3.x), 0);
         } else {
             vec4 ti = fetch(u_tiles, pic);
             float th = exp2(ti.w);
@@ -249,9 +334,9 @@ void main()
             if (int(t0.w) == 3) {                  // решётка: 255 прозрачен, полупрозрачность по cstat
                 if (c == 255) discard;
                 int mode = (cstat & 128) == 0 ? 0 : ((cstat & 512) != 0 ? 2 : 1);
-                idx = blend(mode, lookup(pal, depth_shade(shade, t3.y), c));
+                col = surface_out(pal, shade, t3.y, c, mode);
             } else {
-                idx = lookup(pal, depth_shade(shade, t3.y), c);
+                col = surface_out(pal, shade, t3.y, c, 0);
             }
         }
     } else {
@@ -283,16 +368,16 @@ void main()
         int u = int(clamp(floor(v_uv.x), 0.0, tw - 1.0)), v = int(clamp(floor(v_uv.y), 0.0, th - 1.0));
         int c = raw(pic, u, v);
         if (c == 255) discard;
-        idx = blend(int(s1.y), lookup(int(s0.z), depth_shade(int(s0.y), s0.w), c));
+        col = surface_out(int(s0.z), int(s0.y), s0.w, c, int(s1.y));
         // лицо — одна глубина на весь спрайт (как сравнение SW8 по центру); стена и пол —
         // своя глубина, чуть ближе к камере: наклейка на стене или полу не мерцает
         float f = kind == 0 ? s1.z : v_f;
         gl_FragDepth = clamp((f - 0.5 - f / 512.0) / u_size.w, 0.0, 1.0) * 0.5;
-        o_color = vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
+        o_color = col;
         o_id = uvec2(0u);
         return;
     }
-    o_color = vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
+    o_color = col;
     o_id = u_mode == 1 ? uvec2(uint(v_id + 1), 0u) : uvec2(0x80000000u | uint(v_id >> 1), uint(max(g_f, 0.0) * 16.0) + 1u);
     gl_FragDepth = clamp(g_f / u_size.w, 0.0, 1.0) * 0.5 + bias;
 }
