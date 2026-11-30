@@ -94,6 +94,10 @@ static int project_wall(const bn_vis *v, int32_t wi, int32_t sector, bn_vis_wall
     if (cross < 0 || (cross == 0 && !near_portal)) return 0;
     if ((f1 < BN_VIS_NEAR && f2 < BN_VIS_NEAR) || cross == 0) {
         if (!near_portal) return 0;
+        /* весь экран — только если камера смотрит на прямую стены (нормаль (ey, −ex) — от камеры
+         * к стене): тело, только что прошедшее портал, смотрит от него — портал за спиной */
+        const int64_t ex = bx - ax, ey = by - ay;
+        if (ey * v->view->cos_q30 - ex * v->view->sin_q30 <= 0) return 0;
         out->wall = wi;
         out->sector = sector;
         out->x1 = 0;

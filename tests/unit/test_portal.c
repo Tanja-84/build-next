@@ -2,6 +2,11 @@
  * test_portal.c — порталы M8 (ADR-0009): целочисленные преобразования (обратимость,
  * композиция), карта portals (валидатор, пандусы, связи), поломки, которые ловит валидатор,
  * BNMAP туда и обратно, перенос точки через плоскости, путь между пространствами.
+ * Приёмка M8 (test_tour, test_bots): экскурсия бота по карте — многоэтажное здание и
+ * неевклидовы коридоры; кадр с камеры игрока на каждом тике без дыр, на переходе через
+ * стену-портал кадр меняется не сильнее, чем при обычной ходьбе; запись → .bndemo → повтор
+ * с тем же хэшем на каждом тике; боты 3 минуты — не вне сектора, не в стене, не под полом.
+ * Эталоны BN_TOUR_*_FNV и BN_REPLAY_PORTALS_FNV совпадают на native и wasm (и в браузере).
  */
 #include "bn_test.h"
 #include <stdio.h>
@@ -21,6 +26,9 @@
 #include "sim/bn_game.h"
 #include "world/bn_pics.h"
 #include "world/bn_ray.h"
+#include "world/bn_clip.h"
+#include "sim/bn_demo.h"
+#include "sim/bn_walk.h"
 
 static bn_world *g_w;
 
@@ -453,6 +461,303 @@ static void test_ai(void)
     BN_CHECK(g_sim.game.pl[0].health < hp0);
 }
 
+/* ---- приёмка M8.5: экскурсия и боты ---- */
+
+#define BN_TOUR_PORTALS_FNV   UINT64_C(0x5800bd2712cbea15)   /* свёртка хэшей симуляции по тикам */
+#define BN_TOUR_FRAMES_FNV    UINT64_C(0xd4ba81dd8ba56e03)   /* свёртка кадров с камеры игрока */
+#define BN_REPLAY_PORTALS_FNV UINT64_C(0x0101f27247d63519)   /* боты: 3 игрока, 3 минуты */
+#define TOUR_MAX   (60u * 60u * 6u)
+#define BOTS_TICKS (60u * 60u * 3u)
+
+static bn_sim_state g_sim2;
+static uint64_t g_th[TOUR_MAX], g_bh[BOTS_TICKS];
+
+typedef struct {
+    bn_sw8_renderer *r;
+    bn_frame8 f;
+    uint8_t  *prev;              /* прошлый кадр */
+    int32_t   have_prev;
+    uint32_t  tp;
+    int32_t   sector;
+    int32_t   wall_x, plane_x, other_x;    /* переходы: стена-портал, плоскость-портал, прочие скачки */
+    int32_t   frames, bad, outside;
+    int32_t   seam_diff_max, walk_diff_max; /* доля изменившихся пикселей, 1/1000 */
+    int32_t   seam_worse;        /* швы, где кадр изменился сильнее, чем на соседних тиках */
+    int32_t   last_permille, pending_seam;  /* изменение на прошлом тике; ждём тик после шва */
+    int32_t   top_floor;         /* высший достигнутый этаж здания (1..3) */
+    uint64_t  frame_fold;
+    uint8_t   visited[(BN_MAXSECTORS + 7) / 8];
+    int32_t   nvisited;
+} tour_ctx;
+
+/* Как перешёл игрок из сектора a в b: 0 — тот же или сосед по обычной стене, 1 — стена-портал,
+ * 2 — плоскость-портал, 3 — иначе. */
+static int32_t crossing_kind(const bn_world *w, int32_t a, int32_t b)
+{
+    if (a == b || a < 0 || b < 0) return 0;
+    const bn_sector *sa = &w->sectors[a];
+    for (int32_t i = sa->wallptr; i < sa->wallptr + sa->wallnum; ++i) {
+        if (w->walls[i].nextsector == b) return 0;
+        const bn_portal *p = bn_wall_xportal(w, i);
+        if (p && p->dst_sector == b) return 1;
+    }
+    for (int fl = 0; fl < 2; ++fl) {
+        const bn_portal *p = bn_plane_xportal(w, a, fl);
+        if (p && p->dst_sector == b) return 2;
+    }
+    return 3;
+}
+
+/* Камера игрока — как в приложении (main_loop.c player_camera, без интерполяции): глаза,
+ * над потолком-порталом (под полом-порталом) — этаж выше (ниже). */
+static void tour_camera(const bn_sim_state *s, bn_camera *c)
+{
+    const bn_player *pl = &s->players[0];
+    c->x = (bn_coord)(pl->x_q8 >> 8);
+    c->y = (bn_coord)(pl->y_q8 >> 8);
+    c->z = bn_player_eye_z(pl);
+    c->ang = pl->ang;
+    c->horiz = pl->horiz;
+    int64_t ex = bn_shl64(c->x, 8), ey = bn_shl64(c->y, 8);
+    int32_t ez = c->z;
+    bn_xform acc;
+    const int32_t hint = bn_portal_settle_z(s->world, pl->sector, &ex, &ey, &ez, &acc);
+    if (!bn_xform_is_identity(&acc)) {
+        c->x = (bn_coord)(ex >> 8);
+        c->y = (bn_coord)(ey >> 8);
+        c->z = ez;
+        c->ang = bn_xform_angle(&acc, c->ang);
+    }
+    int32_t sc = bn_updatesector_z(s->world, c->x, c->y, c->z, hint);
+    if (sc < 0) sc = bn_updatesector(s->world, c->x, c->y, hint);
+    c->sector = sc >= 0 ? sc : hint;
+}
+
+static void tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
+{
+    tour_ctx *t = (tour_ctx *)ctx;
+    bn_world *w = (bn_world *)s->world;               /* своё тело на время кадра — невидимо */
+    const bn_player *pl = &s->players[0];
+    const bn_coord x = (bn_coord)(pl->x_q8 >> 8), y = (bn_coord)(pl->y_q8 >> 8);
+    if (pl->sector < 0 || !bn_inside(w, x, y, pl->sector)) { t->outside++; return; }
+    if (!(t->visited[pl->sector >> 3] & (1u << (pl->sector & 7)))) {
+        t->visited[pl->sector >> 3] |= (uint8_t)(1u << (pl->sector & 7));
+        t->nvisited++;
+    }
+    const int32_t kind = crossing_kind(w, t->sector, pl->sector);
+    if (kind == 1) t->wall_x++;
+    else if (kind == 2) t->plane_x++;
+    else if (kind == 3) { t->other_x++; printf("  tour: jump %d -> %d at tick %u\n", (int)t->sector, (int)pl->sector, tick); }
+    t->sector = pl->sector;
+    if (x >= 0 && x < 5120 && y >= 0 && y < 5120) {
+        const int32_t feet = (int32_t)(pl->z_q8 >> 8);
+        const int32_t fl = feet <= -32768 ? 3 : (feet <= -16384 ? 2 : 1);
+        if (fl > t->top_floor) t->top_floor = fl;
+    }
+    const int seam = pl->teleports != t->tp;          /* этот тик — переход через стену-портал */
+    t->tp = pl->teleports;
+
+    bn_camera c;
+    tour_camera(s, &c);
+    const int32_t body = pl->body;
+    uint16_t cs = 0;
+    if (body >= 0) { cs = w->sprites[body].cstat; w->sprites[body].cstat |= BN_SPR_INVISIBLE; }
+    bn_sw8_stats st;
+    bn_sw8_render_view(t->r, &t->f, w, &c, NULL, &st);
+    if (body >= 0) w->sprites[body].cstat = cs;
+    const size_t n = (size_t)t->f.pitch * (size_t)t->f.height;
+    int32_t marker = 0, diff = 0;
+    for (size_t k = 0; k < n; ++k) {
+        marker += t->f.pixels[k] == BN_PAL_TRANSPARENT;
+        diff += t->have_prev && t->f.pixels[k] != t->prev[k];
+    }
+    const int32_t permille = (int32_t)((int64_t)diff * 1000 / (int64_t)n);
+    /* шов: кадр на тике перехода меняется не сильнее, чем на соседних тиках (+5 %) */
+    if (t->pending_seam > 0 && t->have_prev) {
+        const int32_t around = t->last_permille > permille ? t->last_permille : permille;
+        if (t->pending_seam > around + 50) t->seam_worse++;
+        printf("  tour: wall portal, frame change %d/1000 (ticks around: up to %d/1000)\n", (int)t->pending_seam, (int)around);
+        t->pending_seam = 0;
+    }
+    if (t->have_prev && tick > 0) {
+        if (seam) {
+            if (permille > t->seam_diff_max) t->seam_diff_max = permille;
+            t->pending_seam = permille > 0 ? permille : 1;
+            printf("  tour: wall portal at tick %u into sector %d\n", tick, (int)pl->sector);
+        } else {
+            if (permille > t->walk_diff_max) t->walk_diff_max = permille;
+            t->last_permille = permille;
+        }
+    }
+    if (c.sector < 0 || marker || st.open_columns || st.overflow) {
+        if (t->bad < 5) printf("  tour: bad frame at tick %u: camera sector %d, marker %d, open %d\n", tick, (int)c.sector, (int)marker, (int)st.open_columns);
+        t->bad++;
+    }
+    t->frames++;
+    t->frame_fold = bn_hash_bytes(t->frame_fold, t->f.pixels, n);
+    memcpy(t->prev, t->f.pixels, n);
+    t->have_prev = 1;
+}
+
+static void test_tour(void)
+{
+    static bn_paldata pd;
+    static bn_tileset ts;
+    static tour_ctx t;
+    memset(&t, 0, sizeof t);
+    bn_pal_make_base(&pd);
+    BN_CHECK(bn_tileset_make_test(&ts) == 0);
+    t.r = bn_sw8_renderer_create(&ts, &pd);
+    t.f.width = 320;                                    /* кадр на каждом тике: 320×200 хватает */
+    t.f.height = 200;
+    t.f.pitch = 320;
+    t.f.pixels = (uint8_t *)calloc((size_t)t.f.pitch * (size_t)t.f.height, 1);
+    t.prev = (uint8_t *)calloc((size_t)t.f.pitch * (size_t)t.f.height, 1);
+    t.frame_fold = BN_HASH_INIT;
+    t.sector = -1;
+    t.top_floor = 1;
+    BN_CHECK(t.r && t.f.pixels && t.prev && bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    if (!t.r || !t.f.pixels || !t.prev) return;
+
+    int32_t n = 0;
+    const bn_walk_step *route = bn_walk_route_portals(&n);
+    bn_demo rec;
+    bn_demo_init(&rec, 8, 1, bn_demo_map_hash(g_w));
+    bn_walk_result res;
+    const uint64_t fold = bn_walkthrough_route(&g_sim2, g_w, route, n, 8, TOUR_MAX, &rec, g_th, &res, tour_check, &t);
+    printf("tour: %s at step %d of %d in %u ticks (%u s), health %d, fold FNV=0x%016llx\n",
+           res.route_done ? "ROUTE DONE" : (res.failed ? "FAILED" : "NOT DONE"), (int)res.step, (int)n, res.ticks,
+           res.ticks / 60, (int)res.health, (unsigned long long)fold);
+    printf("tour: sectors %d of %d, top floor %d, crossings: wall portals %d, plane portals %d, other %d; outside %d\n",
+           (int)t.nvisited, (int)g_w->numsectors, (int)t.top_floor, (int)t.wall_x, (int)t.plane_x, (int)t.other_x, (int)t.outside);
+    printf("tour: %d frames, bad %d, frame change at wall portals up to %d/1000 (walking up to %d/1000), frames FNV=0x%016llx\n",
+           (int)t.frames, (int)t.bad, (int)t.seam_diff_max, (int)t.walk_diff_max, (unsigned long long)t.frame_fold);
+    BN_CHECK(res.route_done && !res.failed && !res.dead);
+    BN_CHECK_EQ_I64(t.nvisited, g_w->numsectors);
+    BN_CHECK_EQ_I64(t.top_floor, 3);
+    BN_CHECK(t.wall_x >= 3);                            /* будка туда и обратно, петля */
+    BN_CHECK(t.plane_x >= 4);                           /* атриум (два перекрытия), вода туда и обратно */
+    BN_CHECK_EQ_I64(t.other_x, 0);
+    BN_CHECK_EQ_I64(t.outside, 0);
+    BN_CHECK_EQ_I64(t.bad, 0);
+    BN_CHECK_EQ_I64(t.seam_worse, 0);
+    BN_CHECK_EQ_U64(fold, BN_TOUR_PORTALS_FNV);
+    BN_CHECK_EQ_U64(t.frame_fold, BN_TOUR_FRAMES_FNV);
+
+    /* .bndemo → чтение → повтор на свежей копии карты: тот же хэш на каждом тике */
+    bn_wbuf buf;
+    bn_wbuf_init(&buf);
+    bn_demo_write(&rec, &buf);
+    bn_demo d2;
+    BN_CHECK(!buf.failed && bn_demo_read(&d2, buf.data, buf.size) == 0);
+    uint32_t mism = 0;
+    const uint64_t fold2 = bn_replay_play(&g_sim2, g_w, &d2, g_th, &mism);
+    printf("tour replay: %u ticks, first mismatch %u, demo %zu bytes\n", d2.ticks, mism, buf.size);
+    BN_CHECK_EQ_I64(mism, d2.ticks);
+    BN_CHECK_EQ_U64(fold2, fold);
+    bn_demo_free(&d2);
+    bn_demo_free(&rec);
+    bn_wbuf_free(&buf);
+    bn_sw8_renderer_destroy(t.r);
+    bn_tileset_free(&ts);
+    free(t.f.pixels);
+    free(t.prev);
+}
+
+/* Боты на карте порталов: идут к центрам случайных секторов (по сырым координатам — то есть
+ * часто сквозь порталы не туда), прыгают, приседают в воде, взлетают на джетпаке. */
+typedef struct {
+    int32_t outside, penetrate, below_floor, stuck, escapes;
+    int32_t wall_x, plane_x;
+    int32_t last[BN_MAX_PLAYERS];
+    uint8_t visited[(BN_MAXSECTORS + 7) / 8];
+    int32_t nvisited;
+} bots_ctx;
+
+static void bots_check(void *ctx, const bn_sim_state *s, uint32_t tick)
+{
+    bots_ctx *c = (bots_ctx *)ctx;
+    const bn_world *w = s->world;
+    for (uint32_t p = 0; p < s->nplayers; ++p) {
+        const bn_player *pl = &s->players[p];
+        const bn_coord x = (bn_coord)(pl->x_q8 >> 8), y = (bn_coord)(pl->y_q8 >> 8);
+        if (pl->sector < 0 || !bn_inside(w, x, y, pl->sector)) {
+            if (c->outside < 3) printf("  bots: outside at tick %u player %u (%d,%d) sector %d\n", tick, p, (int)x, (int)y, (int)pl->sector);
+            c->outside++;
+            continue;
+        }
+        if (tick > 0) {
+            const int32_t k = crossing_kind(w, c->last[p], pl->sector);
+            c->wall_x += k == 1;
+            c->plane_x += k == 2;
+        }
+        c->last[p] = pl->sector;
+        if (!(c->visited[pl->sector >> 3] & (1u << (pl->sector & 7)))) {
+            c->visited[pl->sector >> 3] |= (uint8_t)(1u << (pl->sector & 7));
+            c->nvisited++;
+        }
+        const bn_sector *sec = &w->sectors[pl->sector];
+        const int64_t lim = bn_shl64(s->tuning.radius, 8) - 4 * BN_CLIP_EPS_Q8;
+        for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+            const bn_portal *pp = bn_wall_xportal(w, i);
+            const int solid = w->walls[i].nextsector < 0 && (!pp || (pp->flags & BN_PORTAL_BLOCK));
+            if (solid && bn_clip_dist2_to_wall(w, i, pl->x_q8, pl->y_q8) < lim * lim) { c->penetrate++; break; }
+        }
+        bn_body_pos bp = { pl->x_q8, pl->y_q8, (int32_t)(pl->z_q8 >> 8) - pl->height, (int32_t)(pl->z_q8 >> 8), pl->sector };
+        bn_body b = { s->tuning.radius, s->tuning.step, BN_CLIP_BLOCK | BN_CLIP_SPRITES | BN_CLIP_DIVE, pl->body };
+        bn_zrange zr;
+        bn_getzrange(w, &bp, &b, &zr);
+        if (bp.zbot > zr.florz + 1) {
+            if (c->below_floor < 3)
+                printf("  bots: below floor at tick %u player %u (%d,%d) feet %d floor %d sector %d\n", tick, p, (int)x, (int)y,
+                       (int)bp.zbot, (int)zr.florz, (int)pl->sector);
+            c->below_floor++;
+        }
+        if ((tick & 63) == 63) {
+            int ok = 0;
+            for (int k = 0; k < 16 && !ok; ++k) {
+                bn_body_pos q = bp;
+                bn_xform xf;
+                const bn_angle d = (bn_angle)k << 28;
+                bn_clipmove_xf(w, &q, (bn_cos_lerp(d) >> 14) / 32, (bn_sin_lerp(d) >> 14) / 32, &b, NULL, &xf);
+                if (!bn_xform_is_identity(&xf)) { ok = 1; break; }
+                const int64_t mx = q.x_q8 - bp.x_q8, my = q.y_q8 - bp.y_q8;
+                ok = mx * mx + my * my >= 65536;
+            }
+            c->escapes++;
+            if (!ok) {
+                if (c->stuck < 3) printf("  bots: stuck at tick %u player %u (%d,%d) sector %d\n", tick, p, (int)x, (int)y, (int)pl->sector);
+                c->stuck++;
+            }
+        }
+    }
+}
+
+static void test_bots(void)
+{
+    static bots_ctx c;
+    memset(&c, 0, sizeof c);
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    bn_demo rec;
+    bn_demo_init(&rec, 0x4D38, 3, bn_demo_map_hash(g_w));
+    const uint64_t fold = bn_replay_record_bots(&g_sim2, g_w, 0x4D38, 3, BOTS_TICKS, &rec, g_bh, bots_check, &c);
+    printf("bots on portals: %u ticks x 3, fold FNV=0x%016llx\n", BOTS_TICKS, (unsigned long long)fold);
+    printf("bots: outside %d, in walls %d, below floor %d, stuck %d of %d, sectors %d of %d, crossings: wall %d, plane %d\n",
+           (int)c.outside, (int)c.penetrate, (int)c.below_floor, (int)c.stuck, (int)c.escapes, (int)c.nvisited,
+           (int)g_w->numsectors, (int)c.wall_x, (int)c.plane_x);
+    BN_CHECK_EQ_I64(c.outside, 0);
+    BN_CHECK_EQ_I64(c.penetrate, 0);
+    BN_CHECK_EQ_I64(c.below_floor, 0);
+    BN_CHECK_EQ_I64(c.stuck, 0);
+    BN_CHECK(c.wall_x >= 1);
+    BN_CHECK_EQ_U64(fold, BN_REPLAY_PORTALS_FNV);
+    uint32_t mism = 0;
+    const uint64_t fold2 = bn_replay_play(&g_sim2, g_w, &rec, g_bh, &mism);
+    BN_CHECK_EQ_I64(mism, BOTS_TICKS);
+    BN_CHECK_EQ_U64(fold2, fold);
+    bn_demo_free(&rec);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -466,6 +771,8 @@ int main(void)
     BN_RUN(test_golden);
     BN_RUN(test_physics);
     BN_RUN(test_ai);
+    BN_RUN(test_tour);
+    BN_RUN(test_bots);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }

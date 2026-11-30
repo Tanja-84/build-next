@@ -25,6 +25,8 @@ uint64_t bn_app_replay_traps(uint32_t ticks);
 /* Приёмка M5: бот проходит «вертикальный срез» (как test_slice). *done — дошёл до выхода
  * живым, *ticks — сколько тиков. Возвращает свёртку хэшей по тикам. */
 uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *ticks);
+/* M8: экскурсия бота по карте порталов; свёртка = BN_TOUR_PORTALS_FNV (tests/unit/test_portal.c). */
+uint64_t bn_app_portals_tour(uint32_t max_ticks, int32_t *done, uint32_t *ticks);
 /* M6: горячая перезагрузка сценариев и тайлов (как F5; только в режиме разработки). */
 void     bn_app_reload(void);
 /* M7, редактор: −1 — не редактор; 0 — макрос ещё играет; 1 — готово. *hash — хэш

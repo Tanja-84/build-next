@@ -31,6 +31,12 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_lo(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_hi(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_slice_done(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_ticks(void);
+/* Приёмка M8 в браузере: экскурсия бота по карте порталов. */
+EMSCRIPTEN_KEEPALIVE void     bn_debug_portals_run(uint32_t max_ticks);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_lo(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_hi(void);
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_portals_done(void);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_ticks(void);
 
 /* M7: редактор — состояние макроса, хэш карты, проход бота по отредактированной карте. */
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_edit_state(void);
@@ -70,6 +76,15 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_lo(void) { return (uint32_t)g_slice
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_hi(void) { return (uint32_t)(g_slice_fold >> 32); }
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_slice_done(void) { return g_slice_done; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_slice_ticks(void) { return g_slice_ticks; }
+
+static uint64_t g_portals_fold;
+static int32_t  g_portals_done;
+static uint32_t g_portals_ticks;
+EMSCRIPTEN_KEEPALIVE void     bn_debug_portals_run(uint32_t max_ticks) { g_portals_fold = bn_app_portals_tour(max_ticks, &g_portals_done, &g_portals_ticks); }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_lo(void) { return (uint32_t)g_portals_fold; }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_hi(void) { return (uint32_t)(g_portals_fold >> 32); }
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_portals_done(void) { return g_portals_done; }
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_ticks(void) { return g_portals_ticks; }
 EMSCRIPTEN_KEEPALIVE void     bn_debug_reload(void) { bn_app_reload(); }
 
 static uint64_t g_edit_hash;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * smoke.cjs — приёмочный тест web-сборки (M0–M5) в настоящем браузере.
+ * smoke.cjs — приёмочный тест web-сборки (M0–M8) в настоящем браузере.
  *
  *   node tests/web/smoke.cjs <build-dir> [seconds=5] [screenshot.png]
  *
@@ -20,6 +20,9 @@
  *     (EDMACRO_WORLD_FNV = BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c), без отказов и
  *     ошибок проверки; бот её проходит; Ctrl+S сохраняет в IndexedDB, ?edit=1 загружает её
  *     обратно; Ctrl+E скачивает BNMAP; F9 — игра на этой карте;
+ *   - (M8) экскурсия бота по карте порталов (здание с TROR, неевклидовы коридоры, вода) —
+ *     та же свёртка, что native (TOUR_PORTALS_FNV = BN_TOUR_PORTALS_FNV в
+ *     tests/unit/test_portal.c); в окне ?map=portals&walk=1 бот через будку попадает в зал L;
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -64,6 +67,8 @@ const REPLAY_TRAPS_FNV = '0x553d8a1b24a4db70';
 const SLICE_FNV = '0x7c515728a8aac23a';
 /* Эталон приёмки M7 — тот же, что BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c. */
 const EDMACRO_WORLD_FNV = '0x256c9077bcb75b71';
+/* Эталон приёмки M8 — тот же, что BN_TOUR_PORTALS_FNV в tests/unit/test_portal.c. */
+const TOUR_PORTALS_FNV = '0x5800bd2712cbea15';
 
 (async () => {
   const srv = await serve();
@@ -112,7 +117,23 @@ const EDMACRO_WORLD_FNV = '0x256c9077bcb75b71';
     return { hex: '0x' + hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'), ms: performance.now() - t0,
              done: Module._bn_debug_slice_done(), ticks: Module._bn_debug_slice_ticks() };
   });
+  /* Приёмка M8: экскурсия бота по карте порталов — тот же хэш, что на native */
+  const tour = await page.evaluate(() => {
+    const t0 = performance.now();
+    Module._bn_debug_portals_run(21600);
+    const hi = Module._bn_debug_portals_hi() >>> 0, lo = Module._bn_debug_portals_lo() >>> 0;
+    return { hex: '0x' + hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'), ms: performance.now() - t0,
+             done: Module._bn_debug_portals_done(), ticks: Module._bn_debug_portals_ticks() };
+  });
   if (shot) await page.screenshot({ path: shot });
+  /* M8 в окне: ?map=portals&walk=1 — бот входит в будку и оказывается в зале L (сектор 22/23) */
+  const ptPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
+  ptPage.on('pageerror', e => errors.push('portals pageerror: ' + e.message));
+  ptPage.on('console', m => { if (m.type() === 'error') errors.push('portals console: ' + m.text()); });
+  await ptPage.goto(`http://127.0.0.1:${srv.address().port}/build_next.html?map=portals&walk=1`);
+  await ptPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 240, null, { timeout: 30000 });
+  const ptSector = await ptPage.evaluate(() => Module._bn_debug_cam(2));
+  await ptPage.close();
   /* Приёмка M6: мод — новый враг без пересборки движка */
   const modPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
   const modLogs = [];
@@ -169,6 +190,8 @@ const EDMACRO_WORLD_FNV = '0x256c9077bcb75b71';
   console.log(`view=${view} camera ${c0} -> ${c1}; 3D render ${(renderUs / 1000).toFixed(2)} ms/frame (640x400)`);
   console.log(`replay traps 36000 ticks x 2 bots: ${replay.hex} in ${replay.ms.toFixed(0)} ms (expected ${REPLAY_TRAPS_FNV})`);
   console.log(`slice walkthrough: done ${slice.done} in ${slice.ticks} ticks, ${slice.hex} in ${slice.ms.toFixed(0)} ms (expected ${SLICE_FNV})`);
+  console.log(`portals tour: done ${tour.done} in ${tour.ticks} ticks, ${tour.hex} in ${tour.ms.toFixed(0)} ms (expected ${TOUR_PORTALS_FNV}); ` +
+              `in the window after the booth: sector ${ptSector}`);
   console.log(modLogs.filter(l => /^\[(bn|shell)\] (mod|enemies|F5)/.test(l)).join('\n'));
   console.log(edLogs.filter(l => /^\[(bn|shell)\] editor/.test(l)).join('\n'));
   console.log(`editor: slice from the journal ${ed.hex} (expected ${EDMACRO_WORLD_FNV}), bad ${ed.bad}, refusals ${ed.refusals}; ` +
@@ -185,6 +208,9 @@ const EDMACRO_WORLD_FNV = '0x256c9077bcb75b71';
   if (ed.reloaded !== ed.hex) fail.push(`editor: map reloaded from IndexedDB differs: ${ed.reloaded}`);
   if (!ed.download || !/\.bnmap$/.test(ed.download)) fail.push('editor: export did not download a .bnmap');
   if (!(ed.playTicks > 0)) fail.push('editor: F9 did not start the game');
+  if (tour.done !== 1) fail.push('portals tour: the bot did not finish the route');
+  if (tour.hex !== TOUR_PORTALS_FNV) fail.push(`portals tour hash ${tour.hex} != ${TOUR_PORTALS_FNV} (native)`);
+  if (ptSector !== 22 && ptSector !== 23) fail.push(`portals window: the bot is not in the hall behind the booth (sector ${ptSector})`);
   if (slice.hex !== SLICE_FNV) fail.push(`slice hash ${slice.hex} != ${SLICE_FNV} (native)`);
   if (replay.hex !== REPLAY_TRAPS_FNV) fail.push(`replay hash ${replay.hex} != ${REPLAY_TRAPS_FNV} (native)`);
   if (view === 0 && !(c1[0] > c0[0] + 100)) fail.push(`camera did not move forward on W: ${c0} -> ${c1}`);

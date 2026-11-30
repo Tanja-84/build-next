@@ -52,7 +52,8 @@
     }
     var Module = {
       canvas: document.getElementById('canvas'),
-      /* ?map=slice|zoo|testbed|overlap|grid:N|showcase|traps, ?view=3d|map|card, ?cam=x,y,z,ang,horiz → аргументы main() */
+      /* ?map=slice|zoo|testbed|overlap|grid:N|showcase|traps|portals, ?view=3d|map|card, ?cam=x,y,z,ang,horiz,
+       * ?walk=1 (бот: срез или экскурсия по порталам) → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
         if (q.get('map') && !EDIT) a.push('--testmap', q.get('map'));
@@ -60,6 +61,7 @@
         if (q.get('cam')) a.push('--cam', q.get('cam'));
         if (modName()) a.push('--mod', '/mods/' + modName());
         if (q.get('dev')) a.push('--dev');
+        if (q.get('walk') && !EDIT) a.push('--walkthrough');          /* M8: ?map=portals&walk=1 — экскурсия бота */
         return a;
       })(),
       /* ?mod=NAME (M6): файлы мода — по списку mods/NAME/mod.txt — в виртуальную ФС до main() */

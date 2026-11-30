@@ -158,6 +158,7 @@ static struct {
     int32_t       wheel;            /* колесо мыши: накоплено до следующего тика */
     int32_t       shown_flash;      /* в present сейчас палитра со вспышкой */
     bn_walker     walker;           /* --walkthrough */
+    uint32_t      walk_done_tick;   /* M8: тик, когда кончился маршрут без выхода (0 — нет) */
     /* M6: мод и сценарии */
     bn_mod        mod;
     int32_t       have_mod;
@@ -203,6 +204,23 @@ uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *t
     if (m && bn_testmap_build(m, BN_TESTMAP_SLICE, 0) == 0) fold = bn_walkthrough_run(&ws, m, 5, max_ticks, NULL, NULL, &r);
     bn_world_destroy(m);
     *done = r.level_done && !r.dead;
+    *ticks = r.ticks;
+    return fold;
+}
+
+uint64_t bn_app_portals_tour(uint32_t max_ticks, int32_t *done, uint32_t *ticks)
+{
+    static bn_sim_state ws;
+    bn_walk_result r;
+    memset(&r, 0, sizeof r);
+    bn_world *m = bn_world_create();
+    uint64_t fold = 0;
+    int32_t n = 0;
+    const bn_walk_step *route = bn_walk_route_portals(&n);
+    if (m && bn_testmap_build(m, BN_TESTMAP_PORTALS, 0) == 0)
+        fold = bn_walkthrough_route(&ws, m, route, n, 8, max_ticks, NULL, NULL, &r, NULL, NULL);
+    bn_world_destroy(m);
+    *done = r.route_done && !r.failed && !r.dead;
     *ticks = r.ticks;
     return fold;
 }
@@ -486,6 +504,26 @@ static void interp_register(void)
     g.seen_teleports = pl->teleports;
 }
 
+/* M8: игрок за тик прошёл стену-портал из сектора sec0: перенести прошлые значения реестра
+ * (x, y, z) в новое пространство. 1 — перенесли (переход — портал, сдвиг не больше хода). */
+static int carry_through_portal(int32_t sec0)
+{
+    const bn_world *w = g.sim.world;
+    const bn_player *pl = &g.sim.players[0];
+    bn_xform t;
+    if (!w || w->numportals <= 0 || sec0 < 0 || g.ip_x < 0 || g.ip_y < 0 || g.ip_z < 0) return 0;
+    if (bn_portal_path(w, sec0, pl->sector, 64, &t) != 0 || bn_xform_is_identity(&t)) return 0;
+    bn_interp_entry *ex = &g.interp.e[g.ip_x], *ey = &g.interp.e[g.ip_y], *ez = &g.interp.e[g.ip_z];
+    int64_t px, py;
+    bn_xform_q8(&t, ex->prev, ey->prev, &px, &py);
+    const int64_t dx = (px - ex->cur) >> 8, dy = (py - ey->cur) >> 8;
+    if (dx * dx + dy * dy > (int64_t)1024 * 1024) return 0;
+    ex->prev = px;
+    ey->prev = py;
+    ez->prev += bn_shl64(t.dz, 8);
+    return 1;
+}
+
 /* Камера из игрока: позиция между тиками (реестр), угол и наклон — сразу из look_*. */
 static void player_camera(bn_camera *c)
 {
@@ -687,8 +725,10 @@ static void finish(void)
         bn_wbuf_free(&b);
     }
     if (g.args.walkthrough) {
-        const int ok = g.sim.game.level_done && !g.sim.game.pl[0].dead;
-        printf("[bn] walkthrough: %s at tick %u, kills %d/%d, health %d\n", ok ? "LEVEL DONE" : "NOT DONE", g.sim.tick,
+        const int route = bn_walker_route_done(&g.walker) && !g.walker.failed;
+        const int ok = (g.sim.game.level_done || route) && !g.sim.game.pl[0].dead;
+        printf("[bn] walkthrough: %s at tick %u, kills %d/%d, health %d\n",
+               ok ? (g.sim.game.level_done ? "LEVEL DONE" : "ROUTE DONE") : "NOT DONE", g.sim.tick,
                (int)g.sim.game.pl[0].kills, (int)g.sim.game.kills_total, (int)g.sim.game.pl[0].health);
         if (!ok) g.exit_code = 1;
     }
@@ -894,6 +934,7 @@ static void bn_frame(void)
             bn_walker_input(&g.walker, &g.sim, 0, &g.inputs[0]);
             g.look_ang = (bn_angle)g.inputs[0].ang << 16;
             g.look_horiz = 0;
+            if (!g.walk_done_tick && bn_walker_route_done(&g.walker)) g.walk_done_tick = g.sim.tick + 1;
         } else if (!g.noclip && g.sim.world) {
             player_input(g.keys, &g.inputs[0]);
         } else {
@@ -901,11 +942,15 @@ static void bn_frame(void)
             cam_tick(g.keys);
         }
         if (g.args.record) bn_demo_append(&g.demo, g.inputs);
+        const int32_t sec0 = g.sim.players[0].sector;
         bn_interp_before_tick(&g.interp);
         bn_sim_tick(&g.sim, g.inputs);
         bn_interp_after_tick(&g.interp);
         if (g.sim.world && g.sim.players[0].teleports != g.seen_teleports) {
-            for (int32_t k = 0; k < g.interp.n; ++k) bn_interp_reset(&g.interp, k);
+            /* M8: прошёл стену-портал — прошлое положение переносится тем же преобразованием
+             * (камера между тиками едет без рывка); телепорт-эффектор — скачок */
+            if (!carry_through_portal(sec0))
+                for (int32_t k = 0; k < g.interp.n; ++k) bn_interp_reset(&g.interp, k);
             g.seen_teleports = g.sim.players[0].teleports;
             g.look_ang = g.sim.players[0].ang;          /* телепорт задаёт и направление взгляда */
         }
@@ -973,7 +1018,8 @@ static void bn_frame(void)
         g.running = 0;
     /* --walkthrough: бот дошёл (или погиб, или сбился) — через 2 с выход */
     if (g.args.walkthrough && g.sim.world &&
-        ((g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 120) || g.sim.game.pl[0].dead > 120 || g.walker.failed))
+        ((g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 120) || g.sim.game.pl[0].dead > 120 || g.walker.failed ||
+         (g.walk_done_tick && g.sim.tick > g.walk_done_tick + 120)))
         g.running = 0;
 
 #if defined(__EMSCRIPTEN__)
@@ -1205,7 +1251,9 @@ int main(int argc, char **argv)
     g.noclip = g.args.have_cam && !g.args.play && !g.args.walkthrough;
     if (g.args.walkthrough) {
         int32_t n = 0;
-        const bn_walk_step *route = bn_walk_route_slice(&n);
+        /* M8: на карте порталов — экскурсия по ней, иначе — маршрут вертикального среза */
+        const int portals = !g.args.map_path && g.args.testmap && !strcmp(g.args.testmap, "portals");
+        const bn_walk_step *route = portals ? bn_walk_route_portals(&n) : bn_walk_route_slice(&n);
         bn_walker_init(&g.walker, route, n);
     }
     interp_register();
