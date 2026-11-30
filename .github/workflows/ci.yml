@@ -46,6 +46,9 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x1024x24" \
             ./build/native-debug/build_next --seconds 4 --expect-tps 60 --screenshot frame.ppm
+      - name: GPU renderer against SW8 under Xvfb (Mesa llvmpipe, PSNR)
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" ./build/native-debug/build_next --gpu-check
       - uses: actions/upload-artifact@v7
         with:
           name: native-frame

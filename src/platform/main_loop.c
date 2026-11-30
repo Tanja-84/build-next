@@ -34,6 +34,8 @@
  *   --walkthrough          уровень проходит бот (срез; на --testmap portals — экскурсия)
  *   --takeover             вместе с --walkthrough: режим показа — бот ведёт (маршрут без выхода —
  *                          по кругу), игровая клавиша, колесо или мышь — управление игроку
+ *   --renderer sw8|gpu     3D-вид: SW8 (эталон, по умолчанию) или GPU «Millennium» (M9); F4 — переключить
+ *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
@@ -59,6 +61,8 @@
 #include "sim/bn_sim.h"
 #include "sim/bn_demo.h"
 #include "sim/bn_walk.h"
+#include "render/gl/bn_gpu.h"
+#include <math.h>
 #include "core/bn_interp.h"
 #include "render/palette.h"
 #include "render/present.h"
@@ -105,6 +109,8 @@ typedef struct {
     const char *play;           /* --play */
     int32_t     walkthrough;    /* --walkthrough: уровень проходит бот (приёмка M5, видно в окне) */
     int32_t     takeover;       /* --takeover: бот ведёт, пока игрок не нажмёт клавишу (режим показа) */
+    int32_t     gpu;            /* --renderer gpu: GPU-бэкенд «Millennium» (M9), F4 — переключить */
+    int32_t     gpu_check;      /* --gpu-check: сравнить GPU с SW8 на картах и выйти (M9) */
     const char *mod;            /* --mod DIR (M6) */
     const char *scripts;        /* --scripts DIR */
     int32_t     dev;            /* --dev: F5 и проверка сценариев */
@@ -164,6 +170,9 @@ static struct {
     bn_walker     walker;           /* --walkthrough */
     uint32_t      walk_done_tick;   /* M8: тик, когда кончился маршрут без выхода (0 — нет) */
     int32_t       taken;            /* --takeover: управление у игрока (бот больше не ведёт) */
+    bn_gpu       *gpu;              /* M9: GPU-бэкенд (есть, если есть GL) */
+    int32_t       use_gpu;          /* 3D-вид рисует GPU (F4) */
+    bn_gpu_stats  gstats;
     uint32_t      taken_tick;       /* когда игрок взял управление — подсказка гаснет через 3 с */
     int32_t       laps;             /* --takeover: сколько раз бот прошёл маршрут по кругу */
     /* M6: мод и сценарии */
@@ -213,6 +222,107 @@ uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *t
     *done = r.level_done && !r.dead;
     *ticks = r.ticks;
     return fold;
+}
+
+/* M9.2: GPU «Millennium» против SW8 — тестовые карты × 6 видов со старта (4 стороны, взгляд
+ * вверх и вниз). PSNR — по цветам базовой палитры, плюс доля совпавших индексов. Спрайты на время
+ * сравнения скрыты (GPU рисует их с M9.3). 0 — все виды не хуже порога. */
+/* Пороги сверены на Mesa llvmpipe (мин. 46 дБ, 99,7 %) и Chromium SwiftShader (мин. 37,6 дБ, 99,1 %):
+ * отличия — «ничьи» на границах текселей и алиасинг вдали, разные у разных реализаций float. */
+#define BN_GPU_PSNR_MIN 35.0
+#define BN_GPU_SAME_MIN 98.0
+int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
+{
+    static const struct { const char *name; bn_testmap_id id; int32_t param; } maps[] = {
+        { "testbed", BN_TESTMAP_TESTBED, 0 }, { "showcase", BN_TESTMAP_SHOWCASE, 0 }, { "traps", BN_TESTMAP_TRAPS, 0 },
+        { "zoo", BN_TESTMAP_ZOO, 0 }, { "slice", BN_TESTMAP_SLICE, 0 }, { "grid:8", BN_TESTMAP_GRID, 8 },
+        { "portals", BN_TESTMAP_PORTALS, 0 },
+    };
+    if (min_psnr_x100) *min_psnr_x100 = 0;
+    if (nviews) *nviews = 0;
+    if (!g.gpu || !g.renderer) return -1;
+    bn_world *w = bn_world_create();
+    const int32_t W = g.frame.width, H = g.frame.height;
+    uint8_t *pa = (uint8_t *)malloc((size_t)W * (size_t)H), *pb = (uint8_t *)malloc((size_t)W * (size_t)H);
+    if (!w || !pa || !pb) { bn_world_destroy(w); free(pa); free(pb); return -1; }
+    bn_frame8 fa = { pa, W, H, W }, fb = { pa, W, H, W };
+    fb.pixels = pb;
+    double worst = 1e9, sum = 0.0, same_sum = 0.0;
+    int32_t n = 0, bad = 0, skipped = 0;
+    for (size_t k = 0; k < sizeof maps / sizeof maps[0]; ++k) {
+        if (bn_testmap_build(w, maps[k].id, maps[k].param)) continue;
+        for (int32_t i = 0; i < BN_MAXSPRITES; ++i)
+            if (bn_sprite_is_used(w, i)) w->sprites[i].cstat |= BN_SPR_INVISIBLE;
+        bn_coord cz, fz;
+        const int32_t ss = w->start.sector >= 0 ? w->start.sector : bn_updatesector(w, w->start.x, w->start.y, -1);
+        if (ss < 0) continue;
+        bn_getzsofslope(w, ss, w->start.x, w->start.y, &cz, &fz);
+        for (int v = 0; v < 6; ++v) {
+            bn_camera c;
+            c.x = w->start.x;
+            c.y = w->start.y;
+            c.z = fz - 10240;
+            if (c.z < cz + 512) c.z = cz + 512;
+            c.ang = w->start.ang + (bn_angle)(v < 4 ? v : 0) * BN_ANG_90;
+            c.horiz = v == 4 ? -100 : (v == 5 ? 100 : 0);
+            c.sector = bn_updatesector_z(w, c.x, c.y, c.z, ss);
+            bn_sw8_stats sst;
+            bn_sw8_render_view(g.renderer, &fa, w, &c, NULL, &sst);
+            const int nested = sst.mirrors > 0;            /* вложенные виды SW8 (порталы, зеркала) — GPU в M9.4 */
+            if (bn_gpu_render_view(g.gpu, &fb, w, &c, NULL)) { bad++; continue; }
+            double se = 0.0;
+            int64_t same = 0;
+            for (int32_t p = 0; p < W * H; ++p) {
+                const uint8_t *ca = g.paldata->pal.rgb[pa[p]], *cb = g.paldata->pal.rgb[pb[p]];
+                same += pa[p] == pb[p];
+                for (int ch = 0; ch < 3; ++ch) { const double d = (double)ca[ch] - (double)cb[ch]; se += d * d; }
+            }
+            const double mse = se / (3.0 * W * H);
+            const double psnr = mse <= 0.0 ? 99.0 : 10.0 * log10(255.0 * 255.0 / mse);
+            printf("[bn] gpu-check %-8s view %d: PSNR %5.1f dB, same pixels %5.1f%%%s\n", maps[k].name, v, psnr,
+                   100.0 * (double)same / (double)(W * H), nested ? " (portal or mirror view: GPU in M9.4, not counted)" : "");
+            if (nested) { skipped++; continue; }
+            /* BN_GPU_DUMP=каталог — кадры SW8, GPU и отличия (красным) в PPM для разбора */
+            const char *dump = getenv("BN_GPU_DUMP");
+            if (dump && *dump) {
+                for (int kind = 0; kind < 3; ++kind) {
+                    char path[512];
+                    snprintf(path, sizeof path, "%s/%s-%d-%s.ppm", dump, maps[k].name[0] == 'g' ? "grid" : maps[k].name, v,
+                             kind == 0 ? "sw8" : (kind == 1 ? "gpu" : "diff"));
+                    FILE *fp = fopen(path, "wb");
+                    if (!fp) continue;
+                    fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H);
+                    for (int32_t p = 0; p < W * H; ++p) {
+                        uint8_t rgb[3];
+                        const uint8_t *src = g.paldata->pal.rgb[kind == 1 ? pb[p] : pa[p]];
+                        rgb[0] = src[0]; rgb[1] = src[1]; rgb[2] = src[2];
+                        if (kind == 2) {
+                            const uint8_t gray = (uint8_t)((src[0] + src[1] + src[2]) / 6);
+                            rgb[0] = rgb[1] = rgb[2] = gray;
+                            if (pa[p] != pb[p]) { rgb[0] = 255; rgb[1] = 0; rgb[2] = 0; }
+                        }
+                        fwrite(rgb, 1, 3, fp);
+                    }
+                    fclose(fp);
+                }
+            }
+            if (psnr < worst) worst = psnr;
+            if (psnr < BN_GPU_PSNR_MIN) bad++;
+            sum += psnr;
+            same_sum += 100.0 * (double)same / (double)(W * H);
+            n++;
+        }
+    }
+    const double same_mean = n ? same_sum / n : 0.0;
+    printf("[bn] gpu-check: %d views (+%d with portals or mirrors), PSNR min %.1f dB, mean %.1f dB (threshold %.0f dB), "
+           "same pixels %.2f%% on average (threshold %.0f%%), below threshold %d\n", (int)n, (int)skipped, n ? worst : 0.0,
+           n ? sum / n : 0.0, BN_GPU_PSNR_MIN, same_mean, BN_GPU_SAME_MIN, (int)bad);
+    if (min_psnr_x100) *min_psnr_x100 = n ? (int32_t)(worst * 100.0) : 0;
+    if (nviews) *nviews = n;
+    bn_world_destroy(w);
+    free(pa);
+    free(pb);
+    return bad == 0 && n > 0 && same_mean >= BN_GPU_SAME_MIN ? 0 : 1;
 }
 
 uint64_t bn_app_portals_tour(uint32_t max_ticks, int32_t *done, uint32_t *ticks)
@@ -593,6 +703,13 @@ static void hud_text(int32_t x, int32_t y, const char *str)
     bn_sw8_text(&g.frame, x, y, 2, BN_TC_WHITE, str);
 }
 
+/* 3D-вид в кадр: SW8 (эталон) или GPU «Millennium» (M9, F4). Сбой GPU — кадр рисует SW8. */
+static void render_world(bn_frame8 *f, const bn_camera *c)
+{
+    if (g.use_gpu && g.gpu && bn_gpu_render_view(g.gpu, f, g.world, c, &g.gstats) == 0) return;
+    bn_sw8_render_view(g.renderer, f, g.world, c, NULL, &g.rstats);
+}
+
 static void render_3d_view(void)
 {
     /* позиция интерполируется между тиками, угол и горизонт — текущие */
@@ -619,7 +736,7 @@ static void render_3d_view(void)
     if (g.tilt_on && g.tilt_pixels) {
         /* наклон: вид в отдельный кадр, затем поворот с запасом по масштабу (углы не видны) */
         bn_frame8 tf = { g.tilt_pixels, g.frame.width, g.frame.height, g.frame.width };
-        bn_sw8_render_view(g.renderer, &tf, g.world, &c, NULL, &g.rstats);
+        render_world(&tf, &c);
         int64_t t_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
         bn_angle osc = (bn_angle)(((uint64_t)t_q16 * UINT64_C(23860929)) >> 16);    /* период 3 с */
         bn_angle tilt = (bn_angle)(((int64_t)bn_sin_lerp(osc) * (int64_t)(BN_ANG_90 / 15)) >> 30);   /* ±6° */
@@ -628,7 +745,7 @@ static void render_3d_view(void)
         bn_sw8_rotatesprite(&g.frame, &src, g.paldata, g.frame.width << 15, g.frame.height << 15, 75366, tilt,
                             0, 0, BN_RS_NOSCALE | BN_RS_NOSHADE | BN_RS_NOMASK, NULL);
     } else {
-        bn_sw8_render_view(g.renderer, &g.frame, g.world, &c, NULL, &g.rstats);
+        render_world(&g.frame, &c);
     }
     bn_game_lerp_restore(&g.sim.game, g.world);
     if (body >= 0) g.world->sprites[body].cstat = body_cstat;
@@ -659,7 +776,7 @@ static void render_3d_view(void)
         st[n] = 0;
         if (n) hud_text(6, 22, st);
     }
-    fmt_num(line, "FPS ", g.fps);
+    fmt_num(line, g.use_gpu && g.gpu ? "GPU FPS " : "FPS ", g.fps);
     bn_sw8_text(&g.frame, 6, 16, 1, BN_TC_WHITE, line);
     /* --takeover: подсказка, пока ведёт бот, и 3 с после того, как управление перешло игроку */
     if (g.args.takeover && g.sim.world && !g.noclip) {
@@ -849,6 +966,7 @@ static void reload_content(void)
         bn_tileset_free(&g.tiles);
         if (bn_tileset_make_test(&g.tiles) || bn_mod_load_tiles(&g.mod, &g.tiles, err, sizeof err))
             printf("[bn] F5: tiles: %s\n", err);
+        bn_gpu_tiles_changed(g.gpu);                 /* M9: атлас GPU — заново */
     }
     bn_scripts *old = g.scripts;
     const int same = same_layout(old, sc);
@@ -924,6 +1042,13 @@ static void bn_frame(void)
             if (ev.keyq[i].key == BN_K_F9) { edit_resume(); break; }
     }
     if (ev.toggle_view) g.view = (g.view + 1) % VIEW_COUNT;
+    /* M9: F4 — 3D-вид рисует GPU «Millennium» или SW8 (эталон) */
+    if (!g.editing)
+        for (int32_t i = 0; i < ev.nkeys; ++i)
+            if (ev.keyq[i].key == BN_K_F4 && g.gpu) {
+                g.use_gpu = !g.use_gpu;
+                printf("[bn] renderer: %s\n", g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8");
+            }
     if (ev.toggle_tilt) g.tilt_on = !g.tilt_on;
     if (ev.reload) reload_content();
     if (ev.toggle_noclip && g.sim.world) {
@@ -1211,6 +1336,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--play") && v)         { a->play = v; ++i; }
         else if (!strcmp(s, "--walkthrough"))         a->walkthrough = 1;
         else if (!strcmp(s, "--takeover"))            a->takeover = 1;
+        else if (!strcmp(s, "--renderer") && v)     { a->gpu = !strcmp(v, "gpu"); ++i; }
+        else if (!strcmp(s, "--gpu-check"))           a->gpu_check = 1;
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
@@ -1323,6 +1450,16 @@ int main(int argc, char **argv)
         printf("[bn] GL: %s | %s\n", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
         g.present = bn_present_create(g.frame.width, g.frame.height);
         if (!g.present) return 1;
+        g.gpu = bn_gpu_create(&g.tiles, g.paldata);
+        if (!g.gpu) fprintf(stderr, "[bn] GPU renderer is not available, SW8 only\n");
+        g.use_gpu = g.args.gpu && g.gpu;
+        if (g.args.gpu_check) {
+            const int ok = g.gpu && bn_app_gpu_check(NULL, NULL) == 0;
+            bn_gpu_destroy(g.gpu);
+            bn_present_destroy(g.present);
+            bn_plat_shutdown();
+            return ok ? 0 : 1;
+        }
         g.shown_pal = -1;
 
         /* Прогрев: драйверы (и WebGL) компилируют шейдеры и выделяют текстуры при
@@ -1337,7 +1474,7 @@ int main(int argc, char **argv)
             bn_plat_swap();
         }
     }
-    printf("[bn] Build-Next M7: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
+    printf("[bn] Build-Next M9: sim %d Hz, clock %d Hz, SW8 %dx%d, %s\n",
            BN_SIM_HZ, BN_CLOCK_HZ, (int)g.frame.width, (int)g.frame.height,
            g.args.headless ? "headless" : (bn_plat_is_web() ? "WebGL2" : "OpenGL 3.3"));
 
@@ -1350,6 +1487,7 @@ int main(int argc, char **argv)
         if (g.args.headless) bn_plat_sleep_ms(1);
     }
     finish();
+    bn_gpu_destroy(g.gpu);
     bn_present_destroy(g.present);
     bn_demo_free(&g.demo);
     bn_sw8_renderer_destroy(g.renderer);

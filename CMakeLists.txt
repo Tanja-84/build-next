@@ -260,13 +260,20 @@ if(BN_BUILD_APP)
 
   bn_embed_text("${BN_GEN_DIR}/bn_shader_present_vert.c" bn_shader_present_vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present.vert")
   bn_embed_text("${BN_GEN_DIR}/bn_shader_present_frag.c" bn_shader_present_frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present.frag")
+  # M9 (ADR-0010): GPU-бэкенд «Millennium» — шейдеры мира
+  bn_embed_text("${BN_GEN_DIR}/bn_shader_world_vert.c" bn_shader_world_vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/world.vert")
+  bn_embed_text("${BN_GEN_DIR}/bn_shader_world_frag.c" bn_shader_world_frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/world.frag")
 
+  # GL-слой: вывод кадра (present) и GPU-бэкенд (src/render/gl). Float разрешён только здесь.
   add_library(bn_present STATIC
     src/render/bn_gl.c
     src/render/present.c
+    src/render/gl/gpu.c
     "${BN_GEN_DIR}/bn_shader_present_vert.c"
-    "${BN_GEN_DIR}/bn_shader_present_frag.c")
-  target_link_libraries(bn_present PUBLIC bn_core)
+    "${BN_GEN_DIR}/bn_shader_present_frag.c"
+    "${BN_GEN_DIR}/bn_shader_world_vert.c"
+    "${BN_GEN_DIR}/bn_shader_world_frag.c")
+  target_link_libraries(bn_present PUBLIC bn_mesh bn_sw8 bn_world bn_core)
   bn_apply_flags(bn_present)
 
   add_executable(build_next
@@ -277,6 +284,9 @@ if(BN_BUILD_APP)
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
   target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_audio bn_core ${BN_SDL3_TARGET})
+  if(NOT MSVC AND NOT EMSCRIPTEN)
+    target_link_libraries(build_next PRIVATE m)            # M9: PSNR в --gpu-check (log10)
+  endif()
   bn_apply_flags(build_next)
   bn_apply_sanitizers(build_next)
 

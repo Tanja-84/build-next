@@ -53,7 +53,8 @@
     var Module = {
       canvas: document.getElementById('canvas'),
       /* ?map=slice|zoo|testbed|overlap|grid:N|showcase|traps|portals, ?view=3d|map|card, ?cam=x,y,z,ang,horiz,
-       * ?walk=1 (бот: срез или экскурсия по порталам), &takeover=1 (клавиша — управление игроку) → аргументы main() */
+       * ?walk=1 (бот: срез или экскурсия по порталам), &takeover=1 (клавиша — управление игроку),
+       * ?renderer=gpu (M9: GPU «Millennium», F4 — переключить) → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
         if (q.get('map') && !EDIT) a.push('--testmap', q.get('map'));
@@ -63,6 +64,7 @@
         if (q.get('dev')) a.push('--dev');
         if (q.get('walk') && !EDIT) a.push('--walkthrough');          /* M8: ?map=portals&walk=1 — экскурсия бота */
         if (q.get('walk') && q.get('takeover') && !EDIT) a.push('--takeover');   /* клавиша — управление игроку */
+        if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — переключить */
         return a;
       })(),
       /* ?mod=NAME (M6): файлы мода — по списку mods/NAME/mod.txt — в виртуальную ФС до main() */

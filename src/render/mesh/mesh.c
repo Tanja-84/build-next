@@ -100,29 +100,29 @@ int32_t bn_wall_parts(const bn_world *w, int32_t wall, bn_wall_part out[3])
     if (s < 0) return 0;
     const int32_t ns = wl->nextsector;
     int32_t n = 0;
-    if (ns < 0 || ns >= w->numsectors) {
+    memset(out, 0, 3 * sizeof *out);
+    /* глухая, окно стены-портала M8 или односторонняя (ONEWAY — как глухая, тайлом overpicnum) */
+    if (ns < 0 || ns >= w->numsectors || (wl->cstat & BN_WALL_ONEWAY)) {
         bn_wall_part *p = &out[n++];
         p->wall = wall; p->sector = s;
-        p->kind = wl->portal >= 0 ? BN_WP_XPORTAL : BN_WP_FULL;
+        p->kind = (ns < 0 && wl->portal >= 0) ? BN_WP_XPORTAL : BN_WP_FULL;
         p->top = 2 * s; p->bot = 2 * s + 1;
-        p->picnum = wl->picnum;
+        p->picnum = ns >= 0 ? wl->overpicnum : wl->picnum;
         return n;
     }
     const bn_sector *a = &w->sectors[s], *b = &w->sectors[ns];
-    /* небо с обеих сторон — ступени нет (как у Build: потолки-небо сливаются) */
-    if (!((a->ceiling.stat & BN_PLANE_PARALLAX) && (b->ceiling.stat & BN_PLANE_PARALLAX))) {
-        bn_wall_part *p = &out[n++];
-        p->wall = wall; p->sector = s; p->kind = BN_WP_UPPER;
-        p->top = 2 * s; p->bot = 2 * ns;
-        p->picnum = wl->picnum;
-    }
-    if (!((a->floor.stat & BN_PLANE_PARALLAX) && (b->floor.stat & BN_PLANE_PARALLAX))) {
-        bn_wall_part *p = &out[n++];
-        p->wall = wall; p->sector = s; p->kind = BN_WP_LOWER;
-        p->top = 2 * ns + 1; p->bot = 2 * s + 1;
-        /* BOTTOM_SWAP: низ ступени — тайлом стены с другой стороны */
-        p->picnum = (wl->cstat & BN_WALL_BOTTOM_SWAP) && wl->nextwall >= 0 ? w->walls[wl->nextwall].picnum : wl->picnum;
-    }
+    bn_wall_part *up = &out[n++];
+    up->wall = wall; up->sector = s; up->kind = BN_WP_UPPER;
+    up->top = 2 * s; up->bot = 2 * ns;
+    up->picnum = wl->picnum;
+    /* небо с обеих сторон — ступень рисуется небом (как у SW8: потолки-небо сливаются) */
+    up->sky = (a->ceiling.stat & BN_PLANE_PARALLAX) && (b->ceiling.stat & BN_PLANE_PARALLAX);
+    bn_wall_part *lo = &out[n++];
+    lo->wall = wall; lo->sector = s; lo->kind = BN_WP_LOWER;
+    lo->top = 2 * ns + 1; lo->bot = 2 * s + 1;
+    /* BOTTOM_SWAP: низ ступени — тайлом стены с другой стороны */
+    lo->picnum = (wl->cstat & BN_WALL_BOTTOM_SWAP) && wl->nextwall >= 0 ? w->walls[wl->nextwall].picnum : wl->picnum;
+    lo->sky = (a->floor.stat & BN_PLANE_PARALLAX) && (b->floor.stat & BN_PLANE_PARALLAX);
     if (wl->cstat & BN_WALL_MASKED) {
         bn_wall_part *p = &out[n++];
         p->wall = wall; p->sector = s; p->kind = BN_WP_MASK;
@@ -225,6 +225,7 @@ uint64_t bn_mapmesh_hash(const bn_mapmesh *m)
         h = bn_hash_u64(h, (uint64_t)(uint32_t)p->top);
         h = bn_hash_u64(h, (uint64_t)(uint32_t)p->bot);
         h = bn_hash_u64(h, (uint64_t)(uint32_t)p->picnum);
+        h = bn_hash_u64(h, (uint64_t)p->sky);
     }
     return h;
 }

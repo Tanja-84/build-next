@@ -37,6 +37,10 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_lo(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_hi(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_portals_done(void);
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_ticks(void);
+/* M9.2: GPU «Millennium» против SW8 (PSNR): 0 — все виды не хуже порога; мин. PSNR ×100 и число видов. */
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_check(void);
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_min_psnr(void);
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_views(void);
 
 /* M7: редактор — состояние макроса, хэш карты, проход бота по отредактированной карте. */
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_edit_state(void);
@@ -85,6 +89,11 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_lo(void) { return (uint32_t)g_por
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_hi(void) { return (uint32_t)(g_portals_fold >> 32); }
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_portals_done(void) { return g_portals_done; }
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_ticks(void) { return g_portals_ticks; }
+
+static int32_t g_gpu_psnr, g_gpu_views;
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_check(void) { return bn_app_gpu_check(&g_gpu_psnr, &g_gpu_views); }
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_min_psnr(void) { return g_gpu_psnr; }
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_views(void) { return g_gpu_views; }
 EMSCRIPTEN_KEEPALIVE void     bn_debug_reload(void) { bn_app_reload(); }
 
 static uint64_t g_edit_hash;

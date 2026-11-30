@@ -35,6 +35,9 @@
   typedef unsigned int   GLbitfield;
   typedef char           GLchar;
   typedef unsigned char  GLubyte;
+  typedef float          GLfloat;
+  typedef ptrdiff_t      GLsizeiptr;
+  typedef ptrdiff_t      GLintptr;
 
   #define GL_FALSE                 0
   #define GL_TRUE                  1
@@ -65,6 +68,34 @@
   #define GL_VERSION               0x1F02
   #define GL_RENDERER              0x1F01
   #define GL_NO_ERROR              0
+  /* M9: GPU-бэкенд «Millennium» (src/render/gl) */
+  #define GL_DEPTH_BUFFER_BIT      0x00000100
+  #define GL_STENCIL_BUFFER_BIT    0x00000400
+  #define GL_UNSIGNED_SHORT        0x1403
+  #define GL_INT                   0x1404
+  #define GL_UNSIGNED_INT          0x1405
+  #define GL_FLOAT                 0x1406
+  #define GL_LESS                  0x0201
+  #define GL_LEQUAL                0x0203
+  #define GL_ALWAYS                0x0207
+  #define GL_CULL_FACE             0x0B44
+  #define GL_DEPTH_TEST            0x0B71
+  #define GL_STENCIL_TEST          0x0B90
+  #define GL_BLEND                 0x0BE2
+  #define GL_SCISSOR_TEST          0x0C11
+  #define GL_ARRAY_BUFFER          0x8892
+  #define GL_ELEMENT_ARRAY_BUFFER  0x8893
+  #define GL_STATIC_DRAW           0x88E4
+  #define GL_DYNAMIC_DRAW          0x88E8
+  #define GL_RGBA32F               0x8814
+  #define GL_DEPTH_COMPONENT24     0x81A6
+  #define GL_DEPTH24_STENCIL8      0x88F0
+  #define GL_FRAMEBUFFER           0x8D40
+  #define GL_RENDERBUFFER          0x8D41
+  #define GL_COLOR_ATTACHMENT0     0x8CE0
+  #define GL_DEPTH_ATTACHMENT      0x8D00
+  #define GL_DEPTH_STENCIL_ATTACHMENT 0x821A
+  #define GL_FRAMEBUFFER_COMPLETE  0x8CD5
 
   /* X-список функций: (возвращаемый тип, имя, аргументы) */
   #define BN_GL_FUNCS(X) \
@@ -103,7 +134,33 @@
     X(void,           glDeleteVertexArrays,(GLsizei n, const GLuint *vao)) \
     X(void,           glBindVertexArray,   (GLuint vao)) \
     X(void,           glDrawArrays,        (GLenum mode, GLint first, GLsizei count)) \
-    X(void,           glReadPixels,        (GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, GLenum type, void *data))
+    X(void,           glReadPixels,        (GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, GLenum type, void *data)) \
+    X(void,           glUniform2i,         (GLint loc, GLint a, GLint b)) \
+    X(void,           glUniform3f,         (GLint loc, float a, float b, float c)) \
+    X(void,           glGenBuffers,        (GLsizei n, GLuint *buf)) \
+    X(void,           glDeleteBuffers,     (GLsizei n, const GLuint *buf)) \
+    X(void,           glBindBuffer,        (GLenum target, GLuint buf)) \
+    X(void,           glBufferData,        (GLenum target, GLsizeiptr size, const void *data, GLenum usage)) \
+    X(void,           glBufferSubData,     (GLenum target, GLintptr off, GLsizeiptr size, const void *data)) \
+    X(void,           glVertexAttribPointer,  (GLuint idx, GLint size, GLenum type, GLboolean norm, GLsizei stride, const void *ptr)) \
+    X(void,           glVertexAttribIPointer, (GLuint idx, GLint size, GLenum type, GLsizei stride, const void *ptr)) \
+    X(void,           glEnableVertexAttribArray, (GLuint idx)) \
+    X(void,           glDrawElements,      (GLenum mode, GLsizei count, GLenum type, const void *indices)) \
+    X(void,           glEnable,            (GLenum cap)) \
+    X(void,           glDisable,           (GLenum cap)) \
+    X(void,           glDepthFunc,         (GLenum func)) \
+    X(void,           glDepthMask,         (GLboolean flag)) \
+    X(void,           glScissor,           (GLint x, GLint y, GLsizei w, GLsizei h)) \
+    X(void,           glGenFramebuffers,   (GLsizei n, GLuint *fb)) \
+    X(void,           glDeleteFramebuffers,(GLsizei n, const GLuint *fb)) \
+    X(void,           glBindFramebuffer,   (GLenum target, GLuint fb)) \
+    X(void,           glFramebufferTexture2D, (GLenum target, GLenum att, GLenum textarget, GLuint tex, GLint level)) \
+    X(GLenum,         glCheckFramebufferStatus, (GLenum target)) \
+    X(void,           glGenRenderbuffers,  (GLsizei n, GLuint *rb)) \
+    X(void,           glDeleteRenderbuffers, (GLsizei n, const GLuint *rb)) \
+    X(void,           glBindRenderbuffer,  (GLenum target, GLuint rb)) \
+    X(void,           glRenderbufferStorage, (GLenum target, GLenum fmt, GLsizei w, GLsizei h)) \
+    X(void,           glFramebufferRenderbuffer, (GLenum target, GLenum att, GLenum rbtarget, GLuint rb))
 
   #define BN_GL_DECLARE(ret, name, args) \
     typedef ret (BN_APIENTRY *bn_pfn_##name) args; \
@@ -148,6 +205,32 @@
   #define glBindVertexArray    bn_glBindVertexArray
   #define glDrawArrays         bn_glDrawArrays
   #define glReadPixels         bn_glReadPixels
+  #define glUniform2i          bn_glUniform2i
+  #define glUniform3f          bn_glUniform3f
+  #define glGenBuffers         bn_glGenBuffers
+  #define glDeleteBuffers      bn_glDeleteBuffers
+  #define glBindBuffer         bn_glBindBuffer
+  #define glBufferData         bn_glBufferData
+  #define glBufferSubData      bn_glBufferSubData
+  #define glVertexAttribPointer  bn_glVertexAttribPointer
+  #define glVertexAttribIPointer bn_glVertexAttribIPointer
+  #define glEnableVertexAttribArray bn_glEnableVertexAttribArray
+  #define glDrawElements       bn_glDrawElements
+  #define glEnable             bn_glEnable
+  #define glDisable            bn_glDisable
+  #define glDepthFunc          bn_glDepthFunc
+  #define glDepthMask          bn_glDepthMask
+  #define glScissor            bn_glScissor
+  #define glGenFramebuffers    bn_glGenFramebuffers
+  #define glDeleteFramebuffers bn_glDeleteFramebuffers
+  #define glBindFramebuffer    bn_glBindFramebuffer
+  #define glFramebufferTexture2D bn_glFramebufferTexture2D
+  #define glCheckFramebufferStatus bn_glCheckFramebufferStatus
+  #define glGenRenderbuffers   bn_glGenRenderbuffers
+  #define glDeleteRenderbuffers bn_glDeleteRenderbuffers
+  #define glBindRenderbuffer   bn_glBindRenderbuffer
+  #define glRenderbufferStorage bn_glRenderbufferStorage
+  #define glFramebufferRenderbuffer bn_glFramebufferRenderbuffer
 #endif
 
 typedef void *(*bn_gl_getproc_fn)(const char *name);

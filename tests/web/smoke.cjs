@@ -24,6 +24,8 @@
  *     та же свёртка, что native (TOUR_PORTALS_FNV = BN_TOUR_PORTALS_FNV в
  *     tests/unit/test_portal.c); в окне ?map=portals&walk=1&takeover=1 бот через будку попадает
  *     в зал L, нажатие W передаёт управление игроку (бот больше не ведёт);
+ *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
+ *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c;
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -70,6 +72,9 @@ const SLICE_FNV = '0x7c515728a8aac23a';
 const EDMACRO_WORLD_FNV = '0x256c9077bcb75b71';
 /* Эталон приёмки M8 — тот же, что BN_TOUR_PORTALS_FNV в tests/unit/test_portal.c. */
 const TOUR_PORTALS_FNV = '0x5800bd2712cbea15';
+/* M9.2: GPU «Millennium» против SW8 — порог проверяет сам движок (BN_GPU_PSNR_MIN, BN_GPU_SAME_MIN в
+   main_loop.c); здесь — тот же порог PSNR для сообщения. */
+const GPU_PSNR_MIN = 35;
 
 (async () => {
   const srv = await serve();
@@ -125,6 +130,12 @@ const TOUR_PORTALS_FNV = '0x5800bd2712cbea15';
     const hi = Module._bn_debug_portals_hi() >>> 0, lo = Module._bn_debug_portals_lo() >>> 0;
     return { hex: '0x' + hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'), ms: performance.now() - t0,
              done: Module._bn_debug_portals_done(), ticks: Module._bn_debug_portals_ticks() };
+  });
+  /* Приёмка M9.2: GPU «Millennium» (WebGL2) против SW8 на тестовых картах по PSNR */
+  const gpu = await page.evaluate(() => {
+    const t0 = performance.now();
+    const rc = Module._bn_debug_gpu_check();
+    return { rc, psnr: Module._bn_debug_gpu_min_psnr() / 100, views: Module._bn_debug_gpu_views(), ms: performance.now() - t0 };
   });
   if (shot) await page.screenshot({ path: shot });
   /* M8 в окне: ?map=portals&walk=1&takeover=1 — бот входит в будку и оказывается в зале L
@@ -205,6 +216,7 @@ const TOUR_PORTALS_FNV = '0x5800bd2712cbea15';
   console.log(`portals tour: done ${tour.done} in ${tour.ticks} ticks, ${tour.hex} in ${tour.ms.toFixed(0)} ms (expected ${TOUR_PORTALS_FNV}); ` +
               `in the window after the booth: sector ${ptSector}`);
   console.log(`takeover: ${took}; then without keys ${take0} -> ${take1}`);
+  console.log(`gpu check (WebGL2): ${gpu.views} views, PSNR min ${gpu.psnr.toFixed(1)} dB (threshold ${GPU_PSNR_MIN}) in ${gpu.ms.toFixed(0)} ms`);
   console.log(modLogs.filter(l => /^\[(bn|shell)\] (mod|enemies|F5)/.test(l)).join('\n'));
   console.log(edLogs.filter(l => /^\[(bn|shell)\] editor/.test(l)).join('\n'));
   console.log(`editor: slice from the journal ${ed.hex} (expected ${EDMACRO_WORLD_FNV}), bad ${ed.bad}, refusals ${ed.refusals}; ` +
@@ -225,6 +237,7 @@ const TOUR_PORTALS_FNV = '0x5800bd2712cbea15';
   if (tour.hex !== TOUR_PORTALS_FNV) fail.push(`portals tour hash ${tour.hex} != ${TOUR_PORTALS_FNV} (native)`);
   if (ptSector !== 22 && ptSector !== 23) fail.push(`portals window: the bot is not in the hall behind the booth (sector ${ptSector})`);
   if (!took || !took.includes('key')) fail.push('takeover: a key press did not give control to the player');
+  if (gpu.rc !== 0 || gpu.views < 30 || gpu.psnr < GPU_PSNR_MIN) fail.push(`gpu check: rc ${gpu.rc}, ${gpu.views} views, min PSNR ${gpu.psnr} dB`);
   if (take0[0] !== take1[0] || take0[1] !== take1[1] || !(take1[2] > take0[2] + 30))
     fail.push(`takeover: the player moved without keys (${take0} -> ${take1}) or the game stopped`);
   if (slice.hex !== SLICE_FNV) fail.push(`slice hash ${slice.hex} != ${SLICE_FNV} (native)`);
