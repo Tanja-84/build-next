@@ -7,8 +7,10 @@
  * дальше — тот же путь, что у SW8: HUD, палитра со вспышками, вывод (present).
  *
  * M9.2: полы, потолки, стены и ступени, небо; все секторы карты с буфером глубины (для
- * обычных карт это то же, что окна фронтенда). Спрайты и маски — M9.3, перекрывающиеся секторы,
- * зеркала и порталы через стенсил — M9.4.
+ * обычных карт это то же, что окна фронтенда). M9.3: спрайты (лицо, стена, пол, 8 направлений),
+ * решётки, полупрозрачность (таблица transluc), «камера в тайл»; кадр можно не читать обратно —
+ * present берёт его текстурой (bn_gpu_color_texture). Перекрывающиеся секторы, зеркала и
+ * порталы через стенсил — M9.4.
  *
  * Нужен текущий контекст OpenGL 3.3 core или WebGL2. Float — только здесь (ADR-0010).
  */
@@ -28,14 +30,24 @@ typedef struct {
     int32_t draws;            /* вызовов отрисовки за кадр */
     int32_t triangles;        /* треугольников отправлено (до отсечения в шейдере) */
     int32_t rebuilt;          /* секторов перестроено (сдвиг точек, новая карта) */
+    int32_t sprites;          /* спрайтов в кадре */
+    int32_t translucent;      /* полупрозрачных предметов (рисуются по одному) */
 } bn_gpu_stats;
 
 /* Тайлы и палитра должны жить дольше бэкенда. NULL — нет GL или ошибка шейдеров. */
 bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd);
 void    bn_gpu_destroy(bn_gpu *g);
-/* Тайлы изменились (пакет мода, «камера в тайл») — заново загрузить атлас. */
+/* Набор тайлов сменился (пакет мода, F5) — заново собрать атлас перед следующим кадром. */
 void    bn_gpu_tiles_changed(bn_gpu *g);
-/* Кадр из камеры в f (индексы палитры). 0 — успех. */
-int     bn_gpu_render_view(bn_gpu *g, bn_frame8 *f, const bn_world *w, const bn_camera *cam, bn_gpu_stats *stats);
+/* Изменились пиксели одного тайла («камера в тайл») — залить только его. */
+void    bn_gpu_tile_updated(bn_gpu *g, int32_t picnum);
+/* Кадр W×H из камеры в свой кадровый буфер (текстура R8, строки снизу вверх). 0 — успех. */
+int      bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W, int32_t H, bn_gpu_stats *stats);
+/* Текстура кадра (GLuint) — для present без чтения обратно. */
+uint32_t bn_gpu_color_texture(const bn_gpu *g);
+/* Прочитать последний кадр в f (того же размера). 0 — успех. */
+int      bn_gpu_read(bn_gpu *g, bn_frame8 *f);
+/* bn_gpu_render + bn_gpu_read. */
+int      bn_gpu_render_view(bn_gpu *g, bn_frame8 *f, const bn_world *w, const bn_camera *cam, bn_gpu_stats *stats);
 
 #endif /* BN_GPU_H */

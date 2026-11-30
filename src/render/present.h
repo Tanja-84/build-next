@@ -24,6 +24,9 @@ void bn_present_set_scanlines(bn_present *p, int32_t percent);   /* 0..100 */
 /* Загрузить кадр и нарисовать в окно размером win_w×win_h (в пикселях
  * drawable) с аспектом 4:3 и полями. */
 void bn_present_frame(bn_present *p, const bn_frame8 *f, int32_t win_w, int32_t win_h);
+/* M9: кадр GPU (текстура R8 того же размера, строки снизу вверх) и поверх — слой overlay
+ * (HUD, индекс 255 прозрачен). Кадр GPU не читается обратно в память. */
+void bn_present_frame_over(bn_present *p, uint32_t base_tex, const bn_frame8 *overlay, int32_t win_w, int32_t win_h);
 
 /* Прямоугольник 4:3 внутри окна (для тестов и ввода мыши). */
 void bn_present_fit_4x3(int32_t win_w, int32_t win_h, int32_t out[4]);

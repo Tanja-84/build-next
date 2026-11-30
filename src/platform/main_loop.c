@@ -173,6 +173,8 @@ static struct {
     bn_gpu       *gpu;              /* M9: GPU-бэкенд (есть, если есть GL) */
     int32_t       use_gpu;          /* 3D-вид рисует GPU (F4) */
     bn_gpu_stats  gstats;
+    int32_t       gpu_overlay;      /* кадр этого вывода — слой HUD поверх текстуры GPU (без чтения обратно) */
+    int32_t       gpu_readback;     /* нужен 3D-кадр в памяти (--dump-frame при выходе) */
     uint32_t      taken_tick;       /* когда игрок взял управление — подсказка гаснет через 3 с */
     int32_t       laps;             /* --takeover: сколько раз бот прошёл маршрут по кругу */
     /* M6: мод и сценарии */
@@ -225,8 +227,8 @@ uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *t
 }
 
 /* M9.2: GPU «Millennium» против SW8 — тестовые карты × 6 видов со старта (4 стороны, взгляд
- * вверх и вниз). PSNR — по цветам базовой палитры, плюс доля совпавших индексов. Спрайты на время
- * сравнения скрыты (GPU рисует их с M9.3). 0 — все виды не хуже порога. */
+ * вверх и вниз). PSNR — по цветам базовой палитры, плюс доля совпавших индексов; спрайты и решётки
+ * — тоже (M9.3). 0 — все виды не хуже порога. */
 /* Пороги сверены на Mesa llvmpipe (мин. 46 дБ, 99,7 %) и Chromium SwiftShader (мин. 37,6 дБ, 99,1 %):
  * отличия — «ничьи» на границах текселей и алиасинг вдали, разные у разных реализаций float. */
 #define BN_GPU_PSNR_MIN 35.0
@@ -251,8 +253,6 @@ int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
     int32_t n = 0, bad = 0, skipped = 0;
     for (size_t k = 0; k < sizeof maps / sizeof maps[0]; ++k) {
         if (bn_testmap_build(w, maps[k].id, maps[k].param)) continue;
-        for (int32_t i = 0; i < BN_MAXSPRITES; ++i)
-            if (bn_sprite_is_used(w, i)) w->sprites[i].cstat |= BN_SPR_INVISIBLE;
         bn_coord cz, fz;
         const int32_t ss = w->start.sector >= 0 ? w->start.sector : bn_updatesector(w, w->start.x, w->start.y, -1);
         if (ss < 0) continue;
@@ -703,6 +703,13 @@ static void hud_text(int32_t x, int32_t y, const char *str)
     bn_sw8_text(&g.frame, x, y, 2, BN_TC_WHITE, str);
 }
 
+/* Вывод кадра: обычный (SW8 и всё остальное) или слой HUD поверх текстуры GPU (M9). */
+static void present_current(int32_t w, int32_t h)
+{
+    if (g.gpu_overlay && g.gpu) bn_present_frame_over(g.present, bn_gpu_color_texture(g.gpu), &g.frame, w, h);
+    else bn_present_frame(g.present, &g.frame, w, h);
+}
+
 /* 3D-вид в кадр: SW8 (эталон) или GPU «Millennium» (M9, F4). Сбой GPU — кадр рисует SW8. */
 static void render_world(bn_frame8 *f, const bn_camera *c)
 {
@@ -732,7 +739,11 @@ static void render_3d_view(void)
     uint16_t body_cstat = 0;
     if (body >= 0) { body_cstat = g.world->sprites[body].cstat; g.world->sprites[body].cstat |= BN_SPR_INVISIBLE; }
     bn_game_lerp_apply(&g.sim.game, g.world, bn_clock_alpha_q16(&g.clock));
-    bn_sw8_update_viewscreens(g.renderer, &g.tiles, g.world);
+    /* «камера в тайл» рисует SW8; GPU заливает обновлённые тайлы-экраны в атлас */
+    if (bn_sw8_update_viewscreens(g.renderer, &g.tiles, g.world) > 0 && g.use_gpu && g.gpu)
+        for (int32_t i = 0; i < BN_MAXSPRITES; ++i)
+            if (bn_sprite_is_used(g.world, i) && g.world->sprites[i].lotag == BN_LOTAG_VIEWCAM)
+                bn_gpu_tile_updated(g.gpu, g.world->sprites[i].hitag);
     if (g.tilt_on && g.tilt_pixels) {
         /* наклон: вид в отдельный кадр, затем поворот с запасом по масштабу (углы не видны) */
         bn_frame8 tf = { g.tilt_pixels, g.frame.width, g.frame.height, g.frame.width };
@@ -744,6 +755,12 @@ static void render_3d_view(void)
         bn_sw8_src src = bn_sw8_src_frame(&tf);
         bn_sw8_rotatesprite(&g.frame, &src, g.paldata, g.frame.width << 15, g.frame.height << 15, 75366, tilt,
                             0, 0, BN_RS_NOSCALE | BN_RS_NOSHADE | BN_RS_NOMASK, NULL);
+    } else if (g.use_gpu && g.gpu && !g.gpu_readback &&
+               bn_gpu_render(g.gpu, g.world, &c, g.frame.width, g.frame.height, &g.gstats) == 0) {
+        /* M9: кадр остаётся в GPU; в память — только слой HUD (255 — прозрачно), present
+         * накладывает его на текстуру кадра */
+        memset(g.frame.pixels, 255, (size_t)g.frame.pitch * (size_t)g.frame.height);
+        g.gpu_overlay = 1;
     } else {
         render_world(&g.frame, &c);
     }
@@ -828,6 +845,7 @@ static void sync_palette(void)
 
 static void render_frame(void)
 {
+    g.gpu_overlay = 0;
     if (g.editing) { bn_edapp_render(); return; }
     if (g.view == VIEW_3D && g.world && g.renderer) { render_3d_view(); return; }
     if (g.view == VIEW_MAP && g.world) { render_map_view(); return; }
@@ -860,7 +878,7 @@ static void finish(void)
         printf("[bn] expect-tps %u: %s\n", g.args.expect_tps, ok ? "PASS" : "FAIL");
         if (!ok) g.exit_code = 1;
     }
-    if (g.args.dump_frame) { render_frame(); dump_sw8_frame(g.args.dump_frame); }
+    if (g.args.dump_frame) { g.gpu_readback = 1; render_frame(); dump_sw8_frame(g.args.dump_frame); }
     if (g.args.record) {
         bn_wbuf b;
         bn_wbuf_init(&b);
@@ -1152,7 +1170,7 @@ static void bn_frame(void)
         render_frame();
         sync_palette();
         bn_plat_drawable_size(&w, &h);
-        bn_present_frame(g.present, &g.frame, w, h);
+        present_current(w, h);
         if (g.args.screenshot && g.args.seconds && now - g.run_start_ns >= (uint64_t)g.args.seconds * NS_PER_SEC)
             screenshot_gl(g.args.screenshot);
         bn_plat_swap();
@@ -1470,7 +1488,7 @@ int main(int argc, char **argv)
             render_frame();
             sync_palette();
             bn_plat_drawable_size(&w, &h);
-            bn_present_frame(g.present, &g.frame, w, h);
+            present_current(w, h);
             bn_plat_swap();
         }
     }

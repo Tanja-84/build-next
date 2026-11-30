@@ -1,31 +1,36 @@
-// world.vert — GPU-бэкенд «Millennium» (M9, ADR-0010): полы, потолки и стены карты.
+// world.vert — GPU-бэкенд «Millennium» (M9, ADR-0010): полы, потолки, стены, решётки, спрайты.
 // Общее подмножество GLSL ES 3.00 / GLSL 3.30, строку #version добавляет код.
 //
-// Z вершины считается здесь из таблицы плоскостей (8 texel на плоскость): двери и лифты меняют
-// таблицу, а не сетку. Проекция — как у SW8: горизонтальный фокус W/2 (90°), вертикальный —
-// с пикселем 1:1,2, наклон взгляда — сдвиг горизонта (Y-shearing), без поворота по тангажу.
+// Z вершины полов и стен считается здесь из таблицы плоскостей (8 texel на плоскость): двери и
+// лифты меняют таблицу, а не сетку. Спрайты (режим 2) приходят с готовыми точками мира (их
+// строит CPU каждый кадр — как SW8). Проекция — как у SW8: горизонтальный фокус W/2 (90°),
+// вертикальный — с пикселем 1:1,2, наклон взгляда — сдвиг горизонта (Y-shearing).
 // Координаты камеры: f — вперёд, r — вправо, u — вниз (Z/16), как в bn_vis.
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 
 uniform sampler2D u_planes;   // RGBA32F: плоскость p — texel 8p…8p+7
-uniform sampler2D u_parts;    // RGBA32F: часть стены k — texel 4k…4k+3
-uniform int   u_mode;         // 0 — полы и потолки, 1 — части стен
+uniform sampler2D u_parts;    // RGBA32F: часть стены k — texel 5k…5k+4
+uniform int   u_mode;         // 0 — полы и потолки, 1 — части стен, 2 — спрайты
+uniform int   u_pass;         // 0 — непрозрачное, 1 — полупрозрачное (по одному, сзади вперёд)
 uniform vec3  u_cam;          // x, y, z камеры (Z — в Z-единицах)
 uniform vec2  u_dir;          // cos, sin угла взгляда
 uniform vec4  u_proj;         // focal, focal_y, cx, horizon (пиксели)
 uniform vec4  u_size;         // W, H, near, far
 
-layout(location = 0) in vec2 a_xy;      // точка (мир)
-layout(location = 1) in int  a_id;      // плоскость (режим 0) или часть стены (режим 1)
-layout(location = 2) in vec2 a_other;   // режим 1: другой конец стены
-layout(location = 3) in int  a_corner;  // режим 1: бит 0 — конец стены, бит 1 — низ
+layout(location = 0) in vec2  a_xy;      // точка (мир)
+layout(location = 1) in int   a_id;      // плоскость / часть стены / спрайт
+layout(location = 2) in vec2  a_other;   // режим 1: другой конец стены
+layout(location = 3) in int   a_corner;  // режим 1: бит 0 — конец стены, бит 1 — низ
+layout(location = 4) in float a_z;       // режим 2: Z точки спрайта
+layout(location = 5) in vec2  a_uv;      // режим 2: тексели (с учётом отражений)
 
 out vec2  v_xy;
 out float v_z;
 out float v_f;
 out float v_t;
+out vec2  v_uv;
 flat out int v_id;
 
 vec4 fetch(sampler2D s, int i) { return texelFetch(s, ivec2(i & 4095, i >> 12), 0); }
@@ -40,6 +45,7 @@ void main()
 {
     v_id = a_id;
     v_t = 0.0;
+    v_uv = a_uv;
     float z;
     bool vis = true;
     if (u_mode == 0) {
@@ -50,8 +56,8 @@ void main()
         bool is_floor = (a_id & 1) == 1;
         vis = is_floor ? zc > u_cam.z : zc < u_cam.z;
         if (fetch(u_planes, 8 * a_id + 3).w > 0.5) vis = false;
-    } else {
-        vec4 t0 = fetch(u_parts, 4 * a_id);              // верх, низ, сектор, вид
+    } else if (u_mode == 1) {
+        vec4 t0 = fetch(u_parts, 5 * a_id);              // верх, низ, сектор, вид
         int top = int(t0.x), bot = int(t0.y), sec = int(t0.z), kind = int(t0.w);
         float zc = plane_z(2 * sec, a_xy), zf = plane_z(2 * sec + 1, a_xy);
         float zt = clamp(plane_z(top, a_xy), zc, zf);
@@ -65,7 +71,12 @@ void main()
         // стена видна только с лицевой стороны (камера справа от направления стены)
         vec2 a = (a_corner & 1) == 0 ? a_xy : a_other, b = (a_corner & 1) == 0 ? a_other : a_xy;
         float cross = (b.y - a.y) * (a.x - u_cam.x) - (b.x - a.x) * (a.y - u_cam.y);
-        if (cross < 0.0 || kind == 3) vis = false;        // маски — в M9.3
+        if (cross < 0.0) vis = false;
+        // полупрозрачная решётка — только в своём проходе (сзади вперёд, по одной)
+        bool trans = (int(fetch(u_parts, 5 * a_id + 1).w) & 128) != 0;
+        if (u_pass == 0 && kind == 3 && trans) vis = false;
+    } else {
+        z = a_z;                                          // спрайт: точки — от CPU
     }
     v_xy = a_xy;
     v_z = z;

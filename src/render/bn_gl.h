@@ -96,6 +96,11 @@
   #define GL_DEPTH_ATTACHMENT      0x8D00
   #define GL_DEPTH_STENCIL_ATTACHMENT 0x821A
   #define GL_FRAMEBUFFER_COMPLETE  0x8CD5
+  #define GL_NONE                  0
+  #define GL_COLOR                 0x1800
+  #define GL_COLOR_ATTACHMENT1     0x8CE1
+  #define GL_RG32UI                0x823C
+  #define GL_RG_INTEGER            0x8228
 
   /* X-список функций: (возвращаемый тип, имя, аргументы) */
   #define BN_GL_FUNCS(X) \
@@ -160,7 +165,10 @@
     X(void,           glDeleteRenderbuffers, (GLsizei n, const GLuint *rb)) \
     X(void,           glBindRenderbuffer,  (GLenum target, GLuint rb)) \
     X(void,           glRenderbufferStorage, (GLenum target, GLenum fmt, GLsizei w, GLsizei h)) \
-    X(void,           glFramebufferRenderbuffer, (GLenum target, GLenum att, GLenum rbtarget, GLuint rb))
+    X(void,           glFramebufferRenderbuffer, (GLenum target, GLenum att, GLenum rbtarget, GLuint rb)) \
+    X(void,           glCopyTexSubImage2D, (GLenum target, GLint level, GLint xoff, GLint yoff, GLint x, GLint y, GLsizei w, GLsizei h)) \
+    X(void,           glDrawBuffers,       (GLsizei n, const GLenum *bufs)) \
+    X(void,           glClearBufferuiv,    (GLenum buffer, GLint drawbuffer, const GLuint *value))
 
   #define BN_GL_DECLARE(ret, name, args) \
     typedef ret (BN_APIENTRY *bn_pfn_##name) args; \
@@ -231,6 +239,9 @@
   #define glBindRenderbuffer   bn_glBindRenderbuffer
   #define glRenderbufferStorage bn_glRenderbufferStorage
   #define glFramebufferRenderbuffer bn_glFramebufferRenderbuffer
+  #define glCopyTexSubImage2D  bn_glCopyTexSubImage2D
+  #define glDrawBuffers        bn_glDrawBuffers
+  #define glClearBufferuiv     bn_glClearBufferuiv
 #endif
 
 typedef void *(*bn_gl_getproc_fn)(const char *name);

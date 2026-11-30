@@ -1,5 +1,5 @@
 /*
- * gpu.c — GPU-бэкенд «Millennium», режим палитры (M9.2, ADR-0010), см. bn_gpu.h.
+ * gpu.c — GPU-бэкенд «Millennium», режим палитры (M9.2–M9.3, ADR-0010), см. bn_gpu.h.
  *
  * Данные:
  *   - атлас тайлов R8 (столбец тайла — X атласа) и таблица тайлов (x, y, wlog, hlog);
@@ -7,9 +7,15 @@
  *   - сетка карты из bn_mapmesh: вершины полов и потолков (точка стены × 2 плоскости), части
  *     стен (4 вершины: начало и конец, верх и низ); перестраиваются, только когда изменилось XY;
  *   - таблицы плоскостей (8 texel) и частей стен (4 texel) RGBA32F — каждый кадр: свет,
- *     высоты дверей и лифтов, панорамирование меняются по тикам.
- * Кадр: свой кадровый буфер (R8 + глубина и стенсил) размером с кадр SW8, два вызова
- * отрисовки (плоскости, стены), чтение индексов обратно в bn_frame8.
+ *     высоты дверей и лифтов, панорамирование меняются по тикам; в GPU уходят только строки,
+ *     которые изменились;
+ *   - спрайты (M9.3) — четырёхугольники, которые CPU строит каждый кадр по формулам SW8
+ *     (sw8_masks.c), и их таблица (4 texel на спрайт).
+ * Кадр: свой кадровый буфер (R8 + глубина и стенсил) размером с кадр SW8. Порядок: полы и
+ * потолки, стены и непрозрачные решётки, непрозрачные спрайты (по вызову на группу), затем
+ * полупрозрачные спрайты и решётки по одному, сзади вперёд: перед каждым кадр копируется в
+ * текстуру — шейдеру нужен индекс под пикселем для таблицы transluc. Кадр остаётся текстурой
+ * (bn_gpu_color_texture → present) или читается обратно в bn_frame8.
  */
 #include "bn_gpu.h"
 #include <stdio.h>
@@ -26,23 +32,45 @@ extern const char bn_shader_world_frag[];
 
 #define TEXW          4096         /* ширина таблиц данных (texel) */
 #define PLANE_TEXELS  8
-#define PART_TEXELS   4
+#define PART_TEXELS   5
+#define SPRITE_TEXELS 4
 #define GPU_NEAR      0.25f        /* как BN_VIS_NEAR у SW8 */
 #define GPU_FAR       1048576.0f   /* глубина пишется линейно: f / FAR */
 
 typedef struct { float x, y; int32_t plane; } pvert;
 typedef struct { float x, y, ox, oy; int32_t part, corner; } wvert;
+typedef struct { float x, y, z, u, v; int32_t id; } svert;
+/* полупрозрачный предмет: спрайт (номер квадрата) или решётка (номер части стены), ключ — глубина */
+typedef struct { float f; int32_t kind, index; } titem;    /* kind: 0 — спрайт, 1 — решётка */
+/* спрайт кадра до построения: группа (1 — непрозрачные, 2 — полупрозрачные; оба — сзади вперёд,
+ * видимость — правило SW8 в шейдере), глубина центра, номер в мире */
+typedef struct { float f; int32_t grp, j; } sref;
+
+/* Таблица данных RGBA32F и её копия на CPU: в GPU уходят только изменившиеся строки. */
+typedef struct { GLuint tex; int32_t rows; float *shadow; size_t shadow_cap; } table;
 
 struct bn_gpu {
     const bn_tileset *ts;
     const bn_paldata *pd;
     GLuint prog;
     GLint  u_planes, u_parts, u_atlas, u_tiles, u_lookup, u_mode, u_cam, u_dir, u_proj, u_size, u_turns;
-    GLuint tex_planes, tex_parts, tex_atlas, tex_tiles, tex_lookup;
-    int32_t planes_rows, parts_rows;
-    GLuint vao_p, vao_w, vbo_p, vbo_w, ibo_p, ibo_w;
+    GLint  u_sprites, u_trans, u_dst, u_id, u_pass;
+    table  t_planes, t_parts, t_sprites;
+    GLuint tex_atlas, tex_tiles, tex_lookup, tex_trans, tex_dst, tex_id;
+    float *tile_info;             /* тайл → (x, y, wlog, hlog) в атласе — для обновления одного тайла */
+    GLuint vao_p, vao_w, vao_s, vbo_p, vbo_w, vbo_s, ibo_p, ibo_w, ibo_s;
     int32_t np_idx, nw_idx;
-    GLuint fbo, tex_color, rb_depth;
+    svert  *sv;                   /* спрайты кадра: сначала непрозрачные, потом полупрозрачные */
+    size_t  sv_cap;
+    float  *sbuf;
+    size_t  sbuf_cap;
+    titem  *ti;
+    size_t  ti_cap;
+    sref   *sr;
+    size_t  sr_cap;
+    uint32_t *six;
+    size_t  six_cap;
+    GLuint fbo, fbo_s, tex_color, rb_depth;   /* fbo — мир (кадр + поверхности), fbo_s — спрайты (кадр) */
     int32_t fw, fh;
     bn_mapmesh mesh;
     int32_t have_mesh;
@@ -113,15 +141,63 @@ static GLuint new_texture(void)
     return t;
 }
 
+/* ---- рост буферов ---- */
+
+static size_t grow_size(size_t cap, size_t need)
+{
+    size_t c = cap ? cap : 1024;
+    while (c < need) c *= 2;
+    return c;
+}
+
+#define BN_DEFINE_GROW(name, T)                                       \
+    static int name(T **p, size_t *cap, size_t need)                  \
+    {                                                                 \
+        if (need <= *cap) return 0;                                   \
+        const size_t c = grow_size(*cap, need);                       \
+        T *q = (T *)realloc(*p, c * sizeof(T));                       \
+        if (!q) return -1;                                            \
+        *p = q;                                                       \
+        *cap = c;                                                     \
+        return 0;                                                     \
+    }
+BN_DEFINE_GROW(grow_f, float)
+BN_DEFINE_GROW(grow_u8, uint8_t)
+BN_DEFINE_GROW(grow_u32, uint32_t)
+BN_DEFINE_GROW(grow_parts, bn_wall_part)
+BN_DEFINE_GROW(grow_sv, svert)
+BN_DEFINE_GROW(grow_ti, titem)
+BN_DEFINE_GROW(grow_sr, sref)
+#undef BN_DEFINE_GROW
+
 /* ---- атлас тайлов ---- */
+
+/* Тайл в атлас: столбец тайла — X атласа (данные тайла — по столбцам). */
+static void put_tile(bn_gpu *g, int32_t pic)
+{
+    const bn_tile *t = &g->ts->tiles[pic];
+    if (!t->data) return;
+    const float *e = g->tile_info + 4 * pic;
+    const int32_t tw = 1 << t->wlog, th = 1 << t->hlog;
+    uint8_t *buf = (uint8_t *)malloc((size_t)tw * (size_t)th);
+    if (!buf) return;
+    for (int32_t u = 0; u < tw; ++u)
+        for (int32_t v = 0; v < th; ++v) buf[(size_t)v * (size_t)tw + (size_t)u] = t->data[((size_t)u << t->hlog) + (size_t)v];
+    glBindTexture(GL_TEXTURE_2D, g->tex_atlas);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, (GLint)e[0], (GLint)e[1], tw, th, GL_RED, GL_UNSIGNED_BYTE, buf);
+    free(buf);
+}
 
 static void upload_tiles(bn_gpu *g)
 {
     const bn_tileset *ts = g->ts;
     const int32_t n = ts->count;
     int32_t *order = (int32_t *)malloc((size_t)(n ? n : 1) * sizeof(int32_t));
-    float *info = (float *)calloc((size_t)TEXW * 4, sizeof(float));
-    if (!order || !info) { free(order); free(info); return; }
+    if (!g->tile_info) g->tile_info = (float *)malloc((size_t)TEXW * 4 * sizeof(float));
+    if (!order || !g->tile_info) { free(order); return; }
+    float *info = g->tile_info;
+    memset(info, 0, (size_t)TEXW * 4 * sizeof(float));
     /* полки: тайлы по убыванию высоты, затем по номеру — раскладка одинакова везде */
     int32_t m = 0;
     for (int32_t i = 0; i < n; ++i) if (ts->tiles[i].data) order[m++] = i;
@@ -149,25 +225,21 @@ static void upload_tiles(bn_gpu *g)
         aw = 4096;                                    /* не влезло в 2048×4096 — шире */
     }
     if (ah < 1) ah = 1;
-    uint8_t *atlas = (uint8_t *)calloc((size_t)aw * (size_t)ah, 1);
-    if (atlas) {
-        for (int32_t k = 0; k < m; ++k) {
-            const bn_tile *t = &ts->tiles[order[k]];
-            const float *e = info + 4 * order[k];
-            const int32_t x0 = (int32_t)e[0], y0 = (int32_t)e[1], tw = 1 << t->wlog, th = 1 << t->hlog;
-            for (int32_t u = 0; u < tw; ++u)
-                for (int32_t v = 0; v < th; ++v) atlas[(size_t)(y0 + v) * (size_t)aw + (size_t)(x0 + u)] = t->data[((size_t)u << t->hlog) + (size_t)v];
-        }
-        glBindTexture(GL_TEXTURE_2D, g->tex_atlas);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, aw, ah, 0, GL_RED, GL_UNSIGNED_BYTE, atlas);
-    }
+    glBindTexture(GL_TEXTURE_2D, g->tex_atlas);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, aw, ah, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+    for (int32_t k = 0; k < m; ++k) put_tile(g, order[k]);
     glBindTexture(GL_TEXTURE_2D, g->tex_tiles);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, TEXW, 1, 0, GL_RGBA, GL_FLOAT, info);
-    free(atlas);
-    free(info);
     free(order);
     g->tiles_dirty = 0;
+}
+
+void bn_gpu_tile_updated(bn_gpu *g, int32_t picnum)
+{
+    if (!g || g->tiles_dirty || !g->tile_info) return;
+    const int32_t pic = (int32_t)((uint32_t)picnum % (uint32_t)g->ts->count);
+    put_tile(g, pic);
 }
 
 static void upload_lookup(bn_gpu *g)
@@ -176,6 +248,20 @@ static void upload_lookup(bn_gpu *g)
     glBindTexture(GL_TEXTURE_2D, g->tex_lookup);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, rows, 0, GL_RED, GL_UNSIGNED_BYTE, &g->pd->lookup[0][0][0]);
+    glBindTexture(GL_TEXTURE_2D, g->tex_trans);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 256, 0, GL_RED, GL_UNSIGNED_BYTE, &g->pd->transluc[0][0]);
+}
+
+static void bind_attr_f(GLuint idx, GLint n, size_t stride, size_t off)
+{
+    glEnableVertexAttribArray(idx);
+    glVertexAttribPointer(idx, n, GL_FLOAT, GL_FALSE, (GLsizei)stride, (const void *)off);
+}
+
+static void bind_attr_i(GLuint idx, size_t stride, size_t off)
+{
+    glEnableVertexAttribArray(idx);
+    glVertexAttribIPointer(idx, 1, GL_INT, (GLsizei)stride, (const void *)off);
 }
 
 bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
@@ -191,49 +277,58 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->u_atlas = glGetUniformLocation(g->prog, "u_atlas");
     g->u_tiles = glGetUniformLocation(g->prog, "u_tiles");
     g->u_lookup = glGetUniformLocation(g->prog, "u_lookup");
+    g->u_sprites = glGetUniformLocation(g->prog, "u_sprites");
+    g->u_trans = glGetUniformLocation(g->prog, "u_trans");
+    g->u_dst = glGetUniformLocation(g->prog, "u_dst");
+    g->u_id = glGetUniformLocation(g->prog, "u_id");
     g->u_mode = glGetUniformLocation(g->prog, "u_mode");
+    g->u_pass = glGetUniformLocation(g->prog, "u_pass");
     g->u_cam = glGetUniformLocation(g->prog, "u_cam");
     g->u_dir = glGetUniformLocation(g->prog, "u_dir");
     g->u_proj = glGetUniformLocation(g->prog, "u_proj");
     g->u_size = glGetUniformLocation(g->prog, "u_size");
     g->u_turns = glGetUniformLocation(g->prog, "u_cam_turns");
-    g->tex_planes = new_texture();
-    g->tex_parts = new_texture();
+    g->t_planes.tex = new_texture();
+    g->t_parts.tex = new_texture();
+    g->t_sprites.tex = new_texture();
     g->tex_atlas = new_texture();
     g->tex_tiles = new_texture();
     g->tex_lookup = new_texture();
+    g->tex_trans = new_texture();
+    g->tex_dst = new_texture();
+    g->tex_id = new_texture();
     upload_tiles(g);
     upload_lookup(g);
-    glGenVertexArrays(1, &g->vao_p);
-    glGenVertexArrays(1, &g->vao_w);
-    glGenBuffers(1, &g->vbo_p);
-    glGenBuffers(1, &g->vbo_w);
-    glGenBuffers(1, &g->ibo_p);
-    glGenBuffers(1, &g->ibo_w);
+    GLuint vao[3], buf[6];
+    glGenVertexArrays(3, vao);
+    glGenBuffers(6, buf);
+    g->vao_p = vao[0]; g->vao_w = vao[1]; g->vao_s = vao[2];
+    g->vbo_p = buf[0]; g->vbo_w = buf[1]; g->vbo_s = buf[2]; g->ibo_p = buf[3]; g->ibo_w = buf[4]; g->ibo_s = buf[5];
+    /* WebGL2: отключённый целочисленный атрибут шейдера — INVALID_OPERATION при отрисовке.
+     * Атрибуты, которые режим не читает, указывают на имеющиеся данные. */
     glBindVertexArray(g->vao_p);
     glBindBuffer(GL_ARRAY_BUFFER, g->vbo_p);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo_p);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, (GLsizei)sizeof(pvert), (const void *)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribIPointer(1, 1, GL_INT, (GLsizei)sizeof(pvert), (const void *)offsetof(pvert, plane));
-    /* WebGL2: отключённый целочисленный атрибут шейдера — INVALID_OPERATION при отрисовке.
-     * Атрибуты стен (2, 3) в режиме плоскостей не читаются — указывают на те же данные. */
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, (GLsizei)sizeof(pvert), (const void *)0);
-    glEnableVertexAttribArray(3);
-    glVertexAttribIPointer(3, 1, GL_INT, (GLsizei)sizeof(pvert), (const void *)offsetof(pvert, plane));
+    bind_attr_f(0, 2, sizeof(pvert), 0);
+    bind_attr_i(1, sizeof(pvert), offsetof(pvert, plane));
+    bind_attr_f(2, 2, sizeof(pvert), 0);
+    bind_attr_i(3, sizeof(pvert), offsetof(pvert, plane));
     glBindVertexArray(g->vao_w);
     glBindBuffer(GL_ARRAY_BUFFER, g->vbo_w);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo_w);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, (GLsizei)sizeof(wvert), (const void *)0);
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, (GLsizei)sizeof(wvert), (const void *)offsetof(wvert, ox));
-    glEnableVertexAttribArray(1);
-    glVertexAttribIPointer(1, 1, GL_INT, (GLsizei)sizeof(wvert), (const void *)offsetof(wvert, part));
-    glEnableVertexAttribArray(3);
-    glVertexAttribIPointer(3, 1, GL_INT, (GLsizei)sizeof(wvert), (const void *)offsetof(wvert, corner));
+    bind_attr_f(0, 2, sizeof(wvert), 0);
+    bind_attr_f(2, 2, sizeof(wvert), offsetof(wvert, ox));
+    bind_attr_i(1, sizeof(wvert), offsetof(wvert, part));
+    bind_attr_i(3, sizeof(wvert), offsetof(wvert, corner));
+    glBindVertexArray(g->vao_s);
+    glBindBuffer(GL_ARRAY_BUFFER, g->vbo_s);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo_s);
+    bind_attr_f(0, 2, sizeof(svert), 0);
+    bind_attr_f(4, 1, sizeof(svert), offsetof(svert, z));
+    bind_attr_f(5, 2, sizeof(svert), offsetof(svert, u));
+    bind_attr_i(1, sizeof(svert), offsetof(svert, id));
+    bind_attr_f(2, 2, sizeof(svert), 0);
+    bind_attr_i(3, sizeof(svert), offsetof(svert, id));
     glBindVertexArray(0);
     GLenum err = glGetError();
     if (err != GL_NO_ERROR) fprintf(stderr, "[bn] gpu: GL error after init: 0x%04x\n", (unsigned)err);
@@ -243,64 +338,27 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
 void bn_gpu_destroy(bn_gpu *g)
 {
     if (!g) return;
-    GLuint tex[6] = { g->tex_planes, g->tex_parts, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->tex_color };
-    glDeleteTextures(6, tex);
-    GLuint buf[4] = { g->vbo_p, g->vbo_w, g->ibo_p, g->ibo_w };
-    glDeleteBuffers(4, buf);
-    GLuint vao[2] = { g->vao_p, g->vao_w };
-    glDeleteVertexArrays(2, vao);
+    GLuint tex[10] = { g->t_planes.tex, g->t_parts.tex, g->t_sprites.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup,
+                       g->tex_trans, g->tex_dst, g->tex_color, g->tex_id };
+    glDeleteTextures(10, tex);
+    GLuint buf[6] = { g->vbo_p, g->vbo_w, g->vbo_s, g->ibo_p, g->ibo_w, g->ibo_s };
+    glDeleteBuffers(6, buf);
+    GLuint vao[3] = { g->vao_p, g->vao_w, g->vao_s };
+    glDeleteVertexArrays(3, vao);
     if (g->fbo) glDeleteFramebuffers(1, &g->fbo);
+    if (g->fbo_s) glDeleteFramebuffers(1, &g->fbo_s);
     if (g->rb_depth) glDeleteRenderbuffers(1, &g->rb_depth);
     glDeleteProgram(g->prog);
     bn_mapmesh_free(&g->mesh);
-    free(g->parts); free(g->pbuf); free(g->wbuf); free(g->rb);
+    free(g->parts); free(g->pbuf); free(g->wbuf); free(g->rb); free(g->tile_info);
+    free(g->sv); free(g->sbuf); free(g->ti); free(g->six); free(g->sr);
+    free(g->t_planes.shadow); free(g->t_parts.shadow); free(g->t_sprites.shadow);
     free(g);
 }
 
 void bn_gpu_tiles_changed(bn_gpu *g) { if (g) g->tiles_dirty = 1; }
 
 /* ---- сетка ---- */
-
-/* Рост буферов: новый размер — степень двойки не меньше need. */
-static size_t grow_size(size_t cap, size_t need)
-{
-    size_t c = cap ? cap : 1024;
-    while (c < need) c *= 2;
-    return c;
-}
-
-static int grow_f(float **p, size_t *cap, size_t need)
-{
-    if (need <= *cap) return 0;
-    const size_t c = grow_size(*cap, need);
-    float *q = (float *)realloc(*p, c * sizeof(float));
-    if (!q) return -1;
-    *p = q;
-    *cap = c;
-    return 0;
-}
-
-static int grow_u8(uint8_t **p, size_t *cap, size_t need)
-{
-    if (need <= *cap) return 0;
-    const size_t c = grow_size(*cap, need);
-    uint8_t *q = (uint8_t *)realloc(*p, c);
-    if (!q) return -1;
-    *p = q;
-    *cap = c;
-    return 0;
-}
-
-static int grow_parts(bn_wall_part **p, size_t *cap, size_t need)
-{
-    if (need <= *cap) return 0;
-    const size_t c = grow_size(*cap, need);
-    bn_wall_part *q = (bn_wall_part *)realloc(*p, c * sizeof(bn_wall_part));
-    if (!q) return -1;
-    *p = q;
-    *cap = c;
-    return 0;
-}
 
 /* Вершины и индексы полов и потолков: вершина 2i + пол — точка стены i. */
 static int upload_planes_mesh(bn_gpu *g, const bn_world *w)
@@ -401,31 +459,51 @@ static int32_t vis_factor(uint8_t visibility)
     return v + 16;
 }
 
-static void upload_table(GLuint tex, int32_t *rows_alloc, const float *data, int32_t texels)
+/* Залить таблицу: новый размер — целиком, иначе только строки, которые отличаются от копии. */
+static int upload_table(table *t, const float *data, int32_t texels)
 {
-    const int32_t rows = (texels + TEXW - 1) / TEXW > 0 ? (texels + TEXW - 1) / TEXW : 1;
-    glBindTexture(GL_TEXTURE_2D, tex);
-    if (rows > *rows_alloc) {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, TEXW, rows, 0, GL_RGBA, GL_FLOAT, NULL);
-        *rows_alloc = rows;
+    const int32_t rows = texels > 0 ? (texels + TEXW - 1) / TEXW : 1;
+    const size_t row_f = (size_t)TEXW * 4;
+    glBindTexture(GL_TEXTURE_2D, t->tex);
+    if (rows > t->rows) {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, TEXW, rows, 0, GL_RGBA, GL_FLOAT, data);
+        t->rows = rows;
+        if (grow_f(&t->shadow, &t->shadow_cap, (size_t)rows * row_f)) return -1;
+        memcpy(t->shadow, data, (size_t)rows * row_f * sizeof(float));
+        return 0;
     }
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, TEXW, rows, GL_RGBA, GL_FLOAT, data);
+    int32_t y = 0;
+    while (y < rows) {
+        if (!memcmp(t->shadow + (size_t)y * row_f, data + (size_t)y * row_f, row_f * sizeof(float))) { ++y; continue; }
+        int32_t e = y + 1;
+        while (e < rows && memcmp(t->shadow + (size_t)e * row_f, data + (size_t)e * row_f, row_f * sizeof(float))) ++e;
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y, TEXW, e - y, GL_RGBA, GL_FLOAT, data + (size_t)y * row_f);
+        memcpy(t->shadow + (size_t)y * row_f, data + (size_t)y * row_f, (size_t)(e - y) * row_f * sizeof(float));
+        y = e;
+    }
+    return 0;
 }
 
 static int32_t pic_index(const bn_gpu *g, int32_t picnum) { return (int32_t)((uint32_t)picnum % (uint32_t)g->ts->count); }
 static int32_t pal_index(const bn_gpu *g, int32_t pal) { return (int32_t)((uint32_t)pal % (uint32_t)(g->pd->nremaps > 0 ? g->pd->nremaps : 1)); }
 
+static float *table_buf(float **buf, size_t *cap, int32_t texels)
+{
+    const size_t need = (size_t)((texels + TEXW - 1) / TEXW + 1) * TEXW * 4;
+    if (grow_f(buf, cap, need)) return NULL;
+    memset(*buf, 0, need * sizeof(float));
+    return *buf;
+}
+
 static int fill_planes(bn_gpu *g, const bn_world *w)
 {
     const int32_t texels = 2 * w->numsectors * PLANE_TEXELS;
-    const size_t need = (size_t)((texels + TEXW - 1) / TEXW + 1) * TEXW * 4;
-    if (grow_f(&g->pbuf, &g->pbuf_cap, need)) return -1;
-    memset(g->pbuf, 0, need * sizeof(float));
+    if (!table_buf(&g->pbuf, &g->pbuf_cap, texels)) return -1;
     for (int32_t s = 0; s < w->numsectors; ++s) {
         const bn_sector *sec = &w->sectors[s];
         const bn_wall *w0 = &w->walls[sec->wallptr], *w1 = &w->walls[w0->point2];
-        const float ex = (float)((int64_t)w1->x - w0->x), ey = (float)((int64_t)w1->y - w0->y);
-        const float len = (float)bn_isqrt64((uint64_t)((int64_t)(w1->x - w0->x) * (w1->x - w0->x) + (int64_t)(w1->y - w0->y) * (w1->y - w0->y)));
+        const int64_t dx = (int64_t)w1->x - w0->x, dy = (int64_t)w1->y - w0->y;
+        const float len = (float)bn_isqrt64((uint64_t)(dx * dx + dy * dy));
         for (int fl = 0; fl < 2; ++fl) {
             const bn_plane *pl = fl ? &sec->floor : &sec->ceiling;
             bn_plane_eq e;
@@ -436,7 +514,7 @@ static int fill_planes(bn_gpu *g, const bn_world *w)
             t[8] = (float)pic_index(g, pl->picnum); t[9] = (float)pl->shade; t[10] = (float)pal_index(g, pl->pal); t[11] = (float)pl->stat;
             t[12] = (float)pl->xpan; t[13] = (float)pl->ypan; t[14] = (float)vis_factor(sec->visibility);
             t[15] = pl->portal >= 0 && pl->portal < w->numportals ? 1.0f : 0.0f;   /* окно TROR — M9.4 */
-            if (len > 0.0f) { t[16] = ex / len; t[17] = ey / len; }
+            if (len > 0.0f) { t[16] = (float)dx / len; t[17] = (float)dy / len; }
             t[18] = 1.0f;
             if ((pl->stat & BN_PLANE_SLOPED) && pl->heinum != 0) {
                 const int64_t hn = pl->heinum;
@@ -444,16 +522,13 @@ static int fill_planes(bn_gpu *g, const bn_world *w)
             }
         }
     }
-    upload_table(g->tex_planes, &g->planes_rows, g->pbuf, texels);
-    return 0;
+    return upload_table(&g->t_planes, g->pbuf, texels);
 }
 
 static int fill_parts(bn_gpu *g, const bn_world *w)
 {
     const int32_t texels = g->nparts * PART_TEXELS;
-    const size_t need = (size_t)((texels + TEXW - 1) / TEXW + 1) * TEXW * 4;
-    if (grow_f(&g->wbuf, &g->wbuf_cap, need)) return -1;
-    memset(g->wbuf, 0, need * sizeof(float));
+    if (!table_buf(&g->wbuf, &g->wbuf_cap, texels)) return -1;
     for (int32_t k = 0; k < g->nparts; ++k) {
         const bn_wall_part *p = &g->parts[k];
         const bn_wall *wl = &w->walls[p->wall];
@@ -461,12 +536,14 @@ static int fill_parts(bn_gpu *g, const bn_world *w)
         const int32_t ns = wl->nextsector;
         const bn_sector *nsec = ns >= 0 && ns < w->numsectors ? &w->sectors[ns] : NULL;
         const int align = (wl->cstat & BN_WALL_ALIGN_BOTTOM) != 0;
-        /* как draw_wall в SW8: источник свойств, тайл и высота привязки строки 0 тайла */
+        /* как draw_wall и draw_maskwall в SW8: источник свойств, тайл и высота привязки */
         const bn_wall *src = wl;
         int32_t zalign;
         if (p->kind == BN_WP_LOWER) {
             if ((wl->cstat & BN_WALL_BOTTOM_SWAP) && wl->nextwall >= 0) src = &w->walls[wl->nextwall];
             zalign = (src->cstat & BN_WALL_ALIGN_BOTTOM) ? sec->ceiling.z : nsec->floor.z;
+        } else if (p->kind == BN_WP_MASK) {
+            zalign = align ? bn_min32(sec->floor.z, nsec->floor.z) : bn_max32(sec->ceiling.z, nsec->ceiling.z);
         } else if (nsec) {
             zalign = align ? sec->ceiling.z : nsec->ceiling.z;
         } else {
@@ -479,9 +556,217 @@ static int fill_parts(bn_gpu *g, const bn_world *w)
         t[12] = (float)zalign; t[13] = (float)vis_factor(sec->visibility);
         t[14] = p->sky ? 1.0f : 0.0f;
         t[15] = (float)(p->kind == BN_WP_LOWER ? 2 * p->sector + 1 : 2 * p->sector);
+        const bn_wall *b = &w->walls[wl->point2];                /* концы стены — для правила спрайтов SW8 */
+        t[16] = (float)wl->x; t[17] = (float)wl->y; t[18] = (float)b->x; t[19] = (float)b->y;
     }
-    upload_table(g->tex_parts, &g->parts_rows, g->wbuf, texels);
-    return 0;
+    return upload_table(&g->t_parts, g->wbuf, texels);
+}
+
+/* ---- спрайты (как sw8_masks.c) ---- */
+
+typedef struct {
+    float cx, cy, cz;            /* камера */
+    float co, si;                /* cos, sin угла взгляда */
+} camf;
+
+static void sprite_z(const bn_sprite *sp, const bn_tile *t, int64_t *zt, int64_t *zb)
+{
+    const int64_t th = (int64_t)1 << t->hlog;
+    int64_t z = sp->z - ((int64_t)(t->yoff + sp->yoffset) * sp->yrepeat * 4);
+    if (sp->cstat & BN_SPR_CENTER) z += (th * sp->yrepeat) << 1;
+    *zb = z;
+    *zt = z - ((th * sp->yrepeat) << 2);
+}
+
+static svert *quad(bn_gpu *g, int32_t id)
+{
+    const size_t n = (size_t)id * 4;
+    if (grow_sv(&g->sv, &g->sv_cap, n + 4)) return NULL;
+    svert *q = g->sv + n;
+    for (int k = 0; k < 4; ++k) q[k].id = id;
+    return q;
+}
+
+static void sv_set(svert *v, float x, float y, float z, float u, float tv)
+{
+    v->x = x; v->y = y; v->z = z; v->u = u; v->v = tv;
+}
+
+/* Спрайт → квадрат (4 вершины: верх-лево, верх-право, низ-лево, низ-право) и строка таблицы.
+ * 0 — не рисуется. *f — глубина центра (порядок полупрозрачных). */
+static int build_sprite(bn_gpu *g, const bn_world *w, const bn_camera *cam, const camf *c, int32_t j, int32_t id,
+                        float *depth)
+{
+    const bn_sprite *sp = &w->sprites[j];
+    const bn_sector *sec = &w->sectors[sp->sectnum];
+    const int32_t type = sp->cstat & BN_SPR_TYPE_MASK;
+    int32_t pic = sp->picnum;
+    const bn_tile *t = bn_tileset_get(g->ts, pic);
+    int flipx = (sp->cstat & BN_SPR_XFLIP) != 0;
+    const int flipy = (sp->cstat & BN_SPR_YFLIP) != 0;
+    const float dx = (float)sp->x - c->cx, dy = (float)sp->y - c->cy;
+    const float f = dx * c->co + dy * c->si, r = dy * c->co - dx * c->si;
+    *depth = f;
+    float *row = g->sbuf + (size_t)id * SPRITE_TEXELS * 4;
+    if (type == BN_SPR_TYPE_FACE) {
+        if (t->flags & (BN_TILE_ROT5 | BN_TILE_ROT8)) {
+            /* кадр по углу «спрайт → камера» относительно направления спрайта: 0 — анфас */
+            const bn_angle view = bn_atan2((int64_t)cam->y - sp->y, (int64_t)cam->x - sp->x);
+            int fl = 0;
+            const int32_t k = (t->flags & BN_TILE_ROT8) ? bn_tile_rot_frame8(view, sp->ang) : bn_tile_rot_frame(view, sp->ang, &fl);
+            flipx ^= fl;
+            pic = sp->picnum + k;
+            t = bn_tileset_get(g->ts, pic);
+        }
+        if (f < 1.0f) return 0;                              /* ближе 1 единицы — не рисуется */
+        const float tw = (float)(1 << t->wlog), th = (float)(1 << t->hlog);
+        const float width = tw * (float)sp->xrepeat / 4.0f;
+        int32_t xoff = t->xoff + sp->xoffset;
+        if (flipx) xoff = -xoff;
+        const float left = r - width / 2.0f + (float)xoff * (float)sp->xrepeat / 4.0f, right = left + width;
+        int64_t zt, zb;
+        sprite_z(sp, t, &zt, &zb);
+        svert *q = quad(g, id);
+        if (!q) return 0;
+        /* точки на глубине f: камера + f·вперёд + r·вправо (вправо = (−sin, cos)) */
+        const float bx = c->cx + f * c->co, by = c->cy + f * c->si;
+        const float lx = bx - left * c->si, ly = by + left * c->co, rx = bx - right * c->si, ry = by + right * c->co;
+        const float ul = flipx ? tw : 0.0f, ur = flipx ? 0.0f : tw, vt = flipy ? th : 0.0f, vb = flipy ? 0.0f : th;
+        sv_set(&q[0], lx, ly, (float)zt, ul, vt);
+        sv_set(&q[1], rx, ry, (float)zt, ur, vt);
+        sv_set(&q[2], lx, ly, (float)zb, ul, vb);
+        sv_set(&q[3], rx, ry, (float)zb, ur, vb);
+        row[8] = (sec->ceiling.stat & BN_PLANE_PARALLAX) ? -1.0e9f : (float)bn_plane_z_at(w, sp->sectnum, &sec->ceiling, sp->x, sp->y);
+        row[9] = (sec->floor.stat & BN_PLANE_PARALLAX) ? 1.0e9f : (float)bn_plane_z_at(w, sp->sectnum, &sec->floor, sp->x, sp->y);
+        row[10] = (float)sp->x; row[11] = (float)sp->y;
+        row[6] = f;
+    } else if (type == BN_SPR_TYPE_WALL) {
+        const float tw = (float)(1 << t->wlog), th = (float)(1 << t->hlog);
+        const float ca = (float)bn_cos_lerp(sp->ang) / 1073741824.0f, sa = (float)bn_sin_lerp(sp->ang) / 1073741824.0f;
+        int32_t xoff = t->xoff + sp->xoffset;
+        if (flipx) xoff = -xoff;
+        const float k = tw / 2.0f + (float)xoff, rep = (float)sp->xrepeat / 4.0f;
+        /* отрезок вдоль (sin a, −cos a), лицо смотрит в сторону ang; длина tw·xrepeat/4 */
+        const float p1x = (float)sp->x - sa * rep * k, p1y = (float)sp->y + ca * rep * k;
+        const float p2x = p1x + sa * rep * tw, p2y = p1y - ca * rep * tw;
+        const float facing = (c->cx - (float)sp->x) * ca + (c->cy - (float)sp->y) * sa;
+        if (facing == 0.0f) return 0;
+        if (facing < 0.0f && (sp->cstat & BN_SPR_ONESIDED)) return 0;
+        int64_t zt, zb;
+        sprite_z(sp, t, &zt, &zb);
+        svert *q = quad(g, id);
+        if (!q) return 0;
+        const float u1 = flipx ? tw : 0.0f, u2 = flipx ? 0.0f : tw, vt = flipy ? th : 0.0f, vb = flipy ? 0.0f : th;
+        sv_set(&q[0], p1x, p1y, (float)zt, u1, vt);
+        sv_set(&q[1], p2x, p2y, (float)zt, u2, vt);
+        sv_set(&q[2], p1x, p1y, (float)zb, u1, vb);
+        sv_set(&q[3], p2x, p2y, (float)zb, u2, vb);
+    } else if (type == BN_SPR_TYPE_FLOOR) {
+        const float tw = (float)(1 << t->wlog), th = (float)(1 << t->hlog);
+        const float dz = (float)sp->z - c->cz;
+        if (dz == 0.0f) return 0;
+        if ((sp->cstat & BN_SPR_ONESIDED) && dz < 0.0f) return 0;     /* односторонний — только сверху */
+        const float ca = (float)bn_cos_lerp(sp->ang) / 1073741824.0f, sa = (float)bn_sin_lerp(sp->ang) / 1073741824.0f;
+        const float hw = tw * (float)sp->xrepeat / 8.0f, hh = th * (float)sp->yrepeat / 8.0f;
+        /* оси тайла: U (вправо по картинке) = (−sin a, cos a), V (вниз) = (−cos a, −sin a) */
+        const float ux = -sa * hw, uy = ca * hw, vx = -ca * hh, vy = -sa * hh;
+        svert *q = quad(g, id);
+        if (!q) return 0;
+        const float su[4] = { -1, 1, -1, 1 }, svv[4] = { -1, -1, 1, 1 };
+        for (int i = 0; i < 4; ++i) {
+            float u = su[i] < 0 ? 0.0f : tw, v = svv[i] < 0 ? 0.0f : th;
+            if (flipx) u = tw - u;
+            if (flipy) v = th - v;
+            sv_set(&q[i], (float)sp->x + su[i] * ux + svv[i] * vx, (float)sp->y + su[i] * uy + svv[i] * vy, (float)sp->z, u, v);
+        }
+    } else {
+        return 0;                                            /* 3 — воксели (позже) */
+    }
+    row[0] = (float)pic_index(g, pic); row[1] = (float)sp->shade; row[2] = (float)pal_index(g, sp->pal);
+    row[3] = (float)vis_factor(sec->visibility);
+    row[4] = (float)(type >> 4);
+    row[5] = !(sp->cstat & BN_SPR_TRANS) ? 0.0f : ((sp->cstat & BN_SPR_TRANS_REV) ? 2.0f : 1.0f);
+    row[6] = f;                                              /* глубина центра — правило SW8 */
+    row[7] = (float)sp->sectnum;
+    row[10] = (float)sp->x; row[11] = (float)sp->y;
+    return 1;
+}
+
+static int cmp_titem(const void *pa, const void *pb)
+{
+    const titem *a = (const titem *)pa, *b = (const titem *)pb;
+    if (a->f != b->f) return a->f > b->f ? -1 : 1;          /* дальние первыми */
+    if (a->kind != b->kind) return a->kind - b->kind;
+    return (a->index > b->index) - (a->index < b->index);
+}
+
+/* Группы по порядку; лица и полупрозрачные — сзади вперёд, при равной глубине — по номеру
+ * (как cmp_vspr в SW8): порядок полный, одинаков везде. */
+static int cmp_sref(const void *pa, const void *pb)
+{
+    const sref *a = (const sref *)pa, *b = (const sref *)pb;
+    if (a->grp != b->grp) return a->grp - b->grp;
+    if (a->grp > 0 && a->f != b->f) return a->f > b->f ? -1 : 1;
+    return (a->j > b->j) - (a->j < b->j);
+}
+
+/* Спрайты кадра — квадраты подряд: n[1] непрозрачных (n[0] — 0, запас), затем полупрозрачные
+ * (их порядок — в g->ti вместе с полупрозрачными решётками). */
+static int build_sprites(bn_gpu *g, const bn_world *w, const bn_camera *cam, const bn_view *view, int32_t n[2], int32_t *nq,
+                         int32_t *nti)
+{
+    camf c = { (float)cam->x, (float)cam->y, (float)cam->z, (float)view->cos_q30 / 1073741824.0f, (float)view->sin_q30 / 1073741824.0f };
+    int32_t cnt = 0;
+    for (int32_t j = 0; j < BN_MAXSPRITES; ++j) {
+        if (!bn_sprite_is_used(w, j)) continue;
+        const bn_sprite *sp = &w->sprites[j];
+        if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
+        if (sp->sectnum < 0 || sp->sectnum >= w->numsectors) continue;
+        if (grow_sr(&g->sr, &g->sr_cap, (size_t)cnt + 1)) return -1;
+        sref *r = &g->sr[cnt++];
+        r->j = j;
+        r->f = ((float)sp->x - c.cx) * c.co + ((float)sp->y - c.cy) * c.si;
+        r->grp = (sp->cstat & BN_SPR_TRANS) ? 2 : 1;
+    }
+    qsort(g->sr, (size_t)cnt, sizeof(sref), cmp_sref);
+    if (!table_buf(&g->sbuf, &g->sbuf_cap, (cnt + 1) * SPRITE_TEXELS)) return -1;
+    if (grow_ti(&g->ti, &g->ti_cap, (size_t)cnt + (size_t)g->nparts + 1)) return -1;
+    int32_t id = 0, t = 0;
+    n[0] = n[1] = 0;
+    for (int32_t k = 0; k < cnt; ++k) {
+        float f = 0.0f;
+        if (!build_sprite(g, w, cam, &c, g->sr[k].j, id, &f)) continue;
+        if (g->sr[k].grp < 2) n[g->sr[k].grp]++;
+        else {
+            g->ti[t].f = f; g->ti[t].kind = 0; g->ti[t].index = id; ++t;
+        }
+        ++id;
+    }
+    /* полупрозрачные решётки: глубина — середина стены */
+    for (int32_t k = 0; k < g->nparts; ++k) {
+        const bn_wall_part *p = &g->parts[k];
+        if (p->kind != BN_WP_MASK || !(w->walls[p->wall].cstat & BN_WALL_TRANS)) continue;
+        const bn_wall *a = &w->walls[p->wall], *b = &w->walls[a->point2];
+        const float mx = ((float)a->x + (float)b->x) / 2.0f - c.cx, my = ((float)a->y + (float)b->y) / 2.0f - c.cy;
+        g->ti[t].f = mx * c.co + my * c.si;
+        g->ti[t].kind = 1;
+        g->ti[t].index = k;
+        ++t;
+    }
+    qsort(g->ti, (size_t)t, sizeof(titem), cmp_titem);
+    *nq = id;
+    *nti = t;
+    if (grow_u32(&g->six, &g->six_cap, (size_t)id * 6 + 6)) return -1;
+    for (int32_t k = 0; k < id; ++k) {
+        uint32_t *q = g->six + 6 * k, b0 = (uint32_t)(4 * k);
+        q[0] = b0; q[1] = b0 + 1; q[2] = b0 + 2;
+        q[3] = b0 + 2; q[4] = b0 + 1; q[5] = b0 + 3;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, g->vbo_s);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)(id ? id : 1) * 4 * sizeof(svert)), g->sv, GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo_s);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)((size_t)(id ? id : 1) * 6 * sizeof(uint32_t)), g->six, GL_DYNAMIC_DRAW);
+    return upload_table(&g->t_sprites, g->sbuf, (id + 1) * SPRITE_TEXELS);
 }
 
 /* ---- кадр ---- */
@@ -490,16 +775,30 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
 {
     if (g->fbo && g->fw == w && g->fh == h) return 0;
     if (!g->fbo) glGenFramebuffers(1, &g->fbo);
+    if (!g->fbo_s) glGenFramebuffers(1, &g->fbo_s);
     if (!g->tex_color) g->tex_color = new_texture();
     if (!g->rb_depth) glGenRenderbuffers(1, &g->rb_depth);
     glBindTexture(GL_TEXTURE_2D, g->tex_color);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+    glBindTexture(GL_TEXTURE_2D, g->tex_dst);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+    glBindTexture(GL_TEXTURE_2D, g->tex_id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32UI, w, h, 0, GL_RG_INTEGER, GL_UNSIGNED_INT, NULL);
     glBindRenderbuffer(GL_RENDERBUFFER, g->rb_depth);
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
-    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g->tex_color, 0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, g->rb_depth);
-    const GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    /* мир: кадр (0) и поверхность в пикселе (1); спрайты: тот же кадр и глубина, без поверхностей —
+     * шейдер спрайта читает их текстурой (запись и чтение одной текстуры — «петля», WebGL2 запрещает) */
+    GLenum st = GL_FRAMEBUFFER_COMPLETE;
+    for (int k = 0; k < 2; ++k) {
+        glBindFramebuffer(GL_FRAMEBUFFER, k ? g->fbo_s : g->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g->tex_color, 0);
+        if (!k) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, g->tex_id, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, g->rb_depth);
+        const GLenum bufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+        glDrawBuffers(k ? 1 : 2, bufs);
+        const GLenum s1 = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (s1 != GL_FRAMEBUFFER_COMPLETE) st = s1;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (st != GL_FRAMEBUFFER_COMPLETE) {
         fprintf(stderr, "[bn] gpu: framebuffer incomplete: 0x%04x\n", (unsigned)st);
@@ -510,12 +809,12 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
     return 0;
 }
 
-int bn_gpu_render_view(bn_gpu *g, bn_frame8 *f, const bn_world *w, const bn_camera *cam, bn_gpu_stats *stats)
+int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W, int32_t H, bn_gpu_stats *stats)
 {
     bn_gpu_stats st;
     memset(&st, 0, sizeof st);
-    if (!g || !f || !w || w->numsectors <= 0) return -1;
-    const int32_t W = f->width, H = f->height;
+    if (stats) *stats = st;
+    if (!g || !w || w->numsectors <= 0 || W <= 0 || H <= 0) return -1;
     if (ensure_fbo(g, W, H)) return -1;
     if (g->tiles_dirty) upload_tiles(g);
 
@@ -536,19 +835,29 @@ int bn_gpu_render_view(bn_gpu *g, bn_frame8 *f, const bn_world *w, const bn_came
 
     bn_view view;
     bn_view_setup(&view, cam, W, H);
+    int32_t ns[2] = { 0, 0 }, nq = 0, nti = 0;
+    if (build_sprites(g, w, cam, &view, ns, &nq, &nti)) return -1;
+
+    /* мир: кадр и поверхности в пикселе (целочисленный буфер чистится отдельно) */
     glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
     glViewport(0, 0, W, H);
+    const GLenum only0[2] = { GL_COLOR_ATTACHMENT0, GL_NONE }, both[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+    glDrawBuffers(2, only0);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glDrawBuffers(2, both);
+    const GLuint zero[4] = { 0, 0, 0, 0 };
+    glClearBufferuiv(GL_COLOR, 1, zero);
     glUseProgram(g->prog);
-    const GLuint tex[5] = { g->tex_planes, g->tex_parts, g->tex_atlas, g->tex_tiles, g->tex_lookup };
-    const GLint loc[5] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup };
-    for (int i = 0; i < 5; ++i) {
+    const GLuint tex[9] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
+                            g->tex_trans, g->tex_dst, 0 };
+    const GLint loc[9] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst, g->u_id };
+    for (int i = 0; i < 9; ++i) {
         glActiveTexture(GL_TEXTURE0 + (GLenum)i);
-        glBindTexture(GL_TEXTURE_2D, tex[i]);
+        glBindTexture(GL_TEXTURE_2D, tex[i]);              /* 8 (поверхности) — пока пусто: он пишется */
         glUniform1i(loc[i], i);
     }
     glUniform3f(g->u_cam, (float)cam->x, (float)cam->y, (float)cam->z);
@@ -556,26 +865,51 @@ int bn_gpu_render_view(bn_gpu *g, bn_frame8 *f, const bn_world *w, const bn_came
     glUniform4f(g->u_proj, (float)view.focal, (float)view.focal_y_q16 / 65536.0f, (float)view.cx, (float)view.horizon);
     glUniform4f(g->u_size, (float)W, (float)H, GPU_NEAR, GPU_FAR);
     glUniform1f(g->u_turns, (float)((double)cam->ang / 4294967296.0));
-
+    glUniform1i(g->u_pass, 0);
     glUniform1i(g->u_mode, 0);
     glBindVertexArray(g->vao_p);
     if (g->np_idx > 0) { glDrawElements(GL_TRIANGLES, g->np_idx, GL_UNSIGNED_INT, (const void *)0); st.draws++; st.triangles += g->np_idx / 3; }
     glUniform1i(g->u_mode, 1);
     glBindVertexArray(g->vao_w);
     if (g->nw_idx > 0) { glDrawElements(GL_TRIANGLES, g->nw_idx, GL_UNSIGNED_INT, (const void *)0); st.draws++; st.triangles += g->nw_idx / 3; }
-    glBindVertexArray(0);
 
-    /* индексы обратно в кадр (строки GL — снизу вверх) */
-    const size_t need = (size_t)W * (size_t)H * 4;
-    if (grow_u8(&g->rb, &g->rb_cap, need) == 0) {
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, g->rb);
-        for (int32_t y = 0; y < H; ++y) {
-            const uint8_t *src = g->rb + (size_t)(H - 1 - y) * (size_t)W * 4;
-            uint8_t *dst = f->pixels + (size_t)y * (size_t)f->pitch;
-            for (int32_t x = 0; x < W; ++x) dst[x] = src[4 * x];
-        }
+    /* спрайты: свой кадровый буфер (тот же кадр и глубина), поверхности — текстурой */
+    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_s);
+    glActiveTexture(GL_TEXTURE0 + 8);
+    glBindTexture(GL_TEXTURE_2D, g->tex_id);
+    glUniform1i(g->u_mode, 2);
+    glBindVertexArray(g->vao_s);
+    if (ns[0] > 0) { glDrawElements(GL_TRIANGLES, 6 * ns[0], GL_UNSIGNED_INT, (const void *)0); st.draws++; st.triangles += 2 * ns[0]; }
+    if (ns[1] > 0) {                                     /* сзади вперёд, видимость — правило SW8 в шейдере */
+        glDepthFunc(GL_ALWAYS);
+        glDrawElements(GL_TRIANGLES, 6 * ns[1], GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)ns[0] * sizeof(uint32_t)));
+        glDepthFunc(GL_LESS);
+        st.draws++;
+        st.triangles += 2 * ns[1];
     }
+    st.sprites = nq;
+
+    /* полупрозрачное — по одному сзади вперёд; под пикселем — копия кадра до предмета */
+    if (nti > 0) {
+        glDepthMask(GL_FALSE);
+        glUniform1i(g->u_pass, 1);
+        for (int32_t i = 0; i < nti; ++i) {
+            glActiveTexture(GL_TEXTURE0 + 7);
+            glBindTexture(GL_TEXTURE_2D, g->tex_dst);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+            const titem *it = &g->ti[i];
+            glUniform1i(g->u_mode, it->kind == 1 ? 1 : 2);
+            glBindVertexArray(it->kind == 1 ? g->vao_w : g->vao_s);
+            glDepthFunc(it->kind == 0 ? GL_ALWAYS : GL_LESS);   /* спрайт — правило SW8, решётка — глубина */
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)it->index * sizeof(uint32_t)));
+            st.draws++;
+            st.triangles += 2;
+        }
+        glDepthFunc(GL_LESS);
+        st.translucent = nti;
+        glDepthMask(GL_TRUE);
+    }
+    glBindVertexArray(0);
     glDisable(GL_DEPTH_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
@@ -586,4 +920,31 @@ int bn_gpu_render_view(bn_gpu *g, bn_frame8 *f, const bn_world *w, const bn_came
         return -1;
     }
     return 0;
+}
+
+uint32_t bn_gpu_color_texture(const bn_gpu *g) { return g ? (uint32_t)g->tex_color : 0u; }
+
+int bn_gpu_read(bn_gpu *g, bn_frame8 *f)
+{
+    if (!g || !g->fbo || f->width != g->fw || f->height != g->fh) return -1;
+    const int32_t W = f->width, H = f->height;
+    const size_t need = (size_t)W * (size_t)H * 4;
+    if (grow_u8(&g->rb, &g->rb_cap, need)) return -1;
+    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, g->rb);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    /* строки GL — снизу вверх */
+    for (int32_t y = 0; y < H; ++y) {
+        const uint8_t *src = g->rb + (size_t)(H - 1 - y) * (size_t)W * 4;
+        uint8_t *dst = f->pixels + (size_t)y * (size_t)f->pitch;
+        for (int32_t x = 0; x < W; ++x) dst[x] = src[4 * x];
+    }
+    return glGetError() == GL_NO_ERROR ? 0 : -1;
+}
+
+int bn_gpu_render_view(bn_gpu *g, bn_frame8 *f, const bn_world *w, const bn_camera *cam, bn_gpu_stats *stats)
+{
+    if (!f || bn_gpu_render(g, w, cam, f->width, f->height, stats)) return -1;
+    return bn_gpu_read(g, f);
 }

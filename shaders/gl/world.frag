@@ -1,7 +1,17 @@
-// world.frag — GPU-бэкенд «Millennium», режим палитры (M9.2, ADR-0010).
+// world.frag — GPU-бэкенд «Millennium», режим палитры (M9.2–M9.3, ADR-0010).
 // Пиксель — индекс палитры (как кадр SW8): тексель тайла → таблица тени и перекраски
 // (palookup) по формуле Build: shade + глубина·factor/4096. Формулы текстурных координат —
-// те же, что в sw8_render.c (draw_wall_column, plane_tex, draw_sky_column).
+// те же, что в sw8_render.c (draw_wall_column, plane_tex, draw_sky_column) и sw8_masks.c
+// (спрайты, решётки). Индекс 255 у решёток и спрайтов прозрачен; полупрозрачность — таблица
+// transluc по индексу под пикселем (копия кадра перед каждым полупрозрачным предметом).
+//
+// Спрайт-«лицо» закрывается стеной так же, как в SW8 (sw8_masks.c, in_front_of): только если его
+// центр не стоит перед стеной — по ту же сторону её прямой, что камера, и не дальше обоих концов.
+// Пол и потолок закрывают спрайт, только если они чужого сектора и ближе (у SW8 — через окно
+// портала). Так же — спрайты на полу и на стене (SW8 отсекает их тоже только окнами стен, поэтому
+// спрайт может торчать сквозь свой потолок). Поэтому мир пишет во второй буфер (o_id), какая
+// поверхность в пикселе: часть стены (номер + 1) или плоскость (сектор и глубина); шейдер
+// спрайта читает его (u_id) и решает, как SW8. Спрайты рисуются сзади вперёд, как в SW8.
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -11,8 +21,14 @@ uniform sampler2D u_parts;    // RGBA32F, 4 texel на часть стены
 uniform sampler2D u_atlas;    // R8: тайлы (столбец тайла — X атласа)
 uniform sampler2D u_tiles;    // RGBA32F: тайл → (x, y, wlog, hlog) в атласе
 uniform sampler2D u_lookup;   // R8 256 × (32·перекрасок): строка pal·32 + shade
+uniform sampler2D u_sprites;  // RGBA32F, 4 texel на спрайт
+uniform sampler2D u_trans;    // R8 256 × 256: transluc[a][b] — строка a, столбец b
+uniform sampler2D u_dst;      // R8: кадр до полупрозрачного предмета (индексы)
+uniform highp usampler2D u_id; // RG32UI: поверхность в пикселе — (часть стены + 1, 0) или (2^31 | сектор плоскости, глубина·16 + 1)
 uniform int   u_mode;
+uniform int   u_pass;
 uniform vec3  u_cam;
+uniform vec2  u_dir;          // cos, sin угла взгляда
 uniform vec4  u_proj;         // focal, focal_y, cx, horizon
 uniform vec4  u_size;         // W, H, near, far
 uniform float u_cam_turns;    // угол взгляда в оборотах (BAM / 2^32)
@@ -21,8 +37,10 @@ in vec2  v_xy;
 in float v_z;
 in float v_f;
 in float v_t;
+in vec2  v_uv;
 flat in int v_id;
-out vec4 o_color;
+layout(location = 0) out vec4  o_color;
+layout(location = 1) out uvec2 o_id;       // только в проходе мира (у кадра спрайтов этого буфера нет)
 
 vec4 fetch(sampler2D s, int i) { return texelFetch(s, ivec2(i & 4095, i >> 12), 0); }
 
@@ -52,6 +70,18 @@ int depth_shade(int shade, float factor)
 {
     int d = int(floor(max(v_f, 0.0)));
     return shade + ((d * int(factor)) >> 12);
+}
+
+// сырой индекс тайла (до тени): 255 — прозрачно
+int raw(int pic, int u, int v) { return texel(pic, u, v); }
+
+// полупрозрачность как masked_column: 1 — transluc[c][dst], 2 — transluc[dst][c]
+int blend(int mode, int c)
+{
+    if (mode == 0) return c;
+    int d = int(texelFetch(u_dst, ivec2(gl_FragCoord.xy), 0).r * 255.0 + 0.5);
+    ivec2 at = mode == 1 ? ivec2(d, c) : ivec2(c, d);
+    return int(texelFetch(u_trans, at, 0).r * 255.0 + 0.5);
 }
 
 // небо — цилиндр (draw_sky_column): u — угол колонки, v — строка от горизонта
@@ -92,10 +122,11 @@ void main()
             t += vec2(p3.x, p3.y) / 256.0;
             idx = lookup(pal, depth_shade(shade, p3.z), texel(pic, int(floor(t.x - TIE)), int(floor(t.y - TIE))));
         }
-    } else {
-        vec4 t1 = fetch(u_parts, 4 * v_id + 1);    // picnum, shade, pal, cstat
-        vec4 t2 = fetch(u_parts, 4 * v_id + 2);    // xrepeat (своей стены), yrepeat, xpan, ypan
-        vec4 t3 = fetch(u_parts, 4 * v_id + 3);    // zalign, factor, небо (1), плоскость неба
+    } else if (u_mode == 1) {
+        vec4 t0 = fetch(u_parts, 5 * v_id);        // верх, низ, сектор, вид
+        vec4 t1 = fetch(u_parts, 5 * v_id + 1);    // picnum, shade, pal, cstat
+        vec4 t2 = fetch(u_parts, 5 * v_id + 2);    // xrepeat (своей стены), yrepeat, xpan, ypan
+        vec4 t3 = fetch(u_parts, 5 * v_id + 3);    // zalign, factor, небо (1), плоскость неба
         int pic = int(t1.x), shade = int(t1.y), pal = int(t1.z), cstat = int(t1.w);
         if (t3.z > 0.5) {
             vec4 s2 = fetch(u_planes, 8 * int(t3.w) + 2), s3 = fetch(u_planes, 8 * int(t3.w) + 3);
@@ -107,9 +138,53 @@ void main()
             if ((cstat & 8) != 0) u = -u - 1;      // BN_WALL_XFLIP: ~u
             float v = (v_z - t3.x) * t2.y / 1024.0 + t2.w * th / 65536.0;
             if ((cstat & 256) != 0) v = -v;        // BN_WALL_YFLIP
-            idx = lookup(pal, depth_shade(shade, t3.y), texel(pic, u, int(floor(v - TIE))));
+            int c = raw(pic, u, int(floor(v - TIE)));
+            if (int(t0.w) == 3) {                  // решётка: 255 прозрачен, полупрозрачность по cstat
+                if (c == 255) discard;
+                int mode = (cstat & 128) == 0 ? 0 : ((cstat & 512) != 0 ? 2 : 1);
+                idx = blend(mode, lookup(pal, depth_shade(shade, t3.y), c));
+            } else {
+                idx = lookup(pal, depth_shade(shade, t3.y), c);
+            }
         }
+    } else {
+        // спрайт (sw8_masks.c): тексели — от CPU с учётом отражений, лицо — зажим, пол — вне тайла пусто
+        vec4 s0 = fetch(u_sprites, 4 * v_id);      // picnum (кадр), shade, pal, factor
+        vec4 s1 = fetch(u_sprites, 4 * v_id + 1);  // вид (0 — лицо, 1 — стена, 2 — пол), прозрачность, глубина лица
+        vec4 s2 = fetch(u_sprites, 4 * v_id + 2);  // лицо: Z потолка и пола своего сектора
+        int pic = int(s0.x), kind = int(s1.x);
+        if (kind == 0 && (v_z < s2.x || v_z >= s2.y)) discard;   // лицо: пол и потолок своего сектора
+        {                                                         // любой спрайт: правило SW8 по центру
+            uvec2 sid = texelFetch(u_id, ivec2(gl_FragCoord.xy), 0).xy;
+            float fc = s1.z;
+            if (sid.x >= 0x80000000u) {                           // впереди пол или потолок
+                if (int(sid.x - 0x80000000u) != int(s1.w) && fc > float(sid.y - 1u) / 16.0) discard;
+            } else if (sid.x > 0u) {                              // впереди стена
+                vec4 e = fetch(u_parts, 5 * int(sid.x - 1u) + 4);
+                vec2 a = e.xy, b = e.zw, sp = s2.zw;
+                float cs = (b.x - a.x) * (u_cam.y - a.y) - (b.y - a.y) * (u_cam.x - a.x);
+                float ps = (b.x - a.x) * (sp.y - a.y) - (b.y - a.y) * (sp.x - a.x);
+                float f1 = dot(a - u_cam.xy, u_dir), f2 = dot(b - u_cam.xy, u_dir);
+                bool front = (ps == 0.0 || sign(ps) == sign(cs)) && (fc <= f1 || fc <= f2);
+                if (!front) discard;
+            }
+        }
+        vec4 ti = fetch(u_tiles, pic);
+        float tw = exp2(ti.z), th = exp2(ti.w);
+        if (kind == 2 && (v_uv.x < 0.0 || v_uv.y < 0.0 || v_uv.x >= tw || v_uv.y >= th)) discard;
+        int u = int(clamp(floor(v_uv.x), 0.0, tw - 1.0)), v = int(clamp(floor(v_uv.y), 0.0, th - 1.0));
+        int c = raw(pic, u, v);
+        if (c == 255) discard;
+        idx = blend(int(s1.y), lookup(int(s0.z), depth_shade(int(s0.y), s0.w), c));
+        // лицо — одна глубина на весь спрайт (как сравнение SW8 по центру); стена и пол —
+        // своя глубина, чуть ближе к камере: наклейка на стене или полу не мерцает
+        float f = kind == 0 ? s1.z : v_f;
+        gl_FragDepth = clamp((f - 0.5 - f / 512.0) / u_size.w, 0.0, 1.0);
+        o_color = vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
+        o_id = uvec2(0u);
+        return;
     }
     o_color = vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
+    o_id = u_mode == 1 ? uvec2(uint(v_id + 1), 0u) : uvec2(0x80000000u | uint(v_id >> 1), uint(max(v_f, 0.0) * 16.0) + 1u);
     gl_FragDepth = clamp(v_f / u_size.w, 0.0, 1.0);
 }

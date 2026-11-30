@@ -8,7 +8,7 @@ extern const char bn_shader_present_frag[];
 
 struct bn_present {
     GLuint  prog, vao, tex_index, tex_palette;
-    GLint   u_index, u_palette, u_src, u_dst, u_scan;
+    GLint   u_index, u_palette, u_src, u_dst, u_scan, u_base, u_over;
     int32_t w, h;
     int32_t scan_percent;
 };
@@ -76,6 +76,8 @@ bn_present *bn_present_create(int32_t w, int32_t h)
     p->u_src     = glGetUniformLocation(p->prog, "u_src");
     p->u_dst     = glGetUniformLocation(p->prog, "u_dst");
     p->u_scan    = glGetUniformLocation(p->prog, "u_scan");
+    p->u_base    = glGetUniformLocation(p->prog, "u_base");
+    p->u_over    = glGetUniformLocation(p->prog, "u_over");
 
     /* core profile требует VAO даже для отрисовки без атрибутов */
     glGenVertexArrays(1, &p->vao);
@@ -131,7 +133,7 @@ void bn_present_set_scanlines(bn_present *p, int32_t percent)
     p->scan_percent = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
 }
 
-void bn_present_frame(bn_present *p, const bn_frame8 *f, int32_t win_w, int32_t win_h)
+static void present_draw(bn_present *p, const bn_frame8 *f, uint32_t base_tex, int32_t win_w, int32_t win_h)
 {
     glBindTexture(GL_TEXTURE_2D, p->tex_index);
     if (f->pitch == f->width) {
@@ -153,8 +155,12 @@ void bn_present_frame(bn_present *p, const bn_frame8 *f, int32_t win_w, int32_t 
     glBindTexture(GL_TEXTURE_2D, p->tex_index);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, p->tex_palette);
+    glActiveTexture(GL_TEXTURE0 + 2);
+    glBindTexture(GL_TEXTURE_2D, base_tex ? (GLuint)base_tex : p->tex_index);
     glUniform1i(p->u_index, 0);
     glUniform1i(p->u_palette, 1);
+    glUniform1i(p->u_base, 2);
+    glUniform1i(p->u_over, base_tex ? 1 : 0);
     glUniform2f(p->u_src, (float)f->width, (float)f->height);
     glUniform4f(p->u_dst, (float)dst[0], (float)dst[1], (float)dst[2], (float)dst[3]);
     glUniform1f(p->u_scan, (float)p->scan_percent / 100.0f);
@@ -162,4 +168,14 @@ void bn_present_frame(bn_present *p, const bn_frame8 *f, int32_t win_w, int32_t 
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(0);
     glActiveTexture(GL_TEXTURE0);
+}
+
+void bn_present_frame(bn_present *p, const bn_frame8 *f, int32_t win_w, int32_t win_h)
+{
+    present_draw(p, f, 0, win_w, win_h);
+}
+
+void bn_present_frame_over(bn_present *p, uint32_t base_tex, const bn_frame8 *overlay, int32_t win_w, int32_t win_h)
+{
+    present_draw(p, overlay, base_tex, win_w, win_h);
 }
