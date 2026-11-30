@@ -1,4 +1,5 @@
 #include "present.h"
+#include "render/vis/bn_camera.h"
 #include "bn_gl.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,11 +34,14 @@ static GLuint compile(GLenum type, const char *body)
     return sh;
 }
 
-void bn_present_fit_4x3(int32_t win_w, int32_t win_h, int32_t out[4])
+void bn_present_fit(int32_t frame_w, int32_t frame_h, int32_t win_w, int32_t win_h, int32_t out[4])
 {
+    /* ADR-0012: классический кадр — 4:3, широкий — W:H (квадратный пиксель) */
+    int64_t aw = 4, ah = 3;
+    if (bn_frame_wide(frame_w, frame_h)) { aw = frame_w; ah = frame_h; }
     int32_t w = win_w, h = win_h;
-    if ((int64_t)w * 3 > (int64_t)h * 4) w = (int32_t)((int64_t)h * 4 / 3);
-    else                                 h = (int32_t)((int64_t)w * 3 / 4);
+    if ((int64_t)w * ah > (int64_t)h * aw) w = (int32_t)((int64_t)h * aw / ah);
+    else                                   h = (int32_t)((int64_t)w * ah / aw);
     out[0] = (win_w - w) / 2;
     out[1] = (win_h - h) / 2;
     out[2] = w;
@@ -136,6 +140,8 @@ void bn_present_set_scanlines(bn_present *p, int32_t percent)
 static void present_draw(bn_present *p, const bn_frame8 *f, uint32_t base_tex, int32_t win_w, int32_t win_h)
 {
     glBindTexture(GL_TEXTURE_2D, p->tex_index);
+    /* строки кадра — без выравнивания (426 не кратно 4; GPU-бэкенд ставит своё выравнивание) */
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     if (f->pitch == f->width) {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, f->width, f->height, GL_RED, GL_UNSIGNED_BYTE, f->pixels);
     } else {
@@ -144,7 +150,7 @@ static void present_draw(bn_present *p, const bn_frame8 *f, uint32_t base_tex, i
     }
 
     int32_t dst[4];
-    bn_present_fit_4x3(win_w, win_h, dst);
+    bn_present_fit(p->w, p->h, win_w, win_h, dst);
 
     glViewport(0, 0, win_w, win_h);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);

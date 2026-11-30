@@ -99,12 +99,12 @@ static void macro_step(void)
     }
 }
 
-/* Пиксели окна → пиксели кадра (кадр 4:3 вписан в окно с полями, см. present). */
+/* Пиксели окна → пиксели кадра (кадр вписан в окно с полями, как в present: bn_present_fit). */
 static int to_frame(int32_t px, int32_t py, int32_t win_w, int32_t win_h, int32_t *fx, int32_t *fy)
 {
     int32_t r[4];
     if (px < 0 || py < 0) return 0;
-    bn_present_fit_4x3(win_w, win_h, r);
+    bn_present_fit(E.cfg.frame->width, E.cfg.frame->height, win_w, win_h, r);
     if (r[2] <= 0 || r[3] <= 0) return 0;
     *fx = (int32_t)(((int64_t)px - r[0]) * E.cfg.frame->width / r[2]);
     *fy = (int32_t)(((int64_t)py - r[1]) * E.cfg.frame->height / r[3]);

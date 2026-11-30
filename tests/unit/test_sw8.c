@@ -19,9 +19,9 @@
 static bn_frame8 make_frame(void)
 {
     bn_frame8 f;
-    f.width = BN_SW8_DEFAULT_W;
-    f.height = BN_SW8_DEFAULT_H;
-    f.pitch = BN_SW8_DEFAULT_W;
+    f.width = BN_SW8_CLASSIC_W;
+    f.height = BN_SW8_CLASSIC_H;
+    f.pitch = BN_SW8_CLASSIC_W;
     f.pixels = (uint8_t *)calloc((size_t)f.pitch * (size_t)f.height, 1);
     return f;
 }

@@ -10,9 +10,11 @@
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
                  font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px 16px; }
-    #stage { width: min(100%, calc((100vh - 90px) * 4 / 3)); aspect-ratio: 4 / 3; background: #000;
+    /* ADR-0012: кадр игры 426×240 — 16:9; редактор и ?frame= не шире 16:10 — 4:3 (класс classic) */
+    #stage { width: min(100%, calc((100vh - 90px) * 16 / 9)); aspect-ratio: 16 / 9; background: #000;
              border: 1px solid var(--border); position: relative; }
-    /* canvas вне потока вёрстки: размер задаёт только #stage (4:3). SDL3 подгоняет
+    #stage.classic { width: min(100%, calc((100vh - 90px) * 4 / 3)); aspect-ratio: 4 / 3; }
+    /* canvas вне потока вёрстки: размер задаёт только #stage. SDL3 подгоняет
        буфер canvas под его CSS-размер, и без absolute размеры зацикливаются. */
     #canvas { position: absolute; inset: 0; display: block; width: 100% !important; height: 100% !important; outline: none; }
     #bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; justify-content: center; color: var(--muted); }
@@ -54,7 +56,8 @@
       canvas: document.getElementById('canvas'),
       /* ?map=slice|zoo|testbed|overlap|grid:N|showcase|traps|portals, ?view=3d|map|card, ?cam=x,y,z,ang,horiz,
        * ?walk=1 (бот: срез или экскурсия по порталам), &takeover=1 (клавиша — управление игроку),
-       * ?renderer=gpu (M9: GPU «Millennium», F4 — переключить) → аргументы main() */
+       * ?renderer=gpu (M9: GPU «Millennium», F4 — переключить), ?frame=WxH (ADR-0012: кадр SW8, по
+       * умолчанию 426x240) → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
         if (q.get('map') && !EDIT) a.push('--testmap', q.get('map'));
@@ -65,6 +68,10 @@
         if (q.get('walk') && !EDIT) a.push('--walkthrough');          /* M8: ?map=portals&walk=1 — экскурсия бота */
         if (q.get('walk') && q.get('takeover') && !EDIT) a.push('--takeover');   /* клавиша — управление игроку */
         if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — переключить */
+        var fr = /^(\d+)x(\d+)$/.exec(q.get('frame') || '');                     /* ADR-0012: ?frame=640x400 — классика */
+        if (fr) a.push('--frame', fr[1] + 'x' + fr[2]);
+        if (EDIT ? !fr || fr[1] * 10 <= fr[2] * 16 : fr && fr[1] * 10 <= fr[2] * 16)
+          document.getElementById('stage').classList.add('classic');
         return a;
       })(),
       /* ?mod=NAME (M6): файлы мода — по списку mods/NAME/mod.txt — в виртуальную ФС до main() */

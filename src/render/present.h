@@ -29,6 +29,8 @@ void bn_present_frame(bn_present *p, const bn_frame8 *f, int32_t win_w, int32_t 
 void bn_present_frame_over(bn_present *p, uint32_t base_tex, const bn_frame8 *overlay, int32_t win_w, int32_t win_h);
 
 /* Прямоугольник 4:3 внутри окна (для тестов и ввода мыши). */
-void bn_present_fit_4x3(int32_t win_w, int32_t win_h, int32_t out[4]);
+/* Прямоугольник вывода кадра frame_w×frame_h в окне (x, y, w, h): классический кадр — 4:3,
+ * широкий — в своей пропорции (ADR-0012), по центру с полями. */
+void bn_present_fit(int32_t frame_w, int32_t frame_h, int32_t win_w, int32_t win_h, int32_t out[4]);
 
 #endif /* BN_PRESENT_H */

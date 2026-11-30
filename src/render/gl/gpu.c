@@ -882,7 +882,7 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
     glBindTexture(GL_TEXTURE_2D, g->tex_id);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32UI, w, h, 0, GL_RG_INTEGER, GL_UNSIGNED_INT, NULL);
     glBindTexture(GL_TEXTURE_2D, g->tex_own);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, w, h, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32UI, w, h, 0, GL_RG_INTEGER, GL_UNSIGNED_INT, NULL);
     glBindRenderbuffer(GL_RENDERBUFFER, g->rb_depth);
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
     /* мир: кадр (0) и поверхность в пикселе (1); спрайты: тот же кадр и глубина, без поверхностей —
@@ -1137,6 +1137,27 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
         return -1;
     }
     return 0;
+}
+
+int32_t bn_gpu_owner_mismatch(bn_gpu *g)
+{
+    if (!g || !g->fbo_o || g->vis->width != g->fw || g->vis->height != g->fh) return -1;
+    const int32_t W = g->fw, H = g->fh;
+    uint32_t *cpu = (uint32_t *)malloc((size_t)W * (size_t)H * sizeof(uint32_t));
+    uint32_t *gpu = (uint32_t *)malloc((size_t)W * (size_t)H * 4 * sizeof(uint32_t));
+    if (!cpu || !gpu) { free(cpu); free(gpu); return -1; }
+    bn_sw8_visibility_owner_map(g->vis, cpu);
+    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_o);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, W, H, GL_RGBA_INTEGER, GL_UNSIGNED_INT, gpu);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    int32_t bad = 0;
+    for (int32_t y = 0; y < H; ++y)                       /* строки GL — снизу вверх */
+        for (int32_t x = 0; x < W; ++x)
+            bad += gpu[4 * ((size_t)(H - 1 - y) * (size_t)W + (size_t)x)] != cpu[(size_t)y * (size_t)W + (size_t)x];
+    free(cpu);
+    free(gpu);
+    return glGetError() == GL_NO_ERROR ? bad : -1;
 }
 
 uint32_t bn_gpu_color_texture(const bn_gpu *g) { return g ? (uint32_t)g->tex_color : 0u; }

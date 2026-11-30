@@ -1,6 +1,7 @@
 /* sw8_hud.c — аффинный блиттер с поворотом и масштабом (аналог rotatesprite), целочисленно. */
 #include "sw8_hud.h"
 #include "core/bn_fixed.h"
+#include "render/vis/bn_camera.h"
 
 bn_sw8_src bn_sw8_src_tile(const bn_tile *t)
 {
@@ -32,14 +33,22 @@ void bn_sw8_rotatesprite(bn_frame8 *dst, const bn_sw8_src *src, const bn_paldata
                          int32_t shade, int32_t pal, uint32_t flags, const bn_sw8_rect *clip)
 {
     if (scale_q16 <= 0 || src->w <= 0 || src->h <= 0) return;
-    /* единица координат в пикселях кадра (Q16): виртуальные 320×200 или 1:1 */
-    int64_t ux = 65536, uy = 65536;
+    /* единица координат в пикселях кадра (Q16): виртуальные 320×200 или 1:1. Широкий кадр
+     * (ADR-0012, пиксель квадратный): виртуальный экран — область 4:3 по центру кадра */
+    const int wide = bn_frame_wide(dst->width, dst->height);
+    int64_t ux = 65536, uy = 65536, x0 = 0;
     if (!(flags & BN_RS_NOSCALE)) {
-        ux = ((int64_t)dst->width << 16) / 320;
+        if (wide) {
+            const int64_t area_w = ((int64_t)dst->height << 16) * 4 / 3;     /* ширина области 4:3, Q16 */
+            ux = area_w / 320;
+            x0 = (((int64_t)dst->width << 16) - area_w) / 2;
+        } else {
+            ux = ((int64_t)dst->width << 16) / 320;
+        }
         uy = ((int64_t)dst->height << 16) / 200;
     }
     /* точка привязки в пикселях кадра (Q16) и размер текселя в пикселях (Q16) по X */
-    const int64_t px = ((int64_t)x_q16 * ux) >> 16, py = ((int64_t)y_q16 * uy) >> 16;
+    const int64_t px = x0 + (((int64_t)x_q16 * ux) >> 16), py = ((int64_t)y_q16 * uy) >> 16;
     const int64_t tex_px = ((int64_t)scale_q16 * ux) >> 16;
     if (tex_px <= 0) return;
     /* опорный тексель: угол или центр (+ смещения тайла) */
@@ -48,8 +57,9 @@ void bn_sw8_rotatesprite(bn_frame8 *dst, const bn_sw8_src *src, const bn_paldata
         pu = ((int64_t)src->w << 15) + ((int64_t)src->xoff << 16);
         pv = ((int64_t)src->h << 15) + ((int64_t)src->yoff << 16);
     }
-    /* высота пикселя относительно ширины на экране 4:3: a = 3W / 4H (1,2 для 640×400) */
-    const int64_t a_q16 = ((int64_t)3 * dst->width << 16) / (4 * (int64_t)dst->height);
+    /* высота пикселя относительно ширины на экране 4:3: a = 3W / 4H (1,2 для 640×400); у широкого
+     * кадра пиксель квадратный */
+    const int64_t a_q16 = wide ? 65536 : ((int64_t)3 * dst->width << 16) / (4 * (int64_t)dst->height);
     const int64_t c = bn_cos_lerp(ang) >> 14, s = bn_sin_lerp(ang) >> 14;   /* Q16 */
     /* обратное отображение: пиксель (dx, dy) от точки привязки → тексель
      *   u = pu + ( c·dx + s·a·dy) / tex_px,  v = pv + (−s·dx/a + c·dy) / tex_px · ... */

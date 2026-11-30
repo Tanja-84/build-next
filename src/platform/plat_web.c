@@ -3,9 +3,12 @@
  * (tests/web/smoke.mjs) вызывают из JS: Module._bn_debug_tps() и т. п.
  * Игровой логики в JS нет.
  */
+#define _POSIX_C_SOURCE 200809L   /* setenv — отладочный разбор сверки GPU */
+#include <stdlib.h>
 #include <emscripten/emscripten.h>
 #include <stdint.h>
 #include "bn_app.h"
+#include "render/sw8/sw8.h"
 
 /* Прототипы нужны для -Wmissing-prototypes: функции экспортируются только в JS. */
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_tick(void);
@@ -40,6 +43,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_ticks(void);
 /* M9.2: GPU «Millennium» против SW8 (PSNR): 0 — все виды не хуже порога; мин. PSNR ×100 и число видов. */
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_check(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_min_psnr(void);
+EMSCRIPTEN_KEEPALIVE void     bn_debug_gpu_dump_on(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_views(void);
 
 /* M7: редактор — состояние макроса, хэш карты, проход бота по отредактированной карте. */
@@ -91,8 +95,16 @@ EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_portals_done(void) { return g_portals_don
 EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_ticks(void) { return g_portals_ticks; }
 
 static int32_t g_gpu_psnr, g_gpu_views;
-EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_check(void) { return bn_app_gpu_check(&g_gpu_psnr, &g_gpu_views); }
+/* В браузере сверка — в классическом кадре 640×400: в CI WebGL2 — программный SwiftShader, а он при
+ * широком обзоре (кадр 16:9, ADR-0012) теряет часть треугольника пола у края кадра в одном из видов
+ * (на Mesa и видеокартах — верно). Кадр 426×240 сверяет native-задание CI на Mesa (DEVLOG #020). */
+EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_check(void)
+{
+    return bn_app_gpu_check(BN_SW8_CLASSIC_W, BN_SW8_CLASSIC_H, &g_gpu_psnr, &g_gpu_views);
+}
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_min_psnr(void) { return g_gpu_psnr; }
+/* Разбор сверки в браузере: кадры SW8, GPU и отличий — в /gpu-dump виртуальной ФС (Module.FS.readFile) */
+EMSCRIPTEN_KEEPALIVE void     bn_debug_gpu_dump_on(void) { setenv("BN_GPU_DUMP", "/gpu-dump", 1); }
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_views(void) { return g_gpu_views; }
 EMSCRIPTEN_KEEPALIVE void     bn_debug_reload(void) { bn_app_reload(); }
 

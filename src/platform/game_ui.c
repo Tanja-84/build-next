@@ -157,54 +157,58 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
         bn_sw8_rotatesprite(f, &cross, pd, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
     }
 
-    /* полоса состояния */
-    const int32_t y = f->height - 26;
+    /* полоса состояния. Вёрстка — под кадр 640×400 (k = 2); у кадра 426×240 (ADR-0012) надписи
+     * вдвое мельче (k = 1), вертикаль — в долях высоты */
+    const int32_t k = f->height >= 400 ? 2 : 1, num = k == 2 ? 3 : 2, H = f->height;
+#define Y400(v) ((v) * H / 400)
+    const int32_t y = f->height - 13 * k;
     snprintf(line, sizeof line, "%d", (int)pg->health);
-    text(f, 12, y - 12, 1, white, "HEALTH");
-    text(f, 12, y, 3, pg->health <= 25 ? red : white, line);
+    text(f, 6 * k, y - 6 * k, 1, white, "HEALTH");
+    text(f, 6 * k, y, num, pg->health <= 25 ? red : white, line);
     snprintf(line, sizeof line, "%d", (int)pg->armor);
-    text(f, 92, y - 12, 1, white, "ARMOR");
-    text(f, 92, y, 3, white, line);
+    text(f, 46 * k, y - 6 * k, 1, white, "ARMOR");
+    text(f, 46 * k, y, num, white, line);
     const bn_weapon_def *wd = bn_scripts_weapon(s->scripts, pg->weapon);
     if (wd) {
         snprintf(line, sizeof line, "%d", (int)pg->ammo[pg->weapon]);
-        text(f, f->width - 112, y - 12, 1, white, wd->name);
-        text(f, f->width - 112, y, 3, pg->ammo[pg->weapon] > 0 ? gold : red, line);
+        text(f, f->width - 56 * k, y - 6 * k, 1, white, wd->name);
+        text(f, f->width - 56 * k, y, num, pg->ammo[pg->weapon] > 0 ? gold : red, line);
     }
-    int32_t kx = f->width - 150;
-    for (int32_t k = 0; k < 2; ++k) {
-        if (!(pg->keys & (k ? BN_KEY_BLUE : BN_KEY_RED))) continue;
-        const bn_sw8_src key = bn_sw8_src_tile(bn_tileset_get(ts, k ? BN_PIC_KEY_BLUE : BN_PIC_KEY_RED));
-        bn_sw8_rotatesprite(f, &key, pd, kx << 16, (y + 12) << 16, 65536, 0, 0, 0, BN_RS_NOSCALE, NULL);
-        kx -= 30;
+    int32_t kx = f->width - 75 * k;
+    for (int32_t i = 0; i < 2; ++i) {
+        if (!(pg->keys & (i ? BN_KEY_BLUE : BN_KEY_RED))) continue;
+        const bn_sw8_src key = bn_sw8_src_tile(bn_tileset_get(ts, i ? BN_PIC_KEY_BLUE : BN_PIC_KEY_RED));
+        bn_sw8_rotatesprite(f, &key, pd, kx << 16, (y + 6 * k) << 16, 32768 * k, 0, 0, 0, BN_RS_NOSCALE, NULL);
+        kx -= 15 * k;
     }
     /* оружие в наличии: 1 2 3 */
-    for (int32_t k = 0; k < bn_scripts_weapon_count(s->scripts); ++k) {
-        if (!(pg->weapons & (1u << k))) continue;
-        snprintf(line, sizeof line, "%d", (int)(k + 1));
-        text(f, f->width - 40 + k * 10, y - 12, 1, k == pg->weapon ? gold : white, line);
+    for (int32_t i = 0; i < bn_scripts_weapon_count(s->scripts); ++i) {
+        if (!(pg->weapons & (1u << i))) continue;
+        snprintf(line, sizeof line, "%d", (int)(i + 1));
+        text(f, f->width - 20 * k + i * 5 * k, y - 6 * k, 1, i == pg->weapon ? gold : white, line);
     }
     snprintf(line, sizeof line, "KILLS %d/%d  SECRETS %d/%d", (int)pg->kills, (int)g->kills_total, (int)pg->secrets, (int)g->secrets_total);
-    text(f, f->width - text_w(line, 1) - 8, 8, 1, white, line);
+    text(f, f->width - text_w(line, 1) - 4 * k, 4 * k, 1, white, line);
 
     /* сообщение */
-    if (ui->msg_ticks > 0 && ui->msg[0]) text_center(f, 40, 2, gold, ui->msg);
+    if (ui->msg_ticks > 0 && ui->msg[0]) text_center(f, Y400(40), k, gold, ui->msg);
 
     /* смерть и конец уровня */
     if (pg->dead) {
-        text_center(f, 150, 4, red, "YOU DIED");
-        if (pg->dead > 60) text_center(f, 190, 2, white, "PRESS E TO RESTART");
+        text_center(f, Y400(150), 2 * k, red, "YOU DIED");
+        if (pg->dead > 60) text_center(f, Y400(190), k, white, "PRESS E TO RESTART");
     } else if (g->level_done) {
         const uint32_t secs = (g->level_done - 1) / BN_SIM_HZ;
-        text_center(f, 120, 4, gold, "LEVEL COMPLETE");
+        text_center(f, Y400(120), 2 * k, gold, "LEVEL COMPLETE");
         snprintf(line, sizeof line, "KILLS %d/%d", (int)pg->kills, (int)g->kills_total);
-        text_center(f, 170, 2, white, line);
+        text_center(f, Y400(170), k, white, line);
         snprintf(line, sizeof line, "SECRETS %d/%d", (int)pg->secrets, (int)g->secrets_total);
-        text_center(f, 190, 2, white, line);
+        text_center(f, Y400(190), k, white, line);
         snprintf(line, sizeof line, "TIME %u:%02u", secs / 60u, secs % 60u);
-        text_center(f, 210, 2, white, line);
-        text_center(f, 240, 2, white, "PRESS E TO PLAY AGAIN");
+        text_center(f, Y400(210), k, white, line);
+        text_center(f, Y400(240), k, white, "PRESS E TO PLAY AGAIN");
     }
+#undef Y400
 }
 
 /* ---- вспышки палитры ---- */

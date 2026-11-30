@@ -18,6 +18,8 @@
  *   --view 3d|map|card     начальный вид: 3D (по умолчанию), карта сверху, тестовый кадр M0
  *   --cam x,y,z,ang,horiz  свободная камера в этой точке (единицы мира, угол Build 0..2047)
  *   --tilt                 начать с наклоном экрана (как клавиша T)
+ *   --frame WxH            размер кадра SW8 (ADR-0012): по умолчанию 426x240 (16:9), 640x400 —
+ *                          классика 4:3 (у редактора по умолчанию)
  *   --record F.bndemo      записать ввод в демо (при выходе) — только native
  *   --play F.bndemo        проиграть демо (ввод из файла) — только native
  *   --mod DIR              мод (M6): DIR/mod.txt — сценарии, пакеты тайлов, карта (mods.h);
@@ -120,6 +122,7 @@ typedef struct {
     const char *export_path;    /* --export */
     const char *edit_macro;     /* --edit-macro */
     int32_t     macro_speed;    /* --macro-speed */
+    int32_t     frame_w, frame_h; /* --frame WxH: размер кадра SW8 (ADR-0012; по умолчанию 426×240, редактор — 640×400) */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -334,7 +337,7 @@ static void gpu_tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
     t->frames++;
 }
 
-int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
+int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nviews)
 {
     static const struct { const char *name; bn_testmap_id id; int32_t param; } maps[] = {
         { "testbed", BN_TESTMAP_TESTBED, 0 }, { "showcase", BN_TESTMAP_SHOWCASE, 0 }, { "traps", BN_TESTMAP_TRAPS, 0 },
@@ -369,7 +372,8 @@ int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
     if (nviews) *nviews = 0;
     if (!g.gpu || !g.renderer) return -1;
     bn_world *w = bn_world_create();
-    const int32_t W = g.frame.width, H = g.frame.height;
+    const int32_t W = fw > 0 ? fw : g.frame.width, H = fh > 0 ? fh : g.frame.height;
+    printf("[bn] gpu-check: frame %dx%d\n", (int)W, (int)H);
     uint8_t *pa = (uint8_t *)malloc((size_t)W * (size_t)H), *pb = (uint8_t *)malloc((size_t)W * (size_t)H);
     if (!w || !pa || !pb) { bn_world_destroy(w); free(pa); free(pb); return -1; }
     bn_frame8 fa = { pa, W, H, W }, fb = { pa, W, H, W };
@@ -407,6 +411,12 @@ int bn_app_gpu_check(int32_t *min_psnr_x100, int32_t *nviews)
             bn_sw8_render_view(g.renderer, &fa, w, &c, NULL, &sst);
             const int nested = sst.mirrors > 0;            /* вложенные виды SW8 (порталы, зеркала) — с M9.4 считаются */
             if (bn_gpu_render_view(g.gpu, &fb, w, &c, NULL)) { bad++; continue; }
+            /* карта владельцев, развёрнутая GPU, — та же, что у SW8 (ADR-0011) */
+            const int32_t own_bad = bn_gpu_owner_mismatch(g.gpu);
+            if (own_bad != 0) {
+                printf("[bn] gpu-check %s view %d: owner map differs from SW8 in %d pixels\n", name, v, (int)own_bad);
+                bad++;
+            }
             double same_pct;
             const double psnr = frame_psnr(pa, pb, W * H, &same_pct);
             printf("[bn] gpu-check %-10s view %d: PSNR %5.1f dB, same pixels %5.1f%%%s\n", name, v, psnr, same_pct,
@@ -609,13 +619,16 @@ static void fmt_num(char *out, const char *label, int64_t v)
     out[l + (size_t)n] = 0;
 }
 
+/* Масштаб надписей: 2 у кадра от 400 строк (640×400), 1 у меньших (426×240). */
+static int32_t ui_scale(void) { return g.frame.height >= 400 ? 2 : 1; }
+
 /* Вид карты сверху: вписанная карта, зонд — свободная камера, подсвечен её сектор. */
 static void render_map_view(void)
 {
     const bn_world *w = g.world;
     bn_sw8_fill_rect(&g.frame, 0, 0, g.frame.width, g.frame.height, (uint8_t)(14 * 16 + 1));
     bn_map2d_view v;
-    bn_map2d_fit(w, &g.frame, 28, &v);
+    bn_map2d_fit(w, &g.frame, 14 * ui_scale(), &v);
     v.probe_x = g.cam.x;
     v.probe_y = g.cam.y;
     v.show_probe = 1;
@@ -623,19 +636,20 @@ static void render_map_view(void)
     bn_sw8_map2d(&g.frame, w, &v);
 
     char line[48];
-    bn_sw8_text(&g.frame, 8, 6, 2, BN_TC_WHITE, g.map_label);
+    const int32_t k = ui_scale(), W = g.frame.width, H = g.frame.height;
+    bn_sw8_text(&g.frame, 8, 6, k, BN_TC_WHITE, g.map_label);
     fmt_num(line, "SECTORS ", w->numsectors);
-    bn_sw8_text(&g.frame, 8, g.frame.height - 30, 2, (uint8_t)(0 * 16 + 12), line);
+    bn_sw8_text(&g.frame, 8, H - 15 * k, k, (uint8_t)(0 * 16 + 12), line);
     fmt_num(line, "WALLS ", w->numwalls);
-    bn_sw8_text(&g.frame, 150, g.frame.height - 30, 2, (uint8_t)(0 * 16 + 12), line);
+    bn_sw8_text(&g.frame, W * 150 / 640, H - 15 * k, k, (uint8_t)(0 * 16 + 12), line);
     fmt_num(line, "SPRITES ", w->sprites_used);
-    bn_sw8_text(&g.frame, 270, g.frame.height - 30, 2, (uint8_t)(0 * 16 + 12), line);
+    bn_sw8_text(&g.frame, W * 270 / 640, H - 15 * k, k, (uint8_t)(0 * 16 + 12), line);
     fmt_num(line, "CAMERA SECTOR ", g.cam.sector);
-    bn_sw8_text(&g.frame, 8, g.frame.height - 14, 2, (uint8_t)(3 * 16 + 15), line);
+    bn_sw8_text(&g.frame, 8, H - 7 * k, k, (uint8_t)(3 * 16 + 15), line);
     fmt_num(line, "TPS ", g.tps);
-    bn_sw8_text(&g.frame, 470, g.frame.height - 14, 2, (uint8_t)(5 * 16 + 15), line);
+    bn_sw8_text(&g.frame, W * 470 / 640, H - 7 * k, k, (uint8_t)(5 * 16 + 15), line);
     fmt_num(line, "FPS ", g.fps);
-    bn_sw8_text(&g.frame, 560, g.frame.height - 14, 2, (uint8_t)(7 * 16 + 15), line);
+    bn_sw8_text(&g.frame, W * 560 / 640, H - 7 * k, k, (uint8_t)(7 * 16 + 15), line);
 }
 
 /* ---- свободная камера ---- */
@@ -716,7 +730,7 @@ static void cam_tick(uint32_t keys)
     if (keys & BN_KEY_LOOK_UP) c->horiz += 4;
     if (keys & BN_KEY_LOOK_DOWN) c->horiz -= 4;
     if (keys & BN_KEY_CENTER) c->horiz = 0;
-    c->horiz = bn_clamp32(c->horiz, -g.frame.height / 2, g.frame.height / 2);
+    c->horiz = bn_clamp32(c->horiz, -200, 200);   /* опорные пиксели (ADR-0012) */
 }
 
 /* Мышь: поворот и наклон сразу в кадре (у обеих копий, чтобы интерполяция не дёргала). */
@@ -725,13 +739,13 @@ static void cam_mouse(int32_t dx, int32_t dy)
     if (!dx && !dy) return;
     if (!g.noclip) {
         g.look_ang += (bn_angle)((uint32_t)dx * (2u << 21));
-        g.look_horiz = bn_clamp32(g.look_horiz - dy, -g.frame.height / 2, g.frame.height / 2);
+        g.look_horiz = bn_clamp32(g.look_horiz - dy, -200, 200);   /* опорные пиксели (кадр 640×400, ADR-0012) */
         return;
     }
     bn_angle da = (bn_angle)((uint32_t)dx * (2u << 21));          /* 2 единицы Build на отсчёт */
     g.cam.ang += da;
     g.cam_prev.ang += da;
-    g.cam.horiz = bn_clamp32(g.cam.horiz - dy, -g.frame.height / 2, g.frame.height / 2);
+    g.cam.horiz = bn_clamp32(g.cam.horiz - dy, -200, 200);
     g.cam_prev.horiz = g.cam.horiz;
 }
 
@@ -761,7 +775,7 @@ static void player_input(uint32_t keys, bn_input *in)
     if (keys & BN_KEY_LOOK_UP) g.look_horiz += 4;
     if (keys & BN_KEY_LOOK_DOWN) g.look_horiz -= 4;
     if (keys & BN_KEY_CENTER) g.look_horiz = 0;
-    g.look_horiz = bn_clamp32(g.look_horiz, -g.frame.height / 2, g.frame.height / 2);
+    g.look_horiz = bn_clamp32(g.look_horiz, -200, 200);
     in->fvel = (int16_t)((!!(keys & BN_KEY_FORWARD) - !!(keys & BN_KEY_BACK)) * BN_INPUT_MAX);
     in->svel = (int16_t)((!!(keys & BN_KEY_RIGHT) - !!(keys & BN_KEY_LEFT)) * BN_INPUT_MAX);
     in->ang = (uint16_t)(g.look_ang >> 16);
@@ -852,8 +866,9 @@ static void player_camera(bn_camera *c)
 /* Текст поверх 3D: белый с тёмной тенью, чтобы читался на любой текстуре. */
 static void hud_text(int32_t x, int32_t y, const char *str)
 {
-    bn_sw8_text(&g.frame, x + 1, y + 1, 2, BN_TC_BLACK, str);
-    bn_sw8_text(&g.frame, x, y, 2, BN_TC_WHITE, str);
+    const int32_t k = ui_scale();
+    bn_sw8_text(&g.frame, x + 1, y + 1, k, BN_TC_BLACK, str);
+    bn_sw8_text(&g.frame, x, y, k, BN_TC_WHITE, str);
 }
 
 /* Вывод кадра: обычный (SW8 и всё остальное) или слой HUD поверх текстуры GPU (M9). */
@@ -934,6 +949,7 @@ static void render_3d_view(void)
     char line[48];
     bn_sw8_text(&g.frame, 7, 7, 1, BN_TC_BLACK, g.map_label);
     bn_sw8_text(&g.frame, 6, 6, 1, BN_TC_WHITE, g.map_label);
+    const int32_t uk = ui_scale();
     if (g.noclip) hud_text(6, 22, "NOCLIP");
     else if (g.sim.world) {
         const bn_player *pl = &g.sim.players[0];
@@ -952,13 +968,13 @@ static void render_3d_view(void)
     if (g.args.takeover && g.sim.world && !g.noclip) {
         const char *tip = bot_driving() ? "BOT TOUR - PRESS ANY KEY TO PLAY"
                                         : (g.sim.tick - g.taken_tick < 180 ? "YOU HAVE CONTROL" : NULL);
-        if (tip) hud_text((g.frame.width - 8 * (int32_t)strlen(tip)) / 2, 40, tip);
+        if (tip) hud_text((g.frame.width - 4 * uk * (int32_t)strlen(tip)) / 2, 20 * uk, tip);
     }
     if (g.noclip) {
         fmt_num(line, "SECTOR ", c.sector);
-        hud_text(6, g.frame.height - 16, line);
+        hud_text(6, g.frame.height - 8 * uk, line);
         fmt_num(line, "RENDER US ", g.render_us);
-        hud_text(220, g.frame.height - 16, line);
+        hud_text(110 * uk, g.frame.height - 8 * uk, line);
     }
 }
 
@@ -1481,8 +1497,8 @@ static int edit_setup(void)
 static int parse_args(int argc, char **argv, bn_args *a)
 {
     memset(a, 0, sizeof *a);
-    a->win_w = 960;
-    a->win_h = 720;
+    a->win_w = 0;                   /* 0 — по кадру: 1280×720 у широкого (ADR-0012), 960×720 у классического */
+    a->win_h = 0;
     a->vsync = 1;
     for (int i = 1; i < argc; ++i) {
         const char *s = argv[i];
@@ -1524,6 +1540,11 @@ static int parse_args(int argc, char **argv, bn_args *a)
             ++i;
         }
         else if (!strcmp(s, "--size") && v)         { if (sscanf(v, "%dx%d", &a->win_w, &a->win_h) != 2) return 0; ++i; }
+        else if (!strcmp(s, "--frame") && v) {
+            if (sscanf(v, "%dx%d", &a->frame_w, &a->frame_h) != 2 || a->frame_w < 64 || a->frame_h < 48 ||
+                a->frame_w > BN_SW8_MAXW || a->frame_h > BN_SW8_MAXH) { fprintf(stderr, "[bn] --frame: WxH from 64x48 to 2048x2048\n"); return 0; }
+            ++i;
+        }
         else { fprintf(stderr, "[bn] unknown or incomplete argument: %s\n", s); return 0; }
     }
     if (a->screenshot && !a->seconds) { fprintf(stderr, "[bn] --screenshot requires --seconds\n"); return 0; }
@@ -1535,7 +1556,13 @@ int main(int argc, char **argv)
 {
     if (!parse_args(argc, argv, &g.args)) return 2;
 
-    bn_plat_config cfg = { "Build-Next M7", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
+    if (g.args.win_w <= 0 || g.args.win_h <= 0) {
+        const int32_t fw = g.args.frame_w > 0 ? g.args.frame_w : (g.args.edit ? BN_SW8_CLASSIC_W : BN_SW8_DEFAULT_W);
+        const int32_t fh = g.args.frame_h > 0 ? g.args.frame_h : (g.args.edit ? BN_SW8_CLASSIC_H : BN_SW8_DEFAULT_H);
+        g.args.win_w = bn_frame_wide(fw, fh) ? 1280 : 960;
+        g.args.win_h = 720;
+    }
+    bn_plat_config cfg = { "Build-Next M9", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
     if (!bn_plat_init(&cfg)) return 1;
 
     bn_clock_init(&g.clock, BN_SIM_HZ, BN_MAX_STEPS_PER_FRAME);
@@ -1558,7 +1585,6 @@ int main(int argc, char **argv)
     }
     g.renderer = bn_sw8_renderer_create(&g.tiles, g.paldata);
     if (!g.renderer) return 1;
-    g.tilt_pixels = (uint8_t *)malloc((size_t)BN_SW8_DEFAULT_W * BN_SW8_DEFAULT_H);
     if (bn_ui_init(&g.ui, !g.args.headless)) fprintf(stderr, "[bn] sound bank failed (no sound)\n");
     memset(&g.cam, 0, sizeof g.cam);
     if (g.args.have_cam) {
@@ -1605,10 +1631,12 @@ int main(int argc, char **argv)
     }
     interp_register();
     if (!g.args.edit) log_enemies();
-    g.frame.width  = BN_SW8_DEFAULT_W;
-    g.frame.height = BN_SW8_DEFAULT_H;
-    g.frame.pitch  = BN_SW8_DEFAULT_W;
+    /* ADR-0012: кадр игры — 426×240 (16:9), редактора — 640×400 (его вёрстка — под классический кадр) */
+    g.frame.width  = g.args.frame_w > 0 ? g.args.frame_w : (g.args.edit ? BN_SW8_CLASSIC_W : BN_SW8_DEFAULT_W);
+    g.frame.height = g.args.frame_h > 0 ? g.args.frame_h : (g.args.edit ? BN_SW8_CLASSIC_H : BN_SW8_DEFAULT_H);
+    g.frame.pitch  = g.frame.width;
     g.frame.pixels = (uint8_t *)calloc((size_t)g.frame.pitch * (size_t)g.frame.height, 1);
+    g.tilt_pixels = (uint8_t *)malloc((size_t)g.frame.pitch * (size_t)g.frame.height);
     if (!g.frame.pixels) return 1;
     if (g.args.edit && !edit_setup()) return 1;
 
@@ -1625,7 +1653,7 @@ int main(int argc, char **argv)
         if (!g.gpu) fprintf(stderr, "[bn] GPU renderer is not available, SW8 only\n");
         g.use_gpu = g.args.gpu && g.gpu;
         if (g.args.gpu_check) {
-            const int ok = g.gpu && bn_app_gpu_check(NULL, NULL) == 0;
+            const int ok = g.gpu && bn_app_gpu_check(0, 0, NULL, NULL) == 0;
             bn_gpu_destroy(g.gpu);
             bn_present_destroy(g.present);
             bn_plat_shutdown();

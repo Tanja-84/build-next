@@ -7,7 +7,7 @@
  * Поднимает статический HTTP-сервер для <build-dir>, открывает build_next.html в
  * Chromium (Playwright) и проверяет:
  *   - (M2–M4) в 3D-виде клавиша W двигает игрока вперёд; печатается время 3D-кадра
- *     SW8 640×400 (bn_debug_render_us);
+ *     SW8 (кадр 426×240 по умолчанию, ADR-0012; bn_debug_render_us);
  *   - (M4) 10 минут игры двух ботов на карте traps дают ту же свёртку хэшей по тикам,
  *     что native (REPLAY_TRAPS_FNV = BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c);
  *   - (M5) бот проходит «вертикальный срез» до выхода живым, свёртка хэшей — та же, что
@@ -211,7 +211,7 @@ const GPU_PSNR_MIN = 35;
   console.log(`measured: ${(t1.tick - t0.tick)} ticks in ${elapsed.toFixed(3)} s = ${measured.toFixed(2)} tps (frame-quantized); ` +
               `precise ${precise.toFixed(3)} tps; engine tps=${t1.tps} fps=${t1.fps} dropped=${t1.dropped}`);
 
-  console.log(`view=${view} camera ${c0} -> ${c1}; 3D render ${(renderUs / 1000).toFixed(2)} ms/frame (640x400)`);
+  console.log(`view=${view} camera ${c0} -> ${c1}; 3D render ${(renderUs / 1000).toFixed(2)} ms/frame (SW8 426x240)`);
   console.log(`replay traps 36000 ticks x 2 bots: ${replay.hex} in ${replay.ms.toFixed(0)} ms (expected ${REPLAY_TRAPS_FNV})`);
   console.log(`slice walkthrough: done ${slice.done} in ${slice.ticks} ticks, ${slice.hex} in ${slice.ms.toFixed(0)} ms (expected ${SLICE_FNV})`);
   console.log(`portals tour: done ${tour.done} in ${tour.ticks} ticks, ${tour.hex} in ${tour.ms.toFixed(0)} ms (expected ${TOUR_PORTALS_FNV}); ` +

@@ -48,6 +48,9 @@ int      bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32
 uint32_t bn_gpu_color_texture(const bn_gpu *g);
 /* Прочитать последний кадр в f (того же размера). 0 — успех. */
 int      bn_gpu_read(bn_gpu *g, bn_frame8 *f);
+/* Самопроверка (M9.4, ADR-0011): карта владельцев, развёрнутая GPU из отрезков последнего кадра,
+ * против той же карты на CPU (bn_sw8_visibility_owner_map). Число несовпавших пикселей, −1 — ошибка. */
+int32_t  bn_gpu_owner_mismatch(bn_gpu *g);
 /* bn_gpu_render + bn_gpu_read. */
 int      bn_gpu_render_view(bn_gpu *g, bn_frame8 *f, const bn_world *w, const bn_camera *cam, bn_gpu_stats *stats);
 

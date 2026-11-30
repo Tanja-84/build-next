@@ -40,7 +40,7 @@ uniform vec2  u_dir;          // cos, sin угла взгляда
 uniform vec4  u_proj;         // focal, focal_y, cx, horizon
 uniform vec4  u_size;         // W, H, near, far
 uniform float u_cam_turns;    // угол взгляда в оборотах (BAM / 2^32)
-uniform highp usampler2D u_own; // R32UI: владелец пикселя у SW8 — вид << 16 | (сектор + 1) (owner.vert)
+uniform highp usampler2D u_own; // RG32UI: владелец пикселя у SW8 — вид << 16 | (сектор + 1); первая строка отрезка (owner.vert)
 uniform int   u_test;         // 1 — мир вида (u_vrange.x), 2 — окно вложенного вида (поддерево u_vrange)
 uniform ivec2 u_vrange;       // вид и последний вид его поддерева
 uniform float u_flip;         // −1 — отражённый вид
@@ -52,6 +52,12 @@ in vec2  v_xy;
 in float v_z;
 in float v_f;
 in float v_t;
+// Точка поверхности в пикселе (ADR-0012): у стен и плоскостей — пересечение луча пикселя с
+// поверхностью, как у SW8 (колонка, строка), а не интерполяция по треугольнику: треугольник
+// стены, уходящий вплотную к камере за край кадра, при широком обзоре (106°) программный
+// растеризатор (SwiftShader) интерполирует неверно. У спрайтов — интерполяция.
+vec2  g_xy;
+float g_z, g_f, g_t;
 in vec2  v_uv;
 flat in int v_id;
 layout(location = 0) out vec4  o_color;
@@ -60,8 +66,10 @@ layout(location = 1) out uvec2 o_id;       // только в проходе м�
 vec4 fetch(sampler2D s, int i) { return texelFetch(s, ivec2(i & 4095, i >> 12), 0); }
 
 // «Ничьи» на границе текселя — как у SW8 (целые числа): U стены SW8 считает для колонки сразу —
-// точная граница даёт следующий тексель (+TIE); V стены и координаты пола SW8 ведёт шагами с
-// отброшенной дробью — значение чуть меньше точного (−TIE). Сверено --gpu-check: так совпадает
+// точная граница даёт следующий тексель (+TIE); координаты пола SW8 ведёт шагами с отброшенной
+// дробью — значение чуть меньше точного (−TIE). V стены (M9.4, ADR-0012) повторяет шаги SW8 точно:
+// от первой строки отрезка (из отрезков владельцев) недобор растёт на дробь шага за строку — без
+// этого кадр 426×240 (фокус 160 строк) давал на стенах «в упор» целые полосы. Сверено --gpu-check: так совпадает
 // больше всего пикселей (99,0 % в среднем по 42 видам).
 const float TIE = 1.0 / 4096.0;
 
@@ -83,7 +91,7 @@ float own_test(int sector, bool subtree)
     }
     if (ov != u_vrange.x) discard;
     if (os == sector) return 0.0;
-    if (u_clip_cam != 0.0 && !beyond_clip(v_xy)) discard;   // чужое между камерой и порталом
+    if (u_clip_cam != 0.0 && !beyond_clip(g_xy)) discard;   // чужое между камерой и порталом
     return 0.5;
 }
 
@@ -105,7 +113,7 @@ int lookup(int pal, int shade, int idx)
 // тень по глубине, как bn_sw8i_shade: shade + ((depth_q8 >> 8)·factor >> 12)
 int depth_shade(int shade, float factor)
 {
-    int d = int(floor(max(v_f, 0.0)));
+    int d = int(floor(max(g_f, 0.0)));
     return shade + ((d * int(factor)) >> 12);
 }
 
@@ -135,10 +143,54 @@ int sky(int pic, int pal, int shade, float xpan)
     return lookup(pal, shade, texel(pic, u, vi));
 }
 
+// Луч пикселя (в кадре вида: у отражённого — X отражён): точка = камера + f·(d, uz), d — XY на
+// единицу глубины, uz — Z (вниз) на единицу глубины.
+void pixel_ray(out vec2 d, out float uz)
+{
+    float x = u_flip > 0.0 ? gl_FragCoord.x : u_size.x - gl_FragCoord.x;
+    float y = u_size.y - gl_FragCoord.y;
+    float r = (x - u_proj.z) / u_proj.x;
+    uz = (y - u_proj.w) * 16.0 / u_proj.y;
+    d = vec2(u_dir.x - r * u_dir.y, u_dir.y + r * u_dir.x);
+}
+
+// Плоскость p (z = z0 + A·(x − x0) + B·(y − y0)): точка луча на ней. false — луч вдоль плоскости.
+bool hit_plane(int p)
+{
+    vec4 a = fetch(u_planes, 8 * p), b = fetch(u_planes, 8 * p + 1);
+    vec2 d; float uz;
+    pixel_ray(d, uz);
+    float den = uz - a.x * d.x - a.y * d.y;
+    float num = a.z + a.x * (u_cam.x - b.x) + a.y * (u_cam.y - b.y) - u_cam.z;
+    if (abs(den) < 1e-6) return false;
+    float f = num / den;
+    if (f <= 0.0) return false;
+    g_f = f; g_xy = u_cam.xy + f * d; g_z = u_cam.z + f * uz;
+    return true;
+}
+
+// Стена a → b: точка луча на её прямой и параметр t вдоль стены. false — луч вдоль стены.
+bool hit_wall(vec2 a, vec2 b)
+{
+    vec2 d; float uz;
+    pixel_ray(d, uz);
+    vec2 e = b - a;
+    float den = e.x * d.y - e.y * d.x;
+    if (abs(den) < 1e-6) return false;
+    float f = (e.x * (u_cam.y - a.y) - e.y * (u_cam.x - a.x)) / -den;
+    if (f <= 0.0) return false;
+    g_f = f; g_xy = u_cam.xy + f * d; g_z = u_cam.z + f * uz;
+    g_t = dot(g_xy - a, e) / dot(e, e);
+    return true;
+}
+
 void main()
 {
     int idx;
     float bias = 0.0;
+    g_xy = v_xy; g_z = v_z; g_f = v_f; g_t = v_t;
+    if (u_mode == 0) hit_plane(v_id);
+    else if (u_mode == 1) { vec4 e = fetch(u_parts, 5 * v_id + 4); hit_wall(e.xy, e.zw); }
     if (u_mode == 0) {
         bias = own_test(v_id >> 1, false);
         vec4 p1 = fetch(u_planes, 8 * v_id + 1);   // x0, y0
@@ -149,7 +201,7 @@ void main()
         if ((stat & 1) != 0) {
             idx = sky(pic, pal, shade, p3.x);
         } else {
-            vec2 w = v_xy;
+            vec2 w = g_xy;
             if ((stat & 64) != 0) {                // BN_PLANE_ALIGN: оси от первой стены
                 w -= p1.xy;
                 w = vec2(w.x * p4.x + w.y * p4.y, (w.y * p4.x - w.x * p4.y) * p4.z);
@@ -176,11 +228,24 @@ void main()
         } else {
             vec4 ti = fetch(u_tiles, pic);
             float th = exp2(ti.w);
-            int u = int(floor((v_t * t2.x * 8.0 * 256.0 + t2.z) / 256.0 + TIE));
+            int u = int(floor((g_t * t2.x * 8.0 * 256.0 + t2.z) / 256.0 + TIE));
             if ((cstat & 8) != 0) u = -u - 1;      // BN_WALL_XFLIP: ~u
-            float v = (v_z - t3.x) * t2.y / 1024.0 + t2.w * th / 65536.0;
-            if ((cstat & 256) != 0) v = -v;        // BN_WALL_YFLIP
-            int c = raw(pic, u, int(floor(v - TIE)));
+            float v = (g_z - t3.x) * t2.y / 1024.0 + t2.w * th / 65536.0;
+            float vt = TIE;
+            if (int(t0.w) != 3) {
+                // V как у SW8 (draw_wall_column): на первой строке отрезка y0 (из отрезков владельцев) —
+                // прямо, дальше шагом dv с отброшенной дробью: к строке y недобор (y − y0)·φ (Q16).
+                // Z строки — по формуле строки (точнее, чем интерполяция по треугольнику).
+                float yrow = u_size.y - gl_FragCoord.y;                   // y + 0,5 от верха
+                uvec2 ow = texelFetch(u_own, ivec2(gl_FragCoord.xy), 0).rg;
+                float zq = g_f * 16.0 * 65536.0 / u_proj.y;                // Z на строку, Q16 (точно)
+                float dq = zq * t2.y / 1024.0;                             // шаг V, Q16 (точно)
+                float phi = dq - floor(floor(zq) * t2.y / 1024.0);         // недобор шага SW8
+                v = (u_cam.z + (yrow - u_proj.w) * zq / 65536.0 - t3.x) * t2.y / 1024.0 + t2.w * th / 65536.0;
+                vt = (floor(yrow) - float(ow.g)) * phi / 65536.0;
+            }
+            if ((cstat & 256) != 0) { v = -v; vt = -vt; }   // BN_WALL_YFLIP
+            int c = raw(pic, u, int(floor(v - vt)));
             if (int(t0.w) == 3) {                  // решётка: 255 прозрачен, полупрозрачность по cstat
                 if (c == 255) discard;
                 int mode = (cstat & 128) == 0 ? 0 : ((cstat & 512) != 0 ? 2 : 1);
@@ -228,6 +293,6 @@ void main()
         return;
     }
     o_color = vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
-    o_id = u_mode == 1 ? uvec2(uint(v_id + 1), 0u) : uvec2(0x80000000u | uint(v_id >> 1), uint(max(v_f, 0.0) * 16.0) + 1u);
-    gl_FragDepth = clamp(v_f / u_size.w, 0.0, 1.0) * 0.5 + bias;
+    o_id = u_mode == 1 ? uvec2(uint(v_id + 1), 0u) : uvec2(0x80000000u | uint(v_id >> 1), uint(max(g_f, 0.0) * 16.0) + 1u);
+    gl_FragDepth = clamp(g_f / u_size.w, 0.0, 1.0) * 0.5 + bias;
 }

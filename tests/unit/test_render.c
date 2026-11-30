@@ -27,6 +27,8 @@
 #define BN_HUD_FNV      UINT64_C(0x0b00a40459e9dea7)
 #define BN_TILT_FNV     UINT64_C(0x38fb9a608e82a58b)
 #define BN_TILES_FNV    UINT64_C(0x2de2c7d8eec7d0db)
+/* ADR-0012: широкий кадр 426×240 (квадратный пиксель, Hor+) — свои эталоны */
+#define BN_WIDE_FNV     UINT64_C(0x172d6f0fbcdc103a)
 #define BN_VISMAP_FNV   UINT64_C(0x84ca65d400a7cdcd)   /* M9.4: карты владельцев и виды (ADR-0011) */
 
 typedef struct {
@@ -536,6 +538,61 @@ static void test_visibility(bn_sw8_renderer *r, bn_frame8 *f)
     free(own2);
 }
 
+/* ADR-0012: кадр 426×240 — квадратный пиксель, вертикальный обзор как у 4:3 (Hor+). Проверки:
+ *   - проекция: focal = focal_y = 160, обзор шире 90°; наклон взгляда — в опорных пикселях
+ *     (сдвиг 100 у 640×400 → 60 у 426×240: угол тот же); у 640×400 всё как раньше;
+ *   - те же камеры, что golden M2–M8, в широком кадре — без дыр и закрыты; свёртка кадров —
+ *     эталон native = wasm (BN_WIDE_FNV). */
+static void test_wide(bn_sw8_renderer *r)
+{
+    bn_camera c0;
+    memset(&c0, 0, sizeof c0);
+    c0.horiz = 100;
+    bn_view v;
+    bn_view_setup(&v, &c0, 426, 240);
+    BN_CHECK(bn_frame_wide(426, 240) && !bn_frame_wide(640, 400) && !bn_frame_wide(320, 200));
+    BN_CHECK_EQ_I64(v.focal, 160);
+    BN_CHECK_EQ_I64(v.focal_y_q16, (int64_t)160 << 16);
+    BN_CHECK_EQ_I64(v.cx, 213);
+    BN_CHECK_EQ_I64(v.horizon, 120 + 60);
+    bn_view_setup(&v, &c0, 640, 400);
+    BN_CHECK_EQ_I64(v.focal, 320);
+    BN_CHECK_EQ_I64(v.horizon, 200 + 100);
+    c0.horiz = -100;
+    bn_view_setup(&v, &c0, 426, 240);
+    BN_CHECK_EQ_I64(v.horizon, 120 - 60);
+
+    bn_frame8 f;
+    f.width = BN_SW8_DEFAULT_W;
+    f.height = BN_SW8_DEFAULT_H;
+    f.pitch = BN_SW8_DEFAULT_W;
+    f.pixels = (uint8_t *)calloc((size_t)f.pitch * (size_t)f.height, 1);
+    bn_world *w = bn_world_create();
+    BN_CHECK(f.pixels && w && f.width == 426 && f.height == 240);
+    if (!f.pixels || !w) { free(f.pixels); bn_world_destroy(w); return; }
+    uint64_t fold = BN_HASH_INIT;
+    for (int32_t i = 0; i < NGOLDEN; ++i) {
+        const golden_cam *g = &k_golden[i];
+        BN_CHECK(bn_testmap_build(w, g->map, g->param) == 0);
+        bn_camera c = make_cam(w, g->x, g->y, g->z, g->ang_build, g->horiz);
+        bn_sw8_update_viewscreens(r, &g_ts, w);
+        bn_sw8_opts o;
+        o.no_clear = 0;
+        o.clear_color = BN_COLOR_TRANSPARENT;
+        bn_sw8_stats st;
+        bn_sw8_render_view(r, &f, w, &c, &o, &st);
+        int32_t holes = 0;
+        for (int32_t k = 0; k < f.pitch * f.height; ++k) holes += f.pixels[k] == BN_COLOR_TRANSPARENT;
+        BN_CHECK_EQ_I64(st.open_columns, 0);
+        BN_CHECK_EQ_I64(holes, 0);
+        fold = bn_hash_u64(fold, frame_hash(&f));
+    }
+    printf("wide 426x240: %d cameras, FNV=0x%016llx\n", (int)NGOLDEN, (unsigned long long)fold);
+    BN_CHECK_EQ_U64(fold, BN_WIDE_FNV);
+    bn_world_destroy(w);
+    free(f.pixels);
+}
+
 int main(void)
 {
     bn_pal_make_base(&g_pd);
@@ -543,9 +600,9 @@ int main(void)
     bn_sw8_renderer *r = bn_sw8_renderer_create(&g_ts, &g_pd);
     BN_CHECK(r != NULL);
     bn_frame8 f;
-    f.width = BN_SW8_DEFAULT_W;
-    f.height = BN_SW8_DEFAULT_H;
-    f.pitch = BN_SW8_DEFAULT_W;
+    f.width = BN_SW8_CLASSIC_W;
+    f.height = BN_SW8_CLASSIC_H;
+    f.pitch = BN_SW8_CLASSIC_W;
     f.pixels = (uint8_t *)calloc((size_t)f.pitch * (size_t)f.height, 1);
     BN_CHECK(f.pixels != NULL);
     if (!r || !f.pixels) BN_TEST_MAIN_END();
@@ -557,6 +614,7 @@ int main(void)
     test_golden(r, &f);
     test_mirrors(r, &f);
     test_visibility(r, &f);
+    test_wide(r);
     test_rotatesprite(&f);
     test_hud_and_tilt(r, &f);
     no_holes_on(r, &f, BN_TESTMAP_TESTBED, 0, 300, 1);

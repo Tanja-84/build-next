@@ -761,8 +761,8 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
     r->w = w;
     r->cam = cam;
     r->f = f;
-    bn_view_setup(&r->view, cam, W, H);
-    if (r->square_pixels) r->view.focal_y_q16 = (int64_t)r->view.focal << 16;
+    if (r->square_pixels) bn_view_setup_square(&r->view, cam, W, H);
+    else bn_view_setup(&r->view, cam, W, H);
     r->fy16 = r->view.focal_y_q16 * 16;
     r->open = 0;
     for (int32_t x = 0; x < W; ++x) {
