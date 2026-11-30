@@ -243,6 +243,90 @@ static int loop_reverse(mloop *l)
     return 0;
 }
 
+/* M8 (ADR-0009): порталы стен и плоскостей после пересборки. Записи portals[] — на новые
+ * индексы стен и секторов (old2new, map; сектор стены-цели — по самой стене), ссылки уцелевших
+ * стен (wport) и секторов (sport: потолок, пол; только если сектор не разбит и не слит) — на
+ * них. Пара, у которой пропала одна сторона, разрывается целиком; записи без ссылок
+ * выбрасываются (номера остальных — по порядку). Геометрию шва проверяет валидатор после
+ * операции: сдвинутый или развёрнутый край портала — ошибка, операция откатывается. */
+static int keep_portals(bn_world *w, int32_t old_nw, int32_t old_ns, const int32_t *old2new, const int32_t *map,
+                        const int32_t *wsec, const int32_t *wport, const int32_t *sport)
+{
+    const int32_t np = w->numportals;
+    if (np <= 0) return 0;
+    bn_portal *rec = (bn_portal *)malloc((size_t)np * sizeof *rec);
+    int32_t *ok = (int32_t *)calloc((size_t)np, sizeof(int32_t));
+    if (!rec || !ok) { free(rec); free(ok); return -1; }
+    for (int32_t p = 0; p < np; ++p) {
+        bn_portal r = w->portals[p];
+        if (r.dst_wall >= 0) {
+            const int32_t nw = r.dst_wall < old_nw ? old2new[r.dst_wall] : -1;
+            if (nw >= 0) { r.dst_wall = nw; r.dst_sector = wsec[nw]; ok[p] = 1; }
+        } else {
+            const int32_t ns = r.dst_sector >= 0 && r.dst_sector < old_ns ? map[r.dst_sector] : -1;
+            if (ns >= 0) { r.dst_sector = ns; ok[p] = 1; }
+        }
+        rec[p] = r;
+    }
+#define BN_PORTAL_REF_OK(p) ((p) >= 0 && (p) < np && ok[(p)])
+    for (int32_t i = 0; i < w->numwalls; ++i)
+        w->walls[i].portal = (BN_PORTAL_REF_OK(wport[i]) && rec[wport[i]].dst_wall >= 0 && w->walls[i].nextwall < 0) ? wport[i] : -1;
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        bn_sector *sec = &w->sectors[s];
+        const int whole = sport[2 * s] >= 0 || sport[2 * s + 1] >= 0;
+        int32_t old = -1;                                    /* старый индекс, если сектор цел */
+        for (int32_t k = 0; whole && k < old_ns; ++k) if (map[k] == s) { old = k; break; }
+        sec->ceiling.portal = (old >= 0 && BN_PORTAL_REF_OK(sport[2 * s]) && rec[sport[2 * s]].dst_wall < 0) ? sport[2 * s] : -1;
+        sec->floor.portal = (old >= 0 && BN_PORTAL_REF_OK(sport[2 * s + 1]) && rec[sport[2 * s + 1]].dst_wall < 0) ? sport[2 * s + 1] : -1;
+    }
+#undef BN_PORTAL_REF_OK
+    /* взаимность: стена A → B и B → A; пол S → потолок T и потолок T → пол S */
+    uint8_t *drop_w = (uint8_t *)calloc((size_t)(w->numwalls ? w->numwalls : 1), 1);
+    uint8_t *drop_s = (uint8_t *)calloc((size_t)(w->numsectors ? w->numsectors : 1), 1);
+    if (!drop_w || !drop_s) { free(rec); free(ok); free(drop_w); free(drop_s); return -1; }
+    for (int32_t i = 0; i < w->numwalls; ++i) {
+        const int32_t p = w->walls[i].portal;
+        if (p < 0) continue;
+        const int32_t j = rec[p].dst_wall, q = w->walls[j].portal;
+        if (q < 0 || rec[q].dst_wall != i) drop_w[i] = 1;
+    }
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        const int32_t pf = w->sectors[s].floor.portal, pc = w->sectors[s].ceiling.portal;
+        if (pf >= 0) {
+            const int32_t t = rec[pf].dst_sector, q = w->sectors[t].ceiling.portal;
+            if (q < 0 || rec[q].dst_sector != s) drop_s[s] |= 2;
+        }
+        if (pc >= 0) {
+            const int32_t t = rec[pc].dst_sector, q = w->sectors[t].floor.portal;
+            if (q < 0 || rec[q].dst_sector != s) drop_s[s] |= 1;
+        }
+    }
+    for (int32_t i = 0; i < w->numwalls; ++i) if (drop_w[i]) w->walls[i].portal = -1;
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        if (drop_s[s] & 1) w->sectors[s].ceiling.portal = -1;
+        if (drop_s[s] & 2) w->sectors[s].floor.portal = -1;
+    }
+    /* записи со ссылками — подряд, в прежнем порядке */
+    int32_t *renum = ok;                                 /* ok больше не нужен: новый номер или −1 */
+    for (int32_t p = 0; p < np; ++p) renum[p] = -1;
+    for (int32_t i = 0; i < w->numwalls; ++i) if (w->walls[i].portal >= 0) renum[w->walls[i].portal] = 0;
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        if (w->sectors[s].floor.portal >= 0) renum[w->sectors[s].floor.portal] = 0;
+        if (w->sectors[s].ceiling.portal >= 0) renum[w->sectors[s].ceiling.portal] = 0;
+    }
+    int32_t n = 0;
+    for (int32_t p = 0; p < np; ++p)
+        if (renum[p] == 0) { w->portals[n] = rec[p]; renum[p] = n++; }
+    w->numportals = n;
+    for (int32_t i = 0; i < w->numwalls; ++i) if (w->walls[i].portal >= 0) w->walls[i].portal = renum[w->walls[i].portal];
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        if (w->sectors[s].floor.portal >= 0) w->sectors[s].floor.portal = renum[w->sectors[s].floor.portal];
+        if (w->sectors[s].ceiling.portal >= 0) w->sectors[s].ceiling.portal = renum[w->sectors[s].ceiling.portal];
+    }
+    free(rec); free(ok); free(drop_w); free(drop_s);
+    return 0;
+}
+
 /* Собрать мир из модели. fresh_out — флаги «свежих» стен нового мира (для проверки пересечений). */
 static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
 {
@@ -256,7 +340,12 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
     int32_t *oldof = (int32_t *)malloc((size_t)(total ? total : 1) * sizeof(int32_t));
     int32_t *map = (int32_t *)malloc((size_t)(old_ns ? old_ns : 1) * sizeof(int32_t));
     uint8_t *fresh = (uint8_t *)calloc((size_t)(total ? total : 1), 1);
-    if (!old2new || !saved || !oldof || !map || !fresh) { free(old2new); free(saved); free(oldof); free(map); free(fresh); return -1; }
+    int32_t *wport = (int32_t *)malloc((size_t)(total ? total : 1) * sizeof(int32_t));          /* M8: старый портал стены */
+    int32_t *sport = (int32_t *)malloc((size_t)(m->n ? m->n : 1) * 2 * sizeof(int32_t));        /* M8: потолок, пол */
+    if (!old2new || !saved || !oldof || !map || !fresh || !wport || !sport) {
+        free(old2new); free(saved); free(oldof); free(map); free(fresh); free(wport); free(sport);
+        return -1;
+    }
     for (int32_t i = 0; i < old_nw; ++i) old2new[i] = -1;
     for (int32_t i = 0; i < old_ns; ++i) map[i] = -1;
     const int32_t old_start = w->start.sector;
@@ -272,6 +361,8 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
         bn_sector *sec = &w->sectors[s];
         *sec = ms->s;
         sec->wallptr = cur;
+        sport[2 * s] = ms->old >= 0 ? ms->s.ceiling.portal : -1;
+        sport[2 * s + 1] = ms->old >= 0 ? ms->s.floor.portal : -1;
         sec->ceiling.portal = sec->floor.portal = -1;
         for (int32_t k = 0; k < ms->nloops; ++k) {
             mloop *l = &ms->loops[k];
@@ -287,6 +378,7 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
                 wl->portal = -1;
                 oldof[cur] = mw->old;
                 saved[cur] = (mw->fresh || mw->old < 0) ? -1 : mw->w.nextwall;
+                wport[cur] = mw->old >= 0 ? mw->w.portal : -1;   /* и у «свежей»: сдвиг края решает валидатор */
                 fresh[cur] = mw->fresh || mw->old < 0;
                 if (mw->old >= 0 && mw->old < old_nw) old2new[mw->old] = cur;
             }
@@ -299,7 +391,7 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
     w->numsectors = m->n;
     w->numwalls = total;
     int32_t *wsec = (int32_t *)malloc((size_t)(total ? total : 1) * sizeof(int32_t));
-    if (!wsec) { free(old2new); free(saved); free(oldof); free(map); free(fresh); return -1; }
+    if (!wsec) { free(old2new); free(saved); free(oldof); free(map); free(fresh); free(wport); free(sport); return -1; }
     for (int32_t s = 0; s < w->numsectors; ++s)
         for (int32_t i = w->sectors[s].wallptr; i < w->sectors[s].wallptr + w->sectors[s].wallnum; ++i) wsec[i] = s;
 
@@ -318,7 +410,7 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
         if (!fresh[i] || w->walls[i].nextwall >= 0) continue;
         const bn_wall *a = &w->walls[i], *a2 = &w->walls[a->point2];
         for (int32_t j = 0; j < total; ++j) {
-            if (j == i || wsec[j] == wsec[i] || w->walls[j].nextwall >= 0) continue;
+            if (j == i || wsec[j] == wsec[i] || w->walls[j].nextwall >= 0 || wport[j] >= 0) continue;
             const bn_wall *b = &w->walls[j], *b2 = &w->walls[b->point2];
             if (b->x != a2->x || b->y != a2->y || b2->x != a->x || b2->y != a->y) continue;
             w->walls[i].nextwall = j; w->walls[i].nextsector = wsec[j];
@@ -327,7 +419,9 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
             break;
         }
     }
-    free(wsec);
+    const int prc = keep_portals(w, old_nw, old_ns, old2new, map, wsec, wport, sport);
+    free(wsec); free(wport); free(sport);
+    if (prc) { free(old2new); free(saved); free(oldof); free(map); free(fresh); return -1; }
     w->derived_ok = 0;
     bn_world_rebuild_derived(w);
     bn_world_resector_sprites(w, map, old_ns);

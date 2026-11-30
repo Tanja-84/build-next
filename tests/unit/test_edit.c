@@ -15,6 +15,7 @@
 #include "world/bn_geom.h"
 #include "world/bn_map_validate.h"
 #include "world/bn_testmaps.h"
+#include "world/bn_portal.h"
 
 static bn_world *g_w;
 
@@ -365,6 +366,76 @@ static void test_rebuild_slice(void)
     bn_world_destroy(ref);
 }
 
+/* M8 (ADR-0009): порталы переживают правку геометрии — записи и ссылки переезжают на новые
+ * индексы; сдвиг края портала отклоняется; удаление одной стороны разрывает пару. */
+static int32_t portal_refs(void)
+{
+    int32_t n = 0;
+    for (int32_t i = 0; i < g_w->numwalls; ++i) n += g_w->walls[i].portal >= 0;
+    for (int32_t s = 0; s < g_w->numsectors; ++s) n += (g_w->sectors[s].floor.portal >= 0) + (g_w->sectors[s].ceiling.portal >= 0);
+    return n;
+}
+
+static int32_t wall_of(int32_t sector, bn_coord ax, bn_coord ay, bn_coord bx, bn_coord by)
+{
+    const bn_sector *sec = &g_w->sectors[sector];
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+        const bn_wall *a = &g_w->walls[i], *b = &g_w->walls[a->point2];
+        if (a->x == ax && a->y == ay && b->x == bx && b->y == by) return i;
+    }
+    return -1;
+}
+
+static void test_portals(void)
+{
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    bn_edit *ed = bn_edit_create(g_w);
+    const uint64_t h0 = whash();
+    BN_CHECK(g_w->numportals == 10 && portal_refs() == 10 && errors() == 0);
+
+    /* проход D (до порталов в порядке секторов) делится пополам: индексы стен и секторов
+     * после него сдвигаются, порталы — вместе с ними */
+    const int32_t d = bn_updatesector_z(g_w, -256, 2560, -100, -1);
+    BN_CHECK(bn_edit_insert_point(ed, wall_of(d, -512, 2304, 0, 2304), -256, 2304) == 0);
+    const int32_t d2 = bn_updatesector_z(g_w, -256, 2560, -100, -1);
+    BN_CHECK(bn_edit_insert_point(ed, wall_of(d2, 0, 2816, -512, 2816), -256, 2816) == 0);
+    const bn_point cut[2] = { { -256, 2304 }, { -256, 2816 } };
+    BN_CHECK(bn_edit_split_sector(ed, bn_updatesector_z(g_w, -256, 2560, -100, -1), cut, 2) == 0);
+    printf("portals map, D split: %d sectors, %d walls, %d portal records, %d references, %d error(s) (%s)\n",
+           (int)g_w->numsectors, (int)g_w->numwalls, (int)g_w->numportals, (int)portal_refs(), (int)errors(), bn_edit_error(ed));
+    BN_CHECK(g_w->numsectors == 26 && g_w->numportals == 10 && portal_refs() == 10 && errors() == 0);
+    /* и всё работает: бот проходит экскурсию по исправленной карте */
+    int32_t n = 0;
+    const bn_walk_step *route = bn_walk_route_portals(&n);
+    bn_walk_result res;
+    bn_world *copy = bn_world_create();
+    BN_CHECK(copy && bn_world_copy(copy, g_w) == 0);
+    bn_walkthrough_route(&g_sim, copy, route, n, 8, 60u * 60u * 6u, NULL, NULL, &res, NULL, NULL);
+    printf("tour on the edited portals map: %s in %u ticks\n", res.route_done ? "ROUTE DONE" : "NOT DONE", res.ticks);
+    BN_CHECK(res.route_done && !res.failed);
+    bn_world_destroy(copy);
+
+    /* край портала двигать нельзя: шов перестал бы быть точным */
+    const uint64_t h1 = whash();
+    BN_CHECK(bn_edit_move_point(ed, -2816, 1792, -2830, 1792) != 0);
+    printf("move a portal edge: refused (%s)\n", bn_edit_error(ed));
+    BN_CHECK_EQ_U64(whash(), h1);
+
+    /* удалить тамбур V — будка становится обычной колонной, пара порталов разорвана */
+    BN_CHECK(bn_edit_delete_sector(ed, bn_updatesector_z(g_w, -14336, -1280, -100, -1)) == 0);
+    const int32_t h = bn_updatesector_z(g_w, -2560, 3840, -100, -1);
+    const int32_t wa = wall_of(h, -2304, 1792, -2816, 1792) >= 0 ? wall_of(h, -2304, 1792, -2816, 1792) : wall_of(h, -2816, 1792, -2304, 1792);
+    printf("delete the vestibule: %d portal records, %d references, booth face portal %d, %d error(s)\n", (int)g_w->numportals,
+           (int)portal_refs(), wa >= 0 ? (int)g_w->walls[wa].portal : -9, (int)errors());
+    BN_CHECK(g_w->numportals == 8 && portal_refs() == 8 && errors() == 0 && wa >= 0 && g_w->walls[wa].portal == -1);
+
+    /* отмена до исходной карты */
+    while (bn_edit_undo(ed) == 0) {}
+    BN_CHECK_EQ_U64(whash(), h0);
+    BN_CHECK(g_w->numportals == 10 && portal_refs() == 10);
+    bn_edit_destroy(ed);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -373,6 +444,7 @@ int main(void)
     BN_RUN(test_basic);
     BN_RUN(test_split_join_points);
     BN_RUN(test_rebuild_slice);
+    BN_RUN(test_portals);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }
