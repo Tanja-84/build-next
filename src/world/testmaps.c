@@ -393,6 +393,7 @@ static int build_traps(bn_world *w)
 
 int bn_testmap_build_zoo(bn_world *w);   /* testmap_zoo.c */
 int bn_testmap_build_slice(bn_world *w); /* testmap_slice.c */
+int bn_testmap_build_portals(bn_world *w); /* testmap_portals.c */
 
 int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
 {
@@ -406,6 +407,7 @@ int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
     case BN_TESTMAP_TRAPS:   rc = build_traps(w); break;
     case BN_TESTMAP_ZOO:     rc = bn_testmap_build_zoo(w); break;
     case BN_TESTMAP_SLICE:   rc = bn_testmap_build_slice(w); break;
+    case BN_TESTMAP_PORTALS: rc = bn_testmap_build_portals(w); break;
     default:                 rc = -1; break;
     }
     if (rc) bn_world_clear(w);
@@ -421,6 +423,7 @@ int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param)
     if (!strcmp(name, "traps")) { *id = BN_TESTMAP_TRAPS; return 0; }
     if (!strcmp(name, "zoo")) { *id = BN_TESTMAP_ZOO; return 0; }
     if (!strcmp(name, "slice")) { *id = BN_TESTMAP_SLICE; return 0; }
+    if (!strcmp(name, "portals")) { *id = BN_TESTMAP_PORTALS; return 0; }
     if (!strncmp(name, "grid", 4)) {
         *id = BN_TESTMAP_GRID;
         *param = 16;

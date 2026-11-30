@@ -1,0 +1,231 @@
+/*
+ * test_portal.c — порталы M8 (ADR-0009): целочисленные преобразования (обратимость,
+ * композиция), карта portals (валидатор, пандусы, связи), поломки, которые ловит валидатор,
+ * BNMAP туда и обратно, перенос точки через плоскости, путь между пространствами.
+ */
+#include "bn_test.h"
+#include <stdio.h>
+#include <string.h>
+#include "core/bn_buf.h"
+#include "core/bn_hash.h"
+#include "core/bn_rng.h"
+#include "world/bn_geom.h"
+#include "world/bn_map_io.h"
+#include "world/bn_map_validate.h"
+#include "world/bn_portal.h"
+#include "world/bn_testmaps.h"
+
+static bn_world *g_w;
+
+static int32_t sect(bn_coord x, bn_coord y, bn_coord z) { return bn_updatesector_z(g_w, x, y, z, -1); }
+
+static int32_t count_code(const bn_val_report *r, int code)
+{
+    int32_t n = 0;
+    for (int32_t i = 0; i < r->stored; ++i) n += r->issues[i].code == code;
+    return n;
+}
+
+static void test_xform(void)
+{
+    bn_rng rng;
+    bn_rng_seed(&rng, 8, 8);
+    int ok = 1;
+    for (int k = 0; k < 2000 && ok; ++k) {
+        bn_xform t, inv, id;
+        t.q = (int32_t)(bn_rng_u32(&rng) & 3u);
+        t.dx = (bn_coord)(bn_rng_u32(&rng) % 200000u) - 100000;
+        t.dy = (bn_coord)(bn_rng_u32(&rng) % 200000u) - 100000;
+        t.dz = (bn_coord)(bn_rng_u32(&rng) % 70000u) - 35000;
+        const bn_coord x = (bn_coord)(bn_rng_u32(&rng) % 200000u) - 100000, y = (bn_coord)(bn_rng_u32(&rng) % 200000u) - 100000;
+        bn_coord ax, ay, bx, by;
+        bn_xform_xy(&t, x, y, &ax, &ay);
+        bn_xform_invert(&t, &inv);
+        bn_xform_xy(&inv, ax, ay, &bx, &by);
+        ok = bx == x && by == y;                                  /* точно обратимо */
+        bn_xform_then(&t, &inv, &id);
+        ok = ok && bn_xform_is_identity(&id);
+        const bn_angle a = (bn_angle)bn_rng_u32(&rng);
+        ok = ok && bn_xform_angle(&inv, bn_xform_angle(&t, a)) == a;
+        int64_t qx, qy;                                           /* Q8 — то же, что единицы ×256 */
+        bn_xform_q8(&t, (int64_t)x * 256 + 77, (int64_t)y * 256 - 13, &qx, &qy);
+        int64_t rx, ry;
+        bn_xform_rotate(t.q, 77, -13, &rx, &ry);
+        ok = ok && qx == (int64_t)ax * 256 + rx && qy == (int64_t)ay * 256 + ry;
+    }
+    BN_CHECK(ok);
+    /* поворот на 90°: восток → юг (ось Y вниз), угол растёт на 512 единиц Build */
+    bn_xform q1 = { 1, 0, 0, 0 };
+    bn_coord ex, ey;
+    bn_xform_xy(&q1, 100, 0, &ex, &ey);
+    BN_CHECK(ex == 0 && ey == 100);
+    BN_CHECK(bn_angle_to_build(bn_xform_angle(&q1, bn_angle_from_build(0))) == 512);
+    BN_CHECK(bn_portal_rot_ok(0) && bn_portal_rot_ok(3u << 30) && !bn_portal_rot_ok(1u << 29));
+    /* композиция: два поворота на 90° с переносами = один на 180° */
+    bn_xform a = { 1, 10, 20, 5 }, b = { 1, -7, 3, -2 }, ab;
+    bn_xform_then(&a, &b, &ab);
+    bn_coord x1, y1, x2, y2;
+    bn_xform_xy(&a, 123, -456, &x1, &y1);
+    bn_xform_xy(&b, x1, y1, &x1, &y1);
+    bn_xform_xy(&ab, 123, -456, &x2, &y2);
+    BN_CHECK(ab.q == 2 && x1 == x2 && y1 == y2 && ab.dz == 3);
+}
+
+static void test_map(void)
+{
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    bn_val_report r;
+    const int32_t errs = bn_map_validate(g_w, &r);
+    for (int32_t i = 0; i < r.stored; ++i) printf("  %s %s\n", r.issues[i].level == BN_VAL_ERROR ? "ERROR" : "warn", r.issues[i].msg);
+    printf("portals map: %d sectors, %d walls, %d sprites, %d portal records, %d error(s), %d warning(s)\n", (int)g_w->numsectors,
+           (int)g_w->numwalls, (int)g_w->sprites_used, (int)g_w->numportals, (int)errs, (int)r.warnings);
+    BN_CHECK(errs == 0);
+    BN_CHECK(g_w->numportals == 10);                              /* 2 TROR + вода + 2 стены, по паре записей */
+    BN_CHECK(bn_world_check_lists(g_w) == 0);
+
+    /* этажи в одних XY: сектор выбирается по высоте */
+    const int32_t g = sect(1000, 1000, -100), u = sect(1000, 1000, -16484), t = sect(1000, 1000, -32868);
+    const int32_t ga = sect(2560, 2560, -100), ua = sect(2560, 2560, -16484), ta = sect(2560, 2560, -32868);
+    BN_CHECK(g >= 0 && u >= 0 && t >= 0 && g != u && u != t && ga >= 0 && ua >= 0 && ta >= 0);
+    BN_CHECK(g_w->sectors[ua].floor.portal >= 0 && g_w->sectors[ga].ceiling.portal >= 0);
+    BN_CHECK(g_w->sectors[ta].floor.portal >= 0 && g_w->sectors[ua].ceiling.portal >= 0);
+    BN_CHECK(g_w->sectors[g].ceiling.portal < 0 && g_w->sectors[u].floor.portal < 0);   /* кольцо — сплошное перекрытие */
+
+    /* пандусы: R — вниз на юг, N — вверх на восток */
+    const int32_t rm = sect(5376, 2560, -9000), nm = sect(2560, -256, -25000);
+    BN_CHECK(rm >= 0 && nm >= 0);
+    if (rm >= 0 && nm >= 0) {
+        bn_coord cz, fz;
+        bn_getzsofslope(g_w, rm, 5376, 512, &cz, &fz);
+        BN_CHECK(fz == -16384);
+        bn_getzsofslope(g_w, rm, 5376, 4608, &cz, &fz);
+        BN_CHECK(fz == 0);
+        bn_getzsofslope(g_w, nm, 512, -256, &cz, &fz);
+        BN_CHECK(fz == -16384);
+        bn_getzsofslope(g_w, nm, 4608, -256, &cz, &fz);
+        BN_CHECK(fz == -32768);
+    }
+
+    /* стеновые порталы: будка и петля — с поворотом */
+    const int32_t h = sect(-2560, 3840, -100);
+    int32_t booth = -1, loop = -1;
+    for (int32_t i = 0; i < g_w->numwalls; ++i) {
+        const bn_portal *p = bn_wall_xportal(g_w, i);
+        if (!p) continue;
+        if (bn_wall_sector(g_w, i) == h) booth = i;
+        if (g_w->walls[i].x == 1536 && g_w->walls[i].y == -1024) loop = i;
+    }
+    BN_CHECK(booth >= 0 && loop >= 0);
+    if (booth >= 0 && loop >= 0) {
+        bn_xform tb, tl;
+        bn_xform_of_portal(bn_wall_xportal(g_w, booth), &tb);
+        bn_xform_of_portal(bn_wall_xportal(g_w, loop), &tl);
+        BN_CHECK(tb.q == 2 && tl.q == 1 && tb.dz == 0 && tl.dz == 0);
+        /* петля: шаг на юг из C1 — это шаг на запад в J */
+        bn_coord x0, y0, x1, y1;
+        bn_xform_xy(&tl, 1280, -1100, &x0, &y0);
+        bn_xform_xy(&tl, 1280, -1000, &x1, &y1);
+        BN_CHECK(x1 < x0 && y1 == y0 && bn_inside(g_w, x1, y1, sect(x1, y1, -100)));
+    }
+}
+
+static void test_settle_and_path(void)
+{
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    const int32_t ga = sect(2560, 2560, -100), ua = sect(2560, 2560, -16484), ta = sect(2560, 2560, -32868);
+    int64_t x = 2560 * 256, y = 2560 * 256;
+    int32_t z = -16384 + 200;                                     /* чуть ниже пола Ua */
+    bn_xform acc;
+    BN_CHECK(bn_portal_settle_z(g_w, ua, &x, &y, &z, &acc) == ga && bn_xform_is_identity(&acc) && z == -16384 + 200);
+    z = -32768 - 100;                                             /* выше потолка Ua */
+    BN_CHECK(bn_portal_settle_z(g_w, ua, &x, &y, &z, &acc) == ta);
+    z = -100;                                                     /* из Ta сквозь два этажа */
+    BN_CHECK(bn_portal_settle_z(g_w, ta, &x, &y, &z, &acc) == ga);
+    z = -20000;                                                   /* внутри Ua — остаётся */
+    BN_CHECK(bn_portal_settle_z(g_w, ua, &x, &y, &z, &acc) == ua);
+    /* кольцо G: потолок сплошной — не проходит */
+    const int32_t g = sect(1000, 1000, -100);
+    x = 1000 * 256; y = 1000 * 256; z = -16384 - 300;
+    BN_CHECK(bn_portal_settle_z(g_w, g, &x, &y, &z, &acc) == g);
+
+    /* путь: из зала H в зал L — через будку (поворот 180°); из Ga в Ta — тождество */
+    const int32_t h = sect(-2560, 3840, -100), l = sect(-14336, 0, -100);
+    bn_xform t;
+    BN_CHECK(bn_portal_path(g_w, ga, ta, 256, &t) == 0 && bn_xform_is_identity(&t));
+    BN_CHECK(bn_portal_path(g_w, h, l, 256, &t) == 0 && t.q == 2);
+    /* точка у будки в пространстве H видна из L по эту сторону тамбура */
+    bn_coord ax, ay;
+    bn_xform_xy(&t, -2560, 2000, &ax, &ay);
+    BN_CHECK(ax == -14336 && ay == -1744);
+    BN_CHECK(bn_portal_path(g_w, h, h, 256, &t) == 0 && bn_xform_is_identity(&t));
+}
+
+static void test_validator_catches(void)
+{
+    bn_world *w = bn_world_create();
+    bn_val_report r;
+    BN_CHECK(w != NULL);
+    if (!w) return;
+    /* поворот не кратен 90° */
+    BN_CHECK(bn_testmap_build(w, BN_TESTMAP_PORTALS, 0) == 0);
+    w->portals[0].rot += 1u << 20;
+    BN_CHECK(bn_map_validate(w, &r) > 0 && count_code(&r, BN_VE_XPORTAL_ROT) == 1);
+    /* парная запись не обратна */
+    BN_CHECK(bn_testmap_build(w, BN_TESTMAP_PORTALS, 0) == 0);
+    w->portals[1].dz += 16;
+    BN_CHECK(bn_map_validate(w, &r) > 0 && count_code(&r, BN_VE_XPORTAL_PAIR) >= 1);
+    /* плоскости не сходятся по высоте */
+    BN_CHECK(bn_testmap_build(w, BN_TESTMAP_PORTALS, 0) == 0);
+    const int32_t ga = bn_updatesector_z(w, 2560, 2560, -100, -1);
+    w->sectors[ga].ceiling.z -= 256;
+    BN_CHECK(bn_map_validate(w, &r) > 0 && count_code(&r, BN_VE_XPORTAL_GEOM) >= 1);
+    /* стена-портал: сдвинутое ребро */
+    BN_CHECK(bn_testmap_build(w, BN_TESTMAP_PORTALS, 0) == 0);
+    int32_t pw = -1;
+    for (int32_t i = 0; i < w->numwalls && pw < 0; ++i) if (w->walls[i].portal >= 0) pw = i;
+    BN_CHECK(pw >= 0);
+    if (pw >= 0) {
+        w->portals[w->walls[pw].portal].dx += 1;
+        w->portals[w->portals[w->walls[pw].portal].dst_wall >= 0 ? w->walls[w->portals[w->walls[pw].portal].dst_wall].portal : 0].dx -= 1;
+        BN_CHECK(bn_map_validate(w, &r) > 0 && (count_code(&r, BN_VE_XPORTAL_GEOM) + count_code(&r, BN_VE_XPORTAL_PAIR)) >= 1);
+    }
+    /* одна запись пары потеряна */
+    BN_CHECK(bn_testmap_build(w, BN_TESTMAP_PORTALS, 0) == 0);
+    w->sectors[ga].ceiling.portal = -1;
+    BN_CHECK(bn_map_validate(w, &r) > 0 && count_code(&r, BN_VE_XPORTAL_PAIR) >= 1);
+    bn_world_destroy(w);
+}
+
+static void test_bnmap(void)
+{
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    bn_wbuf b;
+    bn_wbuf_init(&b);
+    BN_CHECK(bn_bnmap_write(g_w, &b) == BN_MAPIO_OK && !b.failed);
+    bn_world *w2 = bn_world_create();
+    bn_mapio_info info;
+    BN_CHECK(w2 && bn_map_read_any(w2, b.data, b.size, &info) == BN_MAPIO_OK);
+    if (w2) {
+        BN_CHECK(bn_world_hash(BN_HASH_INIT, w2) == bn_world_hash(BN_HASH_INIT, g_w));
+        BN_CHECK(w2->numportals == g_w->numportals && memcmp(w2->portals, g_w->portals, sizeof(bn_portal) * (size_t)g_w->numportals) == 0);
+        bn_val_report r;
+        BN_CHECK(bn_map_validate(w2, &r) == 0);
+    }
+    printf("portals map BNMAP: %u bytes, world hash 0x%016llx\n", (unsigned)b.size, (unsigned long long)bn_world_hash(BN_HASH_INIT, g_w));
+    bn_world_destroy(w2);
+    bn_wbuf_free(&b);
+}
+
+int main(void)
+{
+    g_w = bn_world_create();
+    BN_CHECK(g_w != NULL);
+    if (!g_w) BN_TEST_MAIN_END();
+    BN_RUN(test_xform);
+    BN_RUN(test_map);
+    BN_RUN(test_settle_and_path);
+    BN_RUN(test_validator_catches);
+    BN_RUN(test_bnmap);
+    bn_world_destroy(g_w);
+    BN_TEST_MAIN_END();
+}

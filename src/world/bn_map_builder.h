@@ -30,4 +30,13 @@ int     bn_mb_add_rect(bn_world *w, bn_coord x0, bn_coord y0, bn_coord x1, bn_co
  * Возвращает число новых пар, в *ambiguous — число рёбер с больше чем одним кандидатом. */
 int32_t bn_mb_link_portals(bn_world *w, int32_t *ambiguous);
 
+/* M8 (ADR-0009): портал-стена A ↔ B. Поворот (кратный 90°) и перенос находятся сами: ребро A
+ * после преобразования должно стать обратным ребром B; dz — разница высот полов у стыка.
+ * Создаёт две записи portals[]. 0 — успех, −1 — рёбра не совместить. */
+int     bn_mb_link_wall_portal(bn_world *w, int32_t wall_a, int32_t wall_b, uint16_t flags);
+/* M8: пол сектора upper ↔ потолок сектора lower (TROR). Преобразование находится по
+ * внешним контурам (поворот на 90°·k и перенос), dz = lower.потолок − upper.пол.
+ * 0 — успех, −1 — контуры не совместить. */
+int     bn_mb_link_plane_portal(bn_world *w, int32_t upper, int32_t lower, uint16_t flags);
+
 #endif /* BN_MAP_BUILDER_H */

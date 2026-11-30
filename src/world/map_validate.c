@@ -1,5 +1,6 @@
 #include "bn_map_validate.h"
 #include "bn_geom.h"
+#include "bn_portal.h"
 #include "core/bn_fixed.h"
 #include <stdio.h>
 #include <string.h>
@@ -32,6 +33,9 @@ const char *bn_val_code_name(int code)
     case BN_VE_PORTAL_TARGET:   return "portal_target";
     case BN_VE_START:           return "start";
     case BN_VE_LISTS:           return "sprite_lists";
+    case BN_VE_XPORTAL_PAIR:    return "xportal_pair";
+    case BN_VE_XPORTAL_GEOM:    return "xportal_geometry";
+    case BN_VE_XPORTAL_ROT:     return "xportal_rotation";
     case BN_VW_COORD_EXTENT:    return "coord_extent";
     case BN_VW_SPRITE_OUTSIDE:  return "sprite_outside";
     case BN_VW_CEIL_BELOW_FLOOR:return "ceiling_below_floor";
@@ -57,6 +61,150 @@ static int inside_loop(const bn_world *w, int32_t start, int32_t len, bn_coord x
         }
     }
     return c;
+}
+
+/* ---- порталы M8 (ADR-0009) ---- */
+
+static int32_t sector_of_wall(const bn_world *w, int32_t wall)
+{
+    for (int32_t s = 0; s < w->numsectors; ++s)
+        if (wall >= w->sectors[s].wallptr && wall < w->sectors[s].wallptr + w->sectors[s].wallnum) return s;
+    return -1;
+}
+
+/* Первая стена внешнего контура (наибольшая положительная площадь) и его длина. */
+static int32_t outer_loop(const bn_world *w, int32_t s, int32_t *len)
+{
+    const bn_sector *sec = &w->sectors[s];
+    int32_t best = -1, best_len = 0;
+    int64_t best_area = 0;
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ) {
+        int32_t n = 0;
+        const int64_t a = bn_loop_area2(w, i, &n);
+        if (a > best_area) { best_area = a; best = i; best_len = n; }
+        i += n > 0 ? n : 1;
+    }
+    *len = best_len;
+    return best;
+}
+
+/* Внешний контур s после t совпадает с внешним контуром d (те же вершины, тот же обход). */
+static int loops_match(const bn_world *w, int32_t s, int32_t d, const bn_xform *t)
+{
+    int32_t ns = 0, nd = 0;
+    const int32_t a = outer_loop(w, s, &ns), b = outer_loop(w, d, &nd);
+    if (a < 0 || b < 0 || ns != nd) return 0;
+    bn_coord x0, y0;
+    bn_xform_xy(t, w->walls[a].x, w->walls[a].y, &x0, &y0);
+    int32_t k = 0;
+    while (k < nd && !(w->walls[b + k].x == x0 && w->walls[b + k].y == y0)) ++k;
+    if (k == nd) return 0;
+    for (int32_t i = 0; i < ns; ++i) {
+        bn_coord x, y;
+        bn_xform_xy(t, w->walls[a + i].x, w->walls[a + i].y, &x, &y);
+        const bn_wall *q = &w->walls[b + (k + i) % nd];
+        if (q->x != x || q->y != y) return 0;
+    }
+    return 1;
+}
+
+static int plane_sloped(const bn_plane *pl) { return (pl->stat & BN_PLANE_SLOPED) && pl->heinum != 0; }
+
+static void validate_xportals(const bn_world *w, bn_val_report *r)
+{
+    char m[88];
+    for (int32_t p = 0; p < w->numportals; ++p)
+        if (!bn_portal_rot_ok(w->portals[p].rot)) {
+            snprintf(m, sizeof m, "portal %d: rotation is not a multiple of 90 degrees", (int)p);
+            issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_ROT, p, m);
+        }
+    /* стены */
+    for (int32_t i = 0; i < w->numwalls; ++i) {
+        const int32_t p = w->walls[i].portal;
+        if (p < 0) continue;
+        const bn_portal *pt = &w->portals[p];
+        const int32_t s = sector_of_wall(w, i), b = pt->dst_wall, t = pt->dst_sector;
+        if (b < 0 || b >= w->numwalls || sector_of_wall(w, b) != t || w->walls[i].nextwall >= 0) {
+            snprintf(m, sizeof m, "wall %d: portal %d needs dst_wall in sector %d and no nextwall", (int)i, (int)p, (int)t);
+            issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_PAIR, i, m);
+            continue;
+        }
+        const int32_t q = w->walls[b].portal;
+        bn_xform fx, bx, inv;
+        bn_xform_of_portal(pt, &fx);
+        if (q < 0 || w->portals[q].dst_wall != i || w->portals[q].dst_sector != s) {
+            snprintf(m, sizeof m, "wall %d: portal %d is not paired by wall %d", (int)i, (int)p, (int)b);
+            issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_PAIR, i, m);
+            continue;
+        }
+        bn_xform_of_portal(&w->portals[q], &bx);
+        bn_xform_invert(&fx, &inv);
+        if (!bn_xform_equal(&inv, &bx)) {
+            snprintf(m, sizeof m, "wall %d <-> %d: portal transforms are not inverse", (int)i, (int)b);
+            issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_PAIR, i, m);
+            continue;
+        }
+        const bn_wall *a0 = &w->walls[i], *a1 = &w->walls[a0->point2];
+        const bn_wall *b0 = &w->walls[b], *b1 = &w->walls[b0->point2];
+        bn_coord x0, y0, x1, y1;
+        bn_xform_xy(&fx, a0->x, a0->y, &x0, &y0);
+        bn_xform_xy(&fx, a1->x, a1->y, &x1, &y1);
+        if (x0 != b1->x || y0 != b1->y || x1 != b0->x || y1 != b0->y) {
+            snprintf(m, sizeof m, "wall %d -> %d: edges do not meet after the transform", (int)i, (int)b);
+            issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_GEOM, i, m);
+            continue;
+        }
+        bn_coord sc0, sf0, sc1, sf1, tc0, tf0, tc1, tf1;
+        bn_getzsofslope(w, s, a0->x, a0->y, &sc0, &sf0);
+        bn_getzsofslope(w, s, a1->x, a1->y, &sc1, &sf1);
+        bn_getzsofslope(w, t, b1->x, b1->y, &tc0, &tf0);
+        bn_getzsofslope(w, t, b0->x, b0->y, &tc1, &tf1);
+        if (sc0 + fx.dz != tc0 || sf0 + fx.dz != tf0 || sc1 + fx.dz != tc1 || sf1 + fx.dz != tf1) {
+            snprintf(m, sizeof m, "wall %d -> %d: floor or ceiling heights differ at the seam", (int)i, (int)b);
+            issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_GEOM, i, m);
+        }
+    }
+    /* плоскости: пол S ↔ потолок T */
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        for (int fl = 0; fl < 2; ++fl) {
+            const bn_plane *pl = fl ? &w->sectors[s].floor : &w->sectors[s].ceiling;
+            const int32_t p = pl->portal;
+            if (p < 0) continue;
+            const bn_portal *pt = &w->portals[p];
+            const int32_t t = pt->dst_sector;
+            if (pt->dst_wall != -1 || t == s) {
+                snprintf(m, sizeof m, "sector %d: plane portal %d must have dst_wall -1 and another sector", (int)s, (int)p);
+                issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_PAIR, s, m);
+                continue;
+            }
+            const bn_plane *tp = fl ? &w->sectors[t].ceiling : &w->sectors[t].floor;
+            const int32_t q = tp->portal;
+            bn_xform fx, bx, inv;
+            bn_xform_of_portal(pt, &fx);
+            if (q < 0 || w->portals[q].dst_sector != s || w->portals[q].dst_wall != -1) {
+                snprintf(m, sizeof m, "sector %d: %s portal %d is not paired by sector %d", (int)s, fl ? "floor" : "ceiling", (int)p, (int)t);
+                issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_PAIR, s, m);
+                continue;
+            }
+            bn_xform_of_portal(&w->portals[q], &bx);
+            bn_xform_invert(&fx, &inv);
+            if (!bn_xform_equal(&inv, &bx)) {
+                snprintf(m, sizeof m, "sector %d <-> %d: plane portal transforms are not inverse", (int)s, (int)t);
+                issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_PAIR, s, m);
+                continue;
+            }
+            if (plane_sloped(pl) || plane_sloped(tp) || pl->z + fx.dz != tp->z) {
+                snprintf(m, sizeof m, "sector %d -> %d: portal planes must be flat and meet (%d+%d vs %d)", (int)s, (int)t,
+                         (int)pl->z, (int)fx.dz, (int)tp->z);
+                issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_GEOM, s, m);
+                continue;
+            }
+            if (!loops_match(w, s, t, &fx)) {
+                snprintf(m, sizeof m, "sector %d -> %d: outer loops differ after the transform", (int)s, (int)t);
+                issue(r, BN_VAL_ERROR, BN_VE_XPORTAL_GEOM, s, m);
+            }
+        }
+    }
 }
 
 int32_t bn_map_validate(const bn_world *w, bn_val_report *r)
@@ -209,13 +357,17 @@ int32_t bn_map_validate(const bn_world *w, bn_val_report *r)
             issue(r, BN_VAL_ERROR, BN_VE_PLANE_PORTAL, i, m);
         }
     }
+    int refs_ok = r->errors == 0;
     for (int32_t p = 0; p < w->numportals; ++p) {
         const bn_portal *pt = &w->portals[p];
         if (pt->dst_sector < 0 || pt->dst_sector >= w->numsectors || pt->dst_wall < -1 || pt->dst_wall >= w->numwalls) {
             snprintf(m, sizeof m, "portal %d: dst_sector=%d dst_wall=%d", (int)p, (int)pt->dst_sector, (int)pt->dst_wall);
             issue(r, BN_VAL_ERROR, BN_VE_PORTAL_TARGET, p, m);
+            refs_ok = 0;
         }
     }
+    /* пары, преобразования и стыки — только на целой карте (иначе индексы небезопасны) */
+    if (refs_ok && loops_ok) validate_xportals(w, r);
 
     /* 5. Спрайты */
     int lists_checkable = 1;
