@@ -34,6 +34,9 @@ int      bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_
 int      bn_app_gpu_bench(int32_t fw, int32_t fh, int32_t frames);
 /* M6: горячая перезагрузка сценариев и тайлов (как F5; только в режиме разработки). */
 void     bn_app_reload(void);
+/* Счётчик кадров на экране: 1 — показать, 0 — скрыть, −1 — не менять; возвращает прежнее
+ * состояние (страница демо включает его в полноэкранном режиме). */
+int32_t  bn_app_set_fps_overlay(int32_t on);
 /* M7, редактор: −1 — не редактор; 0 — макрос ещё играет; 1 — готово. *hash — хэш
  * редактируемой карты, *bad — строк макроса с ошибками + проблем проверки карты. */
 int32_t  bn_app_edit_state(uint64_t *hash, int32_t *bad, uint32_t *refusals);

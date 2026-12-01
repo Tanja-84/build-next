@@ -44,6 +44,7 @@
  *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
  *   --gpu-bench            замер SW8, GPU палитрой и true color на всех картах (мс, вызовы) и выйти (M9.7)
  *   --orbit                с --cam: свободная камера поворачивается на месте; клавиша или мышь — управление (показ)
+ *   --fps                  счётчик кадров на экране с самого начала (F8 — вкл./выкл.; в полноэкранном режиме — сам)
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
@@ -82,6 +83,7 @@
 #include "render/sw8/sw8_pal.h"
 #include "render/sw8/sw8_hud.h"
 #include "render/sw8/sw8_vox.h"
+#include "fps_overlay.h"
 #include "render/vis/bn_camera.h"
 #include "world/bn_world.h"
 #include "world/bn_geom.h"
@@ -128,6 +130,7 @@ typedef struct {
     int32_t     gpu_check;      /* --gpu-check: сравнить GPU с SW8 на картах и выйти (M9) */
     int32_t     gpu_bench;      /* --gpu-bench: замер SW8 и GPU на всех картах и выйти (M9.7) */
     int32_t     orbit;          /* --orbit: свободная камера поворачивается на месте (показ, M9.7) */
+    int32_t     fps;            /* --fps: счётчик кадров на экране с самого начала (F8 — вкл./выкл.) */
     const char *mod;            /* --mod DIR (M6) */
     const char *scripts;        /* --scripts DIR */
     int32_t     dev;            /* --dev: F5 и проверка сценариев */
@@ -192,6 +195,8 @@ static struct {
     bn_gpu       *gpu;              /* M9: GPU-бэкенд (есть, если есть GL) */
     int32_t       use_gpu;          /* 3D-вид рисует GPU (F4): 0 — SW8, 1 — палитра, 2 — true color (M9.5) */
     int32_t       orbit_stopped;    /* M9.7 --orbit: человек взял управление камерой */
+    bn_fps_meter  fpsm;             /* счётчик кадров на экране (F8, --fps, полноэкранный режим) */
+    int32_t       fps_overlay, fps_before_fs;
     bn_gpu_stats  gstats;
     int32_t       gpu_overlay;      /* кадр этого вывода — слой HUD поверх текстуры GPU (без чтения обратно) */
     int32_t       gpu_readback;     /* нужен 3D-кадр в памяти (--dump-frame при выходе) */
@@ -537,6 +542,13 @@ static void gpu_bench_all(bn_world *w, int32_t W, int32_t H, int32_t frames, bn_
                r.total[0], (int)r.w[1], (int)r.h[1], (int)r.st[1].draws, (int)r.st[1].triangles, r.cpu[1], r.total[1]);
         peak_add(&r.st[1], "bench true color", k);
     }
+}
+
+int32_t bn_app_set_fps_overlay(int32_t on)
+{
+    const int32_t was = g.fps_overlay;
+    if (on >= 0) g.fps_overlay = on ? 1 : 0;         /* −1 — только узнать */
+    return was;
 }
 
 int bn_app_gpu_bench(int32_t fw, int32_t fh, int32_t frames)
@@ -1379,8 +1391,10 @@ static void render_3d_view(void)
         st[n] = 0;
         if (n) hud_text(6, 22, st);
     }
-    fmt_num(line, g.use_gpu && g.gpu ? (g.use_gpu == 2 ? "TC FPS " : "GPU FPS ") : "FPS ", g.fps);
-    bn_sw8_text(&g.frame, 6, 16, 1, BN_TC_WHITE, line);
+    if (!g.fps_overlay) {                         /* со счётчиком на экране мелкая строка не нужна */
+        fmt_num(line, g.use_gpu && g.gpu ? (g.use_gpu == 2 ? "TC FPS " : "GPU FPS ") : "FPS ", g.fps);
+        bn_sw8_text(&g.frame, 6, 16, 1, BN_TC_WHITE, line);
+    }
     /* --takeover: подсказка, пока ведёт бот, и 3 с после того, как управление перешло игроку */
     if (g.args.takeover && g.sim.world && !g.noclip) {
         const char *tip = bot_driving() ? "BOT TOUR - PRESS ANY KEY TO PLAY"
@@ -1427,6 +1441,14 @@ static void sync_palette(void)
         g.shown_pal = want;
         g.shown_flash = flash;
     }
+}
+
+/* Счётчик кадров поверх кадра (F8, --fps, полноэкранный режим): кто рисует — SW8 или GPU. */
+static void draw_fps_overlay(void)
+{
+    const int gpu3d = !g.editing && g.view == VIEW_3D && g.gpu && g.use_gpu;
+    const char *label = g.editing ? "EDIT" : (gpu3d ? (g.use_gpu == 2 ? "TC" : "GPU") : (g.view == VIEW_3D ? "SW8" : "2D"));
+    bn_fps_overlay_draw(&g.fpsm, &g.frame, view_palette(), ui_scale(), label);
 }
 
 static void render_frame(void)
@@ -1634,7 +1656,17 @@ static void bn_frame(void)
     bn_plat_events ev;
     bn_plat_poll(&ev);
     if (ev.quit) g.running = 0;
-    if (ev.toggle_fullscreen) { g.fullscreen = !g.fullscreen; bn_plat_set_fullscreen(g.fullscreen); }
+    if (ev.toggle_fullscreen) {
+        g.fullscreen = !g.fullscreen;
+        bn_plat_set_fullscreen(g.fullscreen);
+        /* в полноэкранном режиме счётчик кадров — сам; на выходе — как было до него */
+        if (g.fullscreen) { g.fps_before_fs = g.fps_overlay; g.fps_overlay = 1; }
+        else g.fps_overlay = g.fps_before_fs;
+    }
+    if (ev.toggle_fps) {
+        g.fps_overlay = !g.fps_overlay;
+        printf("[bn] fps counter: %s\n", g.fps_overlay ? "on" : "off");
+    }
     if (g.editing) {
         int32_t w = 0, h = 0;
         bn_plat_drawable_size(&w, &h);
@@ -1762,7 +1794,9 @@ static void bn_frame(void)
 
     if (!g.args.headless && g.present) {
         int32_t w, h;
+        bn_fps_meter_frame(&g.fpsm, now);
         render_frame();
+        if (g.fps_overlay) draw_fps_overlay();
         sync_palette();
         bn_plat_drawable_size(&w, &h);
         present_current(w, h);
@@ -1957,6 +1991,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--gpu-check"))           a->gpu_check = 1;
         else if (!strcmp(s, "--gpu-bench"))           a->gpu_bench = 1;
         else if (!strcmp(s, "--orbit"))               a->orbit = 1;
+        else if (!strcmp(s, "--fps"))                 a->fps = 1;
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
@@ -2085,6 +2120,7 @@ int main(int argc, char **argv)
         g.gpu = bn_gpu_create(&g.tiles, g.paldata);
         if (!g.gpu) fprintf(stderr, "[bn] GPU renderer is not available, SW8 only\n");
         g.use_gpu = g.gpu ? g.args.gpu : 0;
+        g.fps_overlay = g.args.fps;
         if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
         apply_tc_fx();
         if (g.args.gpu_bench && !g.args.gpu_check) {

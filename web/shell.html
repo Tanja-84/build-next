@@ -58,7 +58,7 @@
        * ?walk=1 (бот: срез или экскурсия по порталам), &takeover=1 (клавиша — управление игроку),
        * ?renderer=gpu|truecolor (M9: GPU «Millennium» палитрой или true color, F4 — по кругу),
        * ?gpuscale=N (M9.5: true color в N раз крупнее кадра, по умолчанию 3), ?frame=WxH (ADR-0012: кадр
-       * SW8, по умолчанию 426x240) → аргументы main() */
+       * SW8, по умолчанию 426x240), ?fps=1 (счётчик кадров на экране, F8 — вкл./выкл.) → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
         if (q.get('map') && !EDIT) a.push('--testmap', q.get('map'));
@@ -71,6 +71,7 @@
         if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — переключить */
         var gs = /^[1-6]$/.exec(q.get('gpuscale') || '');                          /* M9.5: true color крупнее кадра в N раз */
         if (gs) a.push('--gpu-scale', gs[0]);
+        if (q.get('fps')) a.push('--fps');                                         /* счётчик кадров на экране (F8) */
         var fr = /^(\d+)x(\d+)$/.exec(q.get('frame') || '');                     /* ADR-0012: ?frame=640x400 — классика */
         if (fr) a.push('--frame', fr[1] + 'x' + fr[2]);
         if (EDIT ? !fr || fr[1] * 10 <= fr[2] * 16 : fr && fr[1] * 10 <= fr[2] * 16)
@@ -157,7 +158,7 @@
       window.addEventListener('keydown', function (e) {
         var k = e.key.toLowerCase();
         if ((e.ctrlKey || e.metaKey) && 'secqzyv'.indexOf(k) >= 0 && k.length === 1) e.preventDefault();
-        if (e.key === 'F1' || e.key === 'F9' || e.key === 'Tab' || e.key === ' ') e.preventDefault();
+        if (e.key === 'F1' || e.key === 'F8' || e.key === 'F9' || e.key === 'Tab' || e.key === ' ') e.preventDefault();
       }, true);
     }
     document.getElementById('canvas').addEventListener('click', function (e) {

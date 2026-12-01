@@ -298,6 +298,7 @@ if(BN_BUILD_APP)
     src/platform/main_loop.c
     src/platform/plat_sdl.c
     src/platform/game_ui.c
+    src/platform/fps_overlay.c
     src/platform/mods.c
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)

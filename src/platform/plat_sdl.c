@@ -216,6 +216,7 @@ void bn_plat_poll(bn_plat_events *ev)
             if (e.key.repeat) break;
             if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                 ev->toggle_fullscreen = 1;
+            if (e.key.key == SDLK_F8) ev->toggle_fps = 1;              /* и в редакторе */
             if (g_editor) break;            /* остальное в редакторе — его клавиши */
             /* Esc на web принадлежит браузеру (выход из fullscreen/pointer lock), поэтому
              * на native Esc сначала отпускает захваченную мышь и только потом выходит. */
