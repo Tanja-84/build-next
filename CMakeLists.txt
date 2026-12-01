@@ -89,7 +89,7 @@ bn_embed_scripts("${BN_GEN_DIR}/bn_game_scripts.c" ${BN_GAME_SCRIPTS})
 
 add_library(bn_sim STATIC src/sim/bn_sim.c src/sim/bn_player.c src/sim/bn_demo.c
             src/sim/game.c src/sim/effects.c src/sim/actors.c src/sim/weapons.c src/sim/bn_walk.c
-            src/sim/scripts.c "${BN_GEN_DIR}/bn_game_scripts.c")
+            src/sim/scripts.c src/sim/save.c "${BN_GEN_DIR}/bn_game_scripts.c")
 target_link_libraries(bn_sim PUBLIC bn_world bn_script bn_core)
 bn_apply_flags(bn_sim)
 bn_apply_sanitizers(bn_sim)
@@ -331,7 +331,7 @@ if(BN_BUILD_APP)
       -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
       -sENVIRONMENT=web
       -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=['FS','addRunDependency','removeRunDependency']"   # ?mod=: файлы мода (M6)
-      -lidbfs.js                           # редактор (M7): сохранение карты в IndexedDB
+      -lidbfs.js                           # IndexedDB: карта редактора (M7), сохранения игры (M11.1)
       -lwebsocket.js                       # M10.4: вход в игру native-хоста по WebSocket
       "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
@@ -352,7 +352,7 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_net bn_audio bn_script bn_core)
@@ -391,6 +391,10 @@ if(BN_BUILD_TESTS)
              -DDIR=${CMAKE_BINARY_DIR} "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}"
              -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnNetUdpTest.cmake)
     set_tests_properties(app_net_udp PROPERTIES TIMEOUT 120)
+    # M11.1: сохранение после тика 200 и загрузка — демо доигрывается до того же состояния
+    add_test(NAME app_save_load COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}
+             "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSaveTest.cmake)
+    set_tests_properties(app_save_load PROPERTIES TIMEOUT 120)
     add_test(NAME app_net_desync COMMAND build_next --headless --seconds 10 --net-local 3 --net-corrupt 300)
     set_tests_properties(app_net_desync PROPERTIES PASS_REGULAR_EXPRESSION "desync YES at tick 300.*desync dump|desync dump.*desync YES at tick 300")
     # Приёмка M7: «срез» собирается в редакторе приложения по журналу действий (edmacro) —

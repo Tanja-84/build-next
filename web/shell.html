@@ -34,7 +34,7 @@
     <span>fps <b id="fps">—</b></span>
     <span>3D-кадр <b id="rus">—</b> мс</span>
     <button id="fs" type="button">Fullscreen</button>
-    <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
+    <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
     <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?macro=slice.journal — собрать «срез» по журналу</span>
   </div>
   <script>
@@ -100,8 +100,19 @@
       })(),
       /* ?mod=NAME (M6): файлы мода — по списку mods/NAME/mod.txt — в виртуальную ФС до main() */
       preRun: [function () {
-        if (!EDIT) return;
         var a = Module.arguments, FS = Module.FS;
+        if (!EDIT) {                     /* M11.1: игра — быстрое сохранение (F6/F7) в IndexedDB, каталог /save */
+          a.push('--save-dir', '/save');
+          Module.addRunDependency('save');
+          FS.mkdir('/save');
+          FS.mount(IDBFS, {}, '/save');
+          FS.syncfs(true, function (err) {
+            if (err) console.error('[shell] IndexedDB: ' + err);
+            else if (FS.analyzePath('/save/quick.bnsave').exists) console.log('[shell] saved game in IndexedDB (F7 loads it)');
+            Module.removeRunDependency('save');
+          });
+          return;
+        }
         a.push('--edit', '--save', EDIT_SAVE, '--export', (EDIT === 'new' ? 'new' : (Q.get('map') || 'slice')) + '-edited.bnmap');
         if (Q.get('speed')) a.push('--macro-speed', String(parseInt(Q.get('speed'), 10) || 0));
         Module.addRunDependency('save');
@@ -179,6 +190,10 @@
         var k = e.key.toLowerCase();
         if ((e.ctrlKey || e.metaKey) && 'secqzyv'.indexOf(k) >= 0 && k.length === 1) e.preventDefault();
         if (e.key === 'F1' || e.key === 'F8' || e.key === 'F9' || e.key === 'Tab' || e.key === ' ') e.preventDefault();
+      }, true);
+    } else {
+      window.addEventListener('keydown', function (e) {          /* M11.1: F6/F7 — сохранение игры, не браузер */
+        if (e.key === 'F6' || e.key === 'F7') e.preventDefault();
       }, true);
     }
     document.getElementById('canvas').addEventListener('click', function (e) {

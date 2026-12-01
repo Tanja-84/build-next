@@ -24,6 +24,8 @@
  *     та же свёртка, что native (TOUR_PORTALS_FNV = BN_TOUR_PORTALS_FNV в
  *     tests/unit/test_portal.c); в окне ?map=portals&walk=1&takeover=1 бот через будку попадает
  *     в зал L, нажатие W передаёт управление игроку (бот больше не ведёт);
+ *   - (M11.1) быстрое сохранение: F6 в игре — сохранение в IndexedDB; страница открыта заново,
+ *     F7 — загружено то же состояние (тик и хэш как при сохранении);
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
  *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c; с M9.4 — и виды с зеркалами,
  *     порталами, «спиралью» (перекрывающиеся секторы), и маршрут бота через порталы (решает движок);
@@ -168,6 +170,31 @@ const GPU_PSNR_MIN = 35;
   /* горячая перезагрузка (F5 в режиме разработки): сценарии мода заново из виртуальной ФС */
   await modPage.evaluate(() => Module._bn_debug_reload());
   await modPage.waitForTimeout(300);
+  /* M11.1: F6 — сохранение в IndexedDB, страница заново, F7 — то же состояние */
+  const svCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+  const svPage = await svCtx.newPage();
+  const svLogs = [];
+  svPage.on('pageerror', e => errors.push('save pageerror: ' + e.message));
+  svPage.on('console', m => { svLogs.push(m.text()); if (m.type() === 'error') errors.push('save console: ' + m.text()); });
+  const svUrl = `http://127.0.0.1:${srv.address().port}/build_next.html?map=slice`;
+  await svPage.goto(svUrl);
+  await svPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 90, null, { timeout: 30000 });
+  await svPage.focus('#canvas');
+  await svPage.keyboard.down('w');
+  await svPage.waitForTimeout(500);
+  await svPage.keyboard.up('w');
+  const stored = svPage.evaluate(() => new Promise(r => { Module.onGameSaved = r; }));
+  await svPage.keyboard.press('F6');
+  const sv = { stored: await Promise.race([stored, new Promise(r => setTimeout(() => r('timeout'), 10000))]) };
+  sv.save = svLogs.find(l => l.startsWith('[bn] save: tick')) || null;
+  await svPage.goto(svUrl);
+  await svPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  await svPage.focus('#canvas');
+  await svPage.keyboard.press('F7');
+  await svPage.waitForTimeout(500);
+  sv.load = svLogs.find(l => l.startsWith('[bn] load:')) || null;
+  sv.found = svLogs.some(l => l.startsWith('[shell] saved game in IndexedDB'));
+  await svCtx.close();
   /* Приёмка M7: «срез» собирается в редакторе в браузере по журналу действий */
   const edLogs = [];
   const edCtx = await browser.newContext({ viewport: { width: 1024, height: 860 }, acceptDownloads: true });
@@ -223,7 +250,12 @@ const GPU_PSNR_MIN = 35;
   console.log(`editor: slice from the journal ${ed.hex} (expected ${EDMACRO_WORLD_FNV}), bad ${ed.bad}, refusals ${ed.refusals}; ` +
               `walkthrough done ${ed.walk.done} in ${ed.walk.ticks} ticks; IndexedDB save ${ed.saved}, reload ${ed.reloaded}; ` +
               `export ${ed.download}; F9 play ticks ${ed.playTicks}`);
+  console.log(`save: ${sv.save}; IndexedDB ${sv.stored}; page reopened, found ${sv.found}; ${sv.load}`);
   const fail = [];
+  const svM = /save: tick (\d+) .*sim hash (0x[0-9a-f]+)/.exec(sv.save || '');
+  if (sv.stored !== true || !svM) fail.push(`save: F6 did not save to IndexedDB (${sv.stored}, ${sv.save})`);
+  else if (!sv.found || !(sv.load || '').includes(`tick ${svM[1]}, 1 player(s), sim hash ${svM[2]}`))
+    fail.push(`save: F7 after reopening the page did not load the saved state (${sv.load})`);
   if (!modLogs.some(l => l.includes('[bn] enemies: 15 total, trooper 7, drone 5, strider 3'))) fail.push('mod strider was not loaded in the browser');
   if (!modLogs.some(l => l.includes('[bn] F5: scripts reloaded (game continues)'))) fail.push('hot reload of mod scripts failed in the browser');
   if (slice.done !== 1) fail.push('slice walkthrough did not reach the exit');

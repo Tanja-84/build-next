@@ -88,6 +88,7 @@
 #include "sim/bn_sim.h"
 #include "sim/bn_demo.h"
 #include "sim/bn_walk.h"
+#include "sim/bn_save.h"
 #include "render/gl/bn_gpu.h"
 #include <math.h>
 #include "core/bn_interp.h"
@@ -118,6 +119,11 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
+#endif
+#if defined(_WIN32)
+#include <direct.h>
+#else
+#include <sys/stat.h>
 #endif
 
 #define NS_PER_SEC UINT64_C(1000000000)
@@ -171,6 +177,9 @@ typedef struct {
     int32_t     net_bot;        /* --net-bot: свой игрок — бот */
     const char *log;            /* --log ФАЙЛ */
     const char *web_root;       /* --web-root DIR (M10.4) */
+    const char *save_dir;       /* --save-dir DIR (M11.1): быстрое сохранение — DIR/quick.bnsave (по умолчанию saves) */
+    const char *load;           /* --load ФАЙЛ: начать с сохранения */
+    uint32_t    save_at;        /* --save-at T: быстрое сохранение после тика T (проверки) */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -262,6 +271,9 @@ static struct {
     int32_t       from_editor;      /* игра запущена из редактора (F9 — назад) */
     bn_world     *edworld;          /* редактируемая карта */
     char          save_path[512];
+    /* M11.1: сохранения */
+    int32_t       save_at_done;
+    int32_t       demo_end_said;    /* --play: хэш на последнем тике демо напечатан */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
@@ -269,6 +281,7 @@ static struct {
     uint64_t      win_start_ns;     /* начало текущего секундного окна */
     int32_t       win_start_alpha;  /* доля тика на начале окна, Q16 */
     uint32_t      win_ticks, win_frames;
+    uint32_t      run_ticks;        /* тиков за запуск (тик симуляции сбрасывают перезапуск уровня и загрузка) */
     uint32_t      tps, fps, frames;
     uint32_t      tps_min, tps_max, windows;
     int32_t       exit_code;
@@ -1575,11 +1588,11 @@ static void finish(void)
     uint64_t elapsed = g.last_clock_ns - g.run_start_ns;
     /* Ожидаемое число шагов за прошедшее время; отклонение больше 1 — ошибка часов. */
     uint64_t expect_ticks = elapsed * BN_SIM_HZ / NS_PER_SEC;
-    int64_t  diff = (int64_t)g.sim.tick - (int64_t)expect_ticks;
-    uint32_t avg_tps = rate_rounded(g.sim.tick, elapsed);
+    int64_t  diff = (int64_t)g.run_ticks - (int64_t)expect_ticks;
+    uint32_t avg_tps = rate_rounded(g.run_ticks, elapsed);
     printf("[bn] done: ticks=%u elapsed_ms=%llu expected_ticks=%llu diff=%lld avg_tps=%u "
            "tps_range=[%u..%u] frames=%u dropped=%u hash=0x%016llx\n",
-           g.sim.tick, (unsigned long long)(elapsed / 1000000u), (unsigned long long)expect_ticks,
+           g.run_ticks, (unsigned long long)(elapsed / 1000000u), (unsigned long long)expect_ticks,
            (long long)diff, avg_tps, g.tps_min, g.tps_max, g.frames, g.clock.dropped,
            (unsigned long long)bn_sim_hash(&g.sim));
     if (g.args.expect_tps) {
@@ -1889,6 +1902,7 @@ static void net_ticks(uint64_t now, int32_t due)
         after_local_tick(sec0);
         bn_clock_consume(&g.clock);
         g.win_ticks++;
+        g.run_ticks++;
     }
     if (i < due && g.clock.acc > UINT64_C(4) * NS_PER_SEC) g.clock.acc = UINT64_C(4) * NS_PER_SEC;
     bn_netapp_send(&g.net, now_ms);
@@ -1944,6 +1958,130 @@ static void restart_level(void)
     bn_ui_reset(&g.ui);
     printf("[bn] level restarted\n");
     log_enemies();
+}
+
+/* ---- M11.1: сохранения (src/sim/bn_save.h) ----
+ * F6 — быстрое сохранение в <--save-dir>/quick.bnsave (по умолчанию saves/, в браузере — /save в
+ * IndexedDB), F7 — загрузка. Не в сетевой игре (состояние там общее) и не в редакторе; загрузка — и не
+ * во время записи или проигрывания демо. Сохранение привязано к содержимому: карта, сценарии, мод. */
+static uint8_t *read_file(const char *path, size_t *size);
+
+static uint64_t content_hash(void)
+{
+    uint64_t h = bn_demo_map_hash(g.map);                  /* карта как загружена: рабочая копия меняется в игре */
+    h = bn_hash_u64(h, g.scripts ? bn_scripts_hash(g.scripts) : 0);
+    return bn_hash_bytes(h, g.have_mod ? g.mod.name : "", g.have_mod ? strlen(g.mod.name) : 0);
+}
+
+static const char *save_dir(void) { return g.args.save_dir ? g.args.save_dir : "saves"; }
+
+static void quick_save_path(char *out, size_t cap) { snprintf(out, cap, "%s/quick.bnsave", save_dir()); }
+
+#if defined(__EMSCRIPTEN__)
+/* Браузер: каталог сохранений смонтирован оболочкой в IndexedDB (/save) — записать его туда. */
+EM_JS(void, bn_js_save_persist, (void), {
+    FS.syncfs(false, function (err) {
+        if (err) console.error('[shell] IndexedDB: ' + err);
+        else console.log('[bn] save: stored in IndexedDB');
+        if (Module.onGameSaved) Module.onGameSaved(!err);
+    });
+})
+#endif
+
+static const char *save_err_short(int rc)
+{
+    switch (rc) {
+    case BN_SAVE_ERR_FORMAT:  return "NOT A SAVED GAME";
+    case BN_SAVE_ERR_VERSION: return "SAVED BY A NEWER VERSION";
+    case BN_SAVE_ERR_ENGINE:  return "SAVED BY ANOTHER VERSION";
+    case BN_SAVE_ERR_CONTENT: return "SAVED ON ANOTHER MAP OR MOD";
+    case BN_SAVE_ERR_CORRUPT: return "SAVE FILE DAMAGED";
+    default:                  return "SAVE DOES NOT MATCH";
+    }
+}
+
+static void say_refused(const char *what, const char *why)
+{
+    char m[48];
+    snprintf(m, sizeof m, "CANNOT %s: %s", what, why);
+    show_notice(m);
+    printf("[bn] %s: refused: %s\n", what[0] == 'S' ? "save" : "load", m);
+}
+
+static void quick_save(void)
+{
+    const char *why = !g.sim.world || g.editing ? "IN THE EDITOR" : g.net.active ? "NETWORK GAME"
+                    : g.sim.game.pl[g.me].dead ? "YOU ARE DEAD" : NULL;
+    if (why) { say_refused("SAVE", why); return; }
+    char path[600], label[BN_SAVE_LABEL_MAX + 1];
+    quick_save_path(path, sizeof path);
+    const uint32_t secs = g.sim.tick / BN_SIM_HZ;
+    snprintf(label, sizeof label, "%s %u:%02u", g.map_label, secs / 60u, secs % 60u);
+    bn_wbuf b;
+    bn_wbuf_init(&b);
+    int ok = bn_save_write(&g.sim, content_hash(), label, &b) == BN_SAVE_OK;
+    if (ok) {
+#if defined(_WIN32)
+        _mkdir(save_dir());
+#else
+        mkdir(save_dir(), 0777);
+#endif
+        FILE *f = fopen(path, "wb");
+        ok = f && fwrite(b.data, 1, b.size, f) == b.size;
+        if (f && fclose(f) != 0) ok = 0;
+    }
+    if (!ok) {
+        show_notice("SAVE FAILED");
+        printf("[bn] save: FAILED to write %s\n", path);
+        if (g.args.save_at) g.exit_code = 1;
+    } else {
+        show_notice("GAME SAVED");
+        printf("[bn] save: tick %u -> %s (%zu bytes, sim hash 0x%016llx)\n", g.sim.tick, path, b.size,
+               (unsigned long long)bn_sim_hash(&g.sim));
+#if defined(__EMSCRIPTEN__)
+        bn_js_save_persist();
+#endif
+    }
+    bn_wbuf_free(&b);
+}
+
+/* Загрузить сохранение. at_start — --load при запуске: тогда можно и с --play (демо идёт дальше с тика
+ * сохранения). 0 — загружено. */
+static int load_game(const char *path, int at_start)
+{
+    const char *why = !g.sim.world || g.editing ? "IN THE EDITOR" : g.net.active ? "NETWORK GAME"
+                    : g.args.record ? "RECORDING A DEMO" : (g.args.play && !at_start) ? "PLAYING A DEMO"
+                    : (bot_driving() && !g.args.takeover) ? "THE BOT PLAYS" : NULL;
+    if (why) { say_refused("LOAD", why); return -1; }
+    size_t size = 0;
+    uint8_t *data = read_file(path, &size);
+    if (!data) {
+        show_notice("NO SAVED GAME");
+        printf("[bn] load: no saved game %s\n", path);
+        return -1;
+    }
+    bn_save_info info;
+    const int rc = bn_save_read(data, size, content_hash(), &g.sim, g.world, &info);
+    free(data);
+    if (rc) {
+        if (rc == BN_SAVE_ERR_STATE) restart_level();    /* игра уже переписана и не сошлась — уровень заново */
+        char m[48];
+        snprintf(m, sizeof m, "LOAD FAILED: %s", save_err_short(rc));
+        show_notice(m);
+        printf("[bn] load: %s: %s\n", path, bn_save_error(rc));
+        return -1;
+    }
+    if (bot_driving()) take_over("load");
+    g.look_ang = g.sim.players[g.me].ang;
+    g.look_horiz = g.sim.players[g.me].horiz;
+    g.walk_done_tick = 0;
+    interp_register();
+    bn_ui_reset(&g.ui);
+    if (g.args.play) g.play_pos = g.sim.tick;
+    show_notice("GAME LOADED");
+    printf("[bn] load: %s: \"%s\", tick %u, %u player(s), sim hash 0x%016llx\n", path, info.label, info.tick,
+           info.nplayers, (unsigned long long)bn_sim_hash(&g.sim));
+    return 0;
 }
 
 /* M7: F9 в редакторе — играть на редактируемой карте (после проверки); F9 в игре — назад. */
@@ -2026,6 +2164,16 @@ static void bn_frame(void)
                 printf("[bn] renderer: %s, %s\n", g.use_gpu == 2 ? "GPU (Millennium, true color)"
                                                   : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"), res);
             }
+    /* M11.1: F6 — быстрое сохранение, F7 — загрузка */
+    if (!g.editing)
+        for (int32_t i = 0; i < ev.nkeys; ++i) {
+            if (ev.keyq[i].key == BN_K_F6) quick_save();
+            else if (ev.keyq[i].key == BN_K_F7) {
+                char path[600];
+                quick_save_path(path, sizeof path);
+                load_game(path, 0);
+            }
+        }
     /* M10.3: хост в лобби — Enter начинает игру, не дожидаясь всех (недостающие стоят) */
     if (g.net.active == BN_NETAPP_UDP && bn_netapp_session(&g.net)->role == BN_NET_HOST &&
         bn_netapp_session(&g.net)->state == BN_NET_LOBBY)
@@ -2073,6 +2221,7 @@ static void bn_frame(void)
             bn_edapp_tick(g.keys);
             bn_clock_consume(&g.clock);
             g.win_ticks++;
+            g.run_ticks++;
             continue;
         }
         /* --takeover (режим показа): маршрут без выхода бот проходит по кругу; уровень пройден,
@@ -2105,6 +2254,15 @@ static void bn_frame(void)
         after_local_tick(sec0);
         bn_clock_consume(&g.clock);
         g.win_ticks++;
+        g.run_ticks++;
+        if (g.args.play && !g.demo_end_said && g.play_pos == g.demo.ticks) {   /* для сверки с записью */
+            g.demo_end_said = 1;
+            printf("[bn] demo end: tick %u, sim hash 0x%016llx\n", g.sim.tick, (unsigned long long)bn_sim_hash(&g.sim));
+        }
+        if (g.args.save_at && !g.save_at_done && g.sim.tick >= g.args.save_at) {
+            g.save_at_done = 1;
+            quick_save();
+        }
     }
     g.last_sim_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
 
@@ -2334,6 +2492,9 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--port") && v)           { a->port = atoi(v); if (a->port < 1 || a->port > 65535) return 0; ++i; }
         else if (!strcmp(s, "--net-bot"))             a->net_bot = 1;
         else if (!strcmp(s, "--log") && v)            { a->log = v; ++i; }
+        else if (!strcmp(s, "--save-dir") && v)       { a->save_dir = v; ++i; }
+        else if (!strcmp(s, "--load") && v)           { a->load = v; ++i; }
+        else if (!strcmp(s, "--save-at") && v)      { a->save_at = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--web-root") && v)       { a->web_root = v; ++i; }
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
@@ -2444,6 +2605,13 @@ int main(int argc, char **argv)
     }
     interp_register();
     if (!g.args.edit) log_enemies();
+    if (g.args.load) {                            /* M11.1: начать с сохранения */
+        if (g.args.edit || g.args.record || g.args.net_local || g.args.host || g.args.join) {
+            fprintf(stderr, "[bn] --load: not with --edit, --record, --net-local, --host, --join\n");
+            return 2;
+        }
+        if (load_game(g.args.load, 1)) return 1;
+    }
     if (g.args.net_local) {                       /* M10: игроки-боты в этом процессе, сеть — имитатор */
         if (g.args.edit || g.args.play || g.args.record) { fprintf(stderr, "[bn] --net-local: not with --edit, --play, --record\n"); return 2; }
         if (g.args.net_view < 0 || g.args.net_view >= g.args.net_local) { fprintf(stderr, "[bn] --net-view: 0..N-1\n"); return 2; }
