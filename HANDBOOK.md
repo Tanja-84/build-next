@@ -9,7 +9,7 @@
 > | Версия HANDBOOK | 2.1 |
 > | Последнее обновление | 2026-12-01 |
 > | Фаза проекта | **M8 завершена** (порталы в полу и потолке — многоэтажность TROR, стеновые порталы с поворотом на 90°·k — «будка больше внутри» и петля коридоров, прозрачная вода; рендер, физика, лучи, ИИ, звук, камера, редактор их сохраняет; экскурсия бота по карте `portals` одинакова на native и в браузере; режим показа — бот ведёт, клавиша передаёт управление игроку) и слита в `main`. ADR-0009 принято. **M9 «GPU-бэкенд Millennium» завершена** (DEVLOG #024; слита в `main` — DEVLOG #027): те же карты, что у SW8, на видеокарте — палитрой (сверка с SW8: 99,8–99,9 % пикселей на 70 видах и маршрутах ботов по порталам и по «срезу», native и Chromium) и в true color (тень без ступенек, цветной свет, тени с кэшем атласа, туман, свечение); видимость — от SW8 (ADR-0011), зеркала, порталы, TROR, вода, перекрывающиеся секторы, воксели (ADR-0014); F4 — разрешение на лету: меньшее (SW8 426×240, по умолчанию) ↔ большее (true color 1278×720); бюджеты кадра — `--gpu-bench`. Кадр игры — **426×240, 16:9** (ADR-0012). ADR-0010…0014 приняты. **M10 «Сеть» начата** (ветка `m10-net`, DEVLOG #027): ядро сети `src/net` — lockstep по вводу, звезда через хоста, кадры тиков с избыточностью, сверка хэшей, автозадержка; имитатор сети: 4 игрока 30 минут без расхождений; в приложении (M10.2, DEVLOG #028) — игра на N в одном процессе (`--net-local N`, `?net=N`), предсказание своего игрока, кооператив (погибший появляется заново), дампы рассинхронизации; ADR-0015 принято; M10.1–M10.2 слиты в `main` (DEVLOG #029) |
-> | Последняя запись DEVLOG | [#030 — 2026-12-01](DEVLOG.md#030) |
+> | Последняя запись DEVLOG | [#031 — 2026-12-01](DEVLOG.md#031) |
 
 ---
 
@@ -72,7 +72,7 @@
 | Сборка native + web, пресеты, «одна кнопка» | ✅ M0 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `scripts/build_all.sh` |
 | Git и GitHub | ✅ приватный `github.com/Tanja-84/build-next`: `main` (M9 целиком, M10.1–M10.2), ветка `m10-net` (M10). Демо (телефон и компьютер) — публичный `Tanja-84/build-next-demo` (GitHub Pages) | — |
 | CI (GitHub Actions) | ✅ работает: core gcc/clang, native (ASan/UBSan + Xvfb), web (node + Chromium), macOS и Windows (experimental) | `.github/workflows/ci.yml` |
-| Сборка для Windows 7 SP1+ (x64) | ✅ DEVLOG #030: `build_next.exe` без DLL (MinGW-w64, msvcrt.dll), импорт только функций Windows 7, запуск под Wine (60 тиков/с, тот же хэш, что на Linux; мод; сеть), артефакт `build-next-win7-x64` (exe, мод, .bat, README) — при каждом push в `main`, по тегу `v*` и вручную | `.github/workflows/windows7.yml`, `cmake/toolchains/`, `packaging/windows/` |
+| Сборки для Windows (x64) | ✅ workflow `windows` (DEVLOG #030, #031), при каждом push в `main`, по тегу `v*` и вручную: **Windows 7 SP1+** — `build-next-win7-x64` (MinGW-w64, msvcrt.dll, импорт только функций Windows 7, все тесты под Wine); **Windows 10/11** — `build-next-win10-x64` (Visual C++ 2022, `/MT`, все тесты на настоящей Windows). Оба `.exe` без DLL, хэши тестов — как на Linux; ноутбук с двумя видеокартами берёт мощную; ярлыки: игра, true color ×6, без vsync, замер `--gpu-bench` | `.github/workflows/windows7.yml`, `cmake/toolchains/`, `packaging/windows/` |
 | Детерминированное ядро: fixed-point, углы, sintab, ГПСЧ, хэш, часы | ✅ M0 | `src/core/`, `tools/sintab_gen/` |
 | Симуляция | ✅ M5–M6: тик, ГПСЧ, ввод, игроки, игровой слой (`bn_game`), мир в хэше; демо, боты, повтор; связка со сценариями (`scripts.c`) | `src/sim/` |
 | Сценарии (Lua 5.4, только целые, без своего состояния) | ✅ M6: VM-песочница, предел инструкций и памяти, проверка окружения, горячая перезагрузка (F5) | `src/script/`, `third_party/lua-5.4.7/`, `game/scripts/`, `docs/scripting.md` |
@@ -117,7 +117,8 @@ build-next/
 ├── CMakeLists.txt              ← единая сборка native + web (цели: bn_core, bn_lua, bn_script, bn_sim, bn_world, bn_vis, bn_mesh, bn_sw8, bn_editor, bn_edui, bn_edrobot, bn_content, bn_present, build_next, bnmaptool, tilepack, spritebake, edmacro, renderbench, mod_strider, edmacro_slice, тесты)
 ├── CMakePresets.json           ← пресеты: core-only, native-debug/-release, web-release/-debug; workflow: core, native, web
 ├── .github/workflows/ci.yml    ← CI: core (gcc+clang), native (ASan/UBSan + Xvfb), web (node + Chromium), experimental
-├── .github/workflows/windows7.yml ← .exe для Windows 7 SP1+ (x64): MinGW-w64 на Linux, проверка импортов, Wine, артефакт
+├── .github/workflows/windows7.yml ← workflow «windows»: .exe для Windows 7 SP1+ (MinGW-w64 на Linux, проверка импортов, тесты
+│                                  под Wine) и для Windows 10/11 (Visual C++ на windows-2025, тесты на Windows), два артефакта
 ├── cmake/
 │   ├── BnCompilerFlags.cmake   ← C11, предупреждения, -ffp-contract=off, BN_WERROR, BN_SANITIZE
 │   ├── BnSDL3.cmake            ← SDL3: системный или FetchContent (тег release-3.4.20)
