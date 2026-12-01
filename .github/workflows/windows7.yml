@@ -1,0 +1,70 @@
+# Сборка .exe для Windows 7 SP1 и новее (64 бита): кросс-компиляция MinGW-w64 на Linux.
+#
+# Почему не MSVC: новые MSVC линкуют UCRT (на Windows 7 её нет без обновления KB2999226), и
+# поддержка Windows 7 у свежих наборов инструментов не гарантирована. MinGW-w64 линкует msvcrt.dll —
+# она есть в любой Windows; libgcc, winpthreads и SDL3 — статически: рядом с .exe не нужно DLL.
+#
+# Проверки перед упаковкой:
+#   - импорт .exe: только DLL и функции, которые есть в Windows 7 (packaging/windows/check_imports.sh);
+#   - запуск под Wine без окна: темп 60 тиков/с; игра на 3 игроков в процессе — без рассинхронизации;
+#     нарочная порча состояния — рассинхронизация поймана (сеть M10 работает и в сборке для Windows).
+# Артефакт: build-next-win7-x64 — build_next.exe, мод «Шагоход», .bat-ярлыки, README.txt.
+name: windows7
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'win7*']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  win7-x64:
+    runs-on: ubuntu-24.04
+    env:
+      WINEDEBUG: "-all"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: MinGW-w64, Wine, Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            mingw-w64-x86-64-dev wine64 wine ninja-build
+          x86_64-w64-mingw32-gcc --version | head -1
+          wine --version
+          wineboot --init || true
+
+      - name: Configure (MinGW-w64, Release)
+        run: |
+          cmake -S . -B build/win7 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DBN_BUILD_TESTS=OFF -DBN_WERROR=ON
+
+      - name: Build build_next.exe and the strider mod
+        run: cmake --build build/win7 --target build_next mod_strider
+
+      - name: Check imports (Windows 7)
+        run: packaging/windows/check_imports.sh build/win7/build_next.exe
+
+      - name: Smoke under Wine (no window)
+        run: |
+          cd build/win7
+          wine build_next.exe --headless --seconds 3 2>&1 | tee smoke1.log
+          grep -q "\[bn\] done: ticks=" smoke1.log
+          wine build_next.exe --headless --seconds 10 --net-local 3 --net-loss 50 2>&1 | tee smoke2.log
+          grep -Eq "host checks ok [1-9][0-9]*, desync none" smoke2.log
+          wine build_next.exe --headless --seconds 8 --net-local 3 --net-corrupt 300 2>&1 | tee smoke3.log || true
+          grep -q "desync YES at tick 300" smoke3.log
+
+      - name: Package
+        run: packaging/windows/package.sh build/win7 dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-next-win7-x64
+          path: dist/build-next-win7-x64/
+          if-no-files-found: error
+          retention-days: 30
