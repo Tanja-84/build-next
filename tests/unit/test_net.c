@@ -338,6 +338,73 @@ static void test_lobby(void)
     BN_CHECK_EQ_I64(bn_net_delay_for_rtt(5000), 30);
 }
 
+/* M10.3: выход — BYE. Клиент вышел: хост сразу отключает его (не ждёт drop_ms); в лобби место
+ * освобождается. Хост вышел: клиент закрывает игру с причиной HOST_LEFT. */
+static void join2(bn_net_session *host, bn_net_session *c, uint32_t nonce, int32_t conn)
+{
+    int32_t to;
+    size_t len;
+    bn_net_client_init(c, CONTENT, nonce, 0);
+    len = bn_net_packet(c, 0, 0, &to, g_buf);                     /* HELLO */
+    bn_net_receive(host, 0, conn, g_buf, len);
+    len = bn_net_packet(host, 1, conn, &to, g_buf);               /* WELCOME (слот = conn в этом тесте) */
+    bn_net_receive(c, 1, 0, g_buf, len);
+    len = bn_net_packet(c, 2, 0, &to, g_buf);                     /* INPUT без ввода */
+    bn_net_receive(host, 2, conn, g_buf, len);
+}
+
+static void test_bye(void)
+{
+    static bn_net_session host, c1, c2;
+    bn_net_config cfg;
+    bn_net_config_default(&cfg);
+    cfg.content_hash = CONTENT;
+    cfg.nplayers = 3;
+    int32_t to;
+    size_t len;
+    /* лобби: c1 пришёл и ушёл — место свободно, его занимает c2 */
+    bn_net_host_init(&host, &cfg);
+    join2(&host, &c1, 101u, 1);
+    BN_CHECK_EQ_I64(host.peer[1].conn, 1);
+    len = bn_net_bye(&c1, 0, &to, g_buf);
+    BN_CHECK(len > 0);
+    BN_CHECK_EQ_I64(bn_net_receive(&host, 3, 1, g_buf, len), 0);
+    BN_CHECK_EQ_I64(host.peer[1].conn, -1);
+    BN_CHECK_EQ_I64(host.state, BN_NET_LOBBY);
+    join2(&host, &c2, 202u, 1);
+    join2(&host, &c1, 303u, 2);
+    bn_net_update(&host, 4);
+    BN_CHECK_EQ_I64(host.state, BN_NET_RUNNING);
+    /* в игре: c2 (слот 1) вышел — отключён сразу, ушёл сам */
+    len = bn_net_bye(&c2, 0, &to, g_buf);
+    BN_CHECK_EQ_I64(bn_net_receive(&host, 5, 1, g_buf, len), 0);
+    BN_CHECK_EQ_I64(host.peer[1].dropped, 1);
+    BN_CHECK_EQ_I64(host.peer[1].left, 1);
+    BN_CHECK_EQ_I64(host.peer[2].dropped, 0);
+    /* хост вышел: c1 (слот 2) закрывает игру */
+    len = bn_net_packet(&host, 6, 2, &to, g_buf);                 /* FRAMES: игра идёт */
+    bn_net_receive(&c1, 6, 0, g_buf, len);
+    BN_CHECK_EQ_I64(c1.state, BN_NET_RUNNING);
+    BN_CHECK_EQ_I64(bn_net_bye(&host, 1, &to, g_buf), 0);         /* отключённому — не шлём */
+    len = bn_net_bye(&host, 2, &to, g_buf);
+    BN_CHECK_EQ_I64(to, 2);
+    BN_CHECK_EQ_I64(bn_net_receive(&c1, 7, 0, g_buf, len), 0);
+    BN_CHECK_EQ_I64(c1.state, BN_NET_CLOSED);
+    BN_CHECK_EQ_I64(c1.reject_reason, BN_NET_REJ_HOST_LEFT);
+    /* хост замолчал — клиент закрывает по таймауту с причиной TIMEOUT */
+    join2(&host, &c2, 404u, 1);                                   /* после старта — отказ, клиент ждёт */
+    static bn_net_session h2, c3;
+    cfg.nplayers = 2;
+    bn_net_host_init(&h2, &cfg);
+    join2(&h2, &c3, 505u, 1);
+    bn_net_update(&h2, 3);
+    len = bn_net_packet(&h2, 3, 1, &to, g_buf);
+    bn_net_receive(&c3, 3, 0, g_buf, len);
+    bn_net_update(&c3, 3 + cfg.drop_ms + 1u);
+    BN_CHECK_EQ_I64(c3.state, BN_NET_CLOSED);
+    BN_CHECK_EQ_I64(c3.reject_reason, BN_NET_REJ_TIMEOUT);
+}
+
 /* M10: в игре на нескольких погибший появляется заново на своём старте (кооператив); в одиночной —
  * уровень заново, как раньше. */
 static void test_respawn(void)
@@ -388,6 +455,7 @@ int main(int argc, char **argv)
     for (int32_t i = 0; i < NODES_MAX; ++i) g_hash[i] = (uint64_t *)calloc(g_hash_cap, sizeof(uint64_t));
 
     test_lobby();
+    test_bye();
     test_respawn();
 
     result r;

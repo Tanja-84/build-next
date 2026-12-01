@@ -307,10 +307,14 @@ if(BN_BUILD_APP)
     src/platform/game_ui.c
     src/platform/fps_overlay.c
     src/platform/net_app.c
+    src/platform/net_udp.c
     src/platform/mods.c
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
   target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_net bn_audio bn_core ${BN_SDL3_TARGET})
+  if(WIN32)
+    target_link_libraries(build_next PRIVATE ws2_32)          # M10.3: UDP (Winsock)
+  endif()
   if(NOT MSVC AND NOT EMSCRIPTEN)
     target_link_libraries(build_next PRIVATE m)            # M9: PSNR в --gpu-check (log10)
   endif()
@@ -379,6 +383,11 @@ if(BN_BUILD_TESTS)
     set_tests_properties(app_net_local PROPERTIES
       PASS_REGULAR_EXPRESSION "host checks ok [1-9][0-9]*, desync none"
       FAIL_REGULAR_EXPRESSION "desync YES|cannot|ERROR")
+    # M10.3: три процесса (хост и два клиента) на этом компьютере по UDP — игра без рассинхронизации
+    add_test(NAME app_net_udp COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DPORT=27661
+             -DDIR=${CMAKE_BINARY_DIR} "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}"
+             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnNetUdpTest.cmake)
+    set_tests_properties(app_net_udp PROPERTIES TIMEOUT 120)
     add_test(NAME app_net_desync COMMAND build_next --headless --seconds 10 --net-local 3 --net-corrupt 300)
     set_tests_properties(app_net_desync PROPERTIES PASS_REGULAR_EXPRESSION "desync YES at tick 300.*desync dump|desync dump.*desync YES at tick 300")
     # Приёмка M7: «срез» собирается в редакторе приложения по журналу действий (edmacro) —

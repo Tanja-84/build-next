@@ -8,6 +8,7 @@
  *   REJECT  (хост → клиент): u32 nonce, u8 причина
  *   INPUT   (клиент → хост): u32 время клиента, u16 RTT, u32 кадров есть, u8 хэшей, [u32 тик, u64 хэш]…,
  *                            u32 первый тик, u8 тиков, ввод разностью
+ *   BYE     (кто выходит): без полей — хост отключает игрока сразу, клиент закрывает игру
  *   FRAMES  (хост → клиент): u32 эхо времени клиента, u32 ввода есть, u32 тик рассинхронизации,
  *                            u8 игра идёт, u8 D, u32 первый тик, u8 тиков, u8 игроков,
  *                            кадры разностью (тик за тиком)
@@ -19,7 +20,7 @@
 #include "bn_net.h"
 #include <string.h>
 
-enum { PT_HELLO = 1, PT_WELCOME, PT_REJECT, PT_INPUT, PT_FRAMES };
+enum { PT_HELLO = 1, PT_WELCOME, PT_REJECT, PT_INPUT, PT_FRAMES, PT_BYE };
 
 /* ---- запись и чтение little-endian ------------------------------------- */
 typedef struct { uint8_t *p; size_t n, cap; int bad; } wr;
@@ -287,6 +288,21 @@ static int host_receive(bn_net_session *s, int32_t conn, uint32_t type, rd *r)
         P->heard_ms = s->now_ms;
         return 0;
     }
+    if (type == PT_BYE) {
+        const int32_t p = host_slot_of(s, conn);
+        if (p < 0) return -1;
+        bn_net_peer *P = &s->peer[p];
+        if (s->state == BN_NET_LOBBY) {           /* до старта — место освобождается */
+            memset(P, 0, sizeof *P);
+            P->conn = -1;
+            s->all_joined = 0;
+        } else if (!P->dropped) {
+            P->dropped    = 1;
+            P->left       = 1;
+            P->dropped_at = P->inputs_have > s->frames_have ? P->inputs_have : s->frames_have;
+        }
+        return 0;
+    }
     if (type != PT_INPUT) return -1;
     const int32_t p = host_slot_of(s, conn);
     if (p < 0) return -1;
@@ -446,6 +462,12 @@ static int client_receive(bn_net_session *s, uint32_t type, uint32_t session, rd
         s->host_heard_ms = s->now_ms;
         return 0;
     }
+    if (type == PT_BYE) {
+        if (s->me < 0 || session != s->cfg.session || s->state == BN_NET_CLOSED) return -1;
+        s->reject_reason = BN_NET_REJ_HOST_LEFT;
+        s->state = BN_NET_CLOSED;
+        return 0;
+    }
     if (type == PT_REJECT) {
         const uint32_t nonce = r32(r), code = r8(r);
         if (r->bad || nonce != s->nonce || s->state != BN_NET_LOBBY) return -1;
@@ -553,8 +575,24 @@ void bn_net_update(bn_net_session *s, uint32_t now_ms)
         host_assemble(s, 0);
     } else if ((s->state == BN_NET_RUNNING || s->state == BN_NET_LOBBY) && s->host_heard &&
                now_ms - s->host_heard_ms > s->cfg.drop_ms) {
+        s->reject_reason = BN_NET_REJ_TIMEOUT;
         s->state = BN_NET_CLOSED;
     }
+}
+
+size_t bn_net_bye(bn_net_session *s, int32_t k, int32_t *conn, uint8_t out[BN_NET_MAX_PACKET])
+{
+    wr w = { out, 0, BN_NET_MAX_PACKET, 0 };
+    *conn = -1;
+    if (s->role == BN_NET_HOST) {
+        if (k < 1 || k >= s->cfg.nplayers || s->peer[k].conn < 0 || s->peer[k].dropped) return 0;
+        *conn = s->peer[k].conn;
+    } else {
+        if (k != 0 || s->me < 0 || s->state == BN_NET_CLOSED) return 0;
+        *conn = 0;
+    }
+    header(&w, PT_BYE, s->cfg.session);
+    return w.bad ? 0 : w.n;
 }
 
 size_t bn_net_packet(bn_net_session *s, uint32_t now_ms, int32_t k, int32_t *conn, uint8_t out[BN_NET_MAX_PACKET])

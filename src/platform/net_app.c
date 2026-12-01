@@ -104,8 +104,54 @@ int bn_netapp_local(bn_netapp *a, int32_t nplayers, int32_t view, const bn_net_c
     return 0;
 }
 
+static int udp_common(bn_netapp *a, uint16_t port, int32_t loss_pm, char *err, size_t errlen)
+{
+    memset(a, 0, sizeof *a);
+    a->nodes = (bn_netnode *)calloc(1, sizeof(bn_netnode));
+    if (!a->nodes) { snprintf(err, errlen, "out of memory"); return -1; }
+    a->udp = bn_udp_open(port, err, errlen);
+    if (!a->udp) { free(a->nodes); a->nodes = NULL; return -1; }
+    if (loss_pm > 0) bn_udp_set_loss(a->udp, loss_pm / 2, (uint64_t)port * 7919u + 1u);
+    a->active = BN_NETAPP_UDP;
+    a->view   = 0;
+    a->nnodes = 1;
+    for (int32_t k = 0; k < BN_NET_HASH_RING; ++k) a->nodes[0].comp_tick[k] = BN_NET_NO_TICK;
+    return 0;
+}
+
+int bn_netapp_udp_host(bn_netapp *a, const bn_net_config *cfg, uint16_t port, int32_t loss_pm, char *err, size_t errlen)
+{
+    if (udp_common(a, port, loss_pm, err, errlen)) return -1;
+    bn_net_host_init(&a->nodes[0].net, cfg);
+    return 0;
+}
+
+int bn_netapp_udp_join(bn_netapp *a, const char *hostport, uint64_t content_hash, uint32_t nonce, int32_t loss_pm,
+                       char *err, size_t errlen)
+{
+    if (udp_common(a, 0, loss_pm, err, errlen)) return -1;
+    a->host_conn = bn_udp_connect(a->udp, hostport, BN_NET_DEFAULT_PORT, err, errlen);
+    if (a->host_conn < 0) { bn_netapp_free(a); return -1; }
+    bn_net_client_init(&a->nodes[0].net, content_hash, nonce, 0);
+    return 0;
+}
+
+void bn_netapp_leave(bn_netapp *a, uint32_t now_ms)
+{
+    if (a->active != BN_NETAPP_UDP) return;
+    bn_net_session *s = &a->nodes[0].net;
+    s->now_ms = now_ms;
+    for (int32_t rep = 0; rep < 3; ++rep)
+        for (int32_t k = 0; k < BN_NET_MAX_DEST; ++k) {
+            int32_t conn;
+            const size_t len = bn_net_bye(s, k, &conn, g_buf);
+            if (len) bn_udp_send(a->udp, s->role == BN_NET_HOST ? conn : a->host_conn, g_buf, len);
+        }
+}
+
 void bn_netapp_free(bn_netapp *a)
 {
+    if (a->udp) bn_udp_close(a->udp);
     if (!a->nodes) return;
     for (int32_t i = 0; i < a->nnodes; ++i) {
         bn_netnode *n = &a->nodes[i];
@@ -136,6 +182,15 @@ static void post(bn_netapp *a, int32_t i, uint32_t now_ms)
 void bn_netapp_receive(bn_netapp *a, uint32_t now_ms)
 {
     if (!a->active) return;
+    if (a->active == BN_NETAPP_UDP) {
+        bn_net_session *s = &a->nodes[0].net;
+        int32_t conn;
+        size_t len;
+        while ((len = bn_udp_recv(a->udp, &conn, g_buf, sizeof g_buf)) > 0)
+            bn_net_receive(s, now_ms, s->role == BN_NET_HOST ? conn : 0, g_buf, len);
+        bn_net_update(s, now_ms);
+        return;
+    }
     deliver(a, a->view, now_ms);
     bn_net_update(&a->nodes[a->view].net, now_ms);
 }
@@ -189,10 +244,20 @@ void bn_netapp_send(bn_netapp *a, uint32_t now_ms)
 {
     if (!a->active) return;
     if (!a->sent_once || now_ms - a->last_send_ms >= 8u) {
-        post(a, a->view, now_ms);
+        if (a->active == BN_NETAPP_UDP) {
+            bn_net_session *s = &a->nodes[0].net;
+            int32_t conn;
+            size_t len;
+            for (int32_t k = 0; k < BN_NET_MAX_DEST; ++k)
+                if ((len = bn_net_packet(s, now_ms, k, &conn, g_buf)) > 0)
+                    bn_udp_send(a->udp, s->role == BN_NET_HOST ? conn : a->host_conn, g_buf, len);
+        } else {
+            post(a, a->view, now_ms);
+        }
         a->last_send_ms = now_ms;
         a->sent_once = 1;
     }
+    if (a->active == BN_NETAPP_UDP) return;
     for (int32_t i = 0; i < a->nnodes; ++i)
         if (i != a->view) bot_node(a, i, now_ms);
 }

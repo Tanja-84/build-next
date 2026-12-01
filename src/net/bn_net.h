@@ -42,7 +42,9 @@ enum {
     BN_NET_CLOSED         /* хост пропал, отказал или закрыл игру */
 };
 /* почему хост отказал */
-enum { BN_NET_REJ_NONE = 0, BN_NET_REJ_PROTO, BN_NET_REJ_CONTENT, BN_NET_REJ_FULL };
+enum { BN_NET_REJ_NONE = 0, BN_NET_REJ_PROTO, BN_NET_REJ_CONTENT, BN_NET_REJ_FULL,
+       BN_NET_REJ_HOST_LEFT,      /* хост вышел (BYE) */
+       BN_NET_REJ_TIMEOUT };      /* хост замолчал дольше drop_ms */
 
 typedef struct {
     uint32_t session;        /* номер игры (хост): пакеты чужих и прошлых игр отбрасываются */
@@ -78,6 +80,7 @@ typedef struct {
     int32_t  rtt_max;         /* наибольшая за лобби (автозадержка) */
     uint32_t late_ticks;      /* тиков, на которые хост подставил ввод */
     int32_t  late;            /* опаздывает: нужный кадр собирается сразу, с его последним вводом */
+    int32_t  left;            /* вышел сам (BYE), а не пропал */
     uint32_t hash_checked;    /* последний сверенный тик проверки (клиент шлёт хэш в нескольких пакетах) */
 } bn_net_peer;
 
@@ -143,6 +146,10 @@ int  bn_net_receive(bn_net_session *s, uint32_t now_ms, int32_t conn, const uint
 void bn_net_update(bn_net_session *s, uint32_t now_ms);
 /* Пакет адресату k (0..BN_NET_MAX_DEST−1): длина и *conn; 0 — этому адресату слать нечего. */
 size_t bn_net_packet(bn_net_session *s, uint32_t now_ms, int32_t k, int32_t *conn, uint8_t out[BN_NET_MAX_PACKET]);
+
+/* Выход из игры: пакет BYE адресату k (как bn_net_packet; слать 2–3 раза — может потеряться). Хост,
+ * получив BYE, сразу отключает игрока (его ввод — нулевой), клиент — закрывает игру (HOST_LEFT). */
+size_t bn_net_bye(bn_net_session *s, int32_t k, int32_t *conn, uint8_t out[BN_NET_MAX_PACKET]);
 
 /* Кадр следующего тика (next_sim) готов — в inputs ввод всех игроков, next_sim + 1. Иначе 0. */
 int  bn_net_pop(bn_net_session *s, bn_input inputs[BN_MAX_PLAYERS]);

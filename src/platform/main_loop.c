@@ -54,6 +54,11 @@
  *   --net-lat MS, --net-jitter MS, --net-loss ПРОМИЛЛЕ  — имитатор: задержка, разброс, потери (туда и обратно)
  *   --net-late MS          хост ждёт опоздавшего не дольше MS, потом подставляет его последний ввод
  *   --net-corrupt T        проверка: испортить своё состояние после тика T — рассинхронизация и дамп
+ *   --host N               M10.3: игра по UDP на N игроков, этот компьютер — хост (ждёт N − 1 игроков; Enter —
+ *                          начать, не дожидаясь); --port P — порт UDP (по умолчанию 27660)
+ *   --join АДРЕС[:ПОРТ]    войти в игру хоста по UDP (адрес — IPv4 или имя компьютера)
+ *   --net-bot              в сетевой игре свой игрок — бот (проверка без людей)
+ *   --log ФАЙЛ             вывод движка — в файл, а не в консоль
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
@@ -76,6 +81,7 @@
 #include "bn_platform.h"
 #include "bn_app.h"
 #include "core/bn_clock.h"
+#include "core/bn_hash.h"
 #include "core/bn_fixed.h"
 #include "sim/bn_sim.h"
 #include "sim/bn_demo.h"
@@ -157,6 +163,11 @@ typedef struct {
     int32_t     net_delay;      /* --net-delay D: 0 — авто */
     int32_t     net_lat, net_jitter, net_loss, net_late;
     uint32_t    net_corrupt;    /* --net-corrupt T: испортить своё состояние после тика T (проверка дампа) */
+    int32_t     host;           /* --host N (M10.3): хост игры по UDP на N игроков */
+    const char *join;           /* --join АДРЕС[:ПОРТ] */
+    int32_t     port;           /* --port P */
+    int32_t     net_bot;        /* --net-bot: свой игрок — бот */
+    const char *log;            /* --log ФАЙЛ */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -217,6 +228,9 @@ static struct {
     int32_t       wheel;            /* колесо мыши: накоплено до следующего тика */
     int32_t       shown_flash;      /* в present сейчас палитра со вспышкой */
     bn_walker     walker;           /* --walkthrough */
+    bn_bot        bot;              /* M10.3 --net-bot: свой игрок — бот */
+    int32_t       net_seen_drop[BN_MAX_PLAYERS];   /* хост: о каком отключении уже сказали */
+    int32_t       net_said_closed;
     uint32_t      walk_done_tick;   /* M8: тик, когда кончился маршрут без выхода (0 — нет) */
     int32_t       taken;            /* --takeover: управление у игрока (бот больше не ведёт) */
     bn_gpu       *gpu;              /* M9: GPU-бэкенд (есть, если есть GL) */
@@ -1247,6 +1261,7 @@ static void player_input(uint32_t keys, bn_input *in)
 }
 
 static void update_view_player(void);
+static const char *net_closed_why(const bn_net_session *ns);
 
 static void interp_register(void)
 {
@@ -1447,9 +1462,17 @@ static void render_3d_view(void)
         int32_t rtt = ns->rtt_ms;
         for (int32_t p = 1; ns->role == BN_NET_HOST && p < ns->cfg.nplayers; ++p)
             if (ns->peer[p].rtt_ms > rtt) rtt = ns->peer[p].rtt_ms;
-        if (ns->state == BN_NET_LOBBY) snprintf(nl, sizeof nl, "NET LOBBY");
+        if (ns->state == BN_NET_LOBBY && ns->role == BN_NET_HOST) {
+            int32_t in = 1;
+            for (int32_t p = 1; p < ns->cfg.nplayers; ++p) in += ns->peer[p].conn >= 0 && ns->peer[p].joined;
+            if (g.net.active == BN_NETAPP_UDP)
+                snprintf(nl, sizeof nl, "NET LOBBY %d/%d PORT %u - ENTER STARTS", (int)in, (int)ns->cfg.nplayers,
+                         (unsigned)bn_udp_port(g.net.udp));
+            else snprintf(nl, sizeof nl, "NET LOBBY %d/%d", (int)in, (int)ns->cfg.nplayers);
+        }
+        else if (ns->state == BN_NET_LOBBY) snprintf(nl, sizeof nl, ns->me < 0 ? "NET CONNECTING..." : "NET JOINED, WAITING FOR HOST");
         else if (ns->state == BN_NET_DESYNC) snprintf(nl, sizeof nl, "NET DESYNC AT %u", (unsigned)ns->desync_tick);
-        else if (ns->state == BN_NET_CLOSED) snprintf(nl, sizeof nl, "NET CLOSED");
+        else if (ns->state == BN_NET_CLOSED) snprintf(nl, sizeof nl, "NET %s", net_closed_why(ns));
         else snprintf(nl, sizeof nl, "NET P%d/%d D%d RTT %d", (int)g.me + 1, (int)ns->cfg.nplayers, (int)ns->cfg.delay, (int)rtt);
         hud_text(6, 22 + 8 * uk, nl);
     }
@@ -1569,8 +1592,13 @@ static void finish(void)
         const bn_net_session *ns = bn_netapp_session(&g.net), *host = &g.net.nodes[0].net;
         printf("[bn] net: player %d of %d, input delay %d, ticks", (int)g.me, (int)ns->cfg.nplayers, (int)ns->cfg.delay);
         for (int32_t i = 0; i < g.net.nnodes; ++i) printf("%s%u", i ? "/" : " ", (unsigned)g.net.nodes[i].net.next_sim);
-        printf(", host checks ok %u, desync %s", (unsigned)host->checks_ok, host->desync_tick == BN_NET_NO_TICK ? "none" : "YES");
-        if (host->desync_tick != BN_NET_NO_TICK) printf(" at tick %u (player %d)", (unsigned)host->desync_tick, (int)host->desync_player);
+        if (host->role == BN_NET_HOST) {          /* сверяет хэши хост; у клиента в UDP узел 0 — он сам */
+            printf(", host checks ok %u, desync %s", (unsigned)host->checks_ok, host->desync_tick == BN_NET_NO_TICK ? "none" : "YES");
+            if (host->desync_tick != BN_NET_NO_TICK) printf(" at tick %u (player %d)", (unsigned)host->desync_tick, (int)host->desync_player);
+        } else {
+            printf(", hash checks by the host, desync %s", ns->desync_tick == BN_NET_NO_TICK ? "none" : "YES");
+            if (ns->desync_tick != BN_NET_NO_TICK) printf(" at tick %u", (unsigned)ns->desync_tick);
+        }
         const uint64_t play_ns = g.net_started && g.last_clock_ns > g.net_start_ns ? g.last_clock_ns - g.net_start_ns : 0;
         const uint32_t tempo = play_ns ? (uint32_t)((uint64_t)ns->next_sim * NS_PER_SEC * 100u / BN_SIM_HZ / play_ns) : 0;
         const uint32_t secs = play_ns / NS_PER_SEC ? (uint32_t)(play_ns / NS_PER_SEC) : 1u;
@@ -1580,6 +1608,15 @@ static void finish(void)
             printf("[bn] net: prediction checked on %u ticks: exact %u%%, error avg %lld max %lld units\n", (unsigned)g.pred_cmp,
                    (unsigned)(g.pred_exact * 100u / g.pred_cmp), (long long)(g.pred_err_sum / g.pred_cmp), (long long)g.pred_err_max);
         if (host->desync_tick != BN_NET_NO_TICK || ns->state == BN_NET_DESYNC) g.exit_code = 1;
+        if (g.net.active == BN_NETAPP_UDP) {
+            /* выход: BYE всем; ошибка — игра не началась, связь с хостом потеряна или отказ */
+            bn_netapp_leave(&g.net, (uint32_t)((g.last_clock_ns - g.run_start_ns) / 1000000u));
+            if (!g.net_started || (ns->state == BN_NET_CLOSED && ns->reject_reason != BN_NET_REJ_HOST_LEFT)) {
+                printf("[bn] net: FAILED (%s)\n", g.net_started ? net_closed_why(ns) :
+                       (ns->state == BN_NET_CLOSED ? net_closed_why(ns) : "the game did not start"));
+                g.exit_code = 1;
+            }
+        }
     }
     if (g.args.walkthrough && g.args.takeover) {
         printf("[bn] walkthrough: %s at tick %u, bot laps %d\n", g.taken ? "TAKEN OVER" : "BOT DRIVING", g.sim.tick, (int)g.laps);
@@ -1667,7 +1704,11 @@ static void restart_level(void);
 static void sample_local_input(bn_input *in)
 {
     memset(in, 0, sizeof *in);
-    if (bot_driving() && g.sim.world) {
+    if (g.args.net_bot && g.sim.world) {                 /* M10.3: проверка сети без людей */
+        bn_bot_input(&g.bot, g.world, &g.sim.players[g.me], in);
+        if (g.sim.game.pl[g.me].dead > 90) in->buttons |= BN_BTN_USE;
+        g.look_ang = (bn_angle)in->ang << 16;
+    } else if (bot_driving() && g.sim.world) {
         bn_walker_input(&g.walker, &g.sim, g.me, in);
         g.look_ang = (bn_angle)in->ang << 16;
         g.look_horiz = 0;
@@ -1729,6 +1770,39 @@ static void after_local_tick(int32_t sec0)
     }
 }
 
+/* Почему сеть закрылась — для экрана и консоли. */
+static const char *net_closed_why(const bn_net_session *ns)
+{
+    switch (ns->reject_reason) {
+    case BN_NET_REJ_CONTENT:   return "REJECTED: OTHER MAP, MOD OR VERSION";
+    case BN_NET_REJ_FULL:      return "REJECTED: GAME FULL OR STARTED";
+    case BN_NET_REJ_PROTO:     return "REJECTED: OTHER NETWORK VERSION";
+    case BN_NET_REJ_HOST_LEFT: return "HOST LEFT THE GAME";
+    case BN_NET_REJ_TIMEOUT:   return "HOST NOT RESPONDING";
+    default:                   return "CLOSED";
+    }
+}
+
+/* M10.3: события сети на экран — игрок ушёл или пропал (хост), игра закрылась (клиент). */
+static void net_events(void)
+{
+    const bn_net_session *ns = bn_netapp_session(&g.net);
+    char msg[48];
+    if (ns->role == BN_NET_HOST && ns->state == BN_NET_RUNNING)
+        for (int32_t p = 1; p < ns->cfg.nplayers; ++p)
+            if (ns->peer[p].dropped && ns->peer[p].conn >= 0 && !g.net_seen_drop[p]) {
+                g.net_seen_drop[p] = 1;
+                snprintf(msg, sizeof msg, "PLAYER %d %s", (int)p + 1, ns->peer[p].left ? "LEFT" : "LOST");
+                show_notice(msg);
+                printf("[bn] net: player %d %s\n", (int)p + 1, ns->peer[p].left ? "left the game" : "lost (no packets)");
+            }
+    if (ns->state == BN_NET_CLOSED && !g.net_said_closed) {
+        g.net_said_closed = 1;
+        show_notice(net_closed_why(ns));
+        printf("[bn] net: %s\n", net_closed_why(ns));
+    }
+}
+
 /* M10: игра началась — свой номер, симуляция с сидом и числом игроков игры. */
 static void net_start(void)
 {
@@ -1741,6 +1815,8 @@ static void net_start(void)
     g.look_horiz = 0;
     interp_register();
     bn_ui_reset(&g.ui);
+    bn_bot_init(&g.bot, ns->cfg.seed + (uint64_t)g.me);
+    show_notice(g.me == 0 ? "GAME STARTED - YOU HOST" : "GAME STARTED");
     printf("[bn] net: game started, player %d of %d, input delay %d ticks\n", (int)g.me, (int)ns->cfg.nplayers,
            (int)ns->cfg.delay);
 }
@@ -1752,6 +1828,7 @@ static void net_ticks(uint64_t now, int32_t due)
     const uint32_t now_ms = (uint32_t)((now - g.run_start_ns) / 1000000u);
     bn_netapp_receive(&g.net, now_ms);
     if (!g.net_started && ns->state == BN_NET_RUNNING && ns->me >= 0) net_start();
+    net_events();
     int32_t i = 0;
     for (; i < due && g.net_started && ns->state == BN_NET_RUNNING; ++i) {
         bn_input in[BN_MAX_PLAYERS];
@@ -1912,6 +1989,12 @@ static void bn_frame(void)
                 printf("[bn] renderer: %s, %s\n", g.use_gpu == 2 ? "GPU (Millennium, true color)"
                                                   : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"), res);
             }
+    /* M10.3: хост в лобби — Enter начинает игру, не дожидаясь всех (недостающие стоят) */
+    if (g.net.active == BN_NETAPP_UDP && bn_netapp_session(&g.net)->role == BN_NET_HOST &&
+        bn_netapp_session(&g.net)->state == BN_NET_LOBBY)
+        for (int32_t i = 0; i < ev.nkeys; ++i)
+            if (ev.keyq[i].key == BN_K_ENTER && bn_net_host_start(bn_netapp_session(&g.net)) == 0)
+                printf("[bn] net: the host started the game without waiting for everyone\n");
     if (ev.toggle_tilt) g.tilt_on = !g.tilt_on;
     if (ev.reload) reload_content();
     if (ev.toggle_noclip && g.sim.world) {
@@ -2166,6 +2249,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
     a->gpu_scale = 3;
     a->net_lat = 20;
     a->net_jitter = 10;
+    a->port = BN_NET_DEFAULT_PORT;
     a->tc_fx = TC_FX_ALL;
     a->win_w = 0;                   /* 0 — по кадру: 1280×720 у широкого (ADR-0012), 960×720 у классического */
     a->win_h = 0;
@@ -2208,6 +2292,11 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--net-loss") && v)       { a->net_loss = atoi(v); ++i; }
         else if (!strcmp(s, "--net-late") && v)       { a->net_late = atoi(v); ++i; }
         else if (!strcmp(s, "--net-corrupt") && v)    { a->net_corrupt = (uint32_t)atoi(v); ++i; }
+        else if (!strcmp(s, "--host") && v)           { a->host = atoi(v); if (a->host < 1 || a->host > BN_MAX_PLAYERS) return 0; ++i; }
+        else if (!strcmp(s, "--join") && v)           { a->join = v; ++i; }
+        else if (!strcmp(s, "--port") && v)           { a->port = atoi(v); if (a->port < 1 || a->port > 65535) return 0; ++i; }
+        else if (!strcmp(s, "--net-bot"))             a->net_bot = 1;
+        else if (!strcmp(s, "--log") && v)            { a->log = v; ++i; }
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
@@ -2238,6 +2327,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
 int main(int argc, char **argv)
 {
     if (!parse_args(argc, argv, &g.args)) return 2;
+    if (g.args.log && !freopen(g.args.log, "w", stdout)) { fprintf(stderr, "[bn] cannot write %s\n", g.args.log); return 2; }
+    if (g.args.log) setvbuf(stdout, NULL, _IOLBF, 4096);
 
     if (g.args.win_w <= 0 || g.args.win_h <= 0) {
         const int32_t fw = g.args.frame_w > 0 ? g.args.frame_w : (g.args.edit ? BN_SW8_CLASSIC_W : BN_SW8_DEFAULT_W);
@@ -2331,6 +2422,43 @@ int main(int argc, char **argv)
         printf("[bn] net: %d players in this process (you are node %d, the host numbers the players), simulated network "
                "%d+0..%d ms, loss %d/1000, input delay %s\n", (int)g.args.net_local, (int)g.args.net_view, (int)g.args.net_lat, (int)g.args.net_jitter,
                (int)g.args.net_loss, g.args.net_delay ? "fixed" : "auto");
+    }
+    if (g.args.host || g.args.join) {             /* M10.3: игра по UDP между компьютерами */
+        if (g.args.net_local || (g.args.host && g.args.join)) { fprintf(stderr, "[bn] --host, --join, --net-local: only one\n"); return 2; }
+        if (g.args.edit || g.args.play || g.args.record) { fprintf(stderr, "[bn] --host/--join: not with --edit, --play, --record\n"); return 2; }
+        /* содержимое у всех одно: карта, сценарии (с модом), мод, протокол — иначе хост отказывает */
+        uint64_t content = bn_hash_u32(map_hash, BN_NET_PROTO);
+        content = bn_hash_u64(content, g.scripts ? bn_scripts_hash(g.scripts) : 0);
+        content = bn_hash_bytes(content, g.have_mod ? g.mod.name : "", g.have_mod ? strlen(g.mod.name) : 0);
+        char err[256];
+        if (g.args.host) {
+            bn_net_config nc;
+            bn_net_config_default(&nc);
+            nc.session      = (uint32_t)(bn_plat_time_ns() ^ (bn_plat_time_ns() >> 32)) | 1u;   /* своя у каждой игры */
+            nc.seed         = UINT64_C(0xB0175EED);
+            nc.content_hash = content;
+            nc.nplayers     = (uint8_t)g.args.host;
+            nc.delay        = (uint8_t)g.args.net_delay;
+            nc.late_ms      = (uint16_t)g.args.net_late;
+            nc.drop_ms      = 4000;
+            if (bn_netapp_udp_host(&g.net, &nc, (uint16_t)g.args.port, g.args.net_loss, err, sizeof err)) {
+                fprintf(stderr, "[bn] --host: %s\n", err);
+                return 1;
+            }
+            char addrs[256];
+            bn_udp_local_addrs(addrs, sizeof addrs);
+            printf("[bn] net: hosting a game for %d players on UDP port %u; others join with --join %s:%u "
+                   "(Enter starts without waiting for everyone)\n", (int)g.args.host, (unsigned)bn_udp_port(g.net.udp),
+                   addrs[0] ? addrs : "<this computer's address>", (unsigned)bn_udp_port(g.net.udp));
+        } else {
+            const uint32_t nonce = (uint32_t)(bn_plat_time_ns() * 2654435761u) | 1u;
+            if (bn_netapp_udp_join(&g.net, g.args.join, content, nonce, g.args.net_loss, err, sizeof err)) {
+                fprintf(stderr, "[bn] --join: %s\n", err);
+                return 1;
+            }
+            printf("[bn] net: joining %s over UDP (local port %u)\n", bn_udp_name(g.net.udp, g.net.host_conn),
+                   (unsigned)bn_udp_port(g.net.udp));
+        }
     }
     /* ADR-0012: кадр игры — 426×240 (16:9), редактора — 640×400 (его вёрстка — под классический кадр) */
     g.frame.width  = g.args.frame_w > 0 ? g.args.frame_w : (g.args.edit ? BN_SW8_CLASSIC_W : BN_SW8_DEFAULT_W);

@@ -5,7 +5,8 @@
  * задержка, разброс и потери настраиваются. Свой узел — view: 0 — хост, иначе клиент. Его
  * симуляцию ведёт приложение (тики — по кадрам хоста, свой ввод — на T + D), остальные узлы —
  * боты со своей симуляцией и своей копией карты: всё как у настоящих игроков, только без сокетов.
- * UDP (M10.3) и WebSocket (M10.4) подключаются к той же сессии вместо имитатора.
+ * M10.3 — UDP между компьютерами (--host N, --join АДРЕС): своя сессия на настоящем сокете
+ * (net_udp.h), без узлов-ботов. WebSocket (M10.4) подключится так же.
  *
  * Перезапуск уровня в сети — детерминированный и сразу после тика (bn_netapp_restart_due): у всех
  * узлов на одном и том же тике.
@@ -18,6 +19,7 @@
 #include "net/bn_netsim.h"
 #include "sim/bn_demo.h"
 #include "sim/bn_sim.h"
+#include "net_udp.h"
 
 #define BN_NETAPP_COMP 6            /* части хэша состояния в дампе: тик и ГПСЧ, ввод, игроки, игра, мир, всё */
 
@@ -33,8 +35,10 @@ typedef struct {
     int32_t        dumped;
 } bn_netnode;
 
+enum { BN_NETAPP_LOCAL = 1, BN_NETAPP_UDP = 2 };
+
 typedef struct {
-    int32_t         active;
+    int32_t         active;         /* BN_NETAPP_* (0 — без сети) */
     int32_t         view;           /* свой узел */
     int32_t         nnodes;
     bn_netnode     *nodes;          /* nodes[view].net — своя сессия; его sim не используется */
@@ -42,12 +46,21 @@ typedef struct {
     const bn_world *map;
     uint32_t        last_send_ms;   /* свои пакеты — не чаще раза в 8 мс (без vsync кадров тысячи) */
     int32_t         sent_once;
+    bn_udp         *udp;            /* BN_NETAPP_UDP */
+    int32_t         host_conn;      /* клиент: соединение хоста */
 } bn_netapp;
 
 /* Сеть в процессе: nplayers узлов, свой — view; cfg — настройки хоста (nplayers, D, сид…). 0 — успех. */
 int  bn_netapp_local(bn_netapp *a, int32_t nplayers, int32_t view, const bn_net_config *cfg, const bn_world *map,
                      int32_t lat_ms, int32_t jitter_ms, int32_t loss_pm);
 void bn_netapp_free(bn_netapp *a);
+/* UDP: хост на порту port (cfg — игроков, задержка, сид…) или клиент к адресу «хост[:порт]».
+ * loss_pm — нарочно терять входящие и исходящие датаграммы (проверка). 0 — успех, иначе текст в err. */
+int  bn_netapp_udp_host(bn_netapp *a, const bn_net_config *cfg, uint16_t port, int32_t loss_pm, char *err, size_t errlen);
+int  bn_netapp_udp_join(bn_netapp *a, const char *hostport, uint64_t content_hash, uint32_t nonce, int32_t loss_pm,
+                        char *err, size_t errlen);
+/* Выход: BYE всем (трижды — датаграмма может потеряться). */
+void bn_netapp_leave(bn_netapp *a, uint32_t now_ms);
 static inline bn_net_session *bn_netapp_session(bn_netapp *a) { return &a->nodes[a->view].net; }
 
 /* Начало кадра: пакеты своему узлу. */
