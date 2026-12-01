@@ -38,16 +38,22 @@ void bn_fps_meter_frame(bn_fps_meter *m, uint64_t now_ns)
         m->fps_x10 = (int32_t)(((uint64_t)n * NS_PER_SEC * 10u + (now_ns - first) / 2) / (now_ns - first));
         m->avg_x10 = (int32_t)((now_ns - first) / (uint64_t)n / 100000u);
         m->max_x10 = (int32_t)(worst / 100000u);
+    } else if (m->count > 1) {
+        /* кадр дольше секунды: в окне нет ни одного промежутка — показать последний («0.4 FPS») */
+        const uint64_t last = now_ns - m->t[(m->head + BN_FPS_TIMES - 2) % BN_FPS_TIMES];
+        m->fps_x10 = last ? (int32_t)((NS_PER_SEC * 10u + last / 2) / last) : 0;
+        m->avg_x10 = m->max_x10 = (int32_t)(last / 100000u > 99999u ? 99999u : last / 100000u);
     } else {
         m->fps_x10 = m->avg_x10 = m->max_x10 = 0;
     }
 }
 
-/* «16.7» из десятых долей */
+/* «16.7» из десятых долей; от 100 — целые («155»), чтобы строка не вылезала из панели */
 static void fmt_x10(char *out, size_t cap, int32_t v)
 {
-    if (v > 9999) v = 9999;
-    snprintf(out, cap, "%d.%d", (int)(v / 10), (int)(v % 10));
+    if (v > 99999) v = 99999;
+    if (v >= 1000) snprintf(out, cap, "%d", (int)((v + 5) / 10));
+    else snprintf(out, cap, "%d.%d", (int)(v / 10), (int)(v % 10));
 }
 
 static void text_shadow(bn_frame8 *f, int32_t x, int32_t y, int32_t s, uint8_t c, uint8_t sh, const char *str)
@@ -71,12 +77,12 @@ void bn_fps_overlay_draw(const bn_fps_meter *m, bn_frame8 *f, const bn_palette *
     const uint8_t mark = bn_pal_nearest(pal, 96, 106, 122, BN_PAL_TRANSPARENT);
 
     /* под строкой HUD «KILLS … SECRETS» (она в правом верхнем углу на высоте 4) */
-    const int32_t pw = 72 * s, ph = 46 * s, x0 = f->width - pw - 3 * s, y0 = 13 * s;
+    const int32_t pw = 72 * s, ph = 54 * s, x0 = f->width - pw - 3 * s, y0 = 13 * s;
     if (x0 < 0 || y0 + ph > f->height) return;
     bn_sw8_fill_rect(f, x0, y0, pw, ph, edge);
     bn_sw8_fill_rect(f, x0 + s, y0 + s, pw - 2 * s, ph - 2 * s, bg);
 
-    /* число кадров в секунду — крупно (знак 3×5, масштаб 3), подпись FPS и кто рисует — мелко */
+    /* число кадров в секунду — крупно (знак 3×5, масштаб 3), подпись FPS — мелко */
     const int32_t fps = (m->fps_x10 + 5) / 10;
     const uint8_t fc = fps >= 55 ? green : (fps >= 30 ? yellow : red);
     char num[16], line[40], a[12], b[12];
@@ -85,18 +91,16 @@ void bn_fps_overlay_draw(const bn_fps_meter *m, bn_frame8 *f, const bn_palette *
     text_shadow(f, nx, ny, big, fc, black, num);
     const int32_t after = nx + (int32_t)strlen(num) * 4 * big + 2 * s;
     text_shadow(f, after, ny + 10 * s, s, white, black, "FPS");
-    if (label && *label) {
-        const int32_t lw = (int32_t)strlen(label) * 4 * s - s;
-        text_shadow(f, x0 + pw - 4 * s - lw, ny, s, dim, black, label);
-    }
+    /* кто рисует и в каком разрешении («SW8 426x240», «TC 1278x720») */
+    if (label && *label) text_shadow(f, nx, y0 + 22 * s, s, white, black, label);
     /* среднее и худшее время кадра за последнюю секунду */
     fmt_x10(a, sizeof a, m->avg_x10);
     fmt_x10(b, sizeof b, m->max_x10);
     snprintf(line, sizeof line, "%sMS MAX %s", a, b);
-    text_shadow(f, nx, y0 + 22 * s, s, dim, black, line);
+    text_shadow(f, nx, y0 + 30 * s, s, dim, black, line);
 
     /* график: время последних кадров снизу вверх, 0…50 мс; отметки 16,7 мс (60) и 33,3 мс (30) */
-    const int32_t gx = x0 + 4 * s, gy = y0 + 30 * s, gh = 12 * s, gw = pw - 8 * s;
+    const int32_t gx = x0 + 4 * s, gy = y0 + 38 * s, gh = 12 * s, gw = pw - 8 * s;
     bn_sw8_fill_rect(f, gx, gy, gw, gh, black);
     const int32_t y60 = gy + gh - (167 * gh) / 500, y30 = gy + gh - (333 * gh) / 500;
     for (int32_t x = gx; x < gx + gw; x += 2 * s) {

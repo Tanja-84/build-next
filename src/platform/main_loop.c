@@ -36,9 +36,12 @@
  *   --walkthrough          уровень проходит бот (срез; на --testmap portals — экскурсия)
  *   --takeover             вместе с --walkthrough: режим показа — бот ведёт (маршрут без выхода —
  *                          по кругу), игровая клавиша, колесо или мышь — управление игроку
- *   --renderer sw8|gpu|truecolor  3D-вид: SW8 (эталон, по умолчанию), GPU «Millennium» палитрой (M9) или
- *                          true color (M9.5: тень без ступенек, цветной свет, свечение); F4 — по кругу
- *   --gpu-scale N          true color в N раз крупнее кадра SW8 (1..6, по умолчанию 3 → 1278x720)
+ *   --renderer sw8|gpu|truecolor  3D-вид: SW8 (эталон, по умолчанию; меньшее разрешение — кадр SW8),
+ *                          GPU «Millennium» палитрой (M9) или true color (M9.5: тень без ступенек, цветной
+ *                          свет, свечение; большее разрешение — кадр ×--gpu-scale); F4 — меньшее ↔ большее
+ *                          (SW8 ↔ true color), Shift+F4 — по кругу SW8 → палитра на GPU → true color
+ *   --gpu-scale N          true color в N раз крупнее кадра SW8 (1..6, по умолчанию 3 → 1278x720) —
+ *                          «большее разрешение» клавиши F4
  *   --tc-fx СПИСОК         эффекты true color через запятую (lights, shadows, fog, bloom; по умолчанию
  *                          все, none — ни одного): сравнить облик и цену
  *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
@@ -48,7 +51,8 @@
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
- * вверх/вниз); F2 — сканлайны, F3 — вид, T — наклон экрана, F11/Alt+Enter — полный экран,
+ * вверх/вниз); F2 — сканлайны, F3 — вид, F4 — разрешение (меньшее ↔ большее), F8 — счётчик кадров,
+ * T — наклон экрана, F11/Alt+Enter — полный экран,
  * Esc — отпустить мышь / выход.
  * HUD (M3): прицел и панель — через bn_sw8_rotatesprite; экраны камер наблюдения
  * (спрайты lotag 101) перерисовываются каждый кадр перед 3D-видом.
@@ -124,7 +128,7 @@ typedef struct {
     const char *play;           /* --play */
     int32_t     walkthrough;    /* --walkthrough: уровень проходит бот (приёмка M5, видно в окне) */
     int32_t     takeover;       /* --takeover: бот ведёт, пока игрок не нажмёт клавишу (режим показа) */
-    int32_t     gpu;            /* --renderer: 0 — sw8, 1 — gpu (палитра), 2 — truecolor (M9.5); F4 — по кругу */
+    int32_t     gpu;            /* --renderer: 0 — sw8, 1 — gpu (палитра), 2 — truecolor (M9.5); F4 — sw8 ↔ truecolor */
     int32_t     gpu_scale;      /* --gpu-scale N: true color — в N раз крупнее кадра SW8 (по умолчанию 3) */
     int32_t     tc_fx;          /* --tc-fx: биты TC_FX_* (по умолчанию все) */
     int32_t     gpu_check;      /* --gpu-check: сравнить GPU с SW8 на картах и выйти (M9) */
@@ -194,6 +198,10 @@ static struct {
     int32_t       taken;            /* --takeover: управление у игрока (бот больше не ведёт) */
     bn_gpu       *gpu;              /* M9: GPU-бэкенд (есть, если есть GL) */
     int32_t       use_gpu;          /* 3D-вид рисует GPU (F4): 0 — SW8, 1 — палитра, 2 — true color (M9.5) */
+    char          notice[48];       /* надпись на пару секунд по центру сверху (F4: «TRUE COLOR 1278x720») */
+    uint64_t      notice_until_ns;
+    int32_t       notice_frames;    /* и не меньше стольких кадров: у медленного WebGL первые кадры после
+                                     * переключения на экран не попадают */
     int32_t       orbit_stopped;    /* M9.7 --orbit: человек взял управление камерой */
     bn_fps_meter  fpsm;             /* счётчик кадров на экране (F8, --fps, полноэкранный режим) */
     int32_t       fps_overlay, fps_before_fs;
@@ -1286,6 +1294,22 @@ static void player_camera(bn_camera *c)
 }
 
 /* Текст поверх 3D: белый с тёмной тенью, чтобы читался на любой текстуре. */
+/* Кто рисует 3D-вид и в каком разрешении: «SW8 426x240», «GPU 426x240», «TC 1278x720». */
+static void view_res_label(char *out, size_t cap)
+{
+    const int32_t tc = g.gpu && g.use_gpu == 2, k = tc ? g.args.gpu_scale : 1;
+    snprintf(out, cap, "%s %dx%d", tc ? "TC" : (g.gpu && g.use_gpu ? "GPU" : "SW8"),
+             (int)(g.frame.width * k), (int)(g.frame.height * k));
+}
+
+/* Надпись на 2 секунды по центру сверху (переключение разрешения). */
+static void show_notice(const char *s)
+{
+    snprintf(g.notice, sizeof g.notice, "%s", s);
+    g.notice_until_ns = bn_plat_time_ns() + 2 * NS_PER_SEC;
+    g.notice_frames = 10;
+}
+
 static void hud_text(int32_t x, int32_t y, const char *str)
 {
     const int32_t k = ui_scale();
@@ -1401,6 +1425,10 @@ static void render_3d_view(void)
                                         : (g.sim.tick - g.taken_tick < 180 ? "YOU HAVE CONTROL" : NULL);
         if (tip) hud_text((g.frame.width - 4 * uk * (int32_t)strlen(tip)) / 2, 20 * uk, tip);
     }
+    if (g.notice[0] && (g.notice_frames > 0 || bn_plat_time_ns() < g.notice_until_ns)) {
+        hud_text((g.frame.width - 4 * uk * (int32_t)strlen(g.notice)) / 2, 30 * uk, g.notice);
+        if (g.notice_frames > 0) g.notice_frames--;
+    }
     if (g.noclip) {
         fmt_num(line, "SECTOR ", c.sector);
         hud_text(6, g.frame.height - 8 * uk, line);
@@ -1446,8 +1474,10 @@ static void sync_palette(void)
 /* Счётчик кадров поверх кадра (F8, --fps, полноэкранный режим): кто рисует — SW8 или GPU. */
 static void draw_fps_overlay(void)
 {
-    const int gpu3d = !g.editing && g.view == VIEW_3D && g.gpu && g.use_gpu;
-    const char *label = g.editing ? "EDIT" : (gpu3d ? (g.use_gpu == 2 ? "TC" : "GPU") : (g.view == VIEW_3D ? "SW8" : "2D"));
+    char label[32];
+    if (g.editing) snprintf(label, sizeof label, "EDIT %dx%d", (int)g.frame.width, (int)g.frame.height);
+    else if (g.view != VIEW_3D) snprintf(label, sizeof label, "2D %dx%d", (int)g.frame.width, (int)g.frame.height);
+    else view_res_label(label, sizeof label);
     bn_fps_overlay_draw(&g.fpsm, &g.frame, view_palette(), ui_scale(), label);
 }
 
@@ -1679,14 +1709,28 @@ static void bn_frame(void)
             if (ev.keyq[i].key == BN_K_F9) { edit_resume(); break; }
     }
     if (ev.toggle_view) g.view = (g.view + 1) % VIEW_COUNT;
-    /* M9: F4 — 3D-вид рисует GPU «Millennium» или SW8 (эталон) */
+    /* F4 — разрешение 3D-вида: меньшее (кадр SW8, 426×240) ↔ большее (true color на GPU, кадр
+     * ×--gpu-scale, 1278×720); Shift+F4 — по кругу SW8 → GPU палитрой (для сверки) → true color */
     if (!g.editing)
         for (int32_t i = 0; i < ev.nkeys; ++i)
-            if (ev.keyq[i].key == BN_K_F4 && g.gpu) {
-                g.use_gpu = (g.use_gpu + 1) % 3;                  /* SW8 → GPU (палитра) → true color → SW8 */
+            if (ev.keyq[i].key == BN_K_F4) {
+                if (!g.gpu) {
+                    show_notice("NO GPU - ONLY SW8");
+                    printf("[bn] renderer: GPU unavailable, SW8 only\n");
+                    continue;
+                }
+                if (ev.keyq[i].mods & BN_KM_SHIFT) g.use_gpu = (g.use_gpu + 1) % 3;
+                else g.use_gpu = g.use_gpu == 2 ? 0 : 2;
                 bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
-                printf("[bn] renderer: %s\n", g.use_gpu == 2 ? "GPU (Millennium, true color)"
-                                              : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"));
+                char res[32], msg[48];
+                view_res_label(res, sizeof res);
+                const int32_t k = g.use_gpu == 2 ? g.args.gpu_scale : 1;
+                snprintf(msg, sizeof msg, "%s %dx%d", g.use_gpu == 2 ? "HIGH RES - TRUE COLOR"
+                         : (g.use_gpu ? "GPU PALETTE" : "LOW RES - CLASSIC"),
+                         (int)(g.frame.width * k), (int)(g.frame.height * k));
+                show_notice(msg);
+                printf("[bn] renderer: %s, %s\n", g.use_gpu == 2 ? "GPU (Millennium, true color)"
+                                                  : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"), res);
             }
     if (ev.toggle_tilt) g.tilt_on = !g.tilt_on;
     if (ev.reload) reload_content();
