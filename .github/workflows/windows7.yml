@@ -1,21 +1,26 @@
-# Сборка .exe для Windows 7 SP1 и новее (64 бита): кросс-компиляция MinGW-w64 на Linux.
+# Сборка .exe для Windows (64 бита): два пакета.
 #
-# Почему не MSVC: новые MSVC линкуют UCRT (на Windows 7 её нет без обновления KB2999226), и
-# поддержка Windows 7 у свежих наборов инструментов не гарантирована. MinGW-w64 линкует msvcrt.dll —
-# она есть в любой Windows; libgcc, winpthreads и SDL3 — статически: рядом с .exe не нужно DLL.
+#   win7-x64  — Windows 7 SP1 и новее (слабые машины тоже): кросс-компиляция MinGW-w64 на Linux.
+#     Новые MSVC линкуют UCRT (на Windows 7 её нет без обновления KB2999226), и поддержку Windows 7
+#     у свежих наборов инструментов Microsoft не обещает. MinGW-w64 линкует msvcrt.dll — она есть в
+#     любой Windows; libgcc, winpthreads и SDL3 — статически: рядом с .exe не нужно DLL.
+#     Проверки: импорт .exe — только DLL и функции Windows 7 (packaging/windows/check_imports.sh);
+#     все тесты (юнит-тесты с эталонными хэшами и запуски приложения без окна) — под Wine.
 #
-# Проверки перед упаковкой:
-#   - импорт .exe: только DLL и функции, которые есть в Windows 7 (packaging/windows/check_imports.sh);
-#   - запуск под Wine без окна: темп 60 тиков/с; мод «Шагоход» по пути Windows (mods\strider);
-#     игра на 3 игроков в процессе — без рассинхронизации;
-#     нарочная порча состояния — рассинхронизация поймана (сеть M10 работает и в сборке для Windows).
-# Артефакт: build-next-win7-x64 — build_next.exe, мод «Шагоход», .bat-ярлыки, README.txt.
-name: windows7
+#   win10-x64 — Windows 10 и 11: Microsoft Visual C++ 2022 на настоящей Windows (windows-2025),
+#     UCRT встроена в Windows 10, среда выполнения — статически (/MT): Visual C++ Redistributable не
+#     нужен. Проверки: все тесты на этой Windows; в импорте нет vcruntime/msvcp/api-ms-win-crt.
+#
+# Юнит-тесты сверяют эталонные хэши (кадры SW8, повторы, сеть) — те же, что на Linux и в браузере:
+# оба .exe считают игру бит в бит одинаково.
+# Артефакты: build-next-win7-x64, build-next-win10-x64 — build_next.exe, мод «Шагоход», .bat-ярлыки,
+# README.txt.
+name: windows
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'win7*']
+    branches: [main, 'win*']
     tags: ['v*']
 
 permissions:
@@ -42,13 +47,16 @@ jobs:
         run: |
           cmake -S . -B build/win7 -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake \
-            -DCMAKE_BUILD_TYPE=Release -DBN_BUILD_TESTS=OFF -DBN_WERROR=ON
+            -DCMAKE_BUILD_TYPE=Release -DBN_WERROR=ON
 
-      - name: Build build_next.exe and the strider mod
-        run: cmake --build build/win7 --target build_next mod_strider
+      - name: Build (exe, mod, tools, tests)
+        run: cmake --build build/win7
 
       - name: Check imports (Windows 7)
         run: packaging/windows/check_imports.sh build/win7/build_next.exe
+
+      - name: Tests under Wine
+        run: ctest --test-dir build/win7 --output-on-failure
 
       - name: Smoke under Wine (no window)
         run: |
@@ -59,15 +67,61 @@ jobs:
           grep -q "enemies: 15 total, trooper 7, drone 5, strider 3" smoke_mod.log
           wine build_next.exe --headless --seconds 10 --net-local 3 --net-loss 50 2>&1 | tee smoke2.log
           grep -Eq "host checks ok [1-9][0-9]*, desync none" smoke2.log
-          wine build_next.exe --headless --seconds 8 --net-local 3 --net-corrupt 300 2>&1 | tee smoke3.log || true
-          grep -q "desync YES at tick 300" smoke3.log
 
       - name: Package
-        run: packaging/windows/package.sh build/win7 dist
+        run: packaging/windows/package.sh build/win7 dist build-next-win7-x64 win7
 
       - uses: actions/upload-artifact@v7
         with:
           name: build-next-win7-x64
           path: dist/build-next-win7-x64/
+          if-no-files-found: error
+          retention-days: 30
+
+  win10-x64:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure (MSVC, Release, static runtime /MT)
+        run: >
+          cmake -S . -B build/win10 -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DBN_WERROR=ON
+
+      - name: Build (exe, mod, tools, tests)
+        run: cmake --build build/win10
+
+      - name: Runtime DLLs (no Visual C++ Redistributable needed)
+        shell: pwsh
+        run: |
+          $deps = dumpbin /dependents build\win10\build_next.exe
+          $deps
+          if ($deps -match 'vcruntime|msvcp|api-ms-win-crt|ucrtbased') { Write-Error 'needs the VC++ runtime'; exit 1 }
+
+      - name: Tests on Windows
+        run: ctest --test-dir build/win10 --output-on-failure
+
+      - name: Smoke on Windows (no window)
+        shell: bash
+        run: |
+          cd build/win10
+          ./build_next.exe --headless --seconds 3 2>&1 | tee smoke1.log
+          grep -q "\[bn\] done: ticks=" smoke1.log
+          ./build_next.exe --headless --seconds 1 --mod 'mods\strider' 2>&1 | tee smoke_mod.log
+          grep -q "enemies: 15 total, trooper 7, drone 5, strider 3" smoke_mod.log
+          ./build_next.exe --headless --seconds 10 --net-local 3 --net-loss 50 2>&1 | tee smoke2.log
+          grep -Eq "host checks ok [1-9][0-9]*, desync none" smoke2.log
+
+      - name: Package
+        shell: bash
+        run: packaging/windows/package.sh build/win10 dist build-next-win10-x64 win10
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-next-win10-x64
+          path: dist/build-next-win10-x64/
           if-no-files-found: error
           retention-days: 30

@@ -12,6 +12,14 @@
 #include <emscripten/html5.h>
 #endif
 
+#if defined(_WIN32)
+/* Ноутбук с двумя видеокартами (NVIDIA Optimus, AMD PowerXpress / Switchable Graphics): драйвер
+ * смотрит на эти экспортируемые переменные .exe и запускает его на мощной видеокарте, а не на
+ * встроенной. На остальных компьютерах ничего не меняют. */
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+#endif
+
 static SDL_Window   *g_win;
 static float         g_mouse_fx, g_mouse_fy;   /* дробный остаток движения мыши */
 static SDL_GLContext g_gl;

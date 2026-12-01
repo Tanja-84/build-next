@@ -1,16 +1,25 @@
 #!/usr/bin/env bash
-# package.sh BUILD_DIR OUT_DIR — папка для Windows: build_next.exe, мод «Шагоход», .bat-ярлыки,
-# README.txt (UTF-8 с BOM и CRLF — Блокнот Windows 7 читает его правильно).
+# package.sh BUILD_DIR OUT_DIR NAME win7|win10 — папка для Windows: build_next.exe, мод «Шагоход»,
+# .bat-ярлыки, README.txt (UTF-8 с BOM и CRLF — Блокнот Windows 7 читает его правильно).
+#   win7  — сборка MinGW-w64 (msvcrt.dll): Windows 7 SP1 и новее, в том числе слабые машины;
+#   win10 — сборка Microsoft Visual C++ (UCRT, она встроена в Windows 10): Windows 10 и 11.
 set -euo pipefail
-build="$1"; out="$2/build-next-win7-x64"
+build="$1"; out="$2/$3"; profile="$4"
 here="$(cd "$(dirname "$0")" && pwd)"
+case "$profile" in
+  win7)  os="Windows 7 SP1 и новее"; req="Windows 7 SP1 (64-битная) или новее (8, 10, 11)."
+         cc="MinGW-w64 GCC, среда выполнения msvcrt.dll (есть в любой Windows)" ;;
+  win10) os="Windows 10 и 11"; req="Windows 10 или 11 (64-битная). Для Windows 7 — пакет build-next-win7-x64."
+         cc="Microsoft Visual C++ 2022, среда выполнения UCRT (встроена в Windows 10) статически" ;;
+  *) echo "profile: win7 | win10" >&2; exit 2 ;;
+esac
 rm -rf "$out"; mkdir -p "$out/mods"
 cp "$build/build_next.exe" "$out/"
 cp -r "$build/mods/strider" "$out/mods/"
 crlf() { sed 's/$/\r/' "$1" > "$2"; }
 for b in "$here"/bat/*.bat; do crlf "$b" "$out/$(basename "$b")"; done
-{ printf '\xef\xbb\xbf'; sed 's/$/\r/' "$here/README.txt"; } > "$out/README.txt"
+{ printf '\xef\xbb\xbf'; sed -e "s|@OS@|$os|g" -e "s|@REQ@|$req|g" -e "s|@CC@|$cc|g" -e 's/$/\r/' "$here/README.txt"; } > "$out/README.txt"
 sha="${GITHUB_SHA:-$(git -C "$here" rev-parse HEAD 2>/dev/null || echo unknown)}"
-printf 'Build-Next %s (commit %s), built %s\r\n' "${GITHUB_REF_NAME:-local}" "${sha:0:7}" "$(date -u +%Y-%m-%d)" > "$out/VERSION.txt"
+printf 'Build-Next %s, %s (commit %s), built %s\r\n' "${GITHUB_REF_NAME:-local}" "$profile" "${sha:0:7}" "$(date -u +%Y-%m-%d)" > "$out/VERSION.txt"
 ( cd "$out" && sha256sum build_next.exe > build_next.exe.sha256 )
 ls -la "$out"
