@@ -85,7 +85,7 @@ void bn_fps_overlay_draw(const bn_fps_meter *m, bn_frame8 *f, const bn_palette *
     /* число кадров в секунду — крупно (знак 3×5, масштаб 3), подпись FPS — мелко */
     const int32_t fps = (m->fps_x10 + 5) / 10;
     const uint8_t fc = fps >= 55 ? green : (fps >= 30 ? yellow : red);
-    char num[16], line[40], a[12], b[12];
+    char num[16], line[96], a[32], b[32];             /* с запасом: gcc -O3 проверяет обрезание строк */
     snprintf(num, sizeof num, "%d", fps > 999 ? 999 : fps);
     const int32_t big = 3 * s, nx = x0 + 4 * s, ny = y0 + 4 * s;
     text_shadow(f, nx, ny, big, fc, black, num);
