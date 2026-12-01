@@ -31,8 +31,8 @@ jobs:
       - name: MinGW-w64, Wine, Ninja
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
-            mingw-w64-x86-64-dev wine64 wine ninja-build
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
+            binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev wine64 wine ninja-build
           x86_64-w64-mingw32-gcc --version | head -1
           wine --version
           wineboot --init || true
