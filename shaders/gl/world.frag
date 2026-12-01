@@ -53,10 +53,12 @@ uniform int   u_tc_exact;     // 1 — тень Build ступенями (све
 uniform float u_emissive;     // множитель fullbright-цветов (240–254) — для свечения
 uniform sampler2D u_palrgb;   // RGBA8 256×1: базовая палитра (sRGB)
 // M9.5 свет (ADR-0013): источники и их списки по секторам
-uniform sampler2D u_lights;   // 2 texel на источник: (x, y, z/16, радиус), (r, g, b, сектор)
+uniform sampler2D u_lights;   // 3 texel на источник: (x, y, z/16, радиус), (r, g, b, сектор), (ячейка атласа теней, −1 — без тени)
 uniform sampler2D u_seclist;  // texel на сектор: (начало списка, число)
 uniform sampler2D u_lidx;     // номера источников подряд (.x)
 uniform int   u_lights_on;
+uniform sampler2D u_shadow;   // M9.5 атлас теней: глубина = расстояние до источника / радиус; источник — блок 3×2 граней по 256
+uniform int   u_fog_on;       // M9.5 цветной туман сектора (цвет — в таблице плоскостей, texel 5 пола)
 
 in vec2  v_xy;
 in float v_z;
@@ -163,6 +165,51 @@ vec3 tc_color(int pal, float s, int c)
     return rgb;
 }
 
+// Оси грани куба теней — как в world.vert
+void face_axes(int k, out vec3 f, out vec3 r, out vec3 u)
+{
+    if (k == 0)      { f = vec3( 1, 0, 0); r = vec3(0,  1, 0); u = vec3(0, 0, 1); }
+    else if (k == 1) { f = vec3(-1, 0, 0); r = vec3(0, -1, 0); u = vec3(0, 0, 1); }
+    else if (k == 2) { f = vec3(0,  1, 0); r = vec3(-1, 0, 0); u = vec3(0, 0, 1); }
+    else if (k == 3) { f = vec3(0, -1, 0); r = vec3( 1, 0, 0); u = vec3(0, 0, 1); }
+    else if (k == 4) { f = vec3(0, 0,  1); r = vec3( 1, 0, 0); u = vec3(0, 1, 0); }
+    else             { f = vec3(0, 0, -1); r = vec3( 1, 0, 0); u = vec3(0, -1, 0); }
+}
+
+// Доля света источника (ячейка атласа slot), не закрытого геометрией: грань куба по наибольшей
+// оси, 4 отсчёта с весами (мягкий край). Против «самозатенения» точка сдвигается по нормали и
+// к источнику на долю размера текселя грани на её расстоянии, больше — при скользящем свете.
+float shadow_vis(int slot, vec3 L, float R, vec3 p)
+{
+    bool has_n = dot(g_n, g_n) > 0.0;
+    vec3 v0 = p - L;
+    float d0 = length(v0);
+    vec3 a0 = abs(v0);
+    float texel = 2.0 * max(max(a0.x, a0.y), a0.z) / 256.0;        // размер текселя грани здесь
+    float c = has_n ? clamp(-dot(g_n, v0) / max(d0, 1.0), 0.05, 1.0) : 0.5;
+    float slope = sqrt(1.0 - c * c) / c;                              // тангенс угла падения
+    vec3 v = (has_n ? v0 + g_n * (texel * 1.0) : v0);
+    float bias = 1.0 + texel * (has_n ? 0.75 + 1.5 * min(slope, 8.0) : 3.0);
+    vec3 a = abs(v);
+    int k = (a.x >= a.y && a.x >= a.z) ? (v.x > 0.0 ? 0 : 1) : (a.y >= a.z ? (v.y > 0.0 ? 2 : 3) : (v.z > 0.0 ? 4 : 5));
+    vec3 f, r, u;
+    face_axes(k, f, r, u);
+    float w = dot(v, f);
+    vec2 st = (vec2(dot(v, r), dot(v, u)) / w * 0.5 + 0.5) * 256.0 - 0.5;
+    ivec2 base = ivec2((slot & 1) * 768 + (k - 3 * (k / 3)) * 256, (slot >> 1) * 512 + (k / 3) * 256);
+    vec2 fl = floor(st), fr = st - fl;
+    float d = (length(v) - bias) / R;
+    float s = 0.0;
+    for (int j = 0; j < 4; ++j) {
+        ivec2 o = ivec2(j & 1, j >> 1);
+        ivec2 tc = base + clamp(ivec2(fl) + o, ivec2(0), ivec2(255));
+        float z = texelFetch(u_shadow, tc, 0).r;
+        float wgt = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
+        s += d <= z ? wgt : 0.0;
+    }
+    return s;
+}
+
 // Выход пикселя поверхности: палитра — индекс (с transluc), true color — цвет и альфа (⅓ или ⅔:
 // transluc ≈ ⅓·fg + ⅔·bg, смешивает GL). factor — множитель тени по глубине (0 — без неё).
 vec4 surface_out(int pal, int shade, float factor, int c, int mode)
@@ -184,15 +231,21 @@ vec4 surface_out(int pal, int shade, float factor, int c, int mode)
         for (int k = 0; k < 16; ++k) {
             if (k >= n) break;
             int li = int(fetch(u_lidx, o + k).x);
-            vec4 la = fetch(u_lights, 2 * li), lb = fetch(u_lights, 2 * li + 1);
+            vec4 la = fetch(u_lights, 3 * li), lb = fetch(u_lights, 3 * li + 1), lc = fetch(u_lights, 3 * li + 2);
             vec3 L = la.xyz - p;
             float d2 = dot(L, L), r2 = la.w * la.w;
             if (d2 >= r2) continue;
             float t = 1.0 - d2 / r2;
             float lam = dot(g_n, g_n) > 0.0 ? max(dot(g_n, L * inversesqrt(max(d2, 1.0))), 0.0) : 0.75;
-            sum += lb.rgb * (t * t * lam);
+            float sh = lc.x >= 0.0 ? shadow_vis(int(lc.x), la.xyz, la.w, p) : 1.0;
+            sum += lb.rgb * (t * t * lam * sh);
         }
         rgb += pal_lin(lookup(pal, 0, c)) * sum;
+    }
+    if (u_fog_on != 0 && g_sec >= 0 && factor > 0.0) {
+        // цветной туман сектора: к затемнению Build с расстоянием прибавляется цвет тумана той же долей
+        vec3 fog = fetch(u_planes, 8 * (2 * g_sec + 1) + 5).rgb;
+        rgb += fog * clamp(max(g_f, 0.0) * factor / (4096.0 * 31.0), 0.0, 1.0);
     }
     return vec4(rgb, a);
 }

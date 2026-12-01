@@ -56,6 +56,11 @@ void     bn_gpu_set_lights(bn_gpu *g, int on);
 int32_t  bn_gpu_light_count(const bn_gpu *g);   /* источников в последнем кадре */
 /* M9.5 свечение (bloom): яркое выше 1 (fullbright ×2, сильный свет) — ореолом. */
 void     bn_gpu_set_bloom(bn_gpu *g, int on);
+/* M9.5 тени: 4 ближайших к камере источника — с тенями (атлас кубических карт глубины). */
+void     bn_gpu_set_shadows(bn_gpu *g, int on);
+int32_t  bn_gpu_shadow_count(const bn_gpu *g);  /* источников с тенью в последнем кадре */
+/* M9.5 цветной туман сектора: цвет — по перекраске пола (тревога, кислота, ночь). */
+void     bn_gpu_set_fog(bn_gpu *g, int on);
 /* Прочитать кадр true color в rgb (W·H·3, строка 0 — верх). 0 — успех. */
 int      bn_gpu_read_rgb(bn_gpu *g, uint8_t *rgb);
 /* Прочитать последний кадр в f (того же размера). 0 — успех. */

@@ -43,6 +43,7 @@ extern const char bn_shader_owner_frag[];
 extern const char bn_shader_post_vert[];
 extern const char bn_shader_post_frag[];
 extern const char bn_shader_bloom_frag[];
+extern const char bn_shader_shadow_frag[];
 
 #define TEXW          4096         /* ширина таблиц данных (texel) */
 #define PLANE_TEXELS  8
@@ -115,7 +116,8 @@ struct bn_gpu {
     GLuint    prog_post, fbo_out, tex_out, tex_palrgb, tex_inv;
     GLint     up_hdr, up_exact, up_inv, up_palrgb, u_tc, u_tc_exact, u_emissive, u_palrgb;
     /* M9.5 свет (ADR-0013): источники — спрайты с fullbright-пикселями, списки по секторам */
-    float    *tile_fb;                /* тайл → (число fullbright-пикселей, r, g, b линейные средние); −1 — не считан */
+    float    *tile_fb;                /* тайл → 8 float: число fullbright-пикселей (−1 — не считан), r, g, b
+                                         * (линейные средние), средняя строка (доля высоты: 0 — верх) */
     size_t    tile_fb_cap;
     int32_t   tile_fb_dirty;
     table     t_lights, t_seclist, t_lidx;
@@ -129,6 +131,12 @@ struct bn_gpu {
     GLuint    prog_bloom, tex_bl[2], fbo_bl[2];
     int32_t   bw, bh, bloom_on;
     GLint     ub_src, ub_step, ub_texel, ub_threshold, up_bloom, up_bloom_k, up_size;
+    /* M9.5 часть 2: атлас теней (кубические карты глубины ближайших источников) и туман */
+    GLuint    prog_shadow, tex_shadow, fbo_shadow;
+    GLint     us_planes, us_parts, us_mode, us_pass, us_cam, us_dir, us_proj, us_size, us_flip, us_only, us_clip_cam, us_face, us_light;
+    GLint     u_face, u_shadow, u_fog_on;
+    int32_t   shadows_on, fog_on, nshadow;
+    float     fog[BN_PAL_MAXREMAPS][3];   /* цвет тумана по перекраске пола (линейный), 0 — нет тумана */
     int32_t  *wall_part0;         /* стена → её первая часть (−1 — нет) */
     size_t    wall_part0_cap;
     int32_t  *sec_idx0, *sec_nidx;/* сектор → индексы его полов и потолков в ibo_p */
@@ -182,6 +190,9 @@ static GLuint link_program(const char *vsrc, const char *fsrc)
     }
     return p;
 }
+
+/* sRGB → линейный, приближение c²·(0,2c + 0,8) */
+static float srgb_lin(uint8_t v) { const float c = (float)v / 255.0f; return c * c * (0.2f * c + 0.8f); }
 
 static GLuint new_texture(void)
 {
@@ -296,7 +307,7 @@ void bn_gpu_tile_updated(bn_gpu *g, int32_t picnum)
     if (!g || g->tiles_dirty || !g->tile_info) return;
     const int32_t pic = (int32_t)((uint32_t)picnum % (uint32_t)g->ts->count);
     put_tile(g, pic);
-    if (g->tile_fb && (size_t)pic * 4 < g->tile_fb_cap) g->tile_fb[4 * pic] = -1.0f;   /* свет тайла — пересчитать */
+    if (g->tile_fb && (size_t)pic * 8 < g->tile_fb_cap) g->tile_fb[8 * pic] = -1.0f;   /* свет тайла — пересчитать */
 }
 
 static void upload_lookup(bn_gpu *g)
@@ -343,6 +354,41 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->up_bloom_k = glGetUniformLocation(g->prog_post, "u_bloom_k");
     g->up_size = glGetUniformLocation(g->prog_post, "u_size");
     g->bloom_on = 1;
+    g->prog_shadow = link_program(bn_shader_world_vert, bn_shader_shadow_frag);
+    if (!g->prog_shadow) { glDeleteProgram(g->prog); glDeleteProgram(g->prog_own); glDeleteProgram(g->prog_post);
+                           glDeleteProgram(g->prog_bloom); free(g); return NULL; }
+    {
+        const GLuint ps = g->prog_shadow;
+        g->us_planes = glGetUniformLocation(ps, "u_planes"); g->us_parts = glGetUniformLocation(ps, "u_parts");
+        g->us_mode = glGetUniformLocation(ps, "u_mode"); g->us_pass = glGetUniformLocation(ps, "u_pass");
+        g->us_cam = glGetUniformLocation(ps, "u_cam"); g->us_dir = glGetUniformLocation(ps, "u_dir");
+        g->us_proj = glGetUniformLocation(ps, "u_proj"); g->us_size = glGetUniformLocation(ps, "u_size");
+        g->us_flip = glGetUniformLocation(ps, "u_flip"); g->us_only = glGetUniformLocation(ps, "u_only");
+        g->us_clip_cam = glGetUniformLocation(ps, "u_clip_cam"); g->us_face = glGetUniformLocation(ps, "u_face");
+        g->us_light = glGetUniformLocation(ps, "u_light");
+    }
+    g->u_face = glGetUniformLocation(g->prog, "u_face");
+    g->u_shadow = glGetUniformLocation(g->prog, "u_shadow");
+    g->u_fog_on = glGetUniformLocation(g->prog, "u_fog_on");
+    g->shadows_on = 1;
+    g->fog_on = 1;
+    /* Туман по перекраске (M9.5): перекраска-тонировка (меняет серую рампу — тревога, кислота,
+     * ночь) даёт цвет — средний цвет перекрашенной середины серой рампы относительно исходной;
+     * pal 0 и перекраски-замены (синий → красный) серую рампу не трогают — тумана нет. */
+    {
+        float base = 0.0f;
+        for (int32_t sh = 4; sh <= 12; ++sh) base += srgb_lin(pd->pal.rgb[bn_pal_index(BN_RAMP_GRAY, sh)][1]);
+        for (int32_t k = 0; k < pd->nremaps && k < BN_PAL_MAXREMAPS; ++k) {
+            int tint = 0;
+            float sum[3] = { 0.0f, 0.0f, 0.0f };
+            for (int32_t sh = 4; sh <= 12; ++sh) {
+                const int32_t c = bn_pal_index(BN_RAMP_GRAY, sh), m = pd->remap[k][c];
+                if (m != c) tint = 1;
+                for (int ch = 0; ch < 3; ++ch) sum[ch] += srgb_lin(pd->pal.rgb[m][ch]);
+            }
+            for (int ch = 0; ch < 3; ++ch) g->fog[k][ch] = tint && base > 0.0f ? 0.5f * sum[ch] / base : 0.0f;
+        }
+    }
     g->up_hdr = glGetUniformLocation(g->prog_post, "u_hdr");
     g->up_exact = glGetUniformLocation(g->prog_post, "u_exact");
     g->up_inv = glGetUniformLocation(g->prog_post, "u_inv");
@@ -479,6 +525,9 @@ void bn_gpu_destroy(bn_gpu *g)
     glDeleteProgram(g->prog_own);
     glDeleteProgram(g->prog_post);
     glDeleteProgram(g->prog_bloom);
+    glDeleteProgram(g->prog_shadow);
+    if (g->tex_shadow) glDeleteTextures(1, &g->tex_shadow);
+    if (g->fbo_shadow) glDeleteFramebuffers(1, &g->fbo_shadow);
     if (g->tex_bl[0]) glDeleteTextures(2, g->tex_bl);
     if (g->fbo_bl[0]) glDeleteFramebuffers(2, g->fbo_bl);
     if (g->fbo_s) glDeleteFramebuffers(1, &g->fbo_s);
@@ -498,6 +547,9 @@ void bn_gpu_tiles_changed(bn_gpu *g) { if (g) { g->tiles_dirty = 1; g->tile_fb_d
 
 void bn_gpu_set_lights(bn_gpu *g, int on) { if (g) g->lights_on = on ? 1 : 0; }
 void bn_gpu_set_bloom(bn_gpu *g, int on) { if (g) g->bloom_on = on ? 1 : 0; }
+void bn_gpu_set_shadows(bn_gpu *g, int on) { if (g) g->shadows_on = on ? 1 : 0; }
+void bn_gpu_set_fog(bn_gpu *g, int on) { if (g) g->fog_on = on ? 1 : 0; }
+int32_t bn_gpu_shadow_count(const bn_gpu *g) { return g ? g->nshadow : 0; }
 
 /* ---- сетка ---- */
 
@@ -669,6 +721,10 @@ static int fill_planes(bn_gpu *g, const bn_world *w)
             t[15] = pl->portal >= 0 && pl->portal < w->numportals ? 1.0f : 0.0f;   /* окно TROR — M9.4 */
             if (len > 0.0f) { t[16] = (float)dx / len; t[17] = (float)dy / len; }
             t[18] = 1.0f;
+            {   /* M9.5: цвет тумана сектора — по перекраске пола (texel 5) */
+                const int32_t fp = pal_index(g, sec->floor.pal);
+                t[20] = g->fog[fp][0]; t[21] = g->fog[fp][1]; t[22] = g->fog[fp][2];
+            }
             if ((pl->stat & BN_PLANE_SLOPED) && pl->heinum != 0) {
                 const int64_t hn = pl->heinum;
                 t[18] = (float)bn_isqrt64((uint64_t)(4096 * 4096 + hn * hn)) / 4096.0f;
@@ -949,31 +1005,33 @@ static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int
 /* ---- свет (M9.5, ADR-0013) ---- */
 
 #define MAX_LIGHTS        256
-#define LIGHT_TEXELS      2
+#define LIGHT_TEXELS      3
+#define SHADOW_FACE       256       /* грань куба теней, пиксели */
+#define SHADOW_SLOTS      4         /* источников с тенью: блоки 3×2 граней, атлас — 2×2 блока */
 #define LIGHT_SECTORS     64        /* секторов на источник (обход по проёмам) */
 #define SECTOR_LIGHTS     16        /* источников на сектор */
-
-static float srgb_lin(uint8_t v) { const float c = (float)v / 255.0f; return c * c * (0.2f * c + 0.8f); }
 
 /* Fullbright-пиксели тайла (240–254): сколько и их средний цвет (линейный). */
 static const float *tile_light(bn_gpu *g, int32_t pic)
 {
     const int32_t n = g->ts->count;
     if (g->tile_fb_dirty || !g->tile_fb) {
-        if (grow_f(&g->tile_fb, &g->tile_fb_cap, (size_t)n * 4 + 4)) return NULL;
-        for (int32_t i = 0; i < n; ++i) g->tile_fb[4 * i] = -1.0f;
+        if (grow_f(&g->tile_fb, &g->tile_fb_cap, (size_t)n * 8 + 8)) return NULL;
+        for (int32_t i = 0; i < n; ++i) g->tile_fb[8 * i] = -1.0f;
         g->tile_fb_dirty = 0;
     }
-    float *e = g->tile_fb + 4 * (size_t)pic;
+    float *e = g->tile_fb + 8 * (size_t)pic;
     if (e[0] >= 0.0f) return e;
     const bn_tile *t = &g->ts->tiles[pic];
-    double r = 0.0, gg = 0.0, b = 0.0;
+    double r = 0.0, gg = 0.0, b = 0.0, row = 0.0;
     int32_t cnt = 0;
     if (t->data) {
         const size_t np = (size_t)1 << (t->wlog + t->hlog);
+        const size_t vmask = ((size_t)1 << t->hlog) - 1;
         for (size_t k = 0; k < np; ++k) {
             const uint8_t c = t->data[k];
             if (c < BN_PAL_FULLBRIGHT || c == BN_PAL_TRANSPARENT) continue;
+            row += (double)(k & vmask) + 0.5;
             r += (double)srgb_lin(g->pd->pal.rgb[c][0]);
             gg += (double)srgb_lin(g->pd->pal.rgb[c][1]);
             b += (double)srgb_lin(g->pd->pal.rgb[c][2]);
@@ -982,6 +1040,7 @@ static const float *tile_light(bn_gpu *g, int32_t pic)
     }
     e[0] = (float)cnt;
     e[1] = cnt ? (float)(r / cnt) : 0.0f; e[2] = cnt ? (float)(gg / cnt) : 0.0f; e[3] = cnt ? (float)(b / cnt) : 0.0f;
+    e[4] = cnt ? (float)(row / cnt / (double)((size_t)1 << t->hlog)) : 0.5f;
     return e;
 }
 
@@ -1030,7 +1089,9 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
         int64_t zt, zb;
         sprite_z(sp, t, &zt, &zb);
         const int floor_spr = (sp->cstat & BN_SPR_TYPE_MASK) == BN_SPR_TYPE_FLOOR;
-        const float z = floor_spr ? ((float)sp->z - 256.0f) : (float)(zt + zb) * 0.5f;
+        /* источник — в «центре тяжести» светящихся пикселей по высоте (лампа фонаря, а не середина столба) */
+        const float vf = (sp->cstat & BN_SPR_YFLIP) ? 1.0f - e[4] : e[4];
+        const float z = floor_spr ? ((float)sp->z - 256.0f) : (float)zt + (float)(zb - zt) * vf;
         /* радиус — от числа светящихся пикселей и размера спрайта; цвет — их средний, ярче к 1 */
         float rad = 1024.0f * sqrtf(e[0] / 40.0f) * (float)sp->xrepeat / 64.0f;
         if (rad < 512.0f) rad = 512.0f;
@@ -1041,6 +1102,7 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
         float *row = g->lbuf + (size_t)k * LIGHT_TEXELS * 4;
         row[0] = (float)sp->x; row[1] = (float)sp->y; row[2] = z / 16.0f; row[3] = rad;
         row[4] = e[1] * k_i; row[5] = e[2] * k_i; row[6] = e[3] * k_i; row[7] = (float)sp->sectnum;
+        row[8] = g->shadows_on && k < SHADOW_SLOTS ? (float)k : -1.0f;   /* ближайшие к камере — с тенью */
         /* обход по проёмам */
         g->lgen++;
         int32_t qh = 0, qt = 0, nsec = 0;
@@ -1087,6 +1149,72 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
 }
 
 int32_t bn_gpu_light_count(const bn_gpu *g) { return g ? g->nlights : 0; }
+
+/* Атлас теней: у каждого из первых SHADOW_SLOTS источников — 6 граней куба 256×256 с расстоянием
+ * до ближайшей стены или плоскости (÷ радиус). Та же сетка и тот же вершинный шейдер, что у кадра
+ * (Z — из таблицы плоскостей), проекция — грань куба (u_face). Спрайты и решётки тени не бросают. */
+static int render_shadows(bn_gpu *g, bn_gpu_stats *st)
+{
+    const int32_t aw = 2 * 3 * SHADOW_FACE, ah = 2 * 2 * SHADOW_FACE;
+    if (!g->tex_shadow) {
+        g->tex_shadow = new_texture();
+        glBindTexture(GL_TEXTURE_2D, g->tex_shadow);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, aw, ah, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+        glGenFramebuffers(1, &g->fbo_shadow);
+        glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_shadow);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, g->tex_shadow, 0);
+        const GLenum none = GL_NONE;
+        glDrawBuffers(1, &none);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            fprintf(stderr, "[bn] gpu: shadow atlas framebuffer incomplete, shadows off\n");
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            g->shadows_on = 0;
+            return 0;
+        }
+    }
+    const int32_t n = g->nlights < SHADOW_SLOTS ? g->nlights : SHADOW_SLOTS;
+    g->nshadow = n;
+    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_shadow);
+    glViewport(0, 0, aw, ah);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glUseProgram(g->prog_shadow);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, g->t_planes.tex);
+    glUniform1i(g->us_planes, 0);
+    glActiveTexture(GL_TEXTURE0 + 1);
+    glBindTexture(GL_TEXTURE_2D, g->t_parts.tex);
+    glUniform1i(g->us_parts, 1);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(g->us_pass, 0);
+    glUniform1i(g->us_only, -1);
+    glUniform1f(g->us_flip, 1.0f);
+    glUniform1f(g->us_clip_cam, 0.0f);
+    glUniform2f(g->us_dir, 1.0f, 0.0f);
+    glUniform4f(g->us_proj, 1.0f, 1.0f, 0.0f, 0.0f);
+    glUniform4f(g->us_size, 1.0f, 1.0f, 1.0f, 2.0f);
+    for (int32_t k = 0; k < n; ++k) {
+        const float *row = g->lbuf + (size_t)k * LIGHT_TEXELS * 4;
+        glUniform4f(g->us_light, row[0], row[1], row[2], row[3]);
+        glUniform3f(g->us_cam, row[0], row[1], row[2] * 16.0f);   /* отбор граней — со стороны источника */
+        for (int32_t face = 0; face < 6; ++face) {
+            glViewport((k & 1) * 3 * SHADOW_FACE + (face % 3) * SHADOW_FACE, (k >> 1) * 2 * SHADOW_FACE + (face / 3) * SHADOW_FACE,
+                       SHADOW_FACE, SHADOW_FACE);
+            glUniform1i(g->us_face, face);
+            glUniform1i(g->us_mode, 0);
+            glBindVertexArray(g->vao_p);
+            if (g->np_idx > 0) { glDrawElements(GL_TRIANGLES, g->np_idx, GL_UNSIGNED_INT, (const void *)0); st->draws++; }
+            glUniform1i(g->us_mode, 1);
+            glBindVertexArray(g->vao_w);
+            if (g->nw_idx > 0) { glDrawElements(GL_TRIANGLES, g->nw_idx, GL_UNSIGNED_INT, (const void *)0); st->draws++; }
+        }
+    }
+    glBindVertexArray(0);
+    return 0;
+}
 
 /* ---- кадр ---- */
 
@@ -1240,7 +1368,9 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     int32_t nq = 0;
     if (build_sprites(g, w, W, H, &nq)) return -1;
     g->nlights = 0;
+    g->nshadow = 0;
     if (g->tc && !g->tc_exact && build_lights(g, w, cam)) return -1;
+    if (g->tc && !g->tc_exact && g->shadows_on && g->nlights > 0 && render_shadows(g, &st)) return -1;
 
     /* кадр, глубина и поверхности в пикселе (целочисленный буфер чистится отдельно) */
     glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
@@ -1257,12 +1387,13 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     const GLuint zero[4] = { 0, 0, 0, 0 };
     glClearBufferuiv(GL_COLOR, 1, zero);
     glUseProgram(g->prog);
-    const GLuint tex[14] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
+    /* 14 — атлас теней (пока его нет — любая текстура: без теней он не читается) */
+    const GLuint tex[15] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
                              g->tex_trans, g->tex_dst, 0, g->tex_own, g->tex_palrgb, g->t_lights.tex, g->t_seclist.tex,
-                             g->t_lidx.tex };
-    const GLint loc[14] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
-                            g->u_id, g->u_own, g->u_palrgb, g->u_lights, g->u_seclist, g->u_lidx };
-    for (int i = 0; i < 14; ++i) {
+                             g->t_lidx.tex, g->tex_shadow ? g->tex_shadow : g->tex_palrgb };
+    const GLint loc[15] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
+                            g->u_id, g->u_own, g->u_palrgb, g->u_lights, g->u_seclist, g->u_lidx, g->u_shadow };
+    for (int i = 0; i < 15; ++i) {
         glActiveTexture(GL_TEXTURE0 + (GLenum)i);
         glBindTexture(GL_TEXTURE_2D, tex[i]);              /* 8 (поверхности) — пока пусто: он пишется */
         glUniform1i(loc[i], i);
@@ -1272,6 +1403,8 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     glUniform1i(g->u_tc_exact, g->tc_exact ? 1 : 0);
     glUniform1f(g->u_emissive, g->tc_exact ? 1.0f : 2.0f);
     glUniform1i(g->u_lights_on, g->tc && !g->tc_exact && g->nlights > 0 ? 1 : 0);
+    glUniform1i(g->u_fog_on, g->tc && !g->tc_exact && g->fog_on ? 1 : 0);
+    glUniform1i(g->u_face, -1);                         /* обычный вид, не грань куба теней */
     /* true color: полупрозрачность — смешиванием GL (альфа ⅓ или ⅔ от шейдера), без копий кадра */
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     const bn_sw8_visibility *vs = g->vis;

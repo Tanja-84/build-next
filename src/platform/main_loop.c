@@ -39,6 +39,8 @@
  *   --renderer sw8|gpu|truecolor  3D-вид: SW8 (эталон, по умолчанию), GPU «Millennium» палитрой (M9) или
  *                          true color (M9.5: тень без ступенек, цветной свет, свечение); F4 — по кругу
  *   --gpu-scale N          true color в N раз крупнее кадра SW8 (1..6, по умолчанию 3 → 1278x720)
+ *   --tc-fx СПИСОК         эффекты true color через запятую (lights, shadows, fog, bloom; по умолчанию
+ *                          все, none — ни одного): сравнить облик и цену
  *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
@@ -84,6 +86,7 @@
 #include "world/bn_map_io.h"
 #include "world/bn_map_validate.h"
 #include "world/bn_testmaps.h"
+#include "world/bn_pics.h"
 #include "game_ui.h"
 #include "mods.h"
 #include "sim/bn_scripts.h"
@@ -94,6 +97,9 @@
 #endif
 
 #define NS_PER_SEC UINT64_C(1000000000)
+
+/* --tc-fx: эффекты true color (M9.5) */
+enum { TC_FX_LIGHTS = 1, TC_FX_SHADOWS = 2, TC_FX_FOG = 4, TC_FX_BLOOM = 8, TC_FX_ALL = 15 };
 
 typedef struct {
     int32_t     headless;
@@ -115,6 +121,7 @@ typedef struct {
     int32_t     takeover;       /* --takeover: бот ведёт, пока игрок не нажмёт клавишу (режим показа) */
     int32_t     gpu;            /* --renderer: 0 — sw8, 1 — gpu (палитра), 2 — truecolor (M9.5); F4 — по кругу */
     int32_t     gpu_scale;      /* --gpu-scale N: true color — в N раз крупнее кадра SW8 (по умолчанию 3) */
+    int32_t     tc_fx;          /* --tc-fx: биты TC_FX_* (по умолчанию все) */
     int32_t     gpu_check;      /* --gpu-check: сравнить GPU с SW8 на картах и выйти (M9) */
     const char *mod;            /* --mod DIR (M6) */
     const char *scripts;        /* --scripts DIR */
@@ -205,6 +212,33 @@ static struct {
     uint32_t      tps_min, tps_max, windows;
     int32_t       exit_code;
 } g;
+
+/* «lights,shadows,fog,bloom» → биты TC_FX_*; none — 0; −1 — ошибка */
+static int32_t parse_tc_fx(const char *v)
+{
+    static const char *const names[4] = { "lights", "shadows", "fog", "bloom" };
+    if (!strcmp(v, "none")) return 0;
+    int32_t fx = 0;
+    while (*v) {
+        const size_t n = strcspn(v, ",");
+        int k = 0;
+        while (k < 4 && !(strlen(names[k]) == n && !strncmp(v, names[k], n))) ++k;
+        if (k == 4) { fprintf(stderr, "[bn] --tc-fx: lights, shadows, fog, bloom or none\n"); return -1; }
+        fx |= 1 << k;
+        v += n;
+        if (*v == ',') ++v;
+    }
+    return fx;
+}
+
+static void apply_tc_fx(void)
+{
+    if (!g.gpu) return;
+    bn_gpu_set_lights(g.gpu, (g.args.tc_fx & TC_FX_LIGHTS) != 0);
+    bn_gpu_set_shadows(g.gpu, (g.args.tc_fx & TC_FX_SHADOWS) != 0);
+    bn_gpu_set_fog(g.gpu, (g.args.tc_fx & TC_FX_FOG) != 0);
+    bn_gpu_set_bloom(g.gpu, (g.args.tc_fx & TC_FX_BLOOM) != 0);
+}
 
 /* Приёмка M4 в браузере: 10 минут игры двух ботов на карте traps — та же свёртка хэшей,
  * что в tests/unit/test_replay.c (BN_REPLAY_TRAPS_FNV). */
@@ -536,31 +570,106 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
         printf("[bn] gpu-check true color (exact Build shading): %d views, PSNR min %.1f dB, mean %.1f dB, same pixels %.2f%% "
                "on average\n", (int)tc_n, tc_worst, tc_sum / tc_n, tc_same_sum / tc_n);
     if (tc_n && tc_same_sum / tc_n < BN_GPU_SAME_MIN) bad++;
-    /* M9.5 свет и свечение (ADR-0013): «витрина» со старта (фонари): источники найдены, со светом кадр
-     * светлее, со свечением — ещё светлее */
+    /* M9.5 свет, тени, свечение и туман (ADR-0013): «витрина» со старта (фонари, навес «тревога»):
+     * источники найдены, со светом кадр светлее, тени свет только отнимают (но не весь), со свечением
+     * ещё светлее; туман окрашивает навес в красный */
     if (tc_rgb && bn_testmap_build(w, BN_TESTMAP_SHOWCASE, 0) == 0) {
         bn_camera c;
         c.x = 2048; c.y = 3800; c.z = -8192; c.ang = bn_angle_from_build(1536); c.horiz = 0;
         c.sector = bn_updatesector_z(w, c.x, c.y, c.z, -1);
-        double lum[3] = { 0.0, 0.0, 0.0 };
-        int32_t nl = 0;
+        enum { TC_STEPS = 5 };
+        static const char *const step_name[TC_STEPS] = { "flat", "lights", "shadows", "bloom", "fog" };
+        double lum[TC_STEPS] = { 0.0, 0.0, 0.0, 0.0, 0.0 }, red = 0.0, green = 0.0;
+        int32_t nl = 0, ns = 0, fogged = 0;
+        uint8_t *prev = (uint8_t *)malloc((size_t)W * H * 3);
+        const char *dump = getenv("BN_GPU_DUMP");
         bn_gpu_set_truecolor(g.gpu, 1, 0);
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < TC_STEPS && prev; ++k) {
             bn_gpu_set_lights(g.gpu, k > 0);
-            bn_gpu_set_bloom(g.gpu, k > 1);
+            bn_gpu_set_shadows(g.gpu, k > 1);
+            bn_gpu_set_bloom(g.gpu, k > 2);
+            bn_gpu_set_fog(g.gpu, k > 3);
             if (bn_gpu_render(g.gpu, w, &c, W, H, NULL) || bn_gpu_read_rgb(g.gpu, tc_rgb)) { bad++; break; }
             if (k == 1) nl = bn_gpu_light_count(g.gpu);
-            for (int32_t p = 0; p < W * H; ++p)
-                lum[k] += 0.2126 * tc_rgb[3 * p] + 0.7152 * tc_rgb[3 * p + 1] + 0.0722 * tc_rgb[3 * p + 2];
+            if (k == 2) ns = bn_gpu_shadow_count(g.gpu);
+            for (int32_t p = 0; p < W * H; ++p) {
+                const uint8_t *q = tc_rgb + 3 * p;
+                lum[k] += 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2];
+                if (k == 4 && memcmp(q, prev + 3 * p, 3) != 0) {
+                    fogged++;
+                    red += (double)q[0] - prev[3 * p];
+                    green += (double)q[1] - prev[3 * p + 1];
+                }
+            }
             lum[k] /= (double)(W * H);
+            memcpy(prev, tc_rgb, (size_t)W * H * 3);
+            if (dump && *dump) {
+                char path[512];
+                snprintf(path, sizeof path, "%s/tc-%d-%s.ppm", dump, k, step_name[k]);
+                FILE *fp = fopen(path, "wb");
+                if (fp) { fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H); fwrite(tc_rgb, 1, (size_t)W * H * 3, fp); fclose(fp); }
+            }
         }
+        free(prev);
         bn_gpu_set_lights(g.gpu, 1);
+        bn_gpu_set_shadows(g.gpu, 1);
         bn_gpu_set_bloom(g.gpu, 1);
-        printf("[bn] gpu-check true color light: %d light(s), mean luminance %.2f -> %.2f with lights -> %.2f with bloom\n",
-               (int)nl, lum[0], lum[1], lum[2]);
-        if (nl <= 0 || lum[1] <= lum[0] * 1.002 || lum[2] <= lum[1]) bad++;
+        bn_gpu_set_fog(g.gpu, 1);
+        printf("[bn] gpu-check true color light: %d light(s), %d with shadows, mean luminance %.2f -> %.2f with lights "
+               "-> %.2f with shadows -> %.2f with bloom\n", (int)nl, (int)ns, lum[0], lum[1], lum[2], lum[3]);
+        printf("[bn] gpu-check true color fog: %d pixel(s) changed, mean change R %+.1f G %+.1f\n", (int)fogged,
+               fogged ? red / fogged : 0.0, fogged ? green / fogged : 0.0);
+        if (nl <= 0 || lum[1] <= lum[0] * 1.002 || lum[3] <= lum[2]) bad++;
+        if (ns != (nl < 4 ? nl : 4) || lum[2] > lum[1] || lum[2] <= lum[0]) bad++;
+        if (fogged < W * H / 200 || red <= green) bad++;
+    }
+    /* M9.5 тени: «стенд», комната A затемнена (shade 24), фонарь в углу: колонна бросает клин тени
+     * на пол и стены к противоположному углу (спрайты карты убраны) */
+    if (tc_rgb && bn_testmap_build(w, BN_TESTMAP_TESTBED, 0) == 0) {
+        for (int32_t i = 0; i < BN_MAXSPRITES; ++i) if (bn_sprite_is_used(w, i)) (void)bn_sprite_delete(w, i);   /* только фонарь */
+        const int32_t sect = bn_updatesector(w, 450, 450, -1), j = sect >= 0 ? bn_sprite_insert(w, sect, 0) : -1;
+        uint8_t *lit = (uint8_t *)malloc((size_t)W * H * 3);
+        if (j >= 0 && lit) {
+            bn_sprite *sp = &w->sprites[j];
+            sp->x = 450; sp->y = 450; sp->z = 0;
+            bn_sector *sc = &w->sectors[sect];
+            sc->floor.shade = sc->ceiling.shade = 24;
+            for (int32_t i = sc->wallptr; i < sc->wallptr + sc->wallnum; ++i) w->walls[i].shade = 24;
+            sp->picnum = BN_PIC_LAMP;
+            sp->xrepeat = sp->yrepeat = 56;
+            bn_camera c;
+            c.x = 1950; c.y = 150; c.z = -15000; c.ang = bn_angle_from_build(688); c.horiz = -160;
+            c.sector = bn_updatesector_z(w, c.x, c.y, c.z, -1);
+            int32_t darker = 0, brighter = 0, ns = 0;
+            const char *dump = getenv("BN_GPU_DUMP");
+            bn_gpu_set_truecolor(g.gpu, 1, 0);
+            bn_gpu_set_bloom(g.gpu, 0);
+            for (int k = 0; k < 2; ++k) {
+                bn_gpu_set_shadows(g.gpu, k);
+                if (bn_gpu_render(g.gpu, w, &c, W, H, NULL) || bn_gpu_read_rgb(g.gpu, k ? tc_rgb : lit)) { bad++; break; }
+                if (k) ns = bn_gpu_shadow_count(g.gpu);
+                if (dump && *dump) {
+                    char path[512];
+                    snprintf(path, sizeof path, "%s/tc-shadow-%d.ppm", dump, k);
+                    FILE *fp = fopen(path, "wb");
+                    if (fp) { fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H); fwrite(k ? tc_rgb : lit, 1, (size_t)W * H * 3, fp); fclose(fp); }
+                }
+            }
+            for (int32_t p = 0; p < W * H; ++p) {
+                const int32_t d = (lit[3 * p] + lit[3 * p + 1] + lit[3 * p + 2]) - (tc_rgb[3 * p] + tc_rgb[3 * p + 1] + tc_rgb[3 * p + 2]);
+                if (d >= 12) darker++;
+                if (d <= -3) brighter++;
+            }
+            bn_gpu_set_shadows(g.gpu, 1);
+            bn_gpu_set_bloom(g.gpu, 1);
+            printf("[bn] gpu-check true color shadows: %d light(s) with shadows, %.2f%% pixels darker in shadow, "
+                   "%d brighter\n", (int)ns, 100.0 * darker / (W * H), (int)brighter);
+            if (ns < 1 || darker < W * H / 50 || brighter > W * H / 1000) bad++;
+        } else bad++;
+        free(lit);
     }
     if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
+    apply_tc_fx();
     free(tc_rgb);
     const double same_mean = n ? same_sum / n : 0.0;
     printf("[bn] gpu-check: %d views (%d with portals or mirrors), PSNR min %.1f dB, mean %.1f dB (threshold %.0f dB), "
@@ -1593,6 +1702,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
 {
     memset(a, 0, sizeof *a);
     a->gpu_scale = 3;
+    a->tc_fx = TC_FX_ALL;
     a->win_w = 0;                   /* 0 — по кадру: 1280×720 у широкого (ADR-0012), 960×720 у классического */
     a->win_h = 0;
     a->vsync = 1;
@@ -1621,6 +1731,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--takeover"))            a->takeover = 1;
         else if (!strcmp(s, "--renderer") && v)     { a->gpu = !strcmp(v, "gpu") ? 1 : (!strcmp(v, "truecolor") ? 2 : 0); ++i; }
         else if (!strcmp(s, "--gpu-scale") && v)    { a->gpu_scale = atoi(v); if (a->gpu_scale < 1 || a->gpu_scale > 6) return 0; ++i; }
+        else if (!strcmp(s, "--tc-fx") && v)        { if ((a->tc_fx = parse_tc_fx(v)) < 0) return 0; ++i; }
         else if (!strcmp(s, "--gpu-check"))           a->gpu_check = 1;
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
@@ -1750,6 +1861,7 @@ int main(int argc, char **argv)
         if (!g.gpu) fprintf(stderr, "[bn] GPU renderer is not available, SW8 only\n");
         g.use_gpu = g.gpu ? g.args.gpu : 0;
         if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
+        apply_tc_fx();
         if (g.args.gpu_check) {
             const int ok = g.gpu && bn_app_gpu_check(0, 0, NULL, NULL) == 0;
             bn_gpu_destroy(g.gpu);

@@ -29,6 +29,21 @@ uniform float u_flip;         // 1 — обычный вид, −1 — отра�
 uniform int   u_only;         // ≥ 0 — рисовать только эту плоскость (часть стены), −1 — все
 uniform vec4  u_clip;         // прямая отсечения вида через стену-портал: a.xy, b.xy
 uniform float u_clip_cam;     // сторона камеры: ±1, 0 — отсечения нет
+// M9.5 тени: ≥ 0 — грань куба источника u_light (атлас теней), −1 — обычный вид. В проходе теней
+// u_cam — позиция источника (отбор граней — со стороны источника)
+uniform int   u_face;
+uniform vec4  u_light;        // x, y, z/16, радиус
+
+// Оси грани куба теней (те же — в world.frag): вперёд f, вправо r, вверх u; координаты (x, y, z/16)
+void face_axes(int k, out vec3 f, out vec3 r, out vec3 u)
+{
+    if (k == 0)      { f = vec3( 1, 0, 0); r = vec3(0,  1, 0); u = vec3(0, 0, 1); }
+    else if (k == 1) { f = vec3(-1, 0, 0); r = vec3(0, -1, 0); u = vec3(0, 0, 1); }
+    else if (k == 2) { f = vec3(0,  1, 0); r = vec3(-1, 0, 0); u = vec3(0, 0, 1); }
+    else if (k == 3) { f = vec3(0, -1, 0); r = vec3( 1, 0, 0); u = vec3(0, 0, 1); }
+    else if (k == 4) { f = vec3(0, 0,  1); r = vec3( 1, 0, 0); u = vec3(0, 1, 0); }
+    else             { f = vec3(0, 0, -1); r = vec3( 1, 0, 0); u = vec3(0, -1, 0); }
+}
 
 layout(location = 0) in vec2  a_xy;      // точка (мир)
 layout(location = 1) in int   a_id;      // плоскость / часть стены / спрайт
@@ -72,6 +87,7 @@ void main()
         float zc = plane_z(a_id, u_cam.xy);
         bool is_floor = (a_id & 1) == 1;
         vis = is_floor ? zc > u_cam.z : zc < u_cam.z;
+        if (u_face >= 0 && fetch(u_planes, 8 * a_id + 3).w > 0.5) vis = false;   // окно TROR тени не бросает
     } else if (u_mode == 1) {
         vec4 t0 = fetch(u_parts, 5 * a_id);              // верх, низ, сектор, вид
         int top = int(t0.x), bot = int(t0.y), sec = int(t0.z), kind = int(t0.w);
@@ -110,5 +126,12 @@ void main()
     clip.y = -u * (2.0 * u_proj.y / H) + f * (1.0 - 2.0 * u_proj.w / H);
     clip.z = f * (fa + n) / (fa - n) - 2.0 * fa * n / (fa - n);
     clip.w = f;
+    if (u_face >= 0) {                                    // проход теней: проекция грани куба
+        vec3 fv, rv, uv;
+        face_axes(u_face, fv, rv, uv);
+        vec3 v = vec3(a_xy, z / 16.0) - u_light.xyz;
+        float w = dot(v, fv), sn = 0.5, sf = u_light.w * 2.0;
+        clip = vec4(dot(v, rv), dot(v, uv), w * (sf + sn) / (sf - sn) - 2.0 * sf * sn / (sf - sn), w);
+    }
     gl_Position = vis ? clip : vec4(0.0, 0.0, 2.0, 1.0);   // невидимое — за дальней плоскостью
 }

@@ -270,6 +270,7 @@ if(BN_BUILD_APP)
   bn_embed_text("${BN_GEN_DIR}/bn_shader_post_vert.c" bn_shader_post_vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/post.vert")
   bn_embed_text("${BN_GEN_DIR}/bn_shader_post_frag.c" bn_shader_post_frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/post.frag")
   bn_embed_text("${BN_GEN_DIR}/bn_shader_bloom_frag.c" bn_shader_bloom_frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/bloom.frag")
+  bn_embed_text("${BN_GEN_DIR}/bn_shader_shadow_frag.c" bn_shader_shadow_frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl/shadow.frag")
 
   # GL-слой: вывод кадра (present) и GPU-бэкенд (src/render/gl). Float разрешён только здесь.
   add_library(bn_present STATIC
@@ -284,7 +285,8 @@ if(BN_BUILD_APP)
     "${BN_GEN_DIR}/bn_shader_owner_frag.c"
     "${BN_GEN_DIR}/bn_shader_post_vert.c"
     "${BN_GEN_DIR}/bn_shader_post_frag.c"
-    "${BN_GEN_DIR}/bn_shader_bloom_frag.c")
+    "${BN_GEN_DIR}/bn_shader_bloom_frag.c"
+    "${BN_GEN_DIR}/bn_shader_shadow_frag.c")
   target_link_libraries(bn_present PUBLIC bn_mesh bn_sw8 bn_world bn_core)
   bn_apply_flags(bn_present)
 
