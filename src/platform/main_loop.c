@@ -439,6 +439,13 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
         { "atrium", BN_TESTMAP_PORTALS, 2300, 2560, -10240, 0, 180 },
         { "pool", BN_TESTMAP_PORTALS, -2560, 5300, -9000, 512, -110 },
         { "underwater", BN_TESTMAP_PORTALS, -2560, 6000, 4000, 512, 120 },
+        /* M9.6 (ADR-0014): воксели — вплотную, полупрозрачная модель и ключ, ниша (срез по потолку),
+         * зеркало, сверху вниз (верхние грани и AO) */
+        { "vox-close", BN_TESTMAP_VOXELS, 1700, 2900, -4000, 1350, -40 },
+        { "vox-crates", BN_TESTMAP_VOXELS, 3000, 1200, -6000, 512, -30 },
+        { "vox-alcove", BN_TESTMAP_VOXELS, 3800, 1500, -6000, 0, 0 },
+        { "vox-mirror", BN_TESTMAP_VOXELS, 2048, 1000, -6000, 1536, 0 },
+        { "vox-top", BN_TESTMAP_VOXELS, 1300, 2700, -9000, 1600, -140 },
     };
     const int32_t nmaps = (int32_t)(sizeof maps / sizeof maps[0]), nspots = (int32_t)(sizeof spots / sizeof spots[0]);
     if (min_psnr_x100) *min_psnr_x100 = 0;

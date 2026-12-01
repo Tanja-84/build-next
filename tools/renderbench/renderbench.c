@@ -29,6 +29,7 @@
 #include "world/bn_geom.h"
 #include "world/bn_map_io.h"
 #include "world/bn_testmaps.h"
+#include "render/sw8/sw8_vox.h"
 #include "world/bn_world.h"
 
 static uint64_t now_ns(void)
@@ -118,6 +119,10 @@ int main(int argc, char **argv)
     bn_pal_make_base(&pd);
     bn_tileset ts;
     if (bn_tileset_make_test(&ts)) return 1;
+    static bn_voxset vox;                       /* M9.6: встроенные модели вокселей (спрайты типа 3) */
+    bn_voxset_init(&vox);
+    if (bn_voxset_make_builtin(&vox)) return 1;
+    ts.vox = &vox;
     if (sheet) {
         /* лист 8 × N ячеек 136×136, тайл в масштабе 1:1 */
         const int32_t cols = 8, cell = 136, rows = (ts.count + cols - 1) / cols;
@@ -213,6 +218,7 @@ int main(int argc, char **argv)
     }
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&ts);
+    bn_voxset_free(&vox);
     free(pix);
     bn_world_destroy(w);
     return 0;

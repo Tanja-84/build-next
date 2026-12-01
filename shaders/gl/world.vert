@@ -19,7 +19,8 @@ precision highp sampler2D;
 
 uniform sampler2D u_planes;   // RGBA32F: плоскость p — texel 8p…8p+7
 uniform sampler2D u_parts;    // RGBA32F: часть стены k — texel 5k…5k+4
-uniform int   u_mode;         // 0 — полы и потолки, 1 — части стен, 2 — спрайты
+uniform int   u_mode;         // 0 — полы и потолки, 1 — части стен, 2 — спрайты, 3 — модель вокселей (M9.6)
+uniform sampler2D u_sprites;  // RGBA32F, SPR texel на спрайт (режим 3: привязка модели)
 uniform int   u_pass;         // 0 — непрозрачное, 1 — полупрозрачное (по одному, сзади вперёд)
 uniform vec3  u_cam;          // x, y, z камеры (Z — в Z-единицах)
 uniform vec2  u_dir;          // cos, sin угла взгляда
@@ -58,6 +59,17 @@ out float v_f;
 out float v_t;
 out vec2  v_uv;
 flat out int v_id;
+flat out int v_vox;           // режим 3: цвет | грань << 8 | AO углов << 11
+
+const int SPR = 6;            // texel на спрайт (gpu.c, SPRITE_TEXELS)
+
+// нормаль грани вокселя в осях модели (X — вперёд, Y — вправо, Z — вверх): +X, −X, +Y, −Y, +Z, −Z
+vec3 vox_normal(int f)
+{
+    vec3 n = vec3(0.0);
+    n[f >> 1] = (f & 1) == 0 ? 1.0 : -1.0;
+    return n;
+}
 
 vec4 fetch(sampler2D s, int i) { return texelFetch(s, ivec2(i & 4095, i >> 12), 0); }
 
@@ -79,6 +91,8 @@ void main()
     v_id = a_id;
     v_t = 0.0;
     v_uv = a_uv;
+    v_vox = 0;
+    vec2 xy = a_xy;
     float z;
     bool vis = true;
     if (u_mode == 0) {
@@ -109,13 +123,27 @@ void main()
         if (u_pass == 0 && kind == 3 && trans) vis = false;
         if (kind == 3 && u_only < 0) vis = false;           // решётки — только по списку вида SW8
         if (u_clip_cam != 0.0 && !beyond_clip(a_xy) && !beyond_clip(a_other)) vis = false;
-    } else {
+    } else if (u_mode == 2) {
         z = a_z;                                          // спрайт: точки — от CPU
+    } else {
+        // M9.6 (ADR-0014): точка модели → мир по строке спрайта u_only: поворот на ang, точка привязки,
+        // размер вокселя; задняя грань (нормаль от камеры) не рисуется — как вход луча у SW8
+        vec4 s2 = texelFetch(u_sprites, ivec2((SPR * u_only + 2) & 4095, (SPR * u_only + 2) >> 12), 0);
+        vec4 s4 = texelFetch(u_sprites, ivec2((SPR * u_only + 4) & 4095, (SPR * u_only + 4) >> 12), 0);
+        vec4 s5 = texelFetch(u_sprites, ivec2((SPR * u_only + 5) & 4095, (SPR * u_only + 5) >> 12), 0);
+        vec2 d = (a_xy - s5.zw) * s4.y;
+        xy = s2.zw + vec2(d.x * s5.x - d.y * s5.y, d.x * s5.y + d.y * s5.x);
+        z = s4.x - a_z * s4.z;
+        v_id = u_only;
+        v_vox = a_corner;
+        vec3 nm = vox_normal((a_corner >> 8) & 7);
+        vec3 nw = vec3(nm.x * s5.x - nm.y * s5.y, nm.x * s5.y + nm.y * s5.x, -nm.z);
+        if (dot(nw, vec3(u_cam.xy - xy, (u_cam.z - z) / 16.0)) <= 0.0) vis = false;
     }
-    if (u_mode != 2 && u_only >= 0 && a_id != u_only) vis = false;
-    v_xy = a_xy;
+    if (u_mode < 2 && u_only >= 0 && a_id != u_only) vis = false;
+    v_xy = xy;
     v_z = z;
-    float dx = a_xy.x - u_cam.x, dy = a_xy.y - u_cam.y;
+    float dx = xy.x - u_cam.x, dy = xy.y - u_cam.y;
     float f = dx * u_dir.x + dy * u_dir.y;
     float r = dy * u_dir.x - dx * u_dir.y;
     float u = (z - u_cam.z) / 16.0;
@@ -129,7 +157,7 @@ void main()
     if (u_face >= 0) {                                    // проход теней: проекция грани куба
         vec3 fv, rv, uv;
         face_axes(u_face, fv, rv, uv);
-        vec3 v = vec3(a_xy, z / 16.0) - u_light.xyz;
+        vec3 v = vec3(xy, z / 16.0) - u_light.xyz;
         float w = dot(v, fv), sn = 0.5, sf = u_light.w * 2.0;
         clip = vec4(dot(v, rv), dot(v, uv), w * (sf + sn) / (sf - sn) - 2.0 * sf * sn / (sf - sn), w);
     }

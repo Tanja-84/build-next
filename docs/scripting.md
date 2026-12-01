@@ -145,6 +145,7 @@ bn.actor {
 name Strider
 script strider.lua          # сценарии — после встроенных, по порядку
 tiles strider.bntiles       # пакеты тайлов — поверх встроенного набора
+voxel 15 barrel.kvx         # M9.6: модель вокселей тайла 15 (KVX или MagicaVoxel .vox) — спрайты типа 3
 map strider_slice.bnmap     # карта по умолчанию
 ```
 

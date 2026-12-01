@@ -44,7 +44,13 @@ typedef struct {
     int32_t  sx, sy, sz;          /* размеры, 1..BN_VOX_MAXDIM */
     int32_t  pivx_q8, pivy_q8;    /* точка привязки в вокселях, Q8 */
     uint8_t *data;                /* data[(x·sy + y)·sz + z] */
+    /* Расстояние Чебышёва до ближайшего полного вокселя (0 — полный, не больше BN_VOX_DISTCAP):
+     * куб клеток с полуразмером d − 1 вокруг клетки пуст — луч SW8 перепрыгивает его. Считается
+     * bn_voxmodel_prepare (набор — при добавлении модели); NULL — без прыжков. */
+    uint8_t *dist;
 } bn_voxmodel;
+
+#define BN_VOX_DISTCAP 8
 
 typedef struct bn_voxset {
     int32_t     count;
@@ -56,6 +62,8 @@ typedef struct bn_voxset {
 /* ---- модель ---- */
 int  bn_voxmodel_init(bn_voxmodel *m, int32_t sx, int32_t sy, int32_t sz);   /* пустая; привязка — центр основания */
 void bn_voxmodel_free(bn_voxmodel *m);
+/* Карта расстояний (dist) — после того как модель заполнена. 0 — успех. */
+int  bn_voxmodel_prepare(bn_voxmodel *m);
 
 static inline int bn_vox_inside(const bn_voxmodel *m, int32_t x, int32_t y, int32_t z)
 {
@@ -104,7 +112,7 @@ int32_t bn_vox_ao_shade(const uint8_t ao[4], int32_t u_q16, int32_t v_q16);
 /* ---- набор ---- */
 void bn_voxset_init(bn_voxset *vs);
 void bn_voxset_free(bn_voxset *vs);
-/* Забрать модель в набор (m обнуляется): номер или −1 (набор полон). */
+/* Забрать модель в набор (m обнуляется; карта расстояний — здесь же): номер или −1. */
 int32_t bn_voxset_add(bn_voxset *vs, bn_voxmodel *m);
 /* Привязать модель к тайлу (−1 — отвязать). 0 — успех. */
 int  bn_voxset_bind(bn_voxset *vs, int32_t tile, int32_t model);

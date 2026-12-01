@@ -31,7 +31,7 @@
 /* ADR-0012: широкий кадр 426×240 (квадратный пиксель, Hor+) — свои эталоны */
 #define BN_WIDE_FNV     UINT64_C(0x172d6f0fbcdc103a)
 #define BN_VISMAP_FNV   UINT64_C(0x84ca65d400a7cdcd)   /* M9.4: карты владельцев и виды (ADR-0011) */
-#define BN_VOXMAP_FNV   UINT64_C(0xa0d09309758c3b1a)   /* M9.6: воксели (ADR-0014), 640×400 и 426×240 */
+#define BN_VOXMAP_FNV   UINT64_C(0x484c58664ed4dbaa)   /* M9.6: воксели (ADR-0014), 640×400 и 426×240 */
 
 typedef struct {
     bn_testmap_id map;

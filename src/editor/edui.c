@@ -701,6 +701,15 @@ static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
     case BN_K_A + ('M' - 'A'):
         if (ui->aim == AK_WALL) toggle(ui, BN_EK_WALL, i, BN_EF_W_CSTAT, BN_WALL_MASKED);
         return;
+    case BN_K_A + ('R' - 'A'):                     /* тип спрайта по кругу: лицо → стена → пол → воксели (M9.6) */
+        if (ui->aim == AK_SPRITE) {
+            int32_t v;
+            if (bn_edit_get(ui->w, BN_EK_SPRITE, i, BN_EF_P_CSTAT, &v)) return;
+            const int32_t t = (int32_t)(((uint32_t)v & BN_SPR_TYPE_MASK) + (1u << 4)) & (int32_t)BN_SPR_TYPE_MASK;
+            static const char *const names[4] = { "face sprite", "wall sprite", "floor sprite", "voxel sprite" };
+            check(ui, bn_edit_set(ui->ed, BN_EK_SPRITE, i, BN_EF_P_CSTAT, (v & ~(int32_t)BN_SPR_TYPE_MASK) | t), names[t >> 4]);
+        }
+        return;
     case BN_K_A + ('P' - 'A'):
         if (ui->aim == AK_PLANE) toggle(ui, BN_EK_SECTOR, i, plane_field(ui, BN_EF_S_CEILSTAT, BN_EF_S_FLOORSTAT), BN_PLANE_PARALLAX);
         return;
@@ -998,7 +1007,7 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
     };
     static const char *const k3d[] = {
         "3D MODE", "W S A D / arrows  fly   E Q  up/down   SHIFT  fast", "PGUP PGDN  floor/ceiling height (CTRL fine)",
-        "+ -  shade   , .  tile   [ ]  pan (SHIFT vertical)   ; '  repeat", "F flip   B block   M masked   P parallax sky",
+        "+ -  shade   , .  tile   [ ]  pan (SHIFT vertical)   ; '  repeat", "F flip   B block   M masked   P parallax sky   R sprite type",
         "/  align textures along the walls   CTRL+C/V  copy/paste look", "TAB  properties   ENTER  2D mode", NULL
     };
     const char *const *k = ui->mode == BN_UI_MODE_2D ? k2d : k3d;

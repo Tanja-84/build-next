@@ -48,7 +48,7 @@ extern const char bn_shader_shadow_frag[];
 #define TEXW          4096         /* ширина таблиц данных (texel) */
 #define PLANE_TEXELS  8
 #define PART_TEXELS   5
-#define SPRITE_TEXELS 4
+#define SPRITE_TEXELS 6            /* M9.6: texel 4–5 — привязка модели вокселей */
 #define GPU_NEAR      0.25f        /* как BN_VIS_NEAR у SW8 */
 #define GPU_FAR       1048576.0f   /* глубина пишется линейно: f / FAR */
 
@@ -56,12 +56,16 @@ typedef struct { float x, y; int32_t plane; } pvert;
 typedef struct { float x, y, ox, oy; int32_t part, corner; } wvert;
 typedef struct { float x, y, z, u, v; int32_t id; } svert;
 /* полупрозрачный предмет: спрайт (номер квадрата) или решётка (номер части стены), ключ — глубина */
-typedef struct { float f; int32_t kind, index; } titem;    /* kind: 0 — спрайт, 1 — решётка */
+typedef struct { float f; int32_t kind, index; } titem;    /* kind: 0 — спрайт, 1 — решётка, 2 — воксели спрайта */
 /* спрайт кадра до построения: группа (1 — непрозрачные, 2 — полупрозрачные; оба — сзади вперёд,
  * видимость — правило SW8 в шейдере), глубина центра, номер в мире */
 typedef struct { float f; int32_t grp, j; } sref;
-/* вид кадра у GPU: квадраты спрайтов (сначала непрозрачные), полупрозрачные предметы, решётки */
-typedef struct { int32_t q0, nq, ti0, nti, om0, nom; } gview;
+/* непрозрачный предмет вида по порядку SW8: подряд идущие квадраты спрайтов [first, first + count)
+ * (kind 0) или модель вокселей спрайта first (kind 1, M9.6) */
+typedef struct { int32_t kind, first, count; } oitem;
+/* вид кадра у GPU: квадраты спрайтов (сначала непрозрачные), непрозрачные предметы по порядку,
+ * полупрозрачные предметы, решётки */
+typedef struct { int32_t q0, nq, oi0, noi, ti0, nti, om0, nom; } gview;
 
 /* Таблица данных RGBA32F и её копия на CPU: в GPU уходят только изменившиеся строки. */
 typedef struct { GLuint tex; int32_t rows; float *shadow; size_t shadow_cap; } table;
@@ -77,6 +81,16 @@ struct bn_gpu {
     GLuint tex_atlas, tex_tiles, tex_lookup, tex_trans, tex_dst, tex_id;
     float *tile_info;             /* тайл → (x, y, wlog, hlog) в атласе — для обновления одного тайла */
     GLuint vao_p, vao_w, vao_s, vbo_p, vbo_w, vbo_s, ibo_p, ibo_w, ibo_s;
+    /* M9.6 (ADR-0014): сетки моделей вокселей (все модели набора в одном буфере) */
+    GLuint vao_v, vbo_v, ibo_v;
+    GLint  u_vox_reset;
+    const bn_voxset *vox_set;
+    uint32_t vox_gen;
+    int32_t  vox_ready;
+    int32_t  vox_first[BN_VOX_MAXMODELS], vox_count[BN_VOX_MAXMODELS];   /* индексы модели в ibo_v */
+    float    vox_lt[BN_VOX_MAXMODELS][8];  /* свет модели (как tile_fb): число, r, g, b, доля высоты; −1 — не считан */
+    oitem   *oi;
+    size_t   oi_cap;
     int32_t np_idx, nw_idx;
     svert  *sv;                   /* спрайты кадра: сначала непрозрачные, потом полупрозрачные */
     size_t  sv_cap;
@@ -235,6 +249,7 @@ BN_DEFINE_GROW(grow_ti, titem)
 BN_DEFINE_GROW(grow_sr, sref)
 BN_DEFINE_GROW(grow_i32, int32_t)
 BN_DEFINE_GROW(grow_gv, gview)
+BN_DEFINE_GROW(grow_oi, oitem)
 #undef BN_DEFINE_GROW
 
 /* ---- атлас тайлов ---- */
@@ -498,6 +513,21 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     bind_attr_i(1, sizeof(svert), offsetof(svert, id));
     bind_attr_f(2, 2, sizeof(svert), 0);
     bind_attr_i(3, sizeof(svert), offsetof(svert, id));
+    /* M9.6: вершина модели вокселей — тот же формат: точка модели, uv угла грани, упаковка в id */
+    glGenVertexArrays(1, &g->vao_v);
+    glGenBuffers(1, &g->vbo_v);
+    glGenBuffers(1, &g->ibo_v);
+    glBindVertexArray(g->vao_v);
+    glBindBuffer(GL_ARRAY_BUFFER, g->vbo_v);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof(svert), NULL, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo_v);
+    bind_attr_f(0, 2, sizeof(svert), 0);
+    bind_attr_f(4, 1, sizeof(svert), offsetof(svert, z));
+    bind_attr_f(5, 2, sizeof(svert), offsetof(svert, u));
+    bind_attr_i(1, sizeof(svert), offsetof(svert, id));
+    bind_attr_f(2, 2, sizeof(svert), 0);
+    bind_attr_i(3, sizeof(svert), offsetof(svert, id));
+    g->u_vox_reset = glGetUniformLocation(g->prog, "u_vox_reset");
     glBindVertexArray(0);
     GLenum err = glGetError();
     if (err != GL_NO_ERROR) fprintf(stderr, "[bn] gpu: GL error after init: 0x%04x\n", (unsigned)err);
@@ -526,6 +556,10 @@ void bn_gpu_destroy(bn_gpu *g)
     glDeleteProgram(g->prog_post);
     glDeleteProgram(g->prog_bloom);
     glDeleteProgram(g->prog_shadow);
+    glDeleteVertexArrays(1, &g->vao_v);
+    glDeleteBuffers(1, &g->vbo_v);
+    glDeleteBuffers(1, &g->ibo_v);
+    free(g->oi);
     if (g->tex_shadow) glDeleteTextures(1, &g->tex_shadow);
     if (g->fbo_shadow) glDeleteFramebuffers(1, &g->fbo_shadow);
     if (g->tex_bl[0]) glDeleteTextures(2, g->tex_bl);
@@ -787,6 +821,65 @@ static void sprite_z(const bn_sprite *sp, const bn_tile *t, int64_t *zt, int64_t
     *zt = z - ((th * sp->yrepeat) << 2);
 }
 
+/* M9.6 (ADR-0014): сетки моделей набора вокселей — заново, если набор сменился или изменился. */
+static int ensure_vox(bn_gpu *g)
+{
+    const bn_voxset *vs = g->ts->vox;
+    if (!vs) { g->vox_ready = 0; g->vox_set = NULL; return 0; }
+    if (g->vox_ready && g->vox_set == vs && g->vox_gen == vs->gen) return 0;
+    bn_voxmesh mesh;
+    memset(&mesh, 0, sizeof mesh);
+    svert *vb = NULL;
+    uint32_t *ib = NULL;
+    size_t nv = 0, ni = 0, vcap = 0, icap = 0;
+    int rc = 0;
+    for (int32_t k = 0; k < vs->count && k < BN_VOX_MAXMODELS && !rc; ++k) {
+        g->vox_first[k] = (int32_t)ni;
+        g->vox_count[k] = 0;
+        g->vox_lt[k][0] = -1.0f;
+        if (bn_voxmesh_build(&mesh, &vs->models[k])) { rc = -1; break; }
+        if (grow_sv(&vb, &vcap, nv + (size_t)mesh.n * 4) || grow_u32(&ib, &icap, ni + (size_t)mesh.n * 6)) { rc = -1; break; }
+        for (int32_t i = 0; i < mesh.n; ++i) {
+            const bn_vox_quad *q = &mesh.q[i];
+            int32_t a, sg, u, v;
+            bn_vox_face_axes(q->face, &a, &sg, &u, &v);
+            const int32_t packed = (int32_t)q->color | ((int32_t)q->face << 8) | ((int32_t)q->ao << 11);
+            for (int32_t c = 0; c < 4; ++c) {
+                float p[3];
+                p[a] = (float)q->n;
+                p[u] = (float)((c & 1) ? q->u1 : q->u0);
+                p[v] = (float)((c & 2) ? q->v1 : q->v0);
+                svert *o = &vb[nv + (size_t)c];
+                o->x = p[0]; o->y = p[1]; o->z = p[2];
+                o->u = (float)(c & 1); o->v = (float)((c >> 1) & 1);
+                o->id = packed;
+            }
+            const uint32_t b0 = (uint32_t)nv;
+            uint32_t *t = ib + ni;
+            t[0] = b0; t[1] = b0 + 1; t[2] = b0 + 2; t[3] = b0 + 2; t[4] = b0 + 1; t[5] = b0 + 3;
+            nv += 4;
+            ni += 6;
+        }
+        g->vox_count[k] = (int32_t)ni - g->vox_first[k];
+    }
+    if (!rc) {
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, g->vbo_v);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((nv ? nv : 1) * sizeof(svert)), vb, GL_STATIC_DRAW);
+        glBindVertexArray(g->vao_v);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo_v);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)((ni ? ni : 1) * sizeof(uint32_t)), ib, GL_STATIC_DRAW);
+        glBindVertexArray(0);
+        g->vox_set = vs;
+        g->vox_gen = vs->gen;
+        g->vox_ready = 1;
+    }
+    bn_voxmesh_free(&mesh);
+    free(vb);
+    free(ib);
+    return rc;
+}
+
 static svert *quad(bn_gpu *g, int32_t id)
 {
     const size_t n = (size_t)id * 4;
@@ -808,8 +901,10 @@ static int build_sprite(bn_gpu *g, const bn_world *w, const bn_camera *cam, cons
 {
     const bn_sprite *sp = &w->sprites[j];
     const bn_sector *sec = &w->sectors[sp->sectnum];
-    const int32_t type = sp->cstat & BN_SPR_TYPE_MASK;
+    int32_t type = sp->cstat & BN_SPR_TYPE_MASK;
     int32_t pic = sp->picnum;
+    const int32_t vmi = type == BN_SPR_TYPE_VOXEL && g->vox_ready ? bn_voxset_index(g->ts->vox, sp->picnum) : -1;
+    if (type == BN_SPR_TYPE_VOXEL && (vmi < 0 || g->vox_count[vmi] <= 0)) type = BN_SPR_TYPE_FACE;   /* без модели — «лицо» */
     const bn_tile *t = bn_tileset_get(g->ts, pic);
     int flipx = (sp->cstat & BN_SPR_XFLIP) != 0;
     const int flipy = (sp->cstat & BN_SPR_YFLIP) != 0;
@@ -817,7 +912,25 @@ static int build_sprite(bn_gpu *g, const bn_world *w, const bn_camera *cam, cons
     const float f = dx * c->co + dy * c->si, r = dy * c->co - dx * c->si;
     *depth = f;
     float *row = g->sbuf + (size_t)id * SPRITE_TEXELS * 4;
-    if (type == BN_SPR_TYPE_FACE) {
+    if (type == BN_SPR_TYPE_VOXEL) {
+        /* M9.6 (ADR-0014): привязка модели — шейдер ставит вершины модели в мир (world.vert, режим 3) */
+        const bn_voxmodel *m = &g->ts->vox->models[vmi];
+        svert *q = quad(g, id);                              /* квадрат не рисуется: место в порядке видов */
+        if (!q) return 0;
+        for (int k = 0; k < 4; ++k) sv_set(&q[k], (float)sp->x, (float)sp->y, (float)sp->z, 0.0f, 0.0f);
+        float zb = (float)sp->z;
+        if (sp->cstat & BN_SPR_CENTER) zb += (float)m->sz * (float)sp->yrepeat * 2.0f;
+        row[8] = (sec->ceiling.stat & BN_PLANE_PARALLAX) ? -1.0e9f : (float)bn_plane_z_at(w, sp->sectnum, &sec->ceiling, sp->x, sp->y);
+        row[9] = (sec->floor.stat & BN_PLANE_PARALLAX) ? 1.0e9f : (float)bn_plane_z_at(w, sp->sectnum, &sec->floor, sp->x, sp->y);
+        row[16] = zb;
+        row[17] = (float)sp->xrepeat / 4.0f;
+        row[18] = (float)sp->yrepeat * 4.0f;
+        row[19] = (float)vmi;
+        row[20] = (float)bn_cos_lerp(sp->ang) / 1073741824.0f;
+        row[21] = (float)bn_sin_lerp(sp->ang) / 1073741824.0f;
+        row[22] = (float)m->pivx_q8 / 256.0f;
+        row[23] = (float)m->pivy_q8 / 256.0f;
+    } else if (type == BN_SPR_TYPE_FACE) {
         if (t->flags & (BN_TILE_ROT5 | BN_TILE_ROT8)) {
             /* кадр по углу «спрайт → камера» относительно направления спрайта: 0 — анфас */
             const bn_angle view = bn_atan2((int64_t)cam->y - sp->y, (int64_t)cam->x - sp->x);
@@ -889,7 +1002,7 @@ static int build_sprite(bn_gpu *g, const bn_world *w, const bn_camera *cam, cons
             sv_set(&q[i], (float)sp->x + su[i] * ux + svv[i] * vx, (float)sp->y + su[i] * uy + svv[i] * vy, (float)sp->z, u, v);
         }
     } else {
-        return 0;                                            /* 3 — воксели (позже) */
+        return 0;
     }
     row[0] = (float)pic_index(g, pic); row[1] = (float)sp->shade; row[2] = (float)pal_index(g, sp->pal);
     row[3] = (float)vis_factor(sec->visibility);
@@ -898,7 +1011,7 @@ static int build_sprite(bn_gpu *g, const bn_world *w, const bn_camera *cam, cons
     row[6] = f;                                              /* глубина центра — правило SW8 */
     row[7] = (float)sp->sectnum;
     row[10] = (float)sp->x; row[11] = (float)sp->y;
-    return 1;
+    return type == BN_SPR_TYPE_VOXEL ? 2 : 1;
 }
 
 static int cmp_titem(const void *pa, const void *pb)
@@ -939,7 +1052,8 @@ static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int
     if (grow_ti(&g->ti, &g->ti_cap, (size_t)vs->nsprites + (size_t)vs->nmasks + 1)) return -1;
     if (grow_i32(&g->omask, &g->omask_cap, (size_t)vs->nmasks + 1)) return -1;
     if (grow_sr(&g->sr, &g->sr_cap, (size_t)vs->nsprites + 1)) return -1;
-    int32_t id = 0, t = 0, om = 0;
+    if (grow_oi(&g->oi, &g->oi_cap, (size_t)vs->nsprites + 1)) return -1;
+    int32_t id = 0, t = 0, om = 0, oi = 0;
     for (int32_t v = 0; v < vs->nviews; ++v) {
         const bn_sw8_viewinfo *vi = &vs->views[v];
         gview *gw = &g->gv[v];
@@ -962,14 +1076,22 @@ static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int
         qsort(g->sr, (size_t)cnt, sizeof(sref), cmp_sref);
         gw->q0 = id;
         gw->nq = 0;
+        gw->oi0 = oi;
         gw->ti0 = t;
         for (int32_t k = 0; k < cnt; ++k) {
             float f = 0.0f;
-            if (!build_sprite(g, w, &vi->cam, &c, g->sr[k].j, id, &f)) continue;
-            if (g->sr[k].grp < 2) gw->nq++;
-            else { g->ti[t].f = f; g->ti[t].kind = 0; g->ti[t].index = id; ++t; }
+            const int rc = build_sprite(g, w, &vi->cam, &c, g->sr[k].j, id, &f);
+            if (!rc) continue;
+            if (g->sr[k].grp < 2) {
+                gw->nq++;
+                /* непрозрачные по порядку: квадраты подряд — одним вызовом, модель — своими */
+                if (rc == 2) { g->oi[oi].kind = 1; g->oi[oi].first = id; g->oi[oi].count = 1; ++oi; }
+                else if (oi > gw->oi0 && g->oi[oi - 1].kind == 0 && g->oi[oi - 1].first + g->oi[oi - 1].count == id) g->oi[oi - 1].count++;
+                else { g->oi[oi].kind = 0; g->oi[oi].first = id; g->oi[oi].count = 1; ++oi; }
+            } else { g->ti[t].f = f; g->ti[t].kind = rc == 2 ? 2 : 0; g->ti[t].index = id; ++t; }
             ++id;
         }
+        gw->noi = oi - gw->oi0;
         /* решётки вида: полупрозрачные — по одной (глубина — середина стены), остальные — сразу */
         gw->om0 = om;
         for (int32_t k = vi->mask0; k < vi->mask0 + vi->nmask; ++k) {
@@ -1044,6 +1166,45 @@ static const float *tile_light(bn_gpu *g, int32_t pic)
     return e;
 }
 
+/* M9.6: свет модели вокселей (ADR-0013 для вокселей): открытые грани fullbright-вокселей — их число
+ * (половина: видна примерно половина), средний цвет, средняя высота (доля от верха). */
+static const float *vox_light(bn_gpu *g, int32_t mi)
+{
+    float *e = g->vox_lt[mi];
+    if (e[0] >= 0.0f) return e;
+    const bn_voxmodel *m = &g->ts->vox->models[mi];
+    double r = 0.0, gg = 0.0, b = 0.0, row = 0.0;
+    int32_t cnt = 0;
+    for (int32_t x = 0; x < m->sx; ++x)
+        for (int32_t y = 0; y < m->sy; ++y)
+            for (int32_t z = 0; z < m->sz; ++z) {
+                const uint8_t c = bn_vox_get(m, x, y, z);
+                if (c < BN_PAL_FULLBRIGHT || c == BN_VOX_EMPTY) continue;
+                int32_t open = 0;
+                for (int32_t f = 0; f < 6; ++f) open += bn_vox_face_open(m, x, y, z, f);
+                if (!open) continue;
+                r += (double)srgb_lin(g->pd->pal.rgb[c][0]) * open;
+                gg += (double)srgb_lin(g->pd->pal.rgb[c][1]) * open;
+                b += (double)srgb_lin(g->pd->pal.rgb[c][2]) * open;
+                row += ((double)(m->sz - 1 - z) + 0.5) * open;
+                cnt += open;
+            }
+    e[0] = (float)cnt / 2.0f;
+    e[1] = cnt ? (float)(r / cnt) : 0.0f; e[2] = cnt ? (float)(gg / cnt) : 0.0f; e[3] = cnt ? (float)(b / cnt) : 0.0f;
+    e[4] = cnt ? (float)(row / cnt / (double)m->sz) : 0.5f;
+    return e;
+}
+
+/* Свет спрайта: модели вокселей (тип 3 с моделью) или тайла. */
+static const float *sprite_light(bn_gpu *g, const bn_sprite *sp)
+{
+    if ((sp->cstat & BN_SPR_TYPE_MASK) == BN_SPR_TYPE_VOXEL && g->vox_ready) {
+        const int32_t mi = bn_voxset_index(g->ts->vox, sp->picnum);
+        if (mi >= 0) return vox_light(g, mi);
+    }
+    return tile_light(g, pic_index(g, sp->picnum));
+}
+
 typedef struct { float d; int32_t j; } lref;
 
 static int cmp_lref(const void *pa, const void *pb)
@@ -1065,7 +1226,7 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
         const bn_sprite *sp = &w->sprites[j];
         if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
         if (sp->sectnum < 0 || sp->sectnum >= ns) continue;
-        const float *e = tile_light(g, pic_index(g, sp->picnum));
+        const float *e = sprite_light(g, sp);
         if (!e || e[0] < 1.0f) continue;
         const float dx = (float)sp->x - (float)cam->x, dy = (float)sp->y - (float)cam->y;
         refs[nref].d = dx * dx + dy * dy;
@@ -1085,9 +1246,14 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
         const bn_sprite *sp = &w->sprites[refs[k].j];
         const int32_t pic = pic_index(g, sp->picnum);
         const bn_tile *t = bn_tileset_get(g->ts, pic);
-        const float *e = tile_light(g, pic);
+        const float *e = sprite_light(g, sp);
         int64_t zt, zb;
         sprite_z(sp, t, &zt, &zb);
+        if ((sp->cstat & BN_SPR_TYPE_MASK) == BN_SPR_TYPE_VOXEL && g->vox_ready && bn_voxset_index(g->ts->vox, sp->picnum) >= 0) {
+            const bn_voxmodel *m = bn_voxset_model(g->ts->vox, sp->picnum);   /* модель: низ — z спрайта */
+            zb = sp->z + ((sp->cstat & BN_SPR_CENTER) ? ((int64_t)m->sz * sp->yrepeat * 4) / 2 : 0);
+            zt = zb - (int64_t)m->sz * sp->yrepeat * 4;
+        }
         const int floor_spr = (sp->cstat & BN_SPR_TYPE_MASK) == BN_SPR_TYPE_FLOOR;
         /* источник — в «центре тяжести» светящихся пикселей по высоте (лампа фонаря, а не середина столба) */
         const float vf = (sp->cstat & BN_SPR_YFLIP) ? 1.0f - e[4] : e[4];
@@ -1149,6 +1315,38 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
 }
 
 int32_t bn_gpu_light_count(const bn_gpu *g) { return g ? g->nlights : 0; }
+
+/* M9.6 (ADR-0014): модель вокселей спрайта id. Под пикселями модели (после правила видимости SW8)
+ * глубина сбрасывается, затем грани рисуются с проверкой глубины — модель перекрывает сама себя,
+ * а среди спрайтов остаётся в порядке SW8. trans — полупрозрачная: сначала глубина, потом цвет
+ * только ближних граней (GL_EQUAL). После вызова: запись глубины и цвета включена, проверка LESS. */
+static void draw_vox(bn_gpu *g, int32_t id, int trans, bn_gpu_stats *st)
+{
+    const int32_t mi = (int32_t)g->sbuf[(size_t)id * SPRITE_TEXELS * 4 + 19];
+    if (mi < 0 || mi >= BN_VOX_MAXMODELS || g->vox_count[mi] <= 0) return;
+    const GLsizei n = g->vox_count[mi];
+    const void *off = (const void *)((size_t)g->vox_first[mi] * sizeof(uint32_t));
+    glUniform1i(g->u_mode, 3);
+    glUniform1i(g->u_only, id);
+    glBindVertexArray(g->vao_v);
+    glDepthMask(GL_TRUE);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glUniform1i(g->u_vox_reset, 1);
+    glDepthFunc(GL_ALWAYS);
+    glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, off);
+    glUniform1i(g->u_vox_reset, 0);
+    glDepthFunc(GL_LESS);
+    if (trans) {
+        glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, off);
+        glDepthFunc(GL_EQUAL);
+        st->draws++;
+    }
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, off);
+    glDepthFunc(GL_LESS);
+    st->draws += 2;
+    st->triangles += 2 * n / 3;
+}
 
 /* Атлас теней: у каждого из первых SHADOW_SLOTS источников — 6 граней куба 256×256 с расстоянием
  * до ближайшей стены или плоскости (÷ радиус). Та же сетка и тот же вершинный шейдер, что у кадра
@@ -1366,6 +1564,7 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
         st.triangles += 2 * nruns;
     }
     int32_t nq = 0;
+    if (ensure_vox(g)) return -1;
     if (build_sprites(g, w, W, H, &nq)) return -1;
     g->nlights = 0;
     g->nshadow = 0;
@@ -1501,15 +1700,17 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
         glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_s);
         glActiveTexture(GL_TEXTURE0 + 8);
         glBindTexture(GL_TEXTURE_2D, g->tex_id);
-        glUniform1i(g->u_mode, 2);
-        glUniform1i(g->u_only, -1);
-        glBindVertexArray(g->vao_s);
-        if (gw->nq > 0) {
+        for (int32_t i = gw->oi0; i < gw->oi0 + gw->noi; ++i) {
+            const oitem *it = &g->oi[i];
+            if (it->kind == 1) { draw_vox(g, it->first, 0, &st); continue; }      /* M9.6: модель вокселей */
+            glUniform1i(g->u_mode, 2);
+            glUniform1i(g->u_only, -1);
+            glBindVertexArray(g->vao_s);
             glDepthFunc(GL_ALWAYS);
-            glDrawElements(GL_TRIANGLES, 6 * gw->nq, GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)gw->q0 * sizeof(uint32_t)));
+            glDrawElements(GL_TRIANGLES, 6 * it->count, GL_UNSIGNED_INT, (const void *)(size_t)(6 * (size_t)it->first * sizeof(uint32_t)));
             glDepthFunc(GL_LESS);
             st.draws++;
-            st.triangles += 2 * gw->nq;
+            st.triangles += 2 * it->count;
         }
 
         /* 4. полупрозрачное — по одному сзади вперёд; под пикселем — копия кадра до предмета */
@@ -1524,6 +1725,11 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
                     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
                 }
                 const titem *it = &g->ti[i];
+                if (it->kind == 2) {                                 /* M9.6: полупрозрачная модель вокселей */
+                    draw_vox(g, it->index, 1, &st);
+                    glDepthMask(GL_FALSE);
+                    continue;
+                }
                 glUniform1i(g->u_mode, it->kind == 1 ? 1 : 2);
                 glUniform1i(g->u_only, it->kind == 1 ? it->index : -1);
                 glBindVertexArray(it->kind == 1 ? g->vao_w : g->vao_s);

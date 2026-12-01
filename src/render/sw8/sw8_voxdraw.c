@@ -85,54 +85,86 @@ void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxm
     const uint8_t (*tr)[256] = r->pd->transluc;
     const int32_t pitch = r->f->pitch;
     const int64_t tnear = (int64_t)BN_VIS_NEAR << (TQ - BN_VIS_Q);
-    const int32_t maxsteps = m->sx + m->sy + m->sz + 4;
+    const int32_t maxsteps = 4 * (m->sx + m->sy + m->sz) + 16;
+    const int64_t one = (int64_t)1 << (VQ + TQ);
+    /* по строкам (один раз): Z луча на единицу глубины в модели (вверх), шаг сетки, вход и выход по Z */
+    int64_t *rd = r->vox_row[0], *rdel = r->vox_row[1], *rlo = r->vox_row[2], *rhi = r->vox_row[3];
+    for (int32_t y = y1; y <= y2; ++y) {
+        /* Z на единицу глубины: (2y + 1 − 2·горизонт)·16 / (2·focal_y) — Q24 Z-единиц */
+        const int64_t dzq = bn_muldiv64((2 * (int64_t)y + 1 - 2 * (int64_t)vw->horizon) * 16, (int64_t)1 << 40,
+                                        2 * vw->focal_y_q16);
+        const int64_t dz = -dzq / vz;
+        rd[y] = dz;
+        if (dz == 0) {
+            rdel[y] = INT64_MAX;
+            const int in = m0[2] >= 0 && m0[2] < (size[2] << VQ);
+            rlo[y] = in ? INT64_MIN : INT64_MAX;
+            rhi[y] = in ? INT64_MAX : INT64_MIN;
+        } else {
+            int64_t ta = bn_shl64(-m0[2], TQ) / dz, tb = bn_shl64((size[2] << VQ) - m0[2], TQ) / dz;
+            if (ta > tb) { const int64_t q = ta; ta = tb; tb = q; }
+            rlo[y] = ta; rhi[y] = tb;
+            rdel[y] = one / (dz > 0 ? dz : -dz);
+        }
+    }
 
     for (int32_t x = x1; x <= x2; ++x) {
         const int32_t ya = bn_max32(r->clip_top[x], y1), yb = bn_min32(r->clip_bot[x], y2);
         if (ya > yb) continue;
-        /* луч колонки на единицу глубины: мир (Q30) → модель (Q24 вокселя) */
+        /* луч колонки на единицу глубины: мир (Q30) → модель (Q24 вокселя); вход и выход по X, Y */
         const int64_t rq = bn_shl64(2 * (int64_t)x + 1 - 2 * (int64_t)vw->cx, 30) / (2 * (int64_t)vw->focal);
         const int64_t dwx = vw->cos_q30 - ((rq * vw->sin_q30) >> 30), dwy = vw->sin_q30 + ((rq * vw->cos_q30) >> 30);
-        int64_t d[3];
+        int64_t d[3], lo[3], hi[3], del[3];
         d[0] = ((((dwx * ca + dwy * sa) >> 30) * 4) / xr) >> 6;
         d[1] = ((((dwy * ca - dwx * sa) >> 30) * 4) / xr) >> 6;
-        for (int32_t y = ya; y <= yb; ++y) {
-            /* Z на единицу глубины: (2y + 1 − 2·горизонт)·16 / (2·focal_y); модель — вверх */
-            const int64_t dzq = bn_muldiv64((2 * (int64_t)y + 1 - 2 * (int64_t)vw->horizon) * 16, (int64_t)1 << 40,
-                                            2 * vw->focal_y_q16);                                  /* Q24 Z-единиц */
-            d[2] = -dzq / vz;
-            /* вход в рамку модели */
-            int64_t tin = INT64_MIN, tout = INT64_MAX;
-            int32_t ein = -1, ok = 1;
-            for (int32_t i = 0; i < 3 && ok; ++i) {
-                if (d[i] == 0) {
-                    if (m0[i] < 0 || m0[i] >= (size[i] << VQ)) ok = 0;
-                    continue;
-                }
+        int colok = 1;
+        for (int32_t i = 0; i < 2; ++i) {
+            if (d[i] == 0) {
+                del[i] = INT64_MAX;
+                if (m0[i] < 0 || m0[i] >= (size[i] << VQ)) colok = 0;
+                lo[i] = INT64_MIN; hi[i] = INT64_MAX;
+            } else {
                 int64_t ta = bn_shl64(-m0[i], TQ) / d[i], tb = bn_shl64((size[i] << VQ) - m0[i], TQ) / d[i];
-                if (ta > tb) { const int64_t t = ta; ta = tb; tb = t; }
-                if (ta > tin) { tin = ta; ein = i; }
-                if (tb < tout) tout = tb;
+                if (ta > tb) { const int64_t q = ta; ta = tb; tb = q; }
+                lo[i] = ta; hi[i] = tb;
+                del[i] = one / (d[i] > 0 ? d[i] : -d[i]);
             }
-            if (!ok || tout <= tin || tout <= tnear) continue;
+        }
+        if (!colok) continue;
+        const int64_t dxy = (d[0] < 0 ? -d[0] : d[0]) > (d[1] < 0 ? -d[1] : d[1]) ? (d[0] < 0 ? -d[0] : d[0]) : (d[1] < 0 ? -d[1] : d[1]);
+        for (int32_t y = ya; y <= yb; ++y) {
+            d[2] = rd[y]; lo[2] = rlo[y]; hi[2] = rhi[y]; del[2] = rdel[y];
+            /* вход в рамку модели: позже всех входов, раньше всех выходов (ничья — X, Y, Z) */
+            int64_t tin = lo[0], tout = hi[0];
+            int32_t ein = 0;
+            if (lo[1] > tin) { tin = lo[1]; ein = 1; }
+            if (lo[2] > tin) { tin = lo[2]; ein = 2; }
+            if (hi[1] < tout) tout = hi[1];
+            if (hi[2] < tout) tout = hi[2];
+            if (tout <= tin || tout <= tnear) continue;
+            if (d[ein] == 0) ein = -1;
+            const int64_t adz = d[2] < 0 ? -d[2] : d[2], dmax = adz > dxy ? adz : dxy;
             int64_t t = tin;
             int prev = 0;
             if (t < tnear) { t = tnear; ein = -1; prev = 1; }          /* камера в рамке: первая клетка — без грани входа */
             int32_t p[3], step[3];
-            int64_t tmax[3], tdel[3];
-            for (int32_t i = 0; i < 3; ++i) {
-                int64_t c = (m0[i] + ((t * d[i]) >> TQ)) >> VQ;
-                if (c < 0) c = 0;
-                if (c > size[i] - 1) c = size[i] - 1;
-                p[i] = (int32_t)c;
-                step[i] = d[i] > 0 ? 1 : (d[i] < 0 ? -1 : 0);
-                if (d[i] == 0) { tmax[i] = INT64_MAX; tdel[i] = INT64_MAX; continue; }
-                const int64_t bnd = (int64_t)(d[i] > 0 ? p[i] + 1 : p[i]) << VQ;
-                tmax[i] = bn_shl64(bnd - m0[i], TQ) / d[i];
-                tdel[i] = ((int64_t)1 << (VQ + TQ)) / (d[i] > 0 ? d[i] : -d[i]);
-            }
+            int64_t tmax[3];
+            for (int32_t i = 0; i < 3; ++i) step[i] = d[i] > 0 ? 1 : (d[i] < 0 ? -1 : 0);
+            int need = 1;                                              /* пересчитать клетку и границы от t */
             for (int32_t n = 0; n < maxsteps; ++n) {
-                const uint8_t c = bn_vox_get(m, p[0], p[1], p[2]);
+                if (need) {
+                    for (int32_t i = 0; i < 3; ++i) {
+                        int64_t c = (m0[i] + ((t * d[i]) >> TQ)) >> VQ;
+                        if (c < 0) c = 0;
+                        if (c > size[i] - 1) c = size[i] - 1;
+                        p[i] = (int32_t)c;
+                        tmax[i] = d[i] == 0 ? INT64_MAX
+                                : bn_shl64(((int64_t)(d[i] > 0 ? p[i] + 1 : p[i]) << VQ) - m0[i], TQ) / d[i];
+                    }
+                    need = 0;
+                }
+                const size_t at = ((size_t)p[0] * (size_t)m->sy + (size_t)p[1]) * (size_t)m->sz + (size_t)p[2];
+                const uint8_t c = m->data[at];
                 const int filled = c != BN_VOX_EMPTY;
                 if (filled && !prev && ein >= 0) {
                     /* точка входа: грань по оси входа, лицом к камере */
@@ -157,6 +189,15 @@ void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxm
                         else *dst = tr[*dst][col];
                         break;
                     }
+                } else if (!filled && m->dist && m->dist[at] >= 3 && dmax > 0) {
+                    /* пустой куб с полуразмером dist − 1 вокруг клетки: прыжок через него (сдвиг по
+                     * каждой оси не больше dist − 1 клеток — путь и точка остаются в пустом кубе) */
+                    t += ((int64_t)(m->dist[at] - 1) << (VQ + TQ)) / dmax;
+                    if (t >= tout) break;
+                    prev = 0;
+                    ein = -1;
+                    need = 1;
+                    continue;
                 }
                 prev = filled;
                 /* следующая клетка: ось с ближайшей границей (ничья — X, затем Y, затем Z) */
@@ -167,7 +208,7 @@ void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxm
                 t = tmax[k];
                 p[k] += step[k];
                 if (p[k] < 0 || p[k] >= size[k]) break;
-                tmax[k] += tdel[k];
+                tmax[k] += del[k];
                 ein = k;
             }
         }

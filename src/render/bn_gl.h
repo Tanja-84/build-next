@@ -77,6 +77,7 @@
   #define GL_FLOAT                 0x1406
   #define GL_LESS                  0x0201
   #define GL_LEQUAL                0x0203
+  #define GL_EQUAL                 0x0202
   #define GL_ALWAYS                0x0207
   #define GL_CULL_FACE             0x0B44
   #define GL_DEPTH_TEST            0x0B71
@@ -167,6 +168,7 @@
     X(void,           glBlendFunc,         (GLenum sfactor, GLenum dfactor)) \
     X(void,           glDepthFunc,         (GLenum func)) \
     X(void,           glDepthMask,         (GLboolean flag)) \
+    X(void,           glColorMask,         (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) \
     X(void,           glScissor,           (GLint x, GLint y, GLsizei w, GLsizei h)) \
     X(void,           glGenFramebuffers,   (GLsizei n, GLuint *fb)) \
     X(void,           glDeleteFramebuffers,(GLsizei n, const GLuint *fb)) \
@@ -241,6 +243,7 @@
   #define glBlendFunc          bn_glBlendFunc
   #define glDepthFunc          bn_glDepthFunc
   #define glDepthMask          bn_glDepthMask
+  #define glColorMask          bn_glColorMask
   #define glScissor            bn_glScissor
   #define glGenFramebuffers    bn_glGenFramebuffers
   #define glDeleteFramebuffers bn_glDeleteFramebuffers

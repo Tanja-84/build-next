@@ -28,7 +28,58 @@ int bn_voxmodel_init(bn_voxmodel *m, int32_t sx, int32_t sy, int32_t sz)
 void bn_voxmodel_free(bn_voxmodel *m)
 {
     free(m->data);
+    free(m->dist);
     memset(m, 0, sizeof *m);
+}
+
+/* Расстояние Чебышёва (L∞) раздельно по осям: d(p) = min по x' max(|x − x'|, min по y' max(|y − y'|,
+ * min по z' |z − z'|)) по полным вокселям, с потолком BN_VOX_DISTCAP. */
+int bn_voxmodel_prepare(bn_voxmodel *m)
+{
+    const int32_t sx = m->sx, sy = m->sy, sz = m->sz, C = BN_VOX_DISTCAP;
+    const size_t n = (size_t)sx * (size_t)sy * (size_t)sz;
+    free(m->dist);
+    m->dist = (uint8_t *)malloc(n);
+    uint8_t *tmp = (uint8_t *)malloc(n);
+    if (!m->dist || !tmp) { free(m->dist); free(tmp); m->dist = NULL; return -1; }
+#define IDX(x, y, z) (((size_t)(x) * (size_t)sy + (size_t)(y)) * (size_t)sz + (size_t)(z))
+    for (int32_t x = 0; x < sx; ++x)                      /* по Z */
+        for (int32_t y = 0; y < sy; ++y)
+            for (int32_t z = 0; z < sz; ++z) {
+                int32_t best = C;
+                for (int32_t k = -C + 1; k < C; ++k) {
+                    const int32_t a = k < 0 ? -k : k;
+                    if (a < best && z + k >= 0 && z + k < sz && m->data[IDX(x, y, z + k)] != BN_VOX_EMPTY) best = a;
+                }
+                m->dist[IDX(x, y, z)] = (uint8_t)best;
+            }
+    for (int32_t x = 0; x < sx; ++x)                      /* по Y */
+        for (int32_t y = 0; y < sy; ++y)
+            for (int32_t z = 0; z < sz; ++z) {
+                int32_t best = C;
+                for (int32_t k = -C + 1; k < C; ++k) {
+                    const int32_t a = k < 0 ? -k : k;
+                    if (y + k < 0 || y + k >= sy) continue;
+                    const int32_t v = m->dist[IDX(x, y + k, z)], d = v > a ? v : a;
+                    if (d < best) best = d;
+                }
+                tmp[IDX(x, y, z)] = (uint8_t)best;
+            }
+    for (int32_t x = 0; x < sx; ++x)                      /* по X */
+        for (int32_t y = 0; y < sy; ++y)
+            for (int32_t z = 0; z < sz; ++z) {
+                int32_t best = C;
+                for (int32_t k = -C + 1; k < C; ++k) {
+                    const int32_t a = k < 0 ? -k : k;
+                    if (x + k < 0 || x + k >= sx) continue;
+                    const int32_t v = tmp[IDX(x + k, y, z)], d = v > a ? v : a;
+                    if (d < best) best = d;
+                }
+                m->dist[IDX(x, y, z)] = (uint8_t)best;
+            }
+#undef IDX
+    free(tmp);
+    return 0;
 }
 
 /* шаг по оси a со знаком s */
@@ -52,6 +103,22 @@ void bn_vox_face_ao(const bn_voxmodel *m, int32_t x, int32_t y, int32_t z, int32
     bn_vox_face_axes(face, &a, &s, &u, &v);
     axis_step(a, s, n);
     const int32_t qx = x + n[0], qy = y + n[1], qz = z + n[2];     /* слой за гранью */
+    const int32_t q[3] = { qx, qy, qz }, dim[3] = { m->sx, m->sy, m->sz };
+    if (q[a] >= 0 && q[a] < dim[a] && q[u] >= 1 && q[u] < dim[u] - 1 && q[v] >= 1 && q[v] < dim[v] - 1) {
+        /* все 8 соседей в модели — прямая адресация (быстрый путь SW8; итог тот же) */
+        const ptrdiff_t st[3] = { (ptrdiff_t)m->sy * m->sz, m->sz, 1 };
+        const uint8_t *c = m->data + (size_t)((ptrdiff_t)qx * st[0] + (ptrdiff_t)qy * st[1] + qz);
+        const ptrdiff_t su = st[u], sv = st[v];
+        const int um = c[-su] != BN_VOX_EMPTY, up = c[su] != BN_VOX_EMPTY;
+        const int vm = c[-sv] != BN_VOX_EMPTY, vp = c[sv] != BN_VOX_EMPTY;
+        const int k0 = c[-su - sv] != BN_VOX_EMPTY, k1 = c[su - sv] != BN_VOX_EMPTY;
+        const int k2 = c[-su + sv] != BN_VOX_EMPTY, k3 = c[su + sv] != BN_VOX_EMPTY;
+        ao[0] = (uint8_t)((um && vm) ? 0 : 3 - (um + vm + k0));
+        ao[1] = (uint8_t)((up && vm) ? 0 : 3 - (up + vm + k1));
+        ao[2] = (uint8_t)((um && vp) ? 0 : 3 - (um + vp + k2));
+        ao[3] = (uint8_t)((up && vp) ? 0 : 3 - (up + vp + k3));
+        return;
+    }
     for (int32_t k = 0; k < 4; ++k) {
         int32_t du[3], dv[3];
         axis_step(u, (k & 1) ? 1 : -1, du);
@@ -92,6 +159,7 @@ void bn_voxset_free(bn_voxset *vs)
 int32_t bn_voxset_add(bn_voxset *vs, bn_voxmodel *m)
 {
     if (vs->count >= BN_VOX_MAXMODELS || !m->data) return -1;
+    if (!m->dist && bn_voxmodel_prepare(m)) return -1;
     vs->models[vs->count] = *m;
     memset(m, 0, sizeof *m);
     vs->gen++;

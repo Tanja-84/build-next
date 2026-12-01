@@ -59,6 +59,7 @@ uniform sampler2D u_lidx;     // номера источников подряд 
 uniform int   u_lights_on;
 uniform sampler2D u_shadow;   // M9.5 атлас теней: глубина = расстояние до источника / радиус; источник — блок 3×2 граней по 256
 uniform int   u_fog_on;       // M9.5 цветной туман сектора (цвет — в таблице плоскостей, texel 5 пола)
+uniform int   u_vox_reset;    // M9.6: 1 — проход сброса глубины под моделью (цвет не пишется)
 
 in vec2  v_xy;
 in float v_z;
@@ -75,6 +76,9 @@ vec3  g_n = vec3(0.0);           // нормаль (x, y, z/16), 0 — без Л
 bool  g_lit = false;             // небо не освещается
 in vec2  v_uv;
 flat in int v_id;
+flat in int v_vox;               // M9.6: цвет | грань << 8 | AO углов << 11
+float g_xshade = 0.0;            // M9.6: дробная часть добавки тени (AO) — только для гладкого true color
+const int SPR = 6;               // texel на спрайт (gpu.c, SPRITE_TEXELS)
 layout(location = 0) out vec4  o_color;
 layout(location = 1) out uvec2 o_id;       // только в проходе мира (у кадра спрайтов этого буфера нет)
 
@@ -220,7 +224,7 @@ vec4 surface_out(int pal, int shade, float factor, int c, int mode)
         return vec4(float(idx) / 255.0, 0.0, 0.0, 1.0);
     }
     float s = u_tc_exact != 0 ? float(factor > 0.0 ? depth_shade(shade, factor) : shade)
-                              : float(shade) + max(g_f, 0.0) * factor / 4096.0;
+                              : float(shade) + g_xshade + max(g_f, 0.0) * factor / 4096.0;
     float a = mode == 0 ? 1.0 : (mode == 1 ? 1.0 / 3.0 : 2.0 / 3.0);
     vec3 rgb = tc_color(pal, s, c);
     if (u_lights_on != 0 && g_lit && g_sec >= 0) {
@@ -305,6 +309,28 @@ bool hit_wall(vec2 a, vec2 b)
     return true;
 }
 
+// Правило SW8 для спрайта (sw8_masks.c, in_front_of) по его центру: s1.z — глубина центра,
+// s1.w — сектор, s2.zw — точка спрайта. Поверхность в пикселе — из буфера поверхностей (u_id).
+void sprite_rule(vec4 s1, vec4 s2)
+{
+    uvec2 sid = texelFetch(u_id, ivec2(gl_FragCoord.xy), 0).xy;
+    float fc = s1.z;
+    if (sid.x >= 0x80000000u) {                           // впереди пол или потолок
+        if (int(sid.x - 0x80000000u) != int(s1.w) && fc > float(sid.y - 1u) / 16.0) discard;
+    } else if (sid.x > 0u) {                              // впереди стена
+        vec4 e = fetch(u_parts, 5 * int(sid.x - 1u) + 4);
+        vec2 a = e.xy, b = e.zw, sp = s2.zw;
+        float cs = (b.x - a.x) * (u_cam.y - a.y) - (b.y - a.y) * (u_cam.x - a.x);
+        float ps = (b.x - a.x) * (sp.y - a.y) - (b.y - a.y) * (sp.x - a.x);
+        float f1 = dot(a - u_cam.xy, u_dir), f2 = dot(b - u_cam.xy, u_dir);
+        bool front = (ps == 0.0 || sign(ps) == sign(cs)) && (fc <= f1 || fc <= f2);
+        if (!front) discard;
+    }
+}
+
+// M9.6 (ADR-0014): тень грани вокселя (строки) — как bn_vox_face_shade: X — 2, Y — 4, верх 0, низ 6
+int vox_face_shade(int f) { return f < 2 ? 2 : (f < 4 ? 4 : (f == 4 ? 0 : 6)); }
+
 void main()
 {
     vec4 col;
@@ -324,7 +350,7 @@ void main()
         g_n = normalize(vec3(-d.y, d.x, 0.0) + vec3(0.0, 0.0, 1e-9));
         g_lit = true;
     } else {
-        g_sec = int(fetch(u_sprites, 4 * v_id + 1).w);
+        g_sec = int(fetch(u_sprites, SPR * v_id + 1).w);
         g_lit = true;
     }
     if (u_mode == 0) {
@@ -392,29 +418,39 @@ void main()
                 col = surface_out(pal, shade, t3.y, c, 0);
             }
         }
+    } else if (u_mode == 3) {
+        // M9.6 (ADR-0014): грань модели вокселей. Отсечение — как у спрайта-«лица» (пол и потолок своего
+        // сектора — по точке грани, правило SW8 — по центру спрайта); тень — спрайта и глубины центра +
+        // грани + AO углов (билинейно, ×2 строки, с округлением — как bn_vox_ao_shade у SW8)
+        vec4 s0 = fetch(u_sprites, SPR * v_id), s1 = fetch(u_sprites, SPR * v_id + 1);
+        vec4 s2 = fetch(u_sprites, SPR * v_id + 2), s5 = fetch(u_sprites, SPR * v_id + 5);
+        own_test(-1, true);
+        if (v_z < s2.x || v_z >= s2.y) discard;
+        sprite_rule(s1, s2);
+        float depth = clamp(v_f / u_size.w, 0.0, 1.0) * 0.5;
+        if (u_vox_reset != 0) { gl_FragDepth = 1.0; o_color = vec4(0.0); o_id = uvec2(0u); return; }
+        int c = v_vox & 255, face = (v_vox >> 8) & 7, ao = (v_vox >> 11) & 255;
+        float a = mix(mix(float(ao & 3), float((ao >> 2) & 3), v_uv.x), mix(float((ao >> 4) & 3), float((ao >> 6) & 3), v_uv.x), v_uv.y);
+        float aos = (3.0 - a) * 2.0;
+        int aoi = int(floor(aos + 0.5));
+        g_xshade = aos - float(aoi);
+        vec3 nm = vec3(0.0);
+        nm[face >> 1] = (face & 1) == 0 ? 1.0 : -1.0;
+        g_n = vec3(nm.x * s5.x - nm.y * s5.y, nm.x * s5.y + nm.y * s5.x, -nm.z);
+        g_f = s1.z;                                               // тень по глубине центра, как у спрайтов
+        o_color = surface_out(int(s0.z), int(s0.y) + vox_face_shade(face) + aoi, s0.w, c, int(s1.y));
+        o_id = uvec2(0u);
+        gl_FragDepth = depth;
+        return;
     } else {
         // спрайт (sw8_masks.c): тексели — от CPU с учётом отражений, лицо — зажим, пол — вне тайла пусто
-        vec4 s0 = fetch(u_sprites, 4 * v_id);      // picnum (кадр), shade, pal, factor
-        vec4 s1 = fetch(u_sprites, 4 * v_id + 1);  // вид (0 — лицо, 1 — стена, 2 — пол), прозрачность, глубина лица
-        vec4 s2 = fetch(u_sprites, 4 * v_id + 2);  // лицо: Z потолка и пола своего сектора
+        vec4 s0 = fetch(u_sprites, SPR * v_id);      // picnum (кадр), shade, pal, factor
+        vec4 s1 = fetch(u_sprites, SPR * v_id + 1);  // вид (0 — лицо, 1 — стена, 2 — пол), прозрачность, глубина лица
+        vec4 s2 = fetch(u_sprites, SPR * v_id + 2);  // лицо: Z потолка и пола своего сектора
         int pic = int(s0.x), kind = int(s1.x);
         own_test(-1, true);
         if (kind == 0 && (v_z < s2.x || v_z >= s2.y)) discard;   // лицо: пол и потолок своего сектора
-        {                                                         // любой спрайт: правило SW8 по центру
-            uvec2 sid = texelFetch(u_id, ivec2(gl_FragCoord.xy), 0).xy;
-            float fc = s1.z;
-            if (sid.x >= 0x80000000u) {                           // впереди пол или потолок
-                if (int(sid.x - 0x80000000u) != int(s1.w) && fc > float(sid.y - 1u) / 16.0) discard;
-            } else if (sid.x > 0u) {                              // впереди стена
-                vec4 e = fetch(u_parts, 5 * int(sid.x - 1u) + 4);
-                vec2 a = e.xy, b = e.zw, sp = s2.zw;
-                float cs = (b.x - a.x) * (u_cam.y - a.y) - (b.y - a.y) * (u_cam.x - a.x);
-                float ps = (b.x - a.x) * (sp.y - a.y) - (b.y - a.y) * (sp.x - a.x);
-                float f1 = dot(a - u_cam.xy, u_dir), f2 = dot(b - u_cam.xy, u_dir);
-                bool front = (ps == 0.0 || sign(ps) == sign(cs)) && (fc <= f1 || fc <= f2);
-                if (!front) discard;
-            }
-        }
+        sprite_rule(s1, s2);
         vec4 ti = fetch(u_tiles, pic);
         float tw = exp2(ti.z), th = exp2(ti.w);
         if (kind == 2 && (v_uv.x < 0.0 || v_uv.y < 0.0 || v_uv.x >= tw || v_uv.y >= th)) discard;
