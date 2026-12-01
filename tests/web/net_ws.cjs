@@ -1,7 +1,9 @@
 /*
  * net_ws.cjs — приёмка M10.4: native ↔ браузер в одной игре.
  *
- *   node tests/web/net_ws.cjs <native build_next> <каталог веб-сборки> [секунд=20] [порт=27690]
+ *   node tests/web/net_ws.cjs <native build_next> <каталог веб-сборки> [секунд=20] [порт=27690] [потери клиента, ‰]
+ *
+ * Приёмка M10.5 — тот же сценарий на 30 минут: секунд = 1800, потери native-клиента 100 (10 %).
  *
  * Native-хост (--host 4) отдаёт страницу игры по HTTP и принимает браузеры по WebSocket на том же
  * номере порта; native-клиент входит по UDP; два Chromium открывают страницу с хоста
@@ -25,6 +27,7 @@ const app = path.resolve(process.argv[2]);
 const web = path.resolve(process.argv[3]);
 const secs = +(process.argv[4] || 20);
 const port = +(process.argv[5] || 27690);
+const loss = +(process.argv[6] || 0);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bn-netws-'));
 const hostLog = path.join(tmp, 'host.log'), clientLog = path.join(tmp, 'client.log');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -47,7 +50,8 @@ function get(urlPath) {
   const host = run(['--headless', '--seconds', String(secs + 10), '--host', '4', '--port', String(port),
                     '--net-bot', '--web-root', web], hostLog);
   await sleep(700);
-  const client = run(['--headless', '--seconds', String(secs + 6), '--join', '127.0.0.1:' + port, '--net-bot'], clientLog);
+  const client = run(['--headless', '--seconds', String(secs + 6), '--join', '127.0.0.1:' + port, '--net-bot',
+                      '--net-loss', String(loss)], clientLog);
   const root = await get('/');
   check(root.statusCode === 302 && /build_next\.html\?join=auto/.test(root.headers.location || ''), 'GET / -> ' + root.statusCode + ' ' + root.headers.location);
   const bad = await get('/../CMakeLists.txt');
@@ -66,7 +70,7 @@ function get(urlPath) {
   }
   await sleep(secs * 1000);
   for (let i = 0; i < 2; ++i) {
-    const tick = await pages[i].evaluate(() => Module._bn_debug_tick());
+    const tick = await pages[i].evaluate(() => Module._bn_debug_net_tick());   /* перезапуск уровня его не сбрасывает */
     const started = logs[i].some(t => /net: game started, player [1-3] of 4/.test(t));
     const errs = logs[i].filter(t => /PAGEERROR|desync YES|FAILED|Uncaught/.test(t));
     check(started, `browser ${i + 1}: game started (${(logs[i].find(t => /game started/.test(t)) || 'no').trim()})`);
@@ -81,7 +85,7 @@ function get(urlPath) {
   console.log(hl.split('\n').filter(l => /\[bn\] net/.test(l)).join('\n'));
   console.log(cl.split('\n').filter(l => /\[bn\] net/.test(l)).join('\n'));
   check(hostCode === 0 && clientCode === 0, `exit codes: host ${hostCode}, native client ${clientCode}`);
-  const m = /host checks ok (\d+), desync none/.exec(hl);
+  const m = /ticks \d+, host checks ok (\d+), desync none/.exec(hl);     /* итог, не строка «minute N» */
   check(m && +m[1] >= 3 * (secs - 8), 'host: hash checks without desync: ' + (m ? m[1] : 'none'));
   check(/net: player \d (left the game|lost)/.test(hl), 'host: the closed tab dropped its player');
   check(/game started, player [1-3] of 4/.test(cl), 'native client (UDP) played');

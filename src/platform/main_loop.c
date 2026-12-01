@@ -233,6 +233,7 @@ static struct {
     bn_walker     walker;           /* --walkthrough */
     bn_bot        bot;              /* M10.3 --net-bot: свой игрок — бот */
     int32_t       net_seen_drop[BN_MAX_PLAYERS];   /* хост: о каком отключении уже сказали */
+    uint32_t      net_minute;       /* хост: последняя минута игры, о которой напечатано состояние */
     int32_t       net_said_closed;
     uint32_t      walk_done_tick;   /* M8: тик, когда кончился маршрут без выхода (0 — нет) */
     int32_t       taken;            /* --takeover: управление у игрока (бот больше не ведёт) */
@@ -590,6 +591,11 @@ static void gpu_bench_all(bn_world *w, int32_t W, int32_t H, int32_t frames, bn_
                r.total[0], (int)r.w[1], (int)r.h[1], (int)r.st[1].draws, (int)r.st[1].triangles, r.cpu[1], r.total[1]);
         peak_add(&r.st[1], "bench true color", k);
     }
+}
+
+uint32_t bn_app_net_tick(void)
+{
+    return g.net.active ? bn_netapp_session(&g.net)->next_sim : g.sim.tick;
 }
 
 int32_t bn_app_set_fps_overlay(int32_t on)
@@ -1265,6 +1271,7 @@ static void player_input(uint32_t keys, bn_input *in)
 
 static void update_view_player(void);
 static const char *net_closed_why(const bn_net_session *ns);
+static void net_peers_line(const bn_net_session *ns, char *out, size_t cap);
 
 static void interp_register(void)
 {
@@ -1607,6 +1614,11 @@ static void finish(void)
         const uint32_t secs = play_ns / NS_PER_SEC ? (uint32_t)(play_ns / NS_PER_SEC) : 1u;
         printf(", tempo %u%%, restarts %u, sent %llu B/s, received %llu B/s\n", (unsigned)tempo, (unsigned)g.net_restarts,
                (unsigned long long)(ns->sent_bytes / secs), (unsigned long long)(ns->recv_bytes / secs));
+        if (ns->role == BN_NET_HOST && ns->cfg.nplayers > 1) {
+            char peers[256];
+            net_peers_line(ns, peers, sizeof peers);
+            printf("[bn] net: players: %s\n", peers);
+        }
         if (g.pred_cmp)
             printf("[bn] net: prediction checked on %u ticks: exact %u%%, error avg %lld max %lld units\n", (unsigned)g.pred_cmp,
                    (unsigned)(g.pred_exact * 100u / g.pred_cmp), (long long)(g.pred_err_sum / g.pred_cmp), (long long)g.pred_err_max);
@@ -1786,6 +1798,21 @@ static const char *net_closed_why(const bn_net_session *ns)
     }
 }
 
+/* M10.5: игроки у хоста одной строкой — соединение (UDP, браузер, в процессе), RTT, подставленные тики. */
+static void net_peers_line(const bn_net_session *ns, char *out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (int32_t p = 1; p < ns->cfg.nplayers && n < cap; ++p) {
+        const bn_net_peer *P = &ns->peer[p];
+        const char *kind = g.net.active == BN_NETAPP_LOCAL ? "local" : (P->conn >= BN_NETAPP_WS_CONN ? "browser" : "udp");
+        const int w = snprintf(out + n, cap - n, "%sp%d %s rtt %d ms%s%s", n ? ", " : "", (int)p + 1, kind, (int)P->rtt_ms,
+                               P->late_ticks ? " late" : "", P->dropped ? (P->left ? " left" : " lost") : "");
+        if (w < 0) break;
+        n += (size_t)w;
+    }
+}
+
 /* M10.3: события сети на экран — игрок ушёл или пропал (хост), игра закрылась (клиент). */
 static void net_events(void)
 {
@@ -1799,6 +1826,13 @@ static void net_events(void)
                 show_notice(msg);
                 printf("[bn] net: player %d %s\n", (int)p + 1, ns->peer[p].left ? "left the game" : "lost (no packets)");
             }
+    if (ns->role == BN_NET_HOST && ns->state == BN_NET_RUNNING && ns->next_sim / 3600u > g.net_minute) {
+        char peers[256];                          /* M10.5: состояние раз в минуту игры */
+        g.net_minute = ns->next_sim / 3600u;
+        net_peers_line(ns, peers, sizeof peers);
+        printf("[bn] net: minute %u: tick %u, host checks ok %u, desync %s; %s\n", (unsigned)g.net_minute,
+               (unsigned)ns->next_sim, (unsigned)ns->checks_ok, ns->desync_tick == BN_NET_NO_TICK ? "none" : "YES", peers);
+    }
     if (ns->state == BN_NET_CLOSED && !g.net_said_closed) {
         g.net_said_closed = 1;
         show_notice(net_closed_why(ns));

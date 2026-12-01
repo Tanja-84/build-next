@@ -44,6 +44,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_portals_ticks(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_check(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_bench(int32_t frames);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_set_fps_overlay(int32_t on);
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_net_tick(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_min_psnr(void);
 EMSCRIPTEN_KEEPALIVE void     bn_debug_gpu_dump_on(void);
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_views(void);
@@ -112,6 +113,8 @@ EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_bench(int32_t frames)
 }
 /* Счётчик кадров на экране (страница демо включает его в полноэкранном режиме): прежнее состояние */
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_set_fps_overlay(int32_t on) { return bn_app_set_fps_overlay(on); }
+/* M10.5: тиков сетевой игры (не сбрасывается перезапуском уровня, в отличие от bn_debug_tick) */
+EMSCRIPTEN_KEEPALIVE uint32_t bn_debug_net_tick(void) { return bn_app_net_tick(); }
 EMSCRIPTEN_KEEPALIVE int32_t  bn_debug_gpu_min_psnr(void) { return g_gpu_psnr; }
 /* Разбор сверки в браузере: кадры SW8, GPU и отличий — в /gpu-dump виртуальной ФС (Module.FS.readFile) */
 EMSCRIPTEN_KEEPALIVE void     bn_debug_gpu_dump_on(void) { setenv("BN_GPU_DUMP", "/gpu-dump", 1); }
