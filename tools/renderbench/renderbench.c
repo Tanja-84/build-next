@@ -10,7 +10,7 @@
  * --tilesheet: все тайлы набора на одном листе (прозрачное — шахматкой) и выход.
  * Печатает среднее и лучшее время кадра в мс и статистику фронтенда.
  * Время: clock_gettime(CLOCK_MONOTONIC) (в wasm — performance.now(), доли мс), на MSVC —
- * timespec_get. Инструмент не входит в детерминированный код.
+ * timespec_get, в MinGW (msvcrt.dll) — QueryPerformanceCounter. Инструмент не входит в детерминированный код.
  */
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 199309L
@@ -32,6 +32,19 @@
 #include "render/sw8/sw8_vox.h"
 #include "world/bn_world.h"
 
+#if defined(_WIN32) && !defined(_MSC_VER)
+/* MinGW со средой msvcrt.dll (сборка для Windows 7): timespec_get есть только в UCRT */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+static uint64_t now_ns(void)
+{
+    LARGE_INTEGER f, c;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    const uint64_t hz = (uint64_t)f.QuadPart, t = (uint64_t)c.QuadPart;
+    return t / hz * 1000000000u + t % hz * 1000000000u / hz;
+}
+#else
 static uint64_t now_ns(void)
 {
     struct timespec ts;
@@ -42,6 +55,7 @@ static uint64_t now_ns(void)
 #endif
     return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
+#endif
 
 static uint8_t *read_file(const char *path, size_t *size)
 {
