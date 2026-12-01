@@ -75,7 +75,7 @@ static void get_input(rd *r, bn_input *in, const bn_input *prev)
     if (m & F_BTN)   in->buttons = r32(r);
 }
 
-static const bn_input k_zero;
+static const bn_input k_zero = { 0, 0, 0, 0, 0 };   /* MSVC: const без инициализатора — C4132 */
 
 static void header(wr *w, uint32_t type, uint32_t session)
 {
