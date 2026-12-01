@@ -76,6 +76,9 @@
   README.
 - `renderbench` в MinGW: `timespec_get` есть только в UCRT, под msvcrt — `QueryPerformanceCounter`
   (полная сборка MinGW падала на нём).
+- Ninja в задаче Windows 10 — из окружения Visual Studio (или Chocolatey), без стороннего
+  `gha-setup-ninja`: первый прогон на `main` упал на нём — архив Ninja скачался битым (тот же сбой
+  был у experimental macOS в CI). Код ни при чём.
 
 ### Проверено (GitHub Actions, прогон `46692302754`)
 | | Windows 7 (MinGW-w64, Wine) | Windows 10/11 (Visual C++, windows-2025) |
