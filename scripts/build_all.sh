@@ -32,6 +32,10 @@ if [[ "$what" == all || "$what" == web ]]; then
     if node -e "require('playwright')" 2>/dev/null; then
       step "web smoke: Chromium, WebGL2, 60 тиков/с"
       node tests/web/smoke.cjs build/web-release 5
+      if [[ -x build/native-debug/build_next ]]; then
+        step "сеть native ↔ браузер (M10.4): native-хост, native-клиент по UDP, 2 Chromium по WebSocket"
+        node tests/web/net_ws.cjs build/native-debug/build_next build/web-release 20
+      fi
     else
       echo "playwright не найден — browser smoke пропущен (npm i playwright && npx playwright install chromium)"
     fi

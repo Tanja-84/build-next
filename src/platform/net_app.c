@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "core/bn_hash.h"
+#include "net_wsc.h"
 
 static uint8_t g_buf[BN_NET_MAX_PACKET];
 
@@ -119,11 +120,39 @@ static int udp_common(bn_netapp *a, uint16_t port, int32_t loss_pm, char *err, s
     return 0;
 }
 
-int bn_netapp_udp_host(bn_netapp *a, const bn_net_config *cfg, uint16_t port, int32_t loss_pm, char *err, size_t errlen)
+int bn_netapp_udp_host(bn_netapp *a, const bn_net_config *cfg, uint16_t port, int32_t loss_pm, const char *web_root,
+                       char *err, size_t errlen)
 {
     if (udp_common(a, port, loss_pm, err, errlen)) return -1;
     bn_net_host_init(&a->nodes[0].net, cfg);
+    char werr[160];
+    a->wss = bn_wss_open(bn_udp_port(a->udp), web_root, werr, sizeof werr);   /* браузеры — по TCP */
+    if (!a->wss) printf("[bn] net: no browsers in this game: %s\n", werr);
     return 0;
+}
+
+int bn_netapp_ws_join(bn_netapp *a, const char *url, uint64_t content_hash, uint32_t nonce, char *err, size_t errlen)
+{
+    memset(a, 0, sizeof *a);
+    a->nodes = (bn_netnode *)calloc(1, sizeof(bn_netnode));
+    if (!a->nodes) { snprintf(err, errlen, "out of memory"); return -1; }
+    if (bn_wsc_open(url, err, errlen)) { free(a->nodes); a->nodes = NULL; return -1; }
+    a->active = BN_NETAPP_WS;
+    a->nnodes = 1;
+    for (int32_t k = 0; k < BN_NET_HASH_RING; ++k) a->nodes[0].comp_tick[k] = BN_NET_NO_TICK;
+    bn_net_client_init(&a->nodes[0].net, content_hash, nonce, 0);
+    return 0;
+}
+
+/* Датаграмма собеседнику conn: хост — UDP или (номер от BN_NETAPP_WS_CONN) WebSocket браузера,
+ * клиент — хосту (UDP) или по WebSocket (браузер). */
+static void net_out(bn_netapp *a, int32_t conn, const uint8_t *data, size_t len)
+{
+    if (a->active == BN_NETAPP_WS) { bn_wsc_send(data, len); return; }
+    const bn_net_session *s = &a->nodes[0].net;
+    if (s->role != BN_NET_HOST) { bn_udp_send(a->udp, a->host_conn, data, len); return; }
+    if (conn >= BN_NETAPP_WS_CONN) bn_wss_send(a->wss, conn - BN_NETAPP_WS_CONN, data, len);
+    else bn_udp_send(a->udp, conn, data, len);
 }
 
 int bn_netapp_udp_join(bn_netapp *a, const char *hostport, uint64_t content_hash, uint32_t nonce, int32_t loss_pm,
@@ -138,20 +167,23 @@ int bn_netapp_udp_join(bn_netapp *a, const char *hostport, uint64_t content_hash
 
 void bn_netapp_leave(bn_netapp *a, uint32_t now_ms)
 {
-    if (a->active != BN_NETAPP_UDP) return;
+    if (a->active != BN_NETAPP_UDP && a->active != BN_NETAPP_WS) return;
     bn_net_session *s = &a->nodes[0].net;
     s->now_ms = now_ms;
     for (int32_t rep = 0; rep < 3; ++rep)
         for (int32_t k = 0; k < BN_NET_MAX_DEST; ++k) {
             int32_t conn;
             const size_t len = bn_net_bye(s, k, &conn, g_buf);
-            if (len) bn_udp_send(a->udp, s->role == BN_NET_HOST ? conn : a->host_conn, g_buf, len);
+            if (len) net_out(a, conn, g_buf, len);
         }
+    if (a->wss) bn_wss_poll(a->wss);                   /* дослать браузерам */
+    if (a->active == BN_NETAPP_WS) bn_wsc_close();
 }
 
 void bn_netapp_free(bn_netapp *a)
 {
     if (a->udp) bn_udp_close(a->udp);
+    if (a->wss) bn_wss_close(a->wss);
     if (!a->nodes) return;
     for (int32_t i = 0; i < a->nnodes; ++i) {
         bn_netnode *n = &a->nodes[i];
@@ -182,12 +214,27 @@ static void post(bn_netapp *a, int32_t i, uint32_t now_ms)
 void bn_netapp_receive(bn_netapp *a, uint32_t now_ms)
 {
     if (!a->active) return;
-    if (a->active == BN_NETAPP_UDP) {
+    if (a->active == BN_NETAPP_UDP || a->active == BN_NETAPP_WS) {
         bn_net_session *s = &a->nodes[0].net;
         int32_t conn;
         size_t len;
-        while ((len = bn_udp_recv(a->udp, &conn, g_buf, sizeof g_buf)) > 0)
-            bn_net_receive(s, now_ms, s->role == BN_NET_HOST ? conn : 0, g_buf, len);
+        if (a->udp)
+            while ((len = bn_udp_recv(a->udp, &conn, g_buf, sizeof g_buf)) > 0)
+                bn_net_receive(s, now_ms, s->role == BN_NET_HOST ? conn : 0, g_buf, len);
+        if (a->wss) {                                  /* браузеры у хоста */
+            bn_wss_poll(a->wss);
+            while ((len = bn_wss_recv(a->wss, &conn, g_buf, sizeof g_buf)) > 0)
+                bn_net_receive(s, now_ms, BN_NETAPP_WS_CONN + conn, g_buf, len);
+            int32_t lost;
+            while ((lost = bn_wss_lost(a->wss)) >= 0) bn_net_host_conn_lost(s, BN_NETAPP_WS_CONN + lost);
+        }
+        if (a->active == BN_NETAPP_WS) {               /* браузер: клиент WebSocket */
+            while ((len = bn_wsc_recv(g_buf, sizeof g_buf)) > 0) bn_net_receive(s, now_ms, 0, g_buf, len);
+            if (bn_wsc_state() == BN_WSC_CLOSED && s->state != BN_NET_CLOSED) {
+                s->state = BN_NET_CLOSED;              /* соединение закрылось — хост ушёл или не отвечает */
+                s->reject_reason = BN_NET_REJ_TIMEOUT;
+            }
+        }
         bn_net_update(s, now_ms);
         return;
     }
@@ -244,20 +291,20 @@ void bn_netapp_send(bn_netapp *a, uint32_t now_ms)
 {
     if (!a->active) return;
     if (!a->sent_once || now_ms - a->last_send_ms >= 8u) {
-        if (a->active == BN_NETAPP_UDP) {
+        if (a->active == BN_NETAPP_UDP || a->active == BN_NETAPP_WS) {
             bn_net_session *s = &a->nodes[0].net;
             int32_t conn;
             size_t len;
             for (int32_t k = 0; k < BN_NET_MAX_DEST; ++k)
-                if ((len = bn_net_packet(s, now_ms, k, &conn, g_buf)) > 0)
-                    bn_udp_send(a->udp, s->role == BN_NET_HOST ? conn : a->host_conn, g_buf, len);
+                if ((len = bn_net_packet(s, now_ms, k, &conn, g_buf)) > 0) net_out(a, conn, g_buf, len);
+            if (a->wss) bn_wss_poll(a->wss);
         } else {
             post(a, a->view, now_ms);
         }
         a->last_send_ms = now_ms;
         a->sent_once = 1;
     }
-    if (a->active == BN_NETAPP_UDP) return;
+    if (a->active == BN_NETAPP_UDP || a->active == BN_NETAPP_WS) return;
     for (int32_t i = 0; i < a->nnodes; ++i)
         if (i != a->view) bot_node(a, i, now_ms);
 }

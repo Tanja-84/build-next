@@ -257,6 +257,30 @@ static void host_compare(bn_net_session *s, int32_t p, uint32_t tick, uint64_t h
     }
 }
 
+/* Игрок соединения conn ушёл (BYE или закрытое соединение): до старта место освобождается, в игре —
+ * отключение сразу. */
+static int host_leave(bn_net_session *s, int32_t conn)
+{
+    const int32_t p = host_slot_of(s, conn);
+    if (p < 0) return -1;
+    bn_net_peer *P = &s->peer[p];
+    if (s->state == BN_NET_LOBBY) {
+        memset(P, 0, sizeof *P);
+        P->conn = -1;
+        s->all_joined = 0;
+    } else if (!P->dropped) {
+        P->dropped    = 1;
+        P->left       = 1;
+        P->dropped_at = P->inputs_have > s->frames_have ? P->inputs_have : s->frames_have;
+    }
+    return 0;
+}
+
+void bn_net_host_conn_lost(bn_net_session *s, int32_t conn)
+{
+    if (s->role == BN_NET_HOST) host_leave(s, conn);
+}
+
 static int host_receive(bn_net_session *s, int32_t conn, uint32_t type, rd *r)
 {
     if (type == PT_HELLO) {
@@ -288,21 +312,7 @@ static int host_receive(bn_net_session *s, int32_t conn, uint32_t type, rd *r)
         P->heard_ms = s->now_ms;
         return 0;
     }
-    if (type == PT_BYE) {
-        const int32_t p = host_slot_of(s, conn);
-        if (p < 0) return -1;
-        bn_net_peer *P = &s->peer[p];
-        if (s->state == BN_NET_LOBBY) {           /* до старта — место освобождается */
-            memset(P, 0, sizeof *P);
-            P->conn = -1;
-            s->all_joined = 0;
-        } else if (!P->dropped) {
-            P->dropped    = 1;
-            P->left       = 1;
-            P->dropped_at = P->inputs_have > s->frames_have ? P->inputs_have : s->frames_have;
-        }
-        return 0;
-    }
+    if (type == PT_BYE) return host_leave(s, conn);
     if (type != PT_INPUT) return -1;
     const int32_t p = host_slot_of(s, conn);
     if (p < 0) return -1;

@@ -147,6 +147,9 @@ void bn_net_update(bn_net_session *s, uint32_t now_ms);
 /* Пакет адресату k (0..BN_NET_MAX_DEST−1): длина и *conn; 0 — этому адресату слать нечего. */
 size_t bn_net_packet(bn_net_session *s, uint32_t now_ms, int32_t k, int32_t *conn, uint8_t out[BN_NET_MAX_PACKET]);
 
+/* Хост: соединение conn закрылось (WebSocket: вкладка закрыта) — как BYE от этого игрока. */
+void   bn_net_host_conn_lost(bn_net_session *s, int32_t conn);
+
 /* Выход из игры: пакет BYE адресату k (как bn_net_packet; слать 2–3 раза — может потеряться). Хост,
  * получив BYE, сразу отключает игрока (его ввод — нулевой), клиент — закрывает игру (HOST_LEFT). */
 size_t bn_net_bye(bn_net_session *s, int32_t k, int32_t *conn, uint8_t out[BN_NET_MAX_PACKET]);

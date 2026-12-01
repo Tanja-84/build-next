@@ -14,7 +14,7 @@
 # Юнит-тесты сверяют эталонные хэши (кадры SW8, повторы, сеть) — те же, что на Linux и в браузере:
 # оба .exe считают игру бит в бит одинаково.
 # Артефакты: build-next-win7-x64, build-next-win10-x64 — build_next.exe, мод «Шагоход», .bat-ярлыки,
-# README.txt.
+# README.txt и веб-сборка (web/, задача web): хост отдаёт её браузерам в локальной сети (M10.4).
 name: windows
 
 on:
@@ -26,13 +26,46 @@ on:
 permissions:
   contents: read
 
+env:
+  EMSDK_VERSION: "7.0.1"
+
 jobs:
+  # Веб-сборка для пакетов: native-хост отдаёт её браузерам (http://адрес-хоста:27660/, M10.4)
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ninja and Emscripten ${{ env.EMSDK_VERSION }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$HOME/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Web build
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          cmake --preset web-release -DBN_BUILD_TESTS=OFF
+          cmake --build --preset web-release --target build_next mod_strider
+          mkdir -p web-pkg/mods
+          cp build/web-release/build_next.html build/web-release/build_next.js build/web-release/build_next.wasm web-pkg/
+          cp -r build/web-release/mods/strider web-pkg/mods/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-for-packages
+          path: web-pkg/
+          retention-days: 3
+
   win7-x64:
+    needs: web
     runs-on: ubuntu-24.04
     env:
       WINEDEBUG: "-all"
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-for-packages
+          path: web-pkg
 
       - name: MinGW-w64, Wine, Ninja
         run: |
@@ -69,7 +102,7 @@ jobs:
           grep -Eq "host checks ok [1-9][0-9]*, desync none" smoke2.log
 
       - name: Package
-        run: packaging/windows/package.sh build/win7 dist build-next-win7-x64 win7
+        run: packaging/windows/package.sh build/win7 dist build-next-win7-x64 win7 web-pkg
 
       - uses: actions/upload-artifact@v7
         with:
@@ -79,9 +112,14 @@ jobs:
           retention-days: 30
 
   win10-x64:
+    needs: web
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-for-packages
+          path: web-pkg
       - uses: ilammy/msvc-dev-cmd@v1
 
       # Ninja — из окружения Visual Studio (CMake в составе VS); нет — из Chocolatey.
@@ -124,7 +162,7 @@ jobs:
 
       - name: Package
         shell: bash
-        run: packaging/windows/package.sh build/win10 dist build-next-win10-x64 win10
+        run: packaging/windows/package.sh build/win10 dist build-next-win10-x64 win10 web-pkg
 
       - uses: actions/upload-artifact@v7
         with:

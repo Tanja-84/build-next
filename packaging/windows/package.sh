@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# package.sh BUILD_DIR OUT_DIR NAME win7|win10 — папка для Windows: build_next.exe, мод «Шагоход»,
-# .bat-ярлыки, README.txt (UTF-8 с BOM и CRLF — Блокнот Windows 7 читает его правильно).
+# package.sh BUILD_DIR OUT_DIR NAME win7|win10 [WEB_DIR] — папка для Windows: build_next.exe, мод
+# «Шагоход», .bat-ярлыки, README.txt (UTF-8 с BOM и CRLF — Блокнот Windows 7 читает его правильно),
+# веб-сборка в web/ (M10.4: хост отдаёт её браузерам в локальной сети).
 #   win7  — сборка MinGW-w64 (msvcrt.dll): Windows 7 SP1 и новее, в том числе слабые машины;
 #   win10 — сборка Microsoft Visual C++ (UCRT, она встроена в Windows 10): Windows 10 и 11.
 set -euo pipefail
-build="$1"; out="$2/$3"; profile="$4"
+build="$1"; out="$2/$3"; profile="$4"; webdir="${5:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 case "$profile" in
   win7)  os="Windows 7 SP1 и новее"; req="Windows 7 SP1 (64-битная) или новее (8, 10, 11)."
@@ -16,6 +17,7 @@ esac
 rm -rf "$out"; mkdir -p "$out/mods"
 cp "$build/build_next.exe" "$out/"
 cp -r "$build/mods/strider" "$out/mods/"
+if [ -n "$webdir" ]; then mkdir -p "$out/web" && cp -r "$webdir"/. "$out/web/"; fi
 crlf() { sed 's/$/\r/' "$1" > "$2"; }
 for b in "$here"/bat/*.bat; do crlf "$b" "$out/$(basename "$b")"; done
 { printf '\xef\xbb\xbf'; sed -e "s|@OS@|$os|g" -e "s|@REQ@|$req|g" -e "s|@CC@|$cc|g" -e 's/$/\r/' "$here/README.txt"; } > "$out/README.txt"

@@ -61,7 +61,9 @@
        * ?gpuscale=N (M9.5: true color в N раз крупнее кадра, по умолчанию 3), ?frame=WxH (ADR-0012: кадр
        * SW8, по умолчанию 426x240), ?fps=1 (счётчик кадров на экране, F8 — вкл./выкл.),
        * ?net=N (M10: N игроков в этой вкладке, остальные — боты, сеть-имитатор), &netview=K (играть за узел K),
-       * &netdelay=D, &netlat=MS, &netjitter=MS, &netloss=ПРОМИЛЛЕ → аргументы main() */
+       * &netdelay=D, &netlat=MS, &netjitter=MS, &netloss=ПРОМИЛЛЕ; ?join=АДРЕС[:ПОРТ] (M10.4: войти в игру
+       * native-хоста по WebSocket; ?join=auto — к компьютеру, который отдал эту страницу), &netbot=1 — свой
+       * игрок-бот → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
         if (q.get('map') && !EDIT) a.push('--testmap', q.get('map'));
@@ -72,6 +74,12 @@
         if (q.get('walk') && !EDIT) a.push('--walkthrough');          /* M8: ?map=portals&walk=1 — экскурсия бота */
         if (q.get('walk') && q.get('takeover') && !EDIT) a.push('--takeover');   /* клавиша — управление игроку */
         if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — разрешение */
+        var join = q.get('join');                                                  /* M10.4: к native-хосту */
+        if (join !== null && !EDIT) {
+          if (join === '' || join === 'auto') join = location.host;
+          if (/^(wss?:\/\/)?[A-Za-z0-9.\-]+(:[0-9]{1,5})?(\/[A-Za-z0-9_\-\/]*)?$/.test(join)) a.push('--join', join);
+          if (q.get('netbot')) a.push('--net-bot');
+        }
         var net = /^[1-8]$/.exec(q.get('net') || '');                              /* M10: игра на N в этой вкладке */
         if (net && !EDIT) {
           a.push('--net-local', net[0]);

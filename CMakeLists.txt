@@ -96,7 +96,7 @@ bn_apply_sanitizers(bn_sim)
 
 # Сеть (M10, ADR-0007, ADR-0015): протокол, сессии хоста и клиента, имитатор сети. Чистая, как
 # симуляция (проверяется sim_purity): без часов и сокетов — время и датаграммы даёт приложение.
-add_library(bn_net STATIC src/net/net.c src/net/netsim.c)
+add_library(bn_net STATIC src/net/net.c src/net/netsim.c src/net/ws.c)
 target_link_libraries(bn_net PUBLIC bn_core)
 bn_apply_flags(bn_net)
 bn_apply_sanitizers(bn_net)
@@ -308,6 +308,8 @@ if(BN_BUILD_APP)
     src/platform/fps_overlay.c
     src/platform/net_app.c
     src/platform/net_udp.c
+    src/platform/net_ws.c
+    src/platform/net_wsc.c
     src/platform/mods.c
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
@@ -330,6 +332,7 @@ if(BN_BUILD_APP)
       -sENVIRONMENT=web
       -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=['FS','addRunDependency','removeRunDependency']"   # ?mod=: файлы мода (M6)
       -lidbfs.js                           # редактор (M7): сохранение карты в IndexedDB
+      -lwebsocket.js                       # M10.4: вход в игру native-хоста по WebSocket
       "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")

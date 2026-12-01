@@ -56,7 +56,9 @@
  *   --net-corrupt T        проверка: испортить своё состояние после тика T — рассинхронизация и дамп
  *   --host N               M10.3: игра по UDP на N игроков, этот компьютер — хост (ждёт N − 1 игроков; Enter —
  *                          начать, не дожидаясь); --port P — порт UDP (по умолчанию 27660)
- *   --join АДРЕС[:ПОРТ]    войти в игру хоста по UDP (адрес — IPv4 или имя компьютера)
+ *   --join АДРЕС[:ПОРТ]    войти в игру хоста по UDP (адрес — IPv4 или имя компьютера); в браузере — по WebSocket
+ *                          (ws://АДРЕС:ПОРТ/net; ?join=auto — к тому, кто отдал страницу)
+ *   --web-root DIR         M10.4: хост отдаёт браузерам веб-сборку из DIR (http://адрес:порт/), по умолчанию — web
  *   --net-bot              в сетевой игре свой игрок — бот (проверка без людей)
  *   --log ФАЙЛ             вывод движка — в файл, а не в консоль
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
@@ -168,6 +170,7 @@ typedef struct {
     int32_t     port;           /* --port P */
     int32_t     net_bot;        /* --net-bot: свой игрок — бот */
     const char *log;            /* --log ФАЙЛ */
+    const char *web_root;       /* --web-root DIR (M10.4) */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -1608,7 +1611,7 @@ static void finish(void)
             printf("[bn] net: prediction checked on %u ticks: exact %u%%, error avg %lld max %lld units\n", (unsigned)g.pred_cmp,
                    (unsigned)(g.pred_exact * 100u / g.pred_cmp), (long long)(g.pred_err_sum / g.pred_cmp), (long long)g.pred_err_max);
         if (host->desync_tick != BN_NET_NO_TICK || ns->state == BN_NET_DESYNC) g.exit_code = 1;
-        if (g.net.active == BN_NETAPP_UDP) {
+        if (g.net.active == BN_NETAPP_UDP || g.net.active == BN_NETAPP_WS) {
             /* выход: BYE всем; ошибка — игра не началась, связь с хостом потеряна или отказ */
             bn_netapp_leave(&g.net, (uint32_t)((g.last_clock_ns - g.run_start_ns) / 1000000u));
             if (!g.net_started || (ns->state == BN_NET_CLOSED && ns->reject_reason != BN_NET_REJ_HOST_LEFT)) {
@@ -2297,6 +2300,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--port") && v)           { a->port = atoi(v); if (a->port < 1 || a->port > 65535) return 0; ++i; }
         else if (!strcmp(s, "--net-bot"))             a->net_bot = 1;
         else if (!strcmp(s, "--log") && v)            { a->log = v; ++i; }
+        else if (!strcmp(s, "--web-root") && v)       { a->web_root = v; ++i; }
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
@@ -2425,6 +2429,7 @@ int main(int argc, char **argv)
     }
     if (g.args.host || g.args.join) {             /* M10.3: игра по UDP между компьютерами */
         if (g.args.net_local || (g.args.host && g.args.join)) { fprintf(stderr, "[bn] --host, --join, --net-local: only one\n"); return 2; }
+        if (g.args.host && bn_plat_is_web()) { fprintf(stderr, "[bn] --host: a browser cannot host; host on a computer and open its address\n"); return 2; }
         if (g.args.edit || g.args.play || g.args.record) { fprintf(stderr, "[bn] --host/--join: not with --edit, --play, --record\n"); return 2; }
         /* содержимое у всех одно: карта, сценарии (с модом), мод, протокол — иначе хост отказывает */
         uint64_t content = bn_hash_u32(map_hash, BN_NET_PROTO);
@@ -2441,15 +2446,34 @@ int main(int argc, char **argv)
             nc.delay        = (uint8_t)g.args.net_delay;
             nc.late_ms      = (uint16_t)g.args.net_late;
             nc.drop_ms      = 4000;
-            if (bn_netapp_udp_host(&g.net, &nc, (uint16_t)g.args.port, g.args.net_loss, err, sizeof err)) {
+            if (bn_netapp_udp_host(&g.net, &nc, (uint16_t)g.args.port, g.args.net_loss,
+                                   g.args.web_root ? g.args.web_root : "web", err, sizeof err)) {
                 fprintf(stderr, "[bn] --host: %s\n", err);
                 return 1;
             }
             char addrs[256];
             bn_udp_local_addrs(addrs, sizeof addrs);
+            const char *addr0 = addrs[0] ? addrs : "<this computer's address>";
+            const unsigned port = (unsigned)bn_udp_port(g.net.udp);
             printf("[bn] net: hosting a game for %d players on UDP port %u; others join with --join %s:%u "
-                   "(Enter starts without waiting for everyone)\n", (int)g.args.host, (unsigned)bn_udp_port(g.net.udp),
-                   addrs[0] ? addrs : "<this computer's address>", (unsigned)bn_udp_port(g.net.udp));
+                   "(Enter starts without waiting for everyone)\n", (int)g.args.host, port, addr0, port);
+            if (g.net.wss && bn_wss_has_page(g.net.wss))
+                printf("[bn] net: browsers: open http://%s:%u/ in a browser on the same network (this computer serves "
+                       "the game page)\n", addr0, port);
+            else if (g.net.wss)
+                printf("[bn] net: browsers: join over WebSocket ws://%s:%u/net (no web build to serve here: --web-root DIR)\n",
+                       addr0, port);
+        } else if (bn_plat_is_web()) {            /* M10.4: браузер — по WebSocket к native-хосту */
+            char url[300];
+            if (!strncmp(g.args.join, "ws://", 5) || !strncmp(g.args.join, "wss://", 6)) snprintf(url, sizeof url, "%s", g.args.join);
+            else if (strchr(g.args.join, ':')) snprintf(url, sizeof url, "ws://%s/net", g.args.join);
+            else snprintf(url, sizeof url, "ws://%s:%u/net", g.args.join, (unsigned)BN_NET_DEFAULT_PORT);
+            const uint32_t nonce = (uint32_t)(bn_plat_time_ns() * 2654435761u) | 1u;
+            if (bn_netapp_ws_join(&g.net, url, content, nonce, err, sizeof err)) {
+                fprintf(stderr, "[bn] --join: %s\n", err);
+                return 1;
+            }
+            printf("[bn] net: joining %s over WebSocket\n", url);
         } else {
             const uint32_t nonce = (uint32_t)(bn_plat_time_ns() * 2654435761u) | 1u;
             if (bn_netapp_udp_join(&g.net, g.args.join, content, nonce, g.args.net_loss, err, sizeof err)) {

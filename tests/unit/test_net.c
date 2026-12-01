@@ -25,6 +25,7 @@
 #include "core/bn_rng.h"
 #include "net/bn_net.h"
 #include "net/bn_netsim.h"
+#include "net/bn_ws.h"
 #include "sim/bn_demo.h"
 #include "sim/bn_sim.h"
 #include "world/bn_testmaps.h"
@@ -338,6 +339,62 @@ static void test_lobby(void)
     BN_CHECK_EQ_I64(bn_net_delay_for_rtt(5000), 30);
 }
 
+/* M10.4: WebSocket без сокетов — эталоны из FIPS 180 (SHA-1), RFC 4648 (base64), RFC 6455. */
+static void hex20(const uint8_t d[20], char out[41])
+{
+    static const char x[] = "0123456789abcdef";
+    for (int i = 0; i < 20; ++i) { out[i * 2] = x[d[i] >> 4]; out[i * 2 + 1] = x[d[i] & 15]; }
+    out[40] = 0;
+}
+
+static void test_ws(void)
+{
+    uint8_t d[20];
+    char h[41], b64[64];
+    bn_sha1("abc", 3, d); hex20(d, h);
+    BN_CHECK(!strcmp(h, "a9993e364706816aba3e25717850c26c9cd0d89d"));
+    bn_sha1("", 0, d); hex20(d, h);
+    BN_CHECK(!strcmp(h, "da39a3ee5e6b4b0d3255bfef95601890afd80709"));
+    const char *m56 = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";   /* дополнение во второй блок */
+    bn_sha1(m56, strlen(m56), d); hex20(d, h);
+    BN_CHECK(!strcmp(h, "84983e441c3bd26ebaae4aa1f95129e5e54670f1"));
+    bn_base64((const uint8_t *)"f", 1, b64);   BN_CHECK(!strcmp(b64, "Zg=="));
+    bn_base64((const uint8_t *)"fo", 2, b64);  BN_CHECK(!strcmp(b64, "Zm8="));
+    bn_base64((const uint8_t *)"foo", 3, b64); BN_CHECK(!strcmp(b64, "Zm9v"));
+    char acc[29];
+    bn_ws_accept_key("dGhlIHNhbXBsZSBub25jZQ==", acc);                  /* RFC 6455, 1.3 */
+    BN_CHECK(!strcmp(acc, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
+    /* запрос */
+    const char *req = "GET /net?x=1 HTTP/1.1\r\nHost: 192.168.1.10:27660\r\nUPGRADE: WebSocket\r\n"
+                      "Connection: Upgrade\r\nSec-WebSocket-Key:  dGhlIHNhbXBsZSBub25jZQ== \r\n"
+                      "Sec-WebSocket-Version: 13\r\n\r\nxyz";
+    bn_ws_request r;
+    BN_CHECK_EQ_I64(bn_ws_parse_request(req, strlen(req), &r), (int64_t)strlen(req) - 3);
+    BN_CHECK(!strcmp(r.method, "GET") && !strcmp(r.path, "/net") && !strcmp(r.query, "x=1"));
+    BN_CHECK(r.upgrade == 1 && !strcmp(r.key, "dGhlIHNhbXBsZSBub25jZQ=="));
+    BN_CHECK_EQ_I64(bn_ws_parse_request(req, 30, &r), 0);                 /* ещё не весь */
+    BN_CHECK_EQ_I64(bn_ws_parse_request("hello\r\n\r\n", 9, &r), -1);
+    const char *get = "GET / HTTP/1.0\r\n\r\n";
+    BN_CHECK(bn_ws_parse_request(get, strlen(get), &r) > 0 && !r.upgrade && !r.key[0] && !strcmp(r.path, "/"));
+    /* кадр клиента «Hello» с маской (RFC 6455, 5.7) */
+    uint8_t fr[] = { 0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58, 0xAA };
+    bn_ws_frame f;
+    BN_CHECK_EQ_I64(bn_ws_parse_frame(fr, 5, 1200, &f), 0);
+    BN_CHECK_EQ_I64(bn_ws_parse_frame(fr, sizeof fr, 1200, &f), 11);
+    BN_CHECK(f.fin == 1 && f.opcode == BN_WS_TEXT && f.len == 5 && !memcmp(f.payload, "Hello", 5));
+    uint8_t unmasked[] = { 0x82, 0x01, 0x00 };
+    BN_CHECK_EQ_I64(bn_ws_parse_frame(unmasked, sizeof unmasked, 1200, &f), -1);
+    uint8_t big[] = { 0x82, 0xFE, 0x10, 0x00, 1, 2, 3, 4 };                /* 4096 > max */
+    BN_CHECK_EQ_I64(bn_ws_parse_frame(big, sizeof big, 1200, &f), -1);
+    uint8_t hd[10];
+    BN_CHECK_EQ_I64(bn_ws_frame_header(hd, BN_WS_BINARY, 125), 2);
+    BN_CHECK(hd[0] == 0x82 && hd[1] == 125);
+    BN_CHECK_EQ_I64(bn_ws_frame_header(hd, BN_WS_BINARY, 1200), 4);
+    BN_CHECK(hd[1] == 126 && hd[2] == 0x04 && hd[3] == 0xB0);
+    BN_CHECK_EQ_I64(bn_ws_frame_header(hd, BN_WS_BINARY, 70000), 10);
+    BN_CHECK(hd[1] == 127 && hd[7] == 0x01 && hd[8] == 0x11 && hd[9] == 0x70);
+}
+
 /* M10.3: выход — BYE. Клиент вышел: хост сразу отключает его (не ждёт drop_ms); в лобби место
  * освобождается. Хост вышел: клиент закрывает игру с причиной HOST_LEFT. */
 static void join2(bn_net_session *host, bn_net_session *c, uint32_t nonce, int32_t conn)
@@ -456,6 +513,7 @@ int main(int argc, char **argv)
 
     test_lobby();
     test_bye();
+    test_ws();
     test_respawn();
 
     result r;
