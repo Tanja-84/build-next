@@ -33,6 +33,7 @@ jobs:
   # Веб-сборка для пакетов: native-хост отдаёт её браузерам (http://адрес-хоста:27660/, M10.4)
   web:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - name: Ninja and Emscripten ${{ env.EMSDK_VERSION }}
@@ -58,6 +59,7 @@ jobs:
   win7-x64:
     needs: web
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     env:
       WINEDEBUG: "-all"
     steps:
@@ -67,10 +69,13 @@ jobs:
           name: web-for-packages
           path: web-pkg
 
+      # зеркало Ubuntu иногда не отвечает (прогон M10.3 на main завис на этом шаге): повторы и предел
       - name: MinGW-w64, Wine, Ninja
+        timeout-minutes: 25
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
             binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev wine64 wine ninja-build
           x86_64-w64-mingw32-gcc --version | head -1
           wine --version
@@ -114,6 +119,7 @@ jobs:
   win10-x64:
     needs: web
     runs-on: windows-2025
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
