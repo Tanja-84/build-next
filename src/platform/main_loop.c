@@ -42,6 +42,8 @@
  *   --tc-fx СПИСОК         эффекты true color через запятую (lights, shadows, fog, bloom; по умолчанию
  *                          все, none — ни одного): сравнить облик и цену
  *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
+ *   --gpu-bench            замер SW8, GPU палитрой и true color на всех картах (мс, вызовы) и выйти (M9.7)
+ *   --orbit                с --cam: свободная камера поворачивается на месте; клавиша или мышь — управление (показ)
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
@@ -124,6 +126,8 @@ typedef struct {
     int32_t     gpu_scale;      /* --gpu-scale N: true color — в N раз крупнее кадра SW8 (по умолчанию 3) */
     int32_t     tc_fx;          /* --tc-fx: биты TC_FX_* (по умолчанию все) */
     int32_t     gpu_check;      /* --gpu-check: сравнить GPU с SW8 на картах и выйти (M9) */
+    int32_t     gpu_bench;      /* --gpu-bench: замер SW8 и GPU на всех картах и выйти (M9.7) */
+    int32_t     orbit;          /* --orbit: свободная камера поворачивается на месте (показ, M9.7) */
     const char *mod;            /* --mod DIR (M6) */
     const char *scripts;        /* --scripts DIR */
     int32_t     dev;            /* --dev: F5 и проверка сценариев */
@@ -187,6 +191,7 @@ static struct {
     int32_t       taken;            /* --takeover: управление у игрока (бот больше не ведёт) */
     bn_gpu       *gpu;              /* M9: GPU-бэкенд (есть, если есть GL) */
     int32_t       use_gpu;          /* 3D-вид рисует GPU (F4): 0 — SW8, 1 — палитра, 2 — true color (M9.5) */
+    int32_t       orbit_stopped;    /* M9.7 --orbit: человек взял управление камерой */
     bn_gpu_stats  gstats;
     int32_t       gpu_overlay;      /* кадр этого вывода — слой HUD поверх текстуры GPU (без чтения обратно) */
     int32_t       gpu_readback;     /* нужен 3D-кадр в памяти (--dump-frame при выходе) */
@@ -301,6 +306,10 @@ uint64_t bn_app_slice_walkthrough(uint32_t max_ticks, int32_t *done, uint32_t *t
  * сетки (вся строка на шве текселя — тёмная линия сдвигается на пиксель; Chromium SwiftShader — до
  * 35,5 дБ). Ошибки видимости (чужой сектор, нет окна портала) дают 15–28 дБ — их порог ловит. */
 #define BN_GPU_TOUR_PSNR_MIN 32.0
+/* M9.7: бюджет кадра GPU (приёмка M9) — вызовов отрисовки и треугольников на кадр (наибольший кадр
+ * среди видов сверки, маршрутов ботов и замера; true color — со всеми эффектами) */
+#define BN_GPU_DRAWS_MAX 300
+#define BN_GPU_TRIS_MAX  600000
 
 /* PSNR по цветам базовой палитры и доля совпавших индексов (%). */
 static double frame_psnr(const uint8_t *pa, const uint8_t *pb, int32_t n, double *same_pct)
@@ -340,11 +349,27 @@ static double frame_psnr_rgb(const uint8_t *pa, const uint8_t *rgb, int32_t n, d
 /* M9.4: сверка на ходу — бот проходит экскурсию по порталам (будка, петля, этажи, бассейн), на
  * каждом BN_GPU_TOUR_STEP-м тике и на тиках перехода через стену-портал кадр GPU сравнивается с SW8
  * (камера — глаза игрока, как в игре; своё тело невидимо). */
+/* M9.7: наибольший кадр GPU среди видов сверки и маршрутов — вызовы, треугольники, виды, спрайты */
+typedef struct { int32_t draws, tris, views, sprites; char where[64]; } gpu_peak;
+static gpu_peak g_peak;
+
+static void peak_add(const bn_gpu_stats *st, const char *what, int32_t v)
+{
+    if (st->draws > g_peak.draws) {
+        g_peak.draws = st->draws;
+        snprintf(g_peak.where, sizeof g_peak.where, "%s %d", what, (int)v);
+    }
+    if (st->triangles > g_peak.tris) g_peak.tris = st->triangles;
+    if (st->views > g_peak.views) g_peak.views = st->views;
+    if (st->sprites > g_peak.sprites) g_peak.sprites = st->sprites;
+}
+
 typedef struct {
     bn_frame8 fa, fb;
     int32_t   frames, bad, gl_fail, worst_tick, dumped;
     uint32_t  tp;                 /* счётчик переходов игрока на прошлом тике */
     double    worst, sum, same_sum;
+    const char *label;            /* M9.7: маршрут (portals, slice) — для файлов и бюджета */
 } gpu_tour_ctx;
 
 static void gpu_tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
@@ -379,7 +404,10 @@ static void gpu_tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
     uint16_t cs = 0;
     if (body >= 0) { cs = w->sprites[body].cstat; w->sprites[body].cstat |= BN_SPR_INVISIBLE; }
     bn_sw8_render_view(g.renderer, &t->fa, w, &c, NULL, NULL);
-    const int ok = bn_gpu_render_view(g.gpu, &t->fb, w, &c, NULL) == 0;
+    bn_gpu_stats gst;
+    memset(&gst, 0, sizeof gst);
+    const int ok = bn_gpu_render_view(g.gpu, &t->fb, w, &c, &gst) == 0;
+    if (ok) peak_add(&gst, t->label, (int32_t)tick);
     if (body >= 0) w->sprites[body].cstat = cs;
     if (!ok) { t->gl_fail++; return; }
     double same;
@@ -390,7 +418,7 @@ static void gpu_tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
     if (dump && *dump && want && (uint32_t)atoi(want) == tick && !t->dumped) {
         for (int kind = 0; kind < 2; ++kind) {
             char path[512];
-            snprintf(path, sizeof path, "%s/tour-%u-%s.ppm", dump, tick, kind ? "gpu" : "sw8");
+            snprintf(path, sizeof path, "%s/tour-%s-%u-%s.ppm", dump, t->label, tick, kind ? "gpu" : "sw8");
             FILE *fp = fopen(path, "wb");
             if (!fp) continue;
             fprintf(fp, "P6 %d %d 255\n", (int)t->fa.width, (int)t->fa.height);
@@ -402,12 +430,127 @@ static void gpu_tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
     }
     if (psnr < BN_GPU_TOUR_PSNR_MIN) {
         t->bad++;
-        printf("[bn] gpu-check tour tick %u: PSNR %.1f dB, same pixels %.1f%% (camera %d,%d,%d sector %d)\n", tick, psnr, same,
-               (int)c.x, (int)c.y, (int)c.z, (int)c.sector);
+        printf("[bn] gpu-check tour %s tick %u: PSNR %.1f dB, same pixels %.1f%% (camera %d,%d,%d sector %d)\n", t->label, tick,
+               psnr, same, (int)c.x, (int)c.y, (int)c.z, (int)c.sector);
     }
     t->sum += psnr;
     t->same_sum += same;
     t->frames++;
+}
+
+/* Маршрут бота по карте: на ходу кадр GPU сверяется с SW8 (M9.4 — порталы, M9.7 — весь «срез»:
+ * двери, лифты, враги, снаряды, взрывы, вода, телепорт). Возвращает число нарушений. */
+static int32_t gpu_tour(bn_world *w, const char *label, const char *what, bn_testmap_id map, const bn_walk_step *route,
+                        int32_t nsteps, uint32_t max_ticks, bn_frame8 fa, bn_frame8 fb)
+{
+    gpu_tour_ctx tour;
+    memset(&tour, 0, sizeof tour);
+    tour.fa = fa;
+    tour.fb = fb;
+    tour.worst = 99.0;
+    tour.label = label;
+    static bn_sim_state ws;
+    bn_walk_result r;
+    memset(&r, 0, sizeof r);
+    int32_t bad = 0;
+    if (bn_testmap_build(w, map, 0) == 0)
+        (void)bn_walkthrough_route(&ws, w, route, nsteps, 8, max_ticks, NULL, NULL, &r, gpu_tour_check, &tour);
+    const int done = (r.route_done || r.level_done) && !r.dead && !r.failed;   /* экскурсия — до END, уровень — до выхода */
+    printf("[bn] gpu-check tour (%s, %u ticks, done %d, kills %d/%d): %d frames, PSNR min %.1f dB, "
+           "mean %.1f dB, same pixels %.2f%% on average (thresholds %.0f dB, %.0f%%), below threshold %d; worst at tick %d\n",
+           what, r.ticks, done, (int)r.kills, (int)r.kills_total, (int)tour.frames, tour.frames ? tour.worst : 0.0,
+           tour.frames ? tour.sum / tour.frames : 0.0, tour.frames ? tour.same_sum / tour.frames : 0.0,
+           BN_GPU_TOUR_PSNR_MIN, BN_GPU_SAME_MIN, (int)tour.bad, (int)tour.worst_tick);
+    if (!done || tour.frames == 0) bad++;
+    bad += tour.bad + tour.gl_fail;
+    if (tour.frames && tour.same_sum / tour.frames < BN_GPU_SAME_MIN) bad++;
+    return bad;
+}
+
+/* M9.7: замер кадра одной камеры — SW8, GPU палитрой (кадр W×H) и true color (×gpu_scale, все
+ * эффекты): прогрев, затем frames кадров; «CPU» — подготовка кадра на CPU (сетка и таблицы, оракул
+ * SW8, спрайты, свет — без растеризации), «кадр» — до glFinish (у программных растеризаторов Mesa
+ * llvmpipe и SwiftShader это работа CPU, не видеокарты). */
+typedef struct { double sw8, cpu[2], total[2]; bn_gpu_stats st[2]; int32_t w[2], h[2]; } gpu_bench_row;
+
+static void gpu_bench_cam(bn_world *w, const bn_camera *c, int32_t W, int32_t H, int32_t frames, bn_frame8 *fa,
+                          gpu_bench_row *row)
+{
+    memset(row, 0, sizeof *row);
+    uint64_t t0 = bn_plat_time_ns();
+    for (int32_t i = 0; i < frames; ++i) bn_sw8_render_view(g.renderer, fa, w, c, NULL, NULL);
+    row->sw8 = (double)(bn_plat_time_ns() - t0) / 1e6 / frames;
+    for (int mode = 0; mode < 2; ++mode) {
+        const int32_t s = mode ? g.args.gpu_scale : 1;
+        bn_gpu_set_truecolor(g.gpu, mode, 0);
+        row->w[mode] = W * s;
+        row->h[mode] = H * s;
+        bn_gpu_stats st;
+        (void)bn_gpu_render(g.gpu, w, c, W * s, H * s, &st);              /* прогрев: сетки, таблицы, шейдеры */
+        glFinish();
+        uint64_t prep = 0, total = 0;
+        bn_gpu_set_clock(g.gpu, bn_plat_time_ns);
+        for (int32_t i = 0; i < frames; ++i) {
+            const uint64_t a = bn_plat_time_ns();
+            (void)bn_gpu_render(g.gpu, w, c, W * s, H * s, &row->st[mode]);
+            glFinish();
+            const uint64_t e = bn_plat_time_ns();
+            prep += (uint64_t)row->st[mode].prep_us;
+            total += e - a;
+        }
+        bn_gpu_set_clock(g.gpu, NULL);
+        row->cpu[mode] = (double)prep / 1e3 / frames;
+        row->total[mode] = (double)total / 1e6 / frames;
+    }
+    bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
+}
+
+/* Замер на всех картах (камера старта) и прицельных видах — таблица в журнал. */
+static void gpu_bench_all(bn_world *w, int32_t W, int32_t H, int32_t frames, bn_frame8 *fa)
+{
+    static const struct { const char *name; bn_testmap_id id; int32_t x, y, z, ang, horiz; } cams[] = {
+        { "testbed", BN_TESTMAP_TESTBED, 0, 0, 0, -1, 0 }, { "showcase", BN_TESTMAP_SHOWCASE, 0, 0, 0, -1, 0 },
+        { "traps", BN_TESTMAP_TRAPS, 0, 0, 0, -1, 0 }, { "zoo", BN_TESTMAP_ZOO, 0, 0, 0, -1, 0 },
+        { "slice", BN_TESTMAP_SLICE, 0, 0, 0, -1, 0 }, { "portals", BN_TESTMAP_PORTALS, 0, 0, 0, -1, 0 },
+        { "spiral", BN_TESTMAP_SPIRAL, 1300, 768, -10240, 1024, 0 }, { "voxels", BN_TESTMAP_VOXELS, 0, 0, 0, -1, 0 },
+        { "mirrors", BN_TESTMAP_SHOWCASE, -1280, 2800, -8192, 1536, 0 },
+        { "atrium", BN_TESTMAP_PORTALS, 2300, 2560, -10240, 0, 180 },
+        { "vox-close", BN_TESTMAP_VOXELS, 1700, 2900, -4000, 1350, -40 },
+    };
+    printf("[bn] gpu-bench: %d frame(s) per camera after warm-up; CPU = frame preparation on the CPU (tables, SW8 "
+           "visibility, sprites, lights), frame = until glFinish (%s)\n", (int)frames, (const char *)glGetString(GL_RENDERER));
+    for (int32_t k = 0; k < (int32_t)(sizeof cams / sizeof cams[0]); ++k) {
+        if (bn_testmap_build(w, cams[k].id, 0)) continue;
+        bn_camera c;
+        if (cams[k].ang < 0) {
+            c.x = w->start.x; c.y = w->start.y; c.z = w->start.z; c.ang = w->start.ang; c.horiz = 0;
+        } else {
+            c.x = cams[k].x; c.y = cams[k].y; c.z = cams[k].z; c.ang = bn_angle_from_build(cams[k].ang); c.horiz = cams[k].horiz;
+        }
+        c.sector = bn_updatesector_z(w, c.x, c.y, c.z, w->start.sector);
+        if (c.sector < 0) continue;
+        gpu_bench_row r;
+        gpu_bench_cam(w, &c, W, H, frames, fa, &r);
+        printf("[bn] gpu-bench %-10s SW8 %dx%d %6.2f ms | palette: %3d draws %6d tris %2d views, CPU %6.2f ms, frame %6.2f ms"
+               " | true color %dx%d: %3d draws %6d tris, CPU %6.2f ms, frame %7.2f ms\n",
+               cams[k].name, (int)W, (int)H, r.sw8, (int)r.st[0].draws, (int)r.st[0].triangles, (int)r.st[0].views, r.cpu[0],
+               r.total[0], (int)r.w[1], (int)r.h[1], (int)r.st[1].draws, (int)r.st[1].triangles, r.cpu[1], r.total[1]);
+        peak_add(&r.st[1], "bench true color", k);
+    }
+}
+
+int bn_app_gpu_bench(int32_t fw, int32_t fh, int32_t frames)
+{
+    if (!g.gpu || !g.renderer) return -1;
+    bn_world *w = bn_world_create();
+    const int32_t W = fw > 0 ? fw : g.frame.width, H = fh > 0 ? fh : g.frame.height;
+    uint8_t *pa = (uint8_t *)malloc((size_t)W * (size_t)H);
+    if (!w || !pa) { bn_world_destroy(w); free(pa); return -1; }
+    bn_frame8 fa = { pa, W, H, W };
+    gpu_bench_all(w, W, H, frames, &fa);
+    bn_world_destroy(w);
+    free(pa);
+    return 0;
 }
 
 int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nviews)
@@ -493,7 +636,10 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
             bn_sw8_stats sst;
             bn_sw8_render_view(g.renderer, &fa, w, &c, NULL, &sst);
             const int nested = sst.mirrors > 0;            /* вложенные виды SW8 (порталы, зеркала) — с M9.4 считаются */
-            if (bn_gpu_render_view(g.gpu, &fb, w, &c, NULL)) { bad++; continue; }
+            bn_gpu_stats gst;
+            memset(&gst, 0, sizeof gst);
+            if (bn_gpu_render_view(g.gpu, &fb, w, &c, &gst)) { bad++; continue; }
+            peak_add(&gst, name, v);
             /* карта владельцев, развёрнутая GPU, — та же, что у SW8 (ADR-0011) */
             const int32_t own_bad = bn_gpu_owner_mismatch(g.gpu);
             if (own_bad != 0) {
@@ -566,28 +712,13 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
             n++;
         }
     }
-    /* M9.4: на ходу — экскурсия бота по порталам */
-    gpu_tour_ctx tour;
-    memset(&tour, 0, sizeof tour);
-    tour.fa = fa;
-    tour.fb = fb;
-    tour.worst = 99.0;
+    /* M9.4: на ходу — экскурсия бота по порталам; M9.7 (приёмка): прохождение «среза» ботом целиком */
     {
-        static bn_sim_state ws;
-        bn_walk_result r;
-        memset(&r, 0, sizeof r);
         int32_t nsteps = 0;
         const bn_walk_step *route = bn_walk_route_portals(&nsteps);
-        if (bn_testmap_build(w, BN_TESTMAP_PORTALS, 0) == 0)
-            (void)bn_walkthrough_route(&ws, w, route, nsteps, 8, 8000, NULL, NULL, &r, gpu_tour_check, &tour);
-        printf("[bn] gpu-check tour (bot through the portals, %u ticks, route done %d): %d frames, PSNR min %.1f dB, "
-               "mean %.1f dB, same pixels %.2f%% on average (thresholds %.0f dB, %.0f%%), below threshold %d; worst at tick %d\n",
-               r.ticks, (int)r.route_done, (int)tour.frames, tour.frames ? tour.worst : 0.0,
-               tour.frames ? tour.sum / tour.frames : 0.0, tour.frames ? tour.same_sum / tour.frames : 0.0,
-               BN_GPU_TOUR_PSNR_MIN, BN_GPU_SAME_MIN, (int)tour.bad, (int)tour.worst_tick);
-        if (!r.route_done || tour.frames == 0) bad++;
-        bad += tour.bad + tour.gl_fail;
-        if (tour.frames && tour.same_sum / tour.frames < BN_GPU_SAME_MIN) bad++;
+        bad += gpu_tour(w, "portals", "bot through the portals", BN_TESTMAP_PORTALS, route, nsteps, 8000, fa, fb);
+        route = bn_walk_route_slice(&nsteps);
+        bad += gpu_tour(w, "slice", "bot through the slice level", BN_TESTMAP_SLICE, route, nsteps, 9000, fa, fb);
     }
     if (tc_n)
         printf("[bn] gpu-check true color (exact Build shading): %d views, PSNR min %.1f dB, mean %.1f dB, same pixels %.2f%% "
@@ -683,17 +814,76 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
                 if (d >= 12) darker++;
                 if (d <= -3) brighter++;
             }
+            /* M9.7: кэш атласа — тот же кадр без перерисовки ячеек; сдвиг источника — перерисовка;
+             * источник на место — снова тот же кадр */
+            bn_gpu_stats cs[3];
+            int32_t same_again = 0, same_back = 0;
+            for (int step = 0; step < 3; ++step) {
+                if (step == 1) sp->x += 64;
+                if (step == 2) sp->x -= 64;
+                memset(&cs[step], 0, sizeof cs[step]);
+                if (bn_gpu_render(g.gpu, w, &c, W, H, &cs[step]) || bn_gpu_read_rgb(g.gpu, lit)) { bad++; break; }
+                if (step == 0) same_again = !memcmp(lit, tc_rgb, (size_t)W * H * 3);
+                if (step == 2) same_back = !memcmp(lit, tc_rgb, (size_t)W * H * 3);
+            }
             bn_gpu_set_shadows(g.gpu, 1);
             bn_gpu_set_bloom(g.gpu, 1);
             printf("[bn] gpu-check true color shadows: %d light(s) with shadows, %.2f%% pixels darker in shadow, "
-                   "%d brighter\n", (int)ns, 100.0 * darker / (W * H), (int)brighter);
+                   "%d brighter; atlas cache: same frame %d cells redrawn (frame equal %d), light moved %d, "
+                   "moved back %d (frame equal %d)\n", (int)ns, 100.0 * darker / (W * H), (int)brighter,
+                   (int)cs[0].shadow_redraw, same_again, (int)cs[1].shadow_redraw, (int)cs[2].shadow_redraw, same_back);
             if (ns < 1 || darker < W * H / 50 || brighter > W * H / 1000) bad++;
+            if (cs[0].shadow_redraw != 0 || !same_again || cs[1].shadow_redraw != 1 || cs[2].shadow_redraw != 1 || !same_back) bad++;
         } else bad++;
         free(lit);
+    }
+    /* M9.7: тени от моделей вокселей — галерея у фонаря-модели: модели рядом рисуются в атлас, с тенями
+     * кадр темнее */
+    if (tc_rgb && bn_testmap_build(w, BN_TESTMAP_VOXELS, 0) == 0) {
+        uint8_t *nosh = (uint8_t *)malloc((size_t)W * H * 3);
+        bn_camera c;
+        c.x = 1400; c.y = 2950; c.z = -7000; c.ang = bn_angle_from_build(1280); c.horiz = -60;
+        c.sector = bn_updatesector_z(w, c.x, c.y, c.z, -1);
+        bn_gpu_stats vs;
+        memset(&vs, 0, sizeof vs);
+        int32_t darker = 0;
+        bn_gpu_set_truecolor(g.gpu, 1, 0);
+        bn_gpu_set_bloom(g.gpu, 0);
+        if (nosh && c.sector >= 0) {
+            bn_gpu_set_shadows(g.gpu, 0);
+            if (bn_gpu_render(g.gpu, w, &c, W, H, NULL) || bn_gpu_read_rgb(g.gpu, nosh)) bad++;
+            bn_gpu_set_shadows(g.gpu, 1);
+            if (bn_gpu_render(g.gpu, w, &c, W, H, &vs) || bn_gpu_read_rgb(g.gpu, tc_rgb)) bad++;
+            for (int32_t p = 0; p < W * H; ++p)
+                darker += (nosh[3 * p] + nosh[3 * p + 1] + nosh[3 * p + 2]) - (tc_rgb[3 * p] + tc_rgb[3 * p + 1] + tc_rgb[3 * p + 2]) >= 12;
+            const char *dump = getenv("BN_GPU_DUMP");
+            if (dump && *dump) {
+                char path[512];
+                for (int k = 0; k < 2; ++k) {
+                    snprintf(path, sizeof path, "%s/tc-voxshadow-%d.ppm", dump, k);
+                    FILE *fp = fopen(path, "wb");
+                    if (fp) { fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H); fwrite(k ? tc_rgb : nosh, 1, (size_t)W * H * 3, fp); fclose(fp); }
+                }
+            }
+        } else bad++;
+        bn_gpu_set_bloom(g.gpu, 1);
+        printf("[bn] gpu-check true color voxel shadows: %d model draw(s) into the atlas, %.2f%% pixels darker with shadows\n",
+               (int)vs.shadow_casters, 100.0 * darker / (W * H));
+        if (vs.shadow_casters <= 0 || darker < W * H / 200) bad++;
+        peak_add(&vs, "voxel shadows (atlas redrawn)", 0);            /* кадр с перерисовкой атласа — в бюджет */
+        free(nosh);
     }
     if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
     apply_tc_fx();
     free(tc_rgb);
+    /* M9.7: замер на всех картах и бюджет кадра (наибольший кадр среди видов, маршрутов и замера) */
+#if !defined(__EMSCRIPTEN__)
+    gpu_bench_all(w, W, H, 3, &fa);     /* в браузере — отдельно: Module._bn_debug_gpu_bench() (true color на SwiftShader — минуты) */
+#endif
+    printf("[bn] gpu-check budget: peak %d draw calls (%s), %d triangles, %d views, %d sprites per frame "
+           "(limits %d draws, %d triangles)\n", (int)g_peak.draws, g_peak.where, (int)g_peak.tris, (int)g_peak.views,
+           (int)g_peak.sprites, BN_GPU_DRAWS_MAX, BN_GPU_TRIS_MAX);
+    if (g_peak.draws > BN_GPU_DRAWS_MAX || g_peak.tris > BN_GPU_TRIS_MAX) bad++;
     const double same_mean = n ? same_sum / n : 0.0;
     printf("[bn] gpu-check: %d views (%d with portals or mirrors), PSNR min %.1f dB, mean %.1f dB (threshold %.0f dB), "
            "same pixels %.2f%% on average (threshold %.0f%%), below threshold %d\n", (int)n, (int)skipped, n ? worst : 0.0,
@@ -930,6 +1120,8 @@ static void cam_tick(uint32_t keys)
     bn_camera *c = &g.cam;
     g.cam_prev = *c;
     if (c->sector < 0) return;
+    /* M9.7 --orbit: камера поворачивается на месте (оборот за 30 с), пока человек не взял управление */
+    if (g.args.orbit && !g.orbit_stopped) c->ang += (bn_angle)(BN_ANG_90 / 450u);
     const int32_t speed = (keys & BN_KEY_RUN) ? 40 : 16;     /* единиц за тик: 960 или 2400 в секунду */
     if (keys & BN_KEY_TURN_L) c->ang -= (bn_angle)24 << 21;
     if (keys & BN_KEY_TURN_R) c->ang += (bn_angle)24 << 21;
@@ -1476,6 +1668,12 @@ static void bn_frame(void)
     const uint32_t pressed_keys = ev.keys & ~g.prev_keys;
     g.prev_keys = ev.keys;
     g.keys = ev.keys;
+    /* --orbit: клавиша, колесо или мышь (захваченная) — поворот камеры прекращается, управление человеку */
+    if (g.args.orbit && !g.orbit_stopped && g.noclip &&
+        (pressed_keys || ev.wheel || (ev.mouse_captured && (ev.mouse_dx || ev.mouse_dy)))) {
+        g.orbit_stopped = 1;
+        printf("[bn] orbit: stopped, free camera is yours\n");
+    }
     /* --takeover: игровая клавиша, колесо или мышь (захваченная) — управление игроку */
     if (bot_driving() && g.sim.world && !g.editing) {
         if (pressed_keys) take_over("key");
@@ -1757,6 +1955,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--gpu-scale") && v)    { a->gpu_scale = atoi(v); if (a->gpu_scale < 1 || a->gpu_scale > 6) return 0; ++i; }
         else if (!strcmp(s, "--tc-fx") && v)        { if ((a->tc_fx = parse_tc_fx(v)) < 0) return 0; ++i; }
         else if (!strcmp(s, "--gpu-check"))           a->gpu_check = 1;
+        else if (!strcmp(s, "--gpu-bench"))           a->gpu_bench = 1;
+        else if (!strcmp(s, "--orbit"))               a->orbit = 1;
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
@@ -1887,6 +2087,13 @@ int main(int argc, char **argv)
         g.use_gpu = g.gpu ? g.args.gpu : 0;
         if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
         apply_tc_fx();
+        if (g.args.gpu_bench && !g.args.gpu_check) {
+            const int ok = g.gpu && bn_app_gpu_bench(0, 0, 10) == 0;
+            bn_gpu_destroy(g.gpu);
+            bn_present_destroy(g.present);
+            bn_plat_shutdown();
+            return ok ? 0 : 1;
+        }
         if (g.args.gpu_check) {
             const int ok = g.gpu && bn_app_gpu_check(0, 0, NULL, NULL) == 0;
             bn_gpu_destroy(g.gpu);

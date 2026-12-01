@@ -83,6 +83,7 @@ struct bn_gpu {
     GLuint vao_p, vao_w, vao_s, vbo_p, vbo_w, vbo_s, ibo_p, ibo_w, ibo_s;
     /* M9.6 (ADR-0014): сетки моделей вокселей (все модели набора в одном буфере) */
     GLuint vao_v, vbo_v, ibo_v;
+    uint64_t (*now)(void);          /* M9.7: часы для замера подготовки кадра (NULL — нет) */
     GLint  u_vox_reset;
     const bn_voxset *vox_set;
     uint32_t vox_gen;
@@ -147,6 +148,19 @@ struct bn_gpu {
     GLint     ub_src, ub_step, ub_texel, ub_threshold, up_bloom, up_bloom_k, up_size;
     /* M9.5 часть 2: атлас теней (кубические карты глубины ближайших источников) и туман */
     GLuint    prog_shadow, tex_shadow, fbo_shadow;
+    /* M9.7: кэш атласа: ячейка закреплена за источником (спрайтом); перерисовка — только когда
+     * изменился ключ (источник, геометрия карты, модели-тени рядом) */
+    int32_t   slot_spr[4], slot_valid[4], light_slot[4], light_spr[4];
+    float     slot_key[4][6];
+    uint64_t  slot_casters[4];
+    uint64_t  plane_geom_hash;
+    uint32_t  geom_gen;
+    table     t_casters;                 /* строки моделей-теней (как строки спрайтов) */
+    float    *cbuf;
+    size_t    cbuf_cap;
+    int32_t   ncast[4], cast0[4];        /* модели-тени источника: [cast0, cast0 + ncast) строк cbuf */
+    int32_t   cast_mi[64];               /* модель строки */
+    GLint     us_sprites;
     GLint     us_planes, us_parts, us_mode, us_pass, us_cam, us_dir, us_proj, us_size, us_flip, us_only, us_clip_cam, us_face, us_light;
     GLint     u_face, u_shadow, u_fog_on;
     int32_t   shadows_on, fog_on, nshadow;
@@ -381,6 +395,7 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
         g->us_flip = glGetUniformLocation(ps, "u_flip"); g->us_only = glGetUniformLocation(ps, "u_only");
         g->us_clip_cam = glGetUniformLocation(ps, "u_clip_cam"); g->us_face = glGetUniformLocation(ps, "u_face");
         g->us_light = glGetUniformLocation(ps, "u_light");
+        g->us_sprites = glGetUniformLocation(ps, "u_sprites");
     }
     g->u_face = glGetUniformLocation(g->prog, "u_face");
     g->u_shadow = glGetUniformLocation(g->prog, "u_shadow");
@@ -457,6 +472,8 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->t_planes.tex = new_texture();
     g->t_parts.tex = new_texture();
     g->t_sprites.tex = new_texture();
+    g->t_casters.tex = new_texture();
+    for (int k = 0; k < 4; ++k) { g->slot_spr[k] = -1; g->slot_valid[k] = 0; }
     g->tex_atlas = new_texture();
     g->tex_tiles = new_texture();
     g->tex_lookup = new_texture();
@@ -561,6 +578,9 @@ void bn_gpu_destroy(bn_gpu *g)
     glDeleteBuffers(1, &g->ibo_v);
     free(g->oi);
     if (g->tex_shadow) glDeleteTextures(1, &g->tex_shadow);
+    glDeleteTextures(1, &g->t_casters.tex);
+    free(g->t_casters.shadow);
+    free(g->cbuf);
     if (g->fbo_shadow) glDeleteFramebuffers(1, &g->fbo_shadow);
     if (g->tex_bl[0]) glDeleteTextures(2, g->tex_bl);
     if (g->fbo_bl[0]) glDeleteFramebuffers(2, g->fbo_bl);
@@ -765,6 +785,13 @@ static int fill_planes(bn_gpu *g, const bn_world *w)
             }
         }
     }
+    /* M9.7: хэш уравнений плоскостей (texel 0–1) — геометрия для кэша атласа теней */
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (int32_t p = 0; p < 2 * w->numsectors; ++p) {
+        const unsigned char *b = (const unsigned char *)(g->pbuf + (size_t)p * PLANE_TEXELS * 4);
+        for (size_t i = 0; i < 8 * sizeof(float); ++i) h = (h ^ b[i]) * 0x100000001b3ull;
+    }
+    if (h != g->plane_geom_hash) { g->plane_geom_hash = h; g->geom_gen++; }
     return upload_table(&g->t_planes, g->pbuf, texels);
 }
 
@@ -873,6 +900,7 @@ static int ensure_vox(bn_gpu *g)
         g->vox_set = vs;
         g->vox_gen = vs->gen;
         g->vox_ready = 1;
+        for (int q = 0; q < 4; ++q) g->slot_valid[q] = 0;   /* модели сменились — тени заново */
     }
     bn_voxmesh_free(&mesh);
     free(vb);
@@ -1268,7 +1296,7 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
         float *row = g->lbuf + (size_t)k * LIGHT_TEXELS * 4;
         row[0] = (float)sp->x; row[1] = (float)sp->y; row[2] = z / 16.0f; row[3] = rad;
         row[4] = e[1] * k_i; row[5] = e[2] * k_i; row[6] = e[3] * k_i; row[7] = (float)sp->sectnum;
-        row[8] = g->shadows_on && k < SHADOW_SLOTS ? (float)k : -1.0f;   /* ближайшие к камере — с тенью */
+        row[8] = -1.0f;                                       /* ячейка атласа — ниже (ближайшие к камере) */
         /* обход по проёмам */
         g->lgen++;
         int32_t qh = 0, qt = 0, nsec = 0;
@@ -1290,6 +1318,24 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
                 if (qt < ns) g->lqueue[qt++] = nx;
             }
         }
+    }
+    /* M9.7: ячейки атласа — SHADOW_SLOTS ближайшим к камере; источник, у которого ячейка уже есть,
+     * сохраняет её (кэш не сбивается от смены порядка), новым — свободные */
+    {
+        const int32_t ns_ = g->shadows_on ? (nref < SHADOW_SLOTS ? nref : SHADOW_SLOTS) : 0;
+        int used[SHADOW_SLOTS] = { 0 };
+        for (int32_t k = 0; k < ns_; ++k) {
+            g->light_slot[k] = -1;
+            g->light_spr[k] = refs[k].j;
+            for (int32_t q = 0; q < SHADOW_SLOTS; ++q)
+                if (g->slot_spr[q] == refs[k].j && !used[q]) { g->light_slot[k] = q; used[q] = 1; break; }
+        }
+        for (int32_t k = 0; k < ns_; ++k) {
+            if (g->light_slot[k] >= 0) continue;
+            for (int32_t q = 0; q < SHADOW_SLOTS; ++q)
+                if (!used[q]) { g->light_slot[k] = q; used[q] = 1; g->slot_spr[q] = refs[k].j; g->slot_valid[q] = 0; break; }
+        }
+        for (int32_t k = 0; k < ns_; ++k) g->lbuf[(size_t)k * LIGHT_TEXELS * 4 + 8] = (float)g->light_slot[k];
     }
     /* списки по секторам: источники в порядке близости к камере, не больше SECTOR_LIGHTS */
     memset(g->lcount, 0, (size_t)ns * sizeof(int32_t));
@@ -1351,7 +1397,63 @@ static void draw_vox(bn_gpu *g, int32_t id, int trans, bn_gpu_stats *st)
 /* Атлас теней: у каждого из первых SHADOW_SLOTS источников — 6 граней куба 256×256 с расстоянием
  * до ближайшей стены или плоскости (÷ радиус). Та же сетка и тот же вершинный шейдер, что у кадра
  * (Z — из таблицы плоскостей), проекция — грань куба (u_face). Спрайты и решётки тени не бросают. */
-static int render_shadows(bn_gpu *g, bn_gpu_stats *st)
+/* Модели вокселей рядом с источником k (до 8 ближайших, кроме модели самого источника) — строки
+ * cbuf в формате строк спрайтов (texel 2, 4, 5 — привязка модели, как у build_sprite). */
+static uint64_t shadow_casters(bn_gpu *g, const bn_world *w, int32_t k, int32_t *row0)
+{
+    const float *L = g->lbuf + (size_t)k * LIGHT_TEXELS * 4;
+    g->cast0[k] = *row0;
+    g->ncast[k] = 0;
+    uint64_t h = 0xcbf29ce484222325ull;
+    if (!g->vox_ready || !g->ts->vox) return h;
+    struct { float d; int32_t j; } best[8];
+    int32_t nb = 0;
+    for (int32_t j = 0; j < w->sprite_hiwater; ++j) {
+        if (!bn_sprite_is_used(w, j) || j == g->light_spr[k]) continue;
+        const bn_sprite *sp = &w->sprites[j];
+        if ((sp->cstat & BN_SPR_TYPE_MASK) != BN_SPR_TYPE_VOXEL || (sp->cstat & BN_SPR_INVISIBLE) || !sp->xrepeat || !sp->yrepeat) continue;
+        const bn_voxmodel *m = bn_voxset_model(g->ts->vox, sp->picnum);
+        if (!m) continue;
+        const float ext = (float)(m->sx > m->sy ? m->sx : m->sy) * (float)sp->xrepeat / 4.0f + (float)m->sz * (float)sp->yrepeat / 4.0f;
+        const float dx = (float)sp->x - L[0], dy = (float)sp->y - L[1], dz = (float)sp->z / 16.0f - L[2];
+        const float d = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (d > L[3] + ext) continue;
+        int32_t at;
+        if (nb < 8) at = nb++;
+        else if (d >= best[7].d) continue;
+        else at = 7;
+        while (at > 0 && best[at - 1].d > d) { best[at] = best[at - 1]; --at; }
+        best[at].d = d;
+        best[at].j = j;
+    }
+    for (int32_t i = 0; i < nb && *row0 < 64; ++i) {           /* cbuf — целыми строками таблицы (render_shadows) */
+        const bn_sprite *sp = &w->sprites[best[i].j];
+        const int32_t mi = bn_voxset_index(g->ts->vox, sp->picnum);
+        const bn_voxmodel *m = &g->ts->vox->models[mi];
+        float *row = g->cbuf + (size_t)*row0 * SPRITE_TEXELS * 4;
+        memset(row, 0, SPRITE_TEXELS * 4 * sizeof(float));
+        float zb = (float)sp->z;
+        if (sp->cstat & BN_SPR_CENTER) zb += (float)m->sz * (float)sp->yrepeat * 2.0f;
+        row[10] = (float)sp->x; row[11] = (float)sp->y;
+        row[16] = zb; row[17] = (float)sp->xrepeat / 4.0f; row[18] = (float)sp->yrepeat * 4.0f; row[19] = (float)mi;
+        row[20] = (float)bn_cos_lerp(sp->ang) / 1073741824.0f;
+        row[21] = (float)bn_sin_lerp(sp->ang) / 1073741824.0f;
+        row[22] = (float)m->pivx_q8 / 256.0f; row[23] = (float)m->pivy_q8 / 256.0f;
+        const unsigned char *b = (const unsigned char *)row;
+        for (size_t q = 0; q < SPRITE_TEXELS * 4 * sizeof(float); ++q) h = (h ^ b[q]) * 0x100000001b3ull;
+        g->cast_mi[*row0] = mi;
+        (*row0)++;
+        g->ncast[k]++;
+    }
+    return h;
+}
+
+/* Атлас теней: у каждого из первых SHADOW_SLOTS источников — 6 граней куба 256×256 с расстоянием
+ * до ближайшей стены, плоскости или модели вокселей (÷ радиус). Та же сетка и тот же вершинный
+ * шейдер, что у кадра (Z — из таблицы плоскостей), проекция — грань куба (u_face). Спрайты-картинки
+ * и решётки тени не бросают. M9.7: ячейка перерисовывается, только если изменился её ключ —
+ * источник (точка, радиус), геометрия карты (geom_gen) или модели-тени рядом. */
+static int render_shadows(bn_gpu *g, const bn_world *w, bn_gpu_stats *st)
 {
     const int32_t aw = 2 * 3 * SHADOW_FACE, ah = 2 * 2 * SHADOW_FACE;
     if (!g->tex_shadow) {
@@ -1369,16 +1471,33 @@ static int render_shadows(bn_gpu *g, bn_gpu_stats *st)
             g->shadows_on = 0;
             return 0;
         }
+        for (int q = 0; q < SHADOW_SLOTS; ++q) g->slot_valid[q] = 0;
     }
     const int32_t n = g->nlights < SHADOW_SLOTS ? g->nlights : SHADOW_SLOTS;
     g->nshadow = n;
+    /* модели-тени и ключи ячеек */
+    int32_t rows = 0, redraw[SHADOW_SLOTS] = { 0 };
+    if (!table_buf(&g->cbuf, &g->cbuf_cap, 64 * SPRITE_TEXELS)) return -1;   /* до 64 строк моделей-теней */
+    for (int32_t k = 0; k < n; ++k) {
+        const uint64_t ch = shadow_casters(g, w, k, &rows);
+        const int32_t q = g->light_slot[k];
+        if (q < 0) continue;
+        const float *L = g->lbuf + (size_t)k * LIGHT_TEXELS * 4;
+        const float key[6] = { L[0], L[1], L[2], L[3], (float)(g->geom_gen & 0xffffff), (float)(g->geom_gen >> 24) };
+        if (g->slot_valid[q] && !memcmp(g->slot_key[q], key, sizeof key) && g->slot_casters[q] == ch) continue;
+        memcpy(g->slot_key[q], key, sizeof key);
+        g->slot_casters[q] = ch;
+        g->slot_valid[q] = 1;
+        redraw[k] = 1;
+        st->shadow_redraw++;
+    }
+    if (rows > 0 && upload_table(&g->t_casters, g->cbuf, rows * SPRITE_TEXELS)) return -1;
+    if (!st->shadow_redraw) return 0;
     glBindFramebuffer(GL_FRAMEBUFFER, g->fbo_shadow);
-    glViewport(0, 0, aw, ah);
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
-    glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(g->prog_shadow);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, g->t_planes.tex);
@@ -1386,28 +1505,47 @@ static int render_shadows(bn_gpu *g, bn_gpu_stats *st)
     glActiveTexture(GL_TEXTURE0 + 1);
     glBindTexture(GL_TEXTURE_2D, g->t_parts.tex);
     glUniform1i(g->us_parts, 1);
+    glActiveTexture(GL_TEXTURE0 + 2);
+    glBindTexture(GL_TEXTURE_2D, g->t_casters.tex);
+    glUniform1i(g->us_sprites, 2);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(g->us_pass, 0);
-    glUniform1i(g->us_only, -1);
     glUniform1f(g->us_flip, 1.0f);
     glUniform1f(g->us_clip_cam, 0.0f);
     glUniform2f(g->us_dir, 1.0f, 0.0f);
     glUniform4f(g->us_proj, 1.0f, 1.0f, 0.0f, 0.0f);
     glUniform4f(g->us_size, 1.0f, 1.0f, 1.0f, 2.0f);
     for (int32_t k = 0; k < n; ++k) {
+        if (!redraw[k]) continue;
+        const int32_t q = g->light_slot[k];
+        const int32_t bx = (q & 1) * 3 * SHADOW_FACE, by = (q >> 1) * 2 * SHADOW_FACE;
+        glEnable(GL_SCISSOR_TEST);                         /* очистить только свою ячейку */
+        glScissor(bx, by, 3 * SHADOW_FACE, 2 * SHADOW_FACE);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
         const float *row = g->lbuf + (size_t)k * LIGHT_TEXELS * 4;
         glUniform4f(g->us_light, row[0], row[1], row[2], row[3]);
         glUniform3f(g->us_cam, row[0], row[1], row[2] * 16.0f);   /* отбор граней — со стороны источника */
         for (int32_t face = 0; face < 6; ++face) {
-            glViewport((k & 1) * 3 * SHADOW_FACE + (face % 3) * SHADOW_FACE, (k >> 1) * 2 * SHADOW_FACE + (face / 3) * SHADOW_FACE,
-                       SHADOW_FACE, SHADOW_FACE);
+            glViewport(bx + (face % 3) * SHADOW_FACE, by + (face / 3) * SHADOW_FACE, SHADOW_FACE, SHADOW_FACE);
             glUniform1i(g->us_face, face);
+            glUniform1i(g->us_only, -1);
             glUniform1i(g->us_mode, 0);
             glBindVertexArray(g->vao_p);
             if (g->np_idx > 0) { glDrawElements(GL_TRIANGLES, g->np_idx, GL_UNSIGNED_INT, (const void *)0); st->draws++; }
             glUniform1i(g->us_mode, 1);
             glBindVertexArray(g->vao_w);
             if (g->nw_idx > 0) { glDrawElements(GL_TRIANGLES, g->nw_idx, GL_UNSIGNED_INT, (const void *)0); st->draws++; }
+            glUniform1i(g->us_mode, 3);                    /* M9.7: модели вокселей рядом */
+            glBindVertexArray(g->vao_v);
+            for (int32_t c = g->cast0[k]; c < g->cast0[k] + g->ncast[k]; ++c) {
+                const int32_t mi = g->cast_mi[c];
+                if (g->vox_count[mi] <= 0) continue;
+                glUniform1i(g->us_only, c);
+                glDrawElements(GL_TRIANGLES, g->vox_count[mi], GL_UNSIGNED_INT, (const void *)((size_t)g->vox_first[mi] * sizeof(uint32_t)));
+                st->draws++;
+                st->shadow_casters++;
+            }
         }
     }
     glBindVertexArray(0);
@@ -1507,12 +1645,15 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
     return 0;
 }
 
+void bn_gpu_set_clock(bn_gpu *g, uint64_t (*now_ns)(void)) { if (g) g->now = now_ns; }
+
 int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W, int32_t H, bn_gpu_stats *stats)
 {
     bn_gpu_stats st;
     memset(&st, 0, sizeof st);
     if (stats) *stats = st;
     if (!g || !w || w->numsectors <= 0 || W <= 0 || H <= 0) return -1;
+    const uint64_t c0 = g->now ? g->now() : 0;
     if (ensure_fbo(g, W, H)) return -1;
     if (g->tiles_dirty) upload_tiles(g);
 
@@ -1526,6 +1667,7 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
         rebuilt = bn_mapmesh_update(&g->mesh, w);
         if (rebuilt < 0) return -1;
     }
+    if (rebuilt > 0) g->geom_gen++;                    /* M9.7: сдвиг точек — атлас теней заново */
     if (update_parts(g, w, rebuilt > 0)) return -1;
     if (rebuilt > 0 && upload_planes_mesh(g, w)) return -1;
     st.rebuilt = rebuilt;
@@ -1533,7 +1675,9 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
 
     /* оракул видимости (ADR-0011): владельцы пикселей отрезками и виды кадра; отрезки — в
      * текстуру, GPU разворачивает их в карту владельцев */
+    const uint64_t c1 = g->now ? g->now() : 0;
     bn_sw8_render_visibility(g->oracle, g->vis, NULL, W, H, w, cam, NULL);
+    const uint64_t c2 = g->now ? g->now() : 0;
     const int32_t nruns = g->vis->nruns, full = nruns / TEXW, rest = nruns % TEXW;
     const int32_t rows = full + (rest ? 1 : 0);
     glBindTexture(GL_TEXTURE_2D, g->tex_runs);
@@ -1564,12 +1708,18 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
         st.triangles += 2 * nruns;
     }
     int32_t nq = 0;
+    const uint64_t c3 = g->now ? g->now() : 0;
     if (ensure_vox(g)) return -1;
     if (build_sprites(g, w, W, H, &nq)) return -1;
     g->nlights = 0;
     g->nshadow = 0;
     if (g->tc && !g->tc_exact && build_lights(g, w, cam)) return -1;
-    if (g->tc && !g->tc_exact && g->shadows_on && g->nlights > 0 && render_shadows(g, &st)) return -1;
+    if (g->now) {                                  /* M9.7: подготовка кадра на CPU (без растеризации) */
+        const uint64_t c4 = g->now();
+        st.prep_us = (int32_t)(((c1 - c0) + (c2 - c1) + (c4 - c3)) / 1000);
+        st.oracle_us = (int32_t)((c2 - c1) / 1000);
+    }
+    if (g->tc && !g->tc_exact && g->shadows_on && g->nlights > 0 && render_shadows(g, w, &st)) return -1;
 
     /* кадр, глубина и поверхности в пикселе (целочисленный буфер чистится отдельно) */
     glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);

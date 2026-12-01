@@ -152,6 +152,7 @@
     X(void,           glBindVertexArray,   (GLuint vao)) \
     X(void,           glDrawArrays,        (GLenum mode, GLint first, GLsizei count)) \
     X(void,           glReadPixels,        (GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, GLenum type, void *data)) \
+    X(void,           glFinish,            (void)) \
     X(void,           glUniform2i,         (GLint loc, GLint a, GLint b)) \
     X(void,           glUniform3f,         (GLint loc, float a, float b, float c)) \
     X(void,           glGenBuffers,        (GLsizei n, GLuint *buf)) \
@@ -227,6 +228,7 @@
   #define glBindVertexArray    bn_glBindVertexArray
   #define glDrawArrays         bn_glDrawArrays
   #define glReadPixels         bn_glReadPixels
+  #define glFinish             bn_glFinish
   #define glUniform2i          bn_glUniform2i
   #define glUniform3f          bn_glUniform3f
   #define glGenBuffers         bn_glGenBuffers
