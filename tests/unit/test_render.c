@@ -18,6 +18,7 @@
 #include "render/sw8/sw8_render.h"
 #include "render/sw8/sw8_tiles.h"
 #include "render/sw8/sw8_hud.h"
+#include "render/sw8/sw8_vox.h"
 #include "render/vis/bn_vis.h"
 #include "world/bn_geom.h"
 #include "world/bn_map_builder.h"
@@ -30,6 +31,7 @@
 /* ADR-0012: широкий кадр 426×240 (квадратный пиксель, Hor+) — свои эталоны */
 #define BN_WIDE_FNV     UINT64_C(0x172d6f0fbcdc103a)
 #define BN_VISMAP_FNV   UINT64_C(0x84ca65d400a7cdcd)   /* M9.4: карты владельцев и виды (ADR-0011) */
+#define BN_VOXMAP_FNV   UINT64_C(0xa0d09309758c3b1a)   /* M9.6: воксели (ADR-0014), 640×400 и 426×240 */
 
 typedef struct {
     bn_testmap_id map;
@@ -65,6 +67,7 @@ static const golden_cam k_golden[] = {
 static bn_vis       g_vis;           /* ~1 МБ — не на стеке */
 static bn_tileset   g_ts;
 static bn_paldata   g_pd;
+static bn_voxset    g_vs;
 
 static uint64_t frame_hash(const bn_frame8 *f)
 {
@@ -593,10 +596,63 @@ static void test_wide(bn_sw8_renderer *r)
     free(f.pixels);
 }
 
+/* M9.6 (ADR-0014): галерея вокселей — модели рисуются (кадр отличается от «лиц» без набора),
+ * спрайты типа 3 без модели — «лицом», кадры 640×400 и 426×240 одинаковы на native и wasm. */
+static void test_voxels(bn_sw8_renderer *r, bn_frame8 *f)
+{
+    static const int32_t cams[][5] = {
+        { 2048, 2950, -6144, 1536,   0 },      /* старт: колонна, бочки, аптечки, дерево */
+        { 1700, 2900, -4000, 1350, -40 },      /* вплотную: бочка, фонарь, аптечка за колонной */
+        { 3000, 1200, -6000,  512, -30 },      /* ящики, полупрозрачная бочка, ключ */
+        { 3800, 1500, -6000,    0,   0 },      /* ниша: фонарь выше потолка */
+        { 2048, 1000, -6000, 1536,   0 },      /* зеркало: модели в отражённом виде */
+        { 1300, 2700, -9000, 1600, -140 },     /* сверху вниз: верхние грани, AO */
+    };
+    bn_world *w = bn_world_create();
+    BN_CHECK(w && bn_testmap_build(w, BN_TESTMAP_VOXELS, 0) == 0);
+    if (!w) return;
+    bn_frame8 wf;
+    wf.width = BN_SW8_DEFAULT_W; wf.height = BN_SW8_DEFAULT_H; wf.pitch = BN_SW8_DEFAULT_W;
+    wf.pixels = (uint8_t *)calloc((size_t)wf.pitch * (size_t)wf.height, 1);
+    BN_CHECK(wf.pixels != NULL);
+    uint64_t fold = BN_HASH_INIT;
+    int32_t differ = 0;
+    for (int32_t i = 0; wf.pixels && i < (int32_t)(sizeof cams / sizeof cams[0]); ++i) {
+        bn_camera c = make_cam(w, cams[i][0], cams[i][1], cams[i][2], cams[i][3], cams[i][4]);
+        uint64_t with_models = 0;
+        for (int32_t k = 0; k < 3; ++k) {
+            bn_frame8 *fr = k == 1 ? &wf : f;
+            g_ts.vox = k == 2 ? NULL : &g_vs;                 /* 2 — без моделей: «лица» */
+            bn_sw8_opts o;
+            o.no_clear = 0;
+            o.clear_color = BN_COLOR_TRANSPARENT;
+            bn_sw8_stats st;
+            bn_sw8_render_view(r, fr, w, &c, &o, &st);
+            int32_t holes = 0;
+            for (int32_t p = 0; p < fr->pitch * fr->height; ++p) holes += fr->pixels[p] == BN_COLOR_TRANSPARENT;
+            BN_CHECK_EQ_I64(holes, 0);
+            const uint64_t h = frame_hash(fr);
+            if (k == 0) with_models = h;
+            if (k < 2) fold = bn_hash_u64(fold, h);
+            else differ += h != with_models;                  /* «лица» ≠ модели */
+        }
+    }
+    g_ts.vox = &g_vs;
+    printf("voxels: %d cameras (640x400 + 426x240), %d differ from flat sprites, FNV=0x%016llx\n",
+           (int)(sizeof cams / sizeof cams[0]), (int)differ, (unsigned long long)fold);
+    BN_CHECK(differ >= 5);
+    BN_CHECK_EQ_U64(fold, BN_VOXMAP_FNV);
+    free(wf.pixels);
+    bn_world_destroy(w);
+}
+
 int main(void)
 {
     bn_pal_make_base(&g_pd);
     BN_CHECK(bn_tileset_make_test(&g_ts) == 0);
+    bn_voxset_init(&g_vs);
+    BN_CHECK(bn_voxset_make_builtin(&g_vs) == 0);
+    g_ts.vox = &g_vs;                                   /* M9.6: на прежних картах спрайтов типа 3 нет */
     bn_sw8_renderer *r = bn_sw8_renderer_create(&g_ts, &g_pd);
     BN_CHECK(r != NULL);
     bn_frame8 f;
@@ -615,6 +671,7 @@ int main(void)
     test_mirrors(r, &f);
     test_visibility(r, &f);
     test_wide(r);
+    test_voxels(r, &f);
     test_rotatesprite(&f);
     test_hud_and_tilt(r, &f);
     no_holes_on(r, &f, BN_TESTMAP_TESTBED, 0, 300, 1);
@@ -623,9 +680,11 @@ int main(void)
     no_holes_on(r, &f, BN_TESTMAP_SHOWCASE, 0, 200, 4);
     no_holes_on(r, &f, BN_TESTMAP_PORTALS, 0, 300, 5);     /* M8: вложенные виды порталов и TROR */
     no_holes_on(r, &f, BN_TESTMAP_SPIRAL, 0, 200, 6);      /* M9.4: перекрывающиеся секторы на одной высоте */
+    no_holes_on(r, &f, BN_TESTMAP_VOXELS, 0, 200, 7);      /* M9.6: воксели */
 
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&g_ts);
+    bn_voxset_free(&g_vs);
     free(f.pixels);
     BN_TEST_MAIN_END();
 }

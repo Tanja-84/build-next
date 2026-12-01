@@ -124,8 +124,9 @@ bn_apply_sanitizers(bn_vis)
 # стен. Целочисленная (проверяется sim_purity): сетка одинакова на native и wasm.
 add_library(bn_mesh STATIC
   src/render/mesh/tri.c
-  src/render/mesh/mesh.c)
-target_link_libraries(bn_mesh PUBLIC bn_world bn_core)
+  src/render/mesh/mesh.c
+  src/render/mesh/vox_mesh.c)
+target_link_libraries(bn_mesh PUBLIC bn_sw8 bn_world bn_core)
 bn_apply_flags(bn_mesh)
 bn_apply_sanitizers(bn_mesh)
 
@@ -140,6 +141,9 @@ add_library(bn_sw8 STATIC
   src/render/sw8/sw8_tilepack.c
   src/render/sw8/sw8_render.c
   src/render/sw8/sw8_masks.c
+  src/render/sw8/sw8_vox.c
+  src/render/sw8/sw8_voxgen.c
+  src/render/sw8/sw8_voxdraw.c
   src/render/sw8/sw8_hud.c)
 target_link_libraries(bn_sw8 PUBLIC bn_vis bn_world bn_core)
 bn_apply_flags(bn_sw8)
@@ -332,7 +336,7 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_audio bn_script bn_core)

@@ -53,12 +53,25 @@ int bn_mod_open(bn_mod *m, const char *dir, char *err, size_t errlen)
         ++line;
         char *hash = strchr(p, '#');
         if (hash) *hash = '\0';
-        char key[32] = "", val[128] = "";
-        const int got = sscanf(p, "%31s %127s", key, val);
+        char key[32] = "", val[128] = "", val2[128] = "";
+        const int got = sscanf(p, "%31s %127s %127s", key, val, val2);
         p = e ? e + 1 : p + strlen(p);
         if (got <= 0) continue;
         if (got < 2) { snprintf(err, errlen, "%s:%d: expected 'key value'", path, line); rc = -1; break; }
         if (strcmp(key, "name") == 0) { snprintf(m->name, sizeof m->name, "%.63s", val); continue; }
+        if (strcmp(key, "voxel") == 0) {                 /* M9.6: voxel ТАЙЛ ФАЙЛ */
+            char *end = NULL;
+            const long t = strtol(val, &end, 10);
+            if (got < 3 || !end || *end || t < 0 || t >= BN_VOX_TILES || !safe_name(val2) || m->nvox >= BN_MOD_FILES) {
+                snprintf(err, errlen, "%s:%d: expected 'voxel TILE FILE' (tile 0..%d, file inside the mod)", path, line,
+                         BN_VOX_TILES - 1);
+                rc = -1;
+                break;
+            }
+            m->vox_tile[m->nvox] = (int32_t)t;
+            snprintf(m->vox_file[m->nvox++], 128, "%s", val2);
+            continue;
+        }
         if (!safe_name(val)) { snprintf(err, errlen, "%s:%d: '%s' must be a file inside the mod", path, line, val); rc = -1; break; }
         if (strcmp(key, "script") == 0 && m->nscripts < BN_MOD_FILES) snprintf(m->scripts[m->nscripts++], 128, "%s", val);
         else if (strcmp(key, "tiles") == 0 && m->ntiles < BN_MOD_FILES) snprintf(m->tiles[m->ntiles++], 128, "%s", val);
@@ -122,6 +135,28 @@ int bn_mod_load_tiles(const bn_mod *m, bn_tileset *ts, char *err, size_t errlen)
         const int rc = bn_tileset_load_pack(ts, d, size, e, sizeof e);
         free(d);
         if (rc) { snprintf(err, errlen, "%s: %s", path, e); return -1; }
+    }
+    return 0;
+}
+
+int bn_mod_load_voxels(const bn_mod *m, bn_voxset *vs, const bn_palette *pal, char *err, size_t errlen)
+{
+    for (int32_t i = 0; m && i < m->nvox; ++i) {
+        char path[640], e[256];
+        size_t size = 0;
+        bn_mod_path(m, m->vox_file[i], path, sizeof path);
+        uint8_t *d = read_all(path, &size);
+        if (!d) { snprintf(err, errlen, "%s: cannot read", path); return -1; }
+        bn_voxmodel vm;
+        const int rc = bn_vox_read(d, size, pal, &vm, e, sizeof e);
+        free(d);
+        if (rc) { snprintf(err, errlen, "%s: %s", path, e); return -1; }
+        const int32_t k = bn_voxset_add(vs, &vm);
+        if (k < 0 || bn_voxset_bind(vs, m->vox_tile[i], k)) {
+            bn_voxmodel_free(&vm);
+            snprintf(err, errlen, "%s: too many voxel models", path);
+            return -1;
+        }
     }
     return 0;
 }

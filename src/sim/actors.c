@@ -183,7 +183,7 @@ void bn_act_init(bn_sim_state *s)
         if (def >= 0) enemy_setup(s, j, def);
         else if (bn_scripts_item_by_pic(s->scripts, sp->picnum) >= 0) {
             bn_sprite_change_stat(w, j, BN_STAT_ITEM);
-            sp->cstat = 0;
+            sp->cstat = (uint16_t)(sp->cstat & BN_SPR_TYPE_MASK);     /* M9.6: тип спрайта (воксель) остаётся */
             if (sp->xrepeat == 0) sp->xrepeat = sp->yrepeat = 24;
             bn_act_alloc(g, j, BN_ACT_ITEM);
         } else if (sp->picnum == BN_PIC_LAMP && (sp->cstat & BN_SPR_HITSCAN)) {

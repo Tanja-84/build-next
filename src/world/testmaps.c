@@ -440,6 +440,57 @@ static int build_traps(bn_world *w)
     return 0;
 }
 
+/* ---- VOXELS (M9.6, ADR-0014): галерея воксельных моделей ----
+ * Зал 4096×3072 (полутёмный, shade 6) с колонной и зеркалом в северной стене, ниша на востоке
+ * с низким потолком (фонарь в ней выше потолка — проверка отсечения по потолку). Встроенные
+ * модели под разными углами, полупрозрачная бочка, обычная бочка-«лицо» рядом с воксельной
+ * (одного размера), спрайт типа 3 без модели (рисуется «лицом»). */
+static int build_voxels(bn_world *w)
+{
+    static const bn_point hall[] = { {0,0},{1024,0},{3072,0},{4096,0},{4096,1024},{4096,2048},{4096,3072},{0,3072} };
+    static const bn_point pillar[] = { {1792,1152},{2304,1152},{2304,1664},{1792,1664} };
+    static const bn_point alcove[] = { {4096,1024},{5120,1024},{5120,2048},{4096,2048} };
+    int32_t s;
+    if ((s = bn_mb_begin_sector(w, -16384, 0)) < 0 || bn_mb_add_loop(w, hall, 8) || bn_mb_add_loop(w, pillar, 4)) return -1;
+    set_planes(w, s, PIC_FLOOR, PIC_CEIL);
+    set_wall_pics(w, s, 0, PIC_BRICK);
+    set_wall_pics(w, s, 8, PIC_METAL);                                   /* колонна */
+    if ((s = bn_mb_begin_sector(w, -8192, 0)) < 0 || bn_mb_add_loop(w, alcove, 4)) return -1;
+    set_planes(w, s, PIC_CONCRETE, PIC_CEIL);
+    set_wall_pics(w, s, 0, PIC_CONCRETE);
+    int32_t amb = 0;
+    if (bn_mb_link_portals(w, &amb) != 1 || amb != 0) return -1;        /* зал ↔ ниша */
+    if (bn_world_rebuild_derived(w)) return -1;
+    if (set_wall(w, 0, 1024, 0, 3072, 0, BN_WALL_BLOCK, PIC_MIRROR, 0, 0)) return -1;
+    for (int32_t k = 0; k < 2; ++k) {                                    /* полутьма: свет ламп заметен */
+        bn_sector *sec = &w->sectors[k];
+        sec->floor.shade = sec->ceiling.shade = 6;
+        for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) w->walls[i].shade = 6;
+    }
+    const uint32_t V = BN_SPR_TYPE_VOXEL, F = BN_SPR_TYPE_FACE;
+    if (add_sprite_r(w, 700, 2400, 0, V, PIC_LAMP, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1200, 2200, 0, V, PIC_BARREL, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1500, 2550, 0, V, PIC_BARREL, 300, 32, 0, 0) ||
+        add_sprite_r(w, 900, 1800, 0, F, PIC_BARREL, 0, 32, 0, 0) ||
+        add_sprite_r(w, 2700, 2450, 0, V | BN_SPR_TRANS, PIC_BARREL, 100, 32, 0, 0) ||
+        add_sprite_r(w, 2600, 1900, 0, V, BN_PIC_WEAPON_GRENADES, 0, 32, 0, 0) ||
+        add_sprite_r(w, 3200, 2300, 0, V, BN_PIC_WEAPON_GRENADES, 256, 32, 0, 0) ||
+        add_sprite_r(w, 2000, 2650, 0, V, BN_PIC_MEDKIT, 512, 32, 0, 0) ||
+        add_sprite_r(w, 1650, 1400, 0, V, BN_PIC_MEDKIT, 128, 32, 0, 0) ||
+        add_sprite_r(w, 3400, 1500, -2048, V, BN_PIC_KEY_RED, 1024, 32, 0, 0) ||
+        add_sprite_r(w, 3650, 1650, -2048, V, BN_PIC_KEY_BLUE, 1300, 32, 0, 0) ||
+        add_sprite_r(w, 3300, 700, 0, V, PIC_TREE, 0, 24, 0, 0) ||
+        add_sprite_r(w, 600, 1000, 0, V, PIC_SENTRY, 512, 24, 0, 0) ||      /* без модели — «лицо» */
+        add_sprite_r(w, 4650, 1500, 0, V, PIC_LAMP, 700, 40, 0, 0))         /* в нише, выше её потолка */
+        return -1;
+    w->start.x = 2048;
+    w->start.y = 2950;
+    w->start.z = -6144;
+    w->start.ang = bn_angle_from_build(1536);
+    w->start.sector = bn_updatesector(w, w->start.x, w->start.y, -1);
+    return w->start.sector >= 0 ? 0 : -1;
+}
+
 int bn_testmap_build_zoo(bn_world *w);   /* testmap_zoo.c */
 int bn_testmap_build_slice(bn_world *w); /* testmap_slice.c */
 int bn_testmap_build_portals(bn_world *w); /* testmap_portals.c */
@@ -458,6 +509,7 @@ int bn_testmap_build(bn_world *w, bn_testmap_id id, int32_t param)
     case BN_TESTMAP_SLICE:   rc = bn_testmap_build_slice(w); break;
     case BN_TESTMAP_PORTALS: rc = bn_testmap_build_portals(w); break;
     case BN_TESTMAP_SPIRAL:  rc = build_spiral(w); break;
+    case BN_TESTMAP_VOXELS:  rc = build_voxels(w); break;
     default:                 rc = -1; break;
     }
     if (rc) bn_world_clear(w);
@@ -475,6 +527,7 @@ int bn_testmap_parse(const char *name, bn_testmap_id *id, int32_t *param)
     if (!strcmp(name, "slice")) { *id = BN_TESTMAP_SLICE; return 0; }
     if (!strcmp(name, "portals")) { *id = BN_TESTMAP_PORTALS; return 0; }
     if (!strcmp(name, "spiral")) { *id = BN_TESTMAP_SPIRAL; return 0; }
+    if (!strcmp(name, "voxels")) { *id = BN_TESTMAP_VOXELS; return 0; }
     if (!strncmp(name, "grid", 4)) {
         *id = BN_TESTMAP_GRID;
         *param = 16;

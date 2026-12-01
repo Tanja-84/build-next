@@ -61,6 +61,7 @@ typedef int32_t bn_coord;   /* X/Y — единицы Build; Z — единиц�
 #define BN_SPR_TYPE_FACE      (0u << 4)
 #define BN_SPR_TYPE_WALL      (1u << 4)
 #define BN_SPR_TYPE_FLOOR     (2u << 4)
+#define BN_SPR_TYPE_VOXEL     (3u << 4)     /* M9.6 (ADR-0014): модель вокселей тайла picnum */
 #define BN_SPR_ONESIDED       (1u << 6)
 #define BN_SPR_CENTER         (1u << 7)
 #define BN_SPR_HITSCAN        (1u << 8)

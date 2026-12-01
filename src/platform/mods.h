@@ -8,6 +8,7 @@
  *   script strider.lua        сценарий (по порядку, после встроенных game/scripts)
  *   tiles strider.bntiles     пакет тайлов (по порядку, поверх встроенного набора)
  *   map strider_slice.bnmap   карта по умолчанию (если не задана --map/--testmap)
+ *   voxel 15 barrel.kvx       воксельная модель тайла 15 (M9.6, ADR-0014): KVX или MagicaVoxel .vox
  * Имена файлов — внутри каталога мода (без «..» и абсолютных путей).
  */
 #ifndef BN_MODS_H
@@ -16,6 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "render/sw8/sw8_tiles.h"
+#include "render/sw8/sw8_vox.h"
 #include "sim/bn_scripts.h"
 
 #define BN_MOD_FILES 16
@@ -27,6 +29,9 @@ typedef struct {
     char    scripts[BN_MOD_FILES][128];
     char    tiles[BN_MOD_FILES][128];
     char    map[128];
+    int32_t nvox;                          /* M9.6: модели вокселей — тайл и файл */
+    int32_t vox_tile[BN_MOD_FILES];
+    char    vox_file[BN_MOD_FILES][128];
 } bn_mod;
 
 /* Прочитать DIR/mod.txt. 0 — успех. */
@@ -37,5 +42,7 @@ void bn_mod_path(const bn_mod *m, const char *file, char *out, size_t cap);
 bn_scripts *bn_mod_load_scripts(const bn_mod *m, const char *scripts_dir, char *err, size_t errlen);
 /* Пакеты тайлов мода поверх набора. 0 — успех. */
 int  bn_mod_load_tiles(const bn_mod *m, bn_tileset *ts, char *err, size_t errlen);
+/* Модели вокселей мода — в набор и к своим тайлам (поверх встроенных). 0 — успех. */
+int  bn_mod_load_voxels(const bn_mod *m, bn_voxset *vs, const bn_palette *pal, char *err, size_t errlen);
 
 #endif /* BN_MODS_H */

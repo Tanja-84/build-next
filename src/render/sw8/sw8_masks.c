@@ -87,6 +87,16 @@ static void clip_by_walls(bn_sw8_renderer *r, int32_t x1, int32_t x2, const spri
     }
 }
 
+/* Окно отсечения спрайта-точки (FACE, воксели): [top, bot] по колонкам x1..x2 ∩ силуэты стен,
+ * перед которыми точка (px, py) на глубине f не стоит. */
+void bn_sw8i_clip_point(bn_sw8_renderer *r, int32_t x1, int32_t x2, int32_t top, int32_t bot, int64_t px, int64_t py,
+                        int64_t f)
+{
+    clip_init(r, x1, x2, top, bot);
+    sprite_geom g = { 0, px, py, f, 0, 0, 0, 0 };
+    clip_by_walls(r, x1, x2, &g);
+}
+
 /* ---- FACE ---- */
 
 static void sprite_z(const bn_sprite *sp, const bn_tile *t, int64_t *zt, int64_t *zb)
@@ -426,11 +436,17 @@ static void geom_of(const bn_sw8_renderer *r, const bn_sw8_vspr *vs, sprite_geom
 
 static void draw_sprite(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
 {
-    switch (r->w->sprites[vs->sprite].cstat & BN_SPR_TYPE_MASK) {
+    const bn_sprite *sp = &r->w->sprites[vs->sprite];
+    switch (sp->cstat & BN_SPR_TYPE_MASK) {
     case BN_SPR_TYPE_FACE:  draw_face(r, vs); break;
     case BN_SPR_TYPE_WALL:  draw_wallspr(r, vs); break;
     case BN_SPR_TYPE_FLOOR: draw_floorspr(r, vs); break;
-    default: break;                                           /* 3 — воксели (позже) */
+    default: {                                                /* M9.6 (ADR-0014): модель тайла, без неё — «лицо» */
+        const bn_voxmodel *m = bn_voxset_model(r->ts->vox, sp->picnum);
+        if (m) bn_sw8i_draw_voxel(r, vs, m);
+        else draw_face(r, vs);
+        break;
+    }
     }
 }
 

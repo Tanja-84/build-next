@@ -19,6 +19,7 @@
 #include "render/vis/bn_vis.h"
 #include "core/bn_fixed.h"
 #include "world/bn_geom.h"
+#include "sw8_vox.h"
 
 /* «Бесконечная» глубина строки у горизонта (Q8, 2^28 единиц): тень там максимальная. */
 #define BN_SW8_FAR_Q8      ((int64_t)1 << 36)
@@ -153,5 +154,10 @@ static inline int32_t bn_sw8i_wall_u(const bn_tile *t, int32_t t_q16, uint8_t xr
 
 /* Проход 2: маскированные стены и спрайты (sw8_masks.c). */
 void bn_sw8i_draw_masks(bn_sw8_renderer *r);
+/* Окно отсечения спрайта-точки (sw8_masks.c): экран [top, bot] ∩ силуэты стен перед точкой. */
+void bn_sw8i_clip_point(bn_sw8_renderer *r, int32_t x1, int32_t x2, int32_t top, int32_t bot, int64_t px, int64_t py,
+                        int64_t f);
+/* M9.6 (ADR-0014): воксельный спрайт — обход модели лучом пикселя (sw8_voxdraw.c). */
+void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxmodel *m);
 
 #endif /* BN_SW8_INTERNAL_H */

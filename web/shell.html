@@ -122,7 +122,9 @@
         get('mod.txt').then(function () {
           var text = new TextDecoder().decode(Module.FS.readFile(dir + '/mod.txt'));
           var files = text.split('\n').map(function (l) { return l.replace(/#.*/, '').trim().split(/\s+/); })
-            .filter(function (w) { return w.length === 2 && w[0] !== 'name'; }).map(function (w) { return w[1]; });
+            .map(function (w) {                       /* «ключ файл»; «voxel тайл файл» (M9.6) */
+              return w.length === 2 && w[0] !== 'name' ? w[1] : (w.length === 3 && w[0] === 'voxel' ? w[2] : null);
+            }).filter(function (f) { return f; });
           return Promise.all(files.map(get));
         }).then(function () { console.log('[shell] mod ' + name + ' downloaded'); },
                 function (e) { console.error('[shell] mod ' + name + ': ' + e.message); })

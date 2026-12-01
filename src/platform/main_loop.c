@@ -79,6 +79,7 @@
 #include "render/sw8/sw8_tiles.h"
 #include "render/sw8/sw8_pal.h"
 #include "render/sw8/sw8_hud.h"
+#include "render/sw8/sw8_vox.h"
 #include "render/vis/bn_camera.h"
 #include "world/bn_world.h"
 #include "world/bn_geom.h"
@@ -155,6 +156,7 @@ static struct {
     int32_t       view;             /* VIEW_* (F3) */
     /* 3D (M2) */
     bn_tileset    tiles;
+    bn_voxset     voxels;           /* M9.6 (ADR-0014): модели вокселей тайлов (встроенные + мода) */
     bn_paldata   *paldata;          /* базовая палитра и таблицы 3D-вида (M3) */
     int32_t       shown_pal;        /* какая палитра сейчас загружена в present: 0 — тестовая, 1 — базовая */
     bn_sw8_renderer *renderer;
@@ -229,6 +231,20 @@ static int32_t parse_tc_fx(const char *v)
         if (*v == ',') ++v;
     }
     return fx;
+}
+
+/* M9.6 (ADR-0014): встроенные модели вокселей + модели мода; набор — к тайлам. 0 — успех. */
+static int load_voxels(void)
+{
+    char err[512];
+    bn_voxset_free(&g.voxels);
+    if (bn_voxset_make_builtin(&g.voxels)) { fprintf(stderr, "[bn] voxels: built-in models failed\n"); return -1; }
+    if (g.have_mod && bn_mod_load_voxels(&g.mod, &g.voxels, &g.paldata->pal, err, sizeof err)) {
+        fprintf(stderr, "[bn] mod: %s\n", err);
+        return -1;
+    }
+    g.tiles.vox = &g.voxels;
+    return 0;
 }
 
 static void apply_tc_fx(void)
@@ -399,7 +415,7 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
     static const struct { const char *name; bn_testmap_id id; int32_t param; } maps[] = {
         { "testbed", BN_TESTMAP_TESTBED, 0 }, { "showcase", BN_TESTMAP_SHOWCASE, 0 }, { "traps", BN_TESTMAP_TRAPS, 0 },
         { "zoo", BN_TESTMAP_ZOO, 0 }, { "slice", BN_TESTMAP_SLICE, 0 }, { "grid:8", BN_TESTMAP_GRID, 8 },
-        { "portals", BN_TESTMAP_PORTALS, 0 },
+        { "portals", BN_TESTMAP_PORTALS, 0 }, { "voxels", BN_TESTMAP_VOXELS, 0 },
     };
     /* M9.4: прицельные виды — перекрывающиеся секторы (два «этажа» с одним контуром; «спираль» —
      * коридор в той же комнате на той же высоте), зеркала (зал:
@@ -1355,6 +1371,7 @@ static void reload_content(void)
         bn_tileset_free(&g.tiles);
         if (bn_tileset_make_test(&g.tiles) || bn_mod_load_tiles(&g.mod, &g.tiles, err, sizeof err))
             printf("[bn] F5: tiles: %s\n", err);
+        if (load_voxels()) printf("[bn] F5: voxels failed\n");
         bn_gpu_tiles_changed(g.gpu);                 /* M9: атлас GPU — заново */
     }
     bn_scripts *old = g.scripts;
@@ -1785,6 +1802,7 @@ int main(int argc, char **argv)
     if (!g.paldata) return 1;
     bn_pal_make_base(g.paldata);
     if (bn_tileset_make_test(&g.tiles)) return 1;
+    if (load_voxels()) return 1;
     if (g.have_mod) {
         char err[512];
         if (bn_mod_load_tiles(&g.mod, &g.tiles, err, sizeof err)) { fprintf(stderr, "[bn] mod: %s\n", err); return 1; }
@@ -1901,6 +1919,7 @@ int main(int argc, char **argv)
     bn_demo_free(&g.demo);
     bn_sw8_renderer_destroy(g.renderer);
     bn_tileset_free(&g.tiles);
+    bn_voxset_free(&g.voxels);
     free(g.paldata);
     free(g.tilt_pixels);
     bn_edapp_shutdown();

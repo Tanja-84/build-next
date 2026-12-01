@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include "world/bn_world.h"
 #include "world/bn_map_builder.h"   /* bn_point */
+#include "render/sw8/sw8_vox.h"      /* M9.6: воксельные модели */
 
 /* ---- триангуляция ---- */
 
@@ -106,5 +107,27 @@ int32_t  bn_mapmesh_update(bn_mapmesh *m, const bn_world *w);
 void     bn_mapmesh_free(bn_mapmesh *m);
 /* FNV-1a сетки (треугольники и части стен) — эталон native = wasm. */
 uint64_t bn_mapmesh_hash(const bn_mapmesh *m);
+
+/* ---- M9.6 (ADR-0014): сетка воксельной модели ----
+ * Грани между полным и пустым вокселем (лицом наружу), слитые жадно (Lysenko, «Meshing in a
+ * Minecraft game», 2012) — только при равных цвете и равномерном AO (все 4 угла равны); грань с
+ * неравномерным AO остаётся 1×1: AO углов интерполируется билинейно, как у SW8. Порядок граней —
+ * по направлению, слою, строке v и столбцу u: одинаков на native и wasm. */
+typedef struct {
+    uint8_t face;                 /* BN_VOX_PX … BN_VOX_NZ */
+    uint8_t color;                /* индекс палитры */
+    uint8_t ao;                   /* AO углов: ao[k] << 2k, k = iu + 2·iv */
+    uint8_t pad;
+    int16_t n;                    /* координата плоскости грани по нормали (в вокселях) */
+    int16_t u0, v0, u1, v1;       /* прямоугольник грани в осях u, v */
+} bn_vox_quad;
+
+typedef struct {
+    bn_vox_quad *q;
+    int32_t      n, cap;
+} bn_voxmesh;
+
+int  bn_voxmesh_build(bn_voxmesh *out, const bn_voxmodel *m);   /* 0 — успех; out — пустой или прежний (перезаписывается) */
+void bn_voxmesh_free(bn_voxmesh *mesh);
 
 #endif /* BN_MESH_H */
