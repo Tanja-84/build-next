@@ -94,6 +94,13 @@ target_link_libraries(bn_sim PUBLIC bn_world bn_script bn_core)
 bn_apply_flags(bn_sim)
 bn_apply_sanitizers(bn_sim)
 
+# Сеть (M10, ADR-0007, ADR-0015): протокол, сессии хоста и клиента, имитатор сети. Чистая, как
+# симуляция (проверяется sim_purity): без часов и сокетов — время и датаграммы даёт приложение.
+add_library(bn_net STATIC src/net/net.c src/net/netsim.c)
+target_link_libraries(bn_net PUBLIC bn_core)
+bn_apply_flags(bn_net)
+bn_apply_sanitizers(bn_net)
+
 # Мир и карты (M1): структуры, списки спрайтов, геометрия, BNMAP, MAP v7, валидатор.
 add_library(bn_world STATIC
   src/world/world.c
@@ -337,10 +344,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_net bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
