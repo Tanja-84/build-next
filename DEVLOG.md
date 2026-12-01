@@ -7,6 +7,7 @@
 
 | # | Дата | Веха | Заголовок |
 |---|---|---|---|
+| [030](#030) | 2026-12-01 | — | `.exe` для Windows 7 SP1+ (x64): workflow `windows7.yml` (MinGW-w64, проверка импортов, Wine), артефакт с ярлыками |
 | [029](#029) | 2026-12-01 | M10 | ADR-0015 принято; исправление сборки native-release в `main`; `m10-net` (M10.1–M10.2) слита в `main` |
 | [028](#028) | 2026-12-01 | M10 | M10.2: сеть в приложении — игра на N в одном процессе (`--net-local`, `?net=`), предсказание своего игрока, кооператив, дампы рассинхронизации |
 | [027](#027) | 2026-12-01 | M10 | M9 слита в `main`; M10 «Сеть» начата: план, ADR-0015, ядро сети и имитатор (4 игрока 30 минут без расхождений) |
@@ -37,6 +38,71 @@
 | [002](#002) | 2026-11-28 | pre-M0 | ADR-0001…0007 приняты |
 | [001](#001) | 2026-11-28 | pre-M0 | Исследование, ревизия спецификации v1, основа документации |
 | [000](#000) | до 2026-11-28 | pre-M0 | Предыстория: спецификация v1 |
+
+---
+
+<a id="030"></a>
+## #030 — 2026-12-01 — Сборка `.exe` для Windows 7 (64 бита) в GitHub Actions
+
+**Кто:** Claude (облачная сессия) по заданию автора проекта · **Веха:** — (релиз-инженерия, spec v2
+M11) · **Ветки:** `win7-build` → `main`
+
+Автор: «…собрать экзешник для Виндовс 7, 64 битной версии, сделав и запустив workflow-файл для
+GitHub Actions, который собирает и упаковывает в артефакты .exe под Windows 7». Затронутые
+решения: ADR-0001 (сторонний код — только SDL3, как и раньше), ADR-0002 (кадр и симуляция те же:
+хэш совпадает с Linux). Новых ADR нет: это способ сборки, а не архитектура.
+
+### Сделано
+- **`.github/workflows/windows7.yml`** — по push в `main` (и `win7*`), по тегу `v*` и вручную
+  (`workflow_dispatch`). На `ubuntu-24.04`:
+  1. ставятся MinGW-w64 (GCC 13), Wine 9.0 и Ninja;
+  2. конфигурация с файлом кросс-сборки, Release, `BN_WERROR=ON`;
+  3. сборка `build_next.exe` и мода «Шагоход»;
+  4. проверка импортов — `packaging/windows/check_imports.sh`;
+  5. запуск под Wine без окна;
+  6. упаковка и артефакт `build-next-win7-x64` (хранится 30 дней).
+- **Почему MinGW-w64, а не MSVC:**
+  - свежий MSVC линкует UCRT (`ucrtbase.dll`, `api-ms-win-crt-*`): на Windows 7 её нет без
+    обновления KB2999226;
+  - поддержку Windows 7 у новых наборов инструментов Microsoft больше не обещает;
+  - MinGW-w64 линкует `msvcrt.dll` — она есть в любой Windows;
+  - libgcc, winpthreads и SDL3 — статически: рядом с `.exe` не нужно ни одной DLL;
+  - SDL3 сам поддерживает Windows от XP, а функции новее Windows 7 ищет во время работы.
+- **`cmake/toolchains/mingw-w64-x86_64.cmake`:**
+  - `printf` из MinGW (C99: `%zu`, `%llu`);
+  - `-static`;
+  - генераторы сборки (`bn_sintab_gen`, `edmacro`, `spritebake`, `bnmaptool`) запускаются под Wine
+    (`CMAKE_CROSSCOMPILING_EMULATOR`).
+- **`packaging/windows/check_imports.sh`** — сборка не проходит, если `.exe` импортирует:
+  - UCRT, `vcruntime`, `api-ms-win-*`, `shcore.dll` или DLL MinGW;
+  - функцию из списка «Windows 8 и новее» (`GetSystemTimePreciseAsFileTime`, `GetDpiForWindow`,
+    `SetThreadDescription`, `CreateFile2`, `WaitOnAddress` и др.);
+  - или если версия подсистемы PE выше 6.1.
+- **`packaging/windows/package.sh`** — папка `build-next-win7-x64`:
+  - `build_next.exe`, `mods/strider`;
+  - ярлыки `play`, `play-truecolor`, `bot-walkthrough`, `portals-tour`, `voxels`, `mod-strider`,
+    `editor`, `net-4-players` (`.bat`, CRLF; при ошибке окно консоли не закрывается);
+  - `README.txt` по-русски: требования (Windows 7 SP1 x64, драйвер с OpenGL 3.3), ярлыки, клавиши,
+    параметры; UTF-8 с BOM и CRLF — для Блокнота Windows 7;
+  - `VERSION.txt` (коммит), `build_next.exe.sha256`.
+
+### Проверено (GitHub Actions, прогон `46666630667`)
+- Сборка с `-Werror` без предупреждений (GCC 13 MinGW-w64, SDL3 3.4.20 статически).
+- Импорт: `ADVAPI32 GDI32 IMM32 KERNEL32 msvcrt ole32 OLEAUT32 SETUPAPI SHELL32 USER32 VERSION
+  WINMM` — всё есть в Windows 7; 418 функций, ни одной из списка «новее Windows 7»; подсистема 5.2.
+- Под Wine без окна:
+  - 3 с — ровно 180 тиков, 60 тиков/с, **хэш `0x729f0ac2f9357cae` — тот же, что у Linux-сборки**:
+    `.exe` считает игру бит в бит как native;
+  - сеть на 3 игроков в процессе с потерями 5 % — 16 сверок, рассинхронизации нет, предсказание
+    точное;
+  - `--net-corrupt 300` — рассинхронизация на сверке 300, дампы трёх узлов.
+- Пакет: `build_next.exe` 6,5 МБ, артефакт zip 2,6 МБ.
+- На настоящей Windows 7 и с окном (OpenGL 3.3) запуск не проверен: в CI нет ни Windows 7, ни
+  видеокарты. MSVC-сборка на `windows-2025` (experimental в `ci.yml`) собирает тот же код.
+
+### Дальше
+- [ ] Автор: запустить `play.bat` на Windows 7 и сообщить, что видно (окно, звук, F4, F8).
+- [ ] M10.3: UDP (native) — `--host`, `--join`, лобби, отключение.
 
 ---
 

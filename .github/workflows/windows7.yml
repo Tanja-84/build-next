@@ -6,7 +6,8 @@
 #
 # Проверки перед упаковкой:
 #   - импорт .exe: только DLL и функции, которые есть в Windows 7 (packaging/windows/check_imports.sh);
-#   - запуск под Wine без окна: темп 60 тиков/с; игра на 3 игроков в процессе — без рассинхронизации;
+#   - запуск под Wine без окна: темп 60 тиков/с; мод «Шагоход» по пути Windows (mods\strider);
+#     игра на 3 игроков в процессе — без рассинхронизации;
 #     нарочная порча состояния — рассинхронизация поймана (сеть M10 работает и в сборке для Windows).
 # Артефакт: build-next-win7-x64 — build_next.exe, мод «Шагоход», .bat-ярлыки, README.txt.
 name: windows7
@@ -54,6 +55,8 @@ jobs:
           cd build/win7
           wine build_next.exe --headless --seconds 3 2>&1 | tee smoke1.log
           grep -q "\[bn\] done: ticks=" smoke1.log
+          wine build_next.exe --headless --seconds 1 --mod 'mods\strider' 2>&1 | tee smoke_mod.log
+          grep -q "enemies: 15 total, trooper 7, drone 5, strider 3" smoke_mod.log
           wine build_next.exe --headless --seconds 10 --net-local 3 --net-loss 50 2>&1 | tee smoke2.log
           grep -Eq "host checks ok [1-9][0-9]*, desync none" smoke2.log
           wine build_next.exe --headless --seconds 8 --net-local 3 --net-corrupt 300 2>&1 | tee smoke3.log || true
