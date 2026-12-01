@@ -31,7 +31,7 @@
 
 #define NODES_MAX 6
 #define CONTENT   UINT64_C(0x5EED5EED12345678)
-#define BN_NET_FNV UINT64_C(0xc29ac5bd353dfdf2)     /* сценарий «rough»: свёртка хэшей хоста по тикам */
+#define BN_NET_FNV UINT64_C(0x1b225ecae327db22)     /* сценарий «rough»: свёртка хэшей хоста по тикам */
 
 typedef struct {
     int32_t  nplayers;
@@ -338,6 +338,47 @@ static void test_lobby(void)
     BN_CHECK_EQ_I64(bn_net_delay_for_rtt(5000), 30);
 }
 
+/* M10: в игре на нескольких погибший появляется заново на своём старте (кооператив); в одиночной —
+ * уровень заново, как раньше. */
+static void test_respawn(void)
+{
+    static bn_sim_state s;
+    bn_world *w = bn_world_create();
+    bn_input in[BN_MAX_PLAYERS];
+    memset(in, 0, sizeof in);
+    for (uint32_t np = 1; np <= 2; ++np) {
+        bn_world_copy(w, g_map);
+        bn_sim_init(&s, 5, np);
+        bn_sim_attach_world(&s, w, NULL);
+        const uint32_t p = np - 1;
+        bn_coord sx, sy;
+        int32_t ss;
+        bn_sim_start_spot(&s, p, &sx, &sy, &ss);
+        s.players[p].x_q8 += 256 * 64;                   /* отошёл от старта */
+        s.game.pl[p].health = 0;
+        s.game.pl[p].dead = 1;
+        s.game.pl[p].kills = 3;
+        for (int32_t t = 0; t < 70; ++t) bn_sim_tick(&s, in);
+        BN_CHECK(s.game.pl[p].dead > 60);
+        in[p].buttons = BN_BTN_USE;
+        bn_sim_tick(&s, in);
+        in[p].buttons = 0;
+        if (np == 1) {
+            BN_CHECK_EQ_I64(s.game.restart, 1);
+        } else {
+            BN_CHECK_EQ_I64(s.game.restart, 0);
+            BN_CHECK_EQ_I64(s.game.pl[p].dead, 0);
+            BN_CHECK_EQ_I64(s.game.pl[p].health, 100);
+            BN_CHECK_EQ_I64(s.game.pl[p].kills, 3);
+            BN_CHECK_EQ_I64(s.players[p].sector, ss);
+            BN_CHECK(s.players[p].body >= 0 && s.world->sprites[s.players[p].body].cstat != 0);   /* тело снова твёрдое */
+            const int64_t dx = (s.players[p].x_q8 >> 8) - sx, dy = (s.players[p].y_q8 >> 8) - sy;
+            BN_CHECK(dx * dx + dy * dy < 64 * 64);
+        }
+    }
+    bn_world_destroy(w);
+}
+
 int main(int argc, char **argv)
 {
     const int long_run = argc > 1 && !strcmp(argv[1], "--long");
@@ -347,6 +388,7 @@ int main(int argc, char **argv)
     for (int32_t i = 0; i < NODES_MAX; ++i) g_hash[i] = (uint64_t *)calloc(g_hash_cap, sizeof(uint64_t));
 
     test_lobby();
+    test_respawn();
 
     result r;
     if (long_run) {
