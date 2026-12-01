@@ -59,7 +59,9 @@
        * ?renderer=gpu|truecolor (M9: GPU «Millennium» палитрой или true color; F4 — меньшее разрешение
        * SW8 ↔ большее true color, Shift+F4 — по кругу),
        * ?gpuscale=N (M9.5: true color в N раз крупнее кадра, по умолчанию 3), ?frame=WxH (ADR-0012: кадр
-       * SW8, по умолчанию 426x240), ?fps=1 (счётчик кадров на экране, F8 — вкл./выкл.) → аргументы main() */
+       * SW8, по умолчанию 426x240), ?fps=1 (счётчик кадров на экране, F8 — вкл./выкл.),
+       * ?net=N (M10: N игроков в этой вкладке, остальные — боты, сеть-имитатор), &netview=K (играть за узел K),
+       * &netdelay=D, &netlat=MS, &netjitter=MS, &netloss=ПРОМИЛЛЕ → аргументы main() */
       arguments: (function () {
         var q = new URLSearchParams(location.search), a = [];
         if (q.get('map') && !EDIT) a.push('--testmap', q.get('map'));
@@ -70,6 +72,15 @@
         if (q.get('walk') && !EDIT) a.push('--walkthrough');          /* M8: ?map=portals&walk=1 — экскурсия бота */
         if (q.get('walk') && q.get('takeover') && !EDIT) a.push('--takeover');   /* клавиша — управление игроку */
         if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — разрешение */
+        var net = /^[1-8]$/.exec(q.get('net') || '');                              /* M10: игра на N в этой вкладке */
+        if (net && !EDIT) {
+          a.push('--net-local', net[0]);
+          [['netview', '--net-view'], ['netdelay', '--net-delay'], ['netlat', '--net-lat'], ['netjitter', '--net-jitter'],
+           ['netloss', '--net-loss'], ['netlate', '--net-late']].forEach(function (p) {
+            var v = /^[0-9]{1,4}$/.exec(q.get(p[0]) || '');
+            if (v) a.push(p[1], v[0]);
+          });
+        }
         var gs = /^[1-6]$/.exec(q.get('gpuscale') || '');                          /* M9.5: true color крупнее кадра в N раз */
         if (gs) a.push('--gpu-scale', gs[0]);
         if (q.get('fps')) a.push('--fps');                                         /* счётчик кадров на экране (F8) */

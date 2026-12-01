@@ -94,6 +94,13 @@ target_link_libraries(bn_sim PUBLIC bn_world bn_script bn_core)
 bn_apply_flags(bn_sim)
 bn_apply_sanitizers(bn_sim)
 
+# Сеть (M10, ADR-0007, ADR-0015): протокол, сессии хоста и клиента, имитатор сети. Чистая, как
+# симуляция (проверяется sim_purity): без часов и сокетов — время и датаграммы даёт приложение.
+add_library(bn_net STATIC src/net/net.c src/net/netsim.c)
+target_link_libraries(bn_net PUBLIC bn_core)
+bn_apply_flags(bn_net)
+bn_apply_sanitizers(bn_net)
+
 # Мир и карты (M1): структуры, списки спрайтов, геометрия, BNMAP, MAP v7, валидатор.
 add_library(bn_world STATIC
   src/world/world.c
@@ -299,10 +306,11 @@ if(BN_BUILD_APP)
     src/platform/plat_sdl.c
     src/platform/game_ui.c
     src/platform/fps_overlay.c
+    src/platform/net_app.c
     src/platform/mods.c
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
-  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_audio bn_core ${BN_SDL3_TARGET})
+  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_net bn_audio bn_core ${BN_SDL3_TARGET})
   if(NOT MSVC AND NOT EMSCRIPTEN)
     target_link_libraries(build_next PRIVATE m)            # M9: PSNR в --gpu-check (log10)
   endif()
@@ -337,10 +345,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_net bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
@@ -364,6 +372,15 @@ if(BN_BUILD_TESTS)
     set_tests_properties(app_mod_strider PROPERTIES
       PASS_REGULAR_EXPRESSION "enemies: 15 total, trooper 7, drone 5, strider 3"
       FAIL_REGULAR_EXPRESSION "cannot|ERROR|\\[lua\\]")
+    # M10.2: 4 игрока в одном процессе (боты), сеть-имитатор с задержкой и потерями, свой узел — клиент:
+    # без рассинхронизации; нарочная порча состояния — рассинхронизация на ближайшей сверке и дампы.
+    add_test(NAME app_net_local COMMAND build_next --headless --seconds 12 --net-local 4 --net-view 2
+             --net-lat 40 --net-jitter 20 --net-loss 50)
+    set_tests_properties(app_net_local PROPERTIES
+      PASS_REGULAR_EXPRESSION "host checks ok [1-9][0-9]*, desync none"
+      FAIL_REGULAR_EXPRESSION "desync YES|cannot|ERROR")
+    add_test(NAME app_net_desync COMMAND build_next --headless --seconds 10 --net-local 3 --net-corrupt 300)
+    set_tests_properties(app_net_desync PROPERTIES PASS_REGULAR_EXPRESSION "desync YES at tick 300.*desync dump|desync dump.*desync YES at tick 300")
     # Приёмка M7: «срез» собирается в редакторе приложения по журналу действий (edmacro) —
     # та же карта, что в test_edui (BN_EDMACRO_WORLD_FNV).
     add_test(NAME app_edit_slice COMMAND build_next --headless --seconds 1 --edit --new-map

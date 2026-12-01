@@ -48,6 +48,12 @@
  *   --gpu-bench            замер SW8, GPU палитрой и true color на всех картах (мс, вызовы) и выйти (M9.7)
  *   --orbit                с --cam: свободная камера поворачивается на месте; клавиша или мышь — управление (показ)
  *   --fps                  счётчик кадров на экране с самого начала (F8 — вкл./выкл.; в полноэкранном режиме — сам)
+ *   --net-local N          M10: игра на N игроков в этом процессе — остальные игроки боты, узлы связаны
+ *                          имитатором сети (net_app.h); --net-view K — играть за игрока K (0 — хост)
+ *   --net-delay D          задержка ввода в тиках (0 — по замеренной задержке, по умолчанию)
+ *   --net-lat MS, --net-jitter MS, --net-loss ПРОМИЛЛЕ  — имитатор: задержка, разброс, потери (туда и обратно)
+ *   --net-late MS          хост ждёт опоздавшего не дольше MS, потом подставляет его последний ввод
+ *   --net-corrupt T        проверка: испортить своё состояние после тика T — рассинхронизация и дамп
  * Клавиши игрока (M4): WASD — ходьба, стрелки ←/→ — поворот, мышь — обзор (клик — захват),
  * Shift — бег, пробел — прыжок, C/Ctrl — присесть, E — «использовать», J — джетпак,
  * PgUp/PgDn — наклон взгляда, Home — горизонт; N — свободная камера (там E/пробел и Q/C —
@@ -88,6 +94,7 @@
 #include "render/sw8/sw8_hud.h"
 #include "render/sw8/sw8_vox.h"
 #include "fps_overlay.h"
+#include "net_app.h"
 #include "render/vis/bn_camera.h"
 #include "world/bn_world.h"
 #include "world/bn_geom.h"
@@ -145,6 +152,11 @@ typedef struct {
     const char *edit_macro;     /* --edit-macro */
     int32_t     macro_speed;    /* --macro-speed */
     int32_t     frame_w, frame_h; /* --frame WxH: размер кадра SW8 (ADR-0012; по умолчанию 426×240, редактор — 640×400) */
+    int32_t     net_local;      /* --net-local N (M10): игроков в процессе, 0 — без сети */
+    int32_t     net_view;       /* --net-view K: свой игрок */
+    int32_t     net_delay;      /* --net-delay D: 0 — авто */
+    int32_t     net_lat, net_jitter, net_loss, net_late;
+    uint32_t    net_corrupt;    /* --net-corrupt T: испортить своё состояние после тика T (проверка дампа) */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -185,6 +197,17 @@ static struct {
     bn_interp     interp;
     int32_t       ip_x, ip_y, ip_z, ip_eye, ip_vdz;
     uint32_t      seen_teleports;
+    int32_t       me;               /* M10: свой игрок (0 без сети) */
+    bn_player     view_pl;          /* игрок для камеры: свой из симуляции, в сети — с предсказанием на D тиков */
+    bn_netapp     net;              /* M10: сеть (--net-local) */
+    int32_t       net_started;
+    uint64_t      net_start_ns;     /* когда игра началась (темп игры в итоге) */
+    uint32_t      net_restarts;
+    /* точность предсказания: где свой игрок окажется после тика T (предсказано) и где оказался */
+    int64_t       pred_x[256], pred_y[256];
+    uint32_t      pred_tick[256];
+    uint32_t      pred_cmp, pred_exact;
+    int64_t       pred_err_max, pred_err_sum;
     bn_demo       demo;             /* запись или проигрывание */
     uint32_t      play_pos;
     uint8_t      *tilt_pixels;      /* кадр 3D-вида до поворота */
@@ -978,9 +1001,9 @@ void bn_app_get_stats(bn_app_stats *out)
         out->cam_y = g.cam.y;
         out->cam_sector = g.cam.sector;
     } else {
-        out->cam_x = (int32_t)(g.sim.players[0].x_q8 >> 8);
-        out->cam_y = (int32_t)(g.sim.players[0].y_q8 >> 8);
-        out->cam_sector = g.sim.players[0].sector;
+        out->cam_x = (int32_t)(g.sim.players[g.me].x_q8 >> 8);
+        out->cam_y = (int32_t)(g.sim.players[g.me].y_q8 >> 8);
+        out->cam_sector = g.sim.players[g.me].sector;
     }
 }
 
@@ -1191,7 +1214,7 @@ static void take_over(const char *why)
     if (!g.args.takeover || g.taken) return;
     g.taken = 1;
     g.taken_tick = g.sim.tick;
-    g.look_ang = g.sim.players[0].ang;
+    g.look_ang = g.sim.players[g.me].ang;
     g.look_horiz = 0;
     printf("[bn] takeover: %s at tick %u (lap %d of the bot route)\n", why, g.sim.tick, (int)g.laps + 1);
 }
@@ -1223,9 +1246,12 @@ static void player_input(uint32_t keys, bn_input *in)
     g.wheel = 0;
 }
 
+static void update_view_player(void);
+
 static void interp_register(void)
 {
-    bn_player *pl = &g.sim.players[0];
+    update_view_player();
+    bn_player *pl = &g.view_pl;
     bn_interp_clear(&g.interp);
     g.ip_x = bn_interp_add64(&g.interp, &pl->x_q8);
     g.ip_y = bn_interp_add64(&g.interp, &pl->y_q8);
@@ -1240,7 +1266,7 @@ static void interp_register(void)
 static int carry_through_portal(int32_t sec0)
 {
     const bn_world *w = g.sim.world;
-    const bn_player *pl = &g.sim.players[0];
+    const bn_player *pl = &g.view_pl;
     bn_xform t;
     if (!w || w->numportals <= 0 || sec0 < 0 || g.ip_x < 0 || g.ip_y < 0 || g.ip_z < 0) return 0;
     if (bn_portal_path(w, sec0, pl->sector, 64, &t) != 0 || bn_xform_is_identity(&t)) return 0;
@@ -1258,7 +1284,7 @@ static int carry_through_portal(int32_t sec0)
 /* Камера из игрока: позиция между тиками (реестр), угол и наклон — сразу из look_*. */
 static void player_camera(bn_camera *c)
 {
-    const bn_player *pl = &g.sim.players[0];
+    const bn_player *pl = &g.view_pl;
     const int32_t a = bn_clock_alpha_q16(&g.clock);
     c->x = (bn_coord)(bn_interp_value(&g.interp, g.ip_x, a) >> 8);
     c->y = (bn_coord)(bn_interp_value(&g.interp, g.ip_y, a) >> 8);
@@ -1267,7 +1293,7 @@ static void player_camera(bn_camera *c)
     c->ang = g.args.play ? pl->ang : g.look_ang;
     c->horiz = g.args.play ? pl->horiz : g.look_horiz;
     /* землетрясение и взрывы рядом: камера дрожит (только вид, не симуляция) */
-    const int32_t q = g.sim.game.active ? g.sim.game.pl[0].quake : 0;
+    const int32_t q = g.sim.game.active ? g.sim.game.pl[g.me].quake : 0;
     if (q > 0) {
         const uint32_t t = g.sim.tick * 2654435761u;
         c->x += (bn_coord)((int32_t)((t >> 8) & 15) - 8) * q / 4;
@@ -1355,7 +1381,7 @@ static void render_3d_view(void)
 
     uint64_t t0 = bn_plat_time_ns();
     /* M5: мир между тиками (двери, лифты, враги) и своё тело не видно */
-    const int32_t body = (!g.noclip && g.sim.world) ? g.sim.players[0].body : -1;
+    const int32_t body = (!g.noclip && g.sim.world) ? g.sim.players[g.me].body : -1;
     uint16_t body_cstat = 0;
     if (body >= 0) { body_cstat = g.world->sprites[body].cstat; g.world->sprites[body].cstat |= BN_SPR_INVISIBLE; }
     bn_game_lerp_apply(&g.sim.game, g.world, bn_clock_alpha_q16(&g.clock));
@@ -1393,7 +1419,7 @@ static void render_3d_view(void)
     /* HUD (M5): оружие в руках, здоровье, патроны, ключи, сообщения; в свободной камере — прицел */
     if (!g.noclip && g.sim.world) {
         const int64_t t_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
-        bn_ui_draw_hud(&g.ui, &g.frame, &g.tiles, g.paldata, &g.sim, 0, t_q16);
+        bn_ui_draw_hud(&g.ui, &g.frame, &g.tiles, g.paldata, &g.sim, g.me, t_q16);
     } else {
         bn_sw8_src cross = bn_sw8_src_tile(&g.tiles.tiles[BN_PIC_CROSSHAIR]);
         bn_sw8_rotatesprite(&g.frame, &cross, g.paldata, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
@@ -1405,7 +1431,7 @@ static void render_3d_view(void)
     const int32_t uk = ui_scale();
     if (g.noclip) hud_text(6, 22, "NOCLIP");
     else if (g.sim.world) {
-        const bn_player *pl = &g.sim.players[0];
+        const bn_player *pl = &g.sim.players[g.me];
         char st[48];
         int n = 0;
         if (g.args.play) { memcpy(st + n, "DEMO ", 5); n += 5; }
@@ -1414,6 +1440,18 @@ static void render_3d_view(void)
         if (pl->flags & BN_PL_CROUCH) { memcpy(st + n, "CROUCH ", 7); n += 7; }
         st[n] = 0;
         if (n) hud_text(6, 22, st);
+    }
+    if (g.net.active) {                           /* M10: игрок, задержка ввода, RTT */
+        const bn_net_session *ns = bn_netapp_session(&g.net);
+        char nl[64];
+        int32_t rtt = ns->rtt_ms;
+        for (int32_t p = 1; ns->role == BN_NET_HOST && p < ns->cfg.nplayers; ++p)
+            if (ns->peer[p].rtt_ms > rtt) rtt = ns->peer[p].rtt_ms;
+        if (ns->state == BN_NET_LOBBY) snprintf(nl, sizeof nl, "NET LOBBY");
+        else if (ns->state == BN_NET_DESYNC) snprintf(nl, sizeof nl, "NET DESYNC AT %u", (unsigned)ns->desync_tick);
+        else if (ns->state == BN_NET_CLOSED) snprintf(nl, sizeof nl, "NET CLOSED");
+        else snprintf(nl, sizeof nl, "NET P%d/%d D%d RTT %d", (int)g.me + 1, (int)ns->cfg.nplayers, (int)ns->cfg.delay, (int)rtt);
+        hud_text(6, 22 + 8 * uk, nl);
     }
     if (!g.fps_overlay) {                         /* со счётчиком на экране мелкая строка не нужна */
         fmt_num(line, g.use_gpu && g.gpu ? (g.use_gpu == 2 ? "TC FPS " : "GPU FPS ") : "FPS ", g.fps);
@@ -1461,7 +1499,7 @@ static void sync_palette(void)
     const bn_palette *p = view_palette();
     int32_t flash = 0;
     if (want == 1 && !g.noclip && g.sim.world && !g.editing) {
-        p = bn_ui_palette(&g.ui, &g.sim, 0, camera_underwater(), p);
+        p = bn_ui_palette(&g.ui, &g.sim, g.me, camera_underwater(), p);
         flash = g.ui.flash_on;
     }
     if (g.present && (want != g.shown_pal || flash || g.shown_flash)) {
@@ -1527,14 +1565,30 @@ static void finish(void)
         if (f) fclose(f);
         bn_wbuf_free(&b);
     }
+    if (g.net.active) {
+        const bn_net_session *ns = bn_netapp_session(&g.net), *host = &g.net.nodes[0].net;
+        printf("[bn] net: player %d of %d, input delay %d, ticks", (int)g.me, (int)ns->cfg.nplayers, (int)ns->cfg.delay);
+        for (int32_t i = 0; i < g.net.nnodes; ++i) printf("%s%u", i ? "/" : " ", (unsigned)g.net.nodes[i].net.next_sim);
+        printf(", host checks ok %u, desync %s", (unsigned)host->checks_ok, host->desync_tick == BN_NET_NO_TICK ? "none" : "YES");
+        if (host->desync_tick != BN_NET_NO_TICK) printf(" at tick %u (player %d)", (unsigned)host->desync_tick, (int)host->desync_player);
+        const uint64_t play_ns = g.net_started && g.last_clock_ns > g.net_start_ns ? g.last_clock_ns - g.net_start_ns : 0;
+        const uint32_t tempo = play_ns ? (uint32_t)((uint64_t)ns->next_sim * NS_PER_SEC * 100u / BN_SIM_HZ / play_ns) : 0;
+        const uint32_t secs = play_ns / NS_PER_SEC ? (uint32_t)(play_ns / NS_PER_SEC) : 1u;
+        printf(", tempo %u%%, restarts %u, sent %llu B/s, received %llu B/s\n", (unsigned)tempo, (unsigned)g.net_restarts,
+               (unsigned long long)(ns->sent_bytes / secs), (unsigned long long)(ns->recv_bytes / secs));
+        if (g.pred_cmp)
+            printf("[bn] net: prediction checked on %u ticks: exact %u%%, error avg %lld max %lld units\n", (unsigned)g.pred_cmp,
+                   (unsigned)(g.pred_exact * 100u / g.pred_cmp), (long long)(g.pred_err_sum / g.pred_cmp), (long long)g.pred_err_max);
+        if (host->desync_tick != BN_NET_NO_TICK || ns->state == BN_NET_DESYNC) g.exit_code = 1;
+    }
     if (g.args.walkthrough && g.args.takeover) {
         printf("[bn] walkthrough: %s at tick %u, bot laps %d\n", g.taken ? "TAKEN OVER" : "BOT DRIVING", g.sim.tick, (int)g.laps);
     } else if (g.args.walkthrough) {
         const int route = bn_walker_route_done(&g.walker) && !g.walker.failed;
-        const int ok = (g.sim.game.level_done || route) && !g.sim.game.pl[0].dead;
+        const int ok = (g.sim.game.level_done || route) && !g.sim.game.pl[g.me].dead;
         printf("[bn] walkthrough: %s at tick %u, kills %d/%d, health %d\n",
                ok ? (g.sim.game.level_done ? "LEVEL DONE" : "ROUTE DONE") : "NOT DONE", g.sim.tick,
-               (int)g.sim.game.pl[0].kills, (int)g.sim.game.kills_total, (int)g.sim.game.pl[0].health);
+               (int)g.sim.game.pl[g.me].kills, (int)g.sim.game.kills_total, (int)g.sim.game.pl[g.me].health);
         if (!ok) g.exit_code = 1;
     }
     if (g.args.play) printf("[bn] demo played: %u of %u ticks, sim hash 0x%016llx\n", g.play_pos < g.demo.ticks ? g.play_pos : g.demo.ticks,
@@ -1609,6 +1663,127 @@ static int dev_mode(void)
 
 static void restart_level(void);
 
+/* Ввод своего игрока на тик: бот маршрута (--walkthrough), клавиатура или свободная камера (стоим). */
+static void sample_local_input(bn_input *in)
+{
+    memset(in, 0, sizeof *in);
+    if (bot_driving() && g.sim.world) {
+        bn_walker_input(&g.walker, &g.sim, g.me, in);
+        g.look_ang = (bn_angle)in->ang << 16;
+        g.look_horiz = 0;
+        if (!g.args.takeover && !g.walk_done_tick && bn_walker_route_done(&g.walker)) g.walk_done_tick = g.sim.tick + 1;
+    } else if (!g.noclip && g.sim.world) {
+        player_input(g.keys, in);
+    } else {
+        in->ang = (uint16_t)(g.sim.players[g.me].ang >> 16);
+        cam_tick(g.keys);
+    }
+}
+
+/* Игрок для камеры: свой из симуляции; в сети (M10) — ещё его ввод, отданный на будущие тики
+ * (D тиков): только движение, по миру последнего подтверждённого тика (как fakedomovethings). */
+static void update_view_player(void)
+{
+    g.view_pl = g.sim.players[g.me];
+    if (!g.net.active || !g.net_started || !g.sim.world || g.sim.game.pl[g.me].dead) return;
+    const bn_net_session *ns = bn_netapp_session(&g.net);
+    for (uint32_t t = ns->next_sim; t < ns->local_next; ++t) {
+        const bn_input *in = bn_net_pending_local(ns, t);
+        if (in) bn_player_tick(&g.view_pl, g.world, &g.sim.tuning, in);
+    }
+    const uint32_t k = ns->local_next & 255u;          /* предсказано: после тиков [0, local_next) */
+    g.pred_x[k] = g.view_pl.x_q8;
+    g.pred_y[k] = g.view_pl.y_q8;
+    g.pred_tick[k] = ns->local_next;
+}
+
+/* Сверка предсказания: подтверждённое положение после тика next_sim против предсказанного D тиков назад. */
+static void check_prediction(const bn_net_session *ns)
+{
+    const uint32_t k = ns->next_sim & 255u;
+    if (g.pred_tick[k] != ns->next_sim || g.sim.game.pl[g.me].dead) return;
+    const bn_player *pl = &g.sim.players[g.me];
+    const int64_t dx = (pl->x_q8 - g.pred_x[k]) >> 8, dy = (pl->y_q8 - g.pred_y[k]) >> 8;
+    const int64_t e = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+    g.pred_cmp++;
+    if (e == 0) g.pred_exact++;
+    if (e > g.pred_err_max) g.pred_err_max = e;
+    g.pred_err_sum += e;
+}
+
+/* После тика: переход через стену-портал (камера без рывка), события для звука и HUD. */
+static void after_local_tick(int32_t sec0)
+{
+    if (g.sim.world && g.view_pl.teleports != g.seen_teleports) {
+        /* M8: прошёл стену-портал — прошлое положение переносится тем же преобразованием
+         * (камера между тиками едет без рывка); телепорт-эффектор — скачок */
+        if (!carry_through_portal(sec0))
+            for (int32_t k = 0; k < g.interp.n; ++k) bn_interp_reset(&g.interp, k);
+        g.seen_teleports = g.view_pl.teleports;
+        g.look_ang = g.view_pl.ang;                 /* телепорт задаёт и направление взгляда */
+    }
+    if (g.sim.world) {
+        bn_camera lc;
+        player_camera(&lc);
+        bn_ui_tick_events(&g.ui, &g.sim, g.me, &lc);
+    }
+}
+
+/* M10: игра началась — свой номер, симуляция с сидом и числом игроков игры. */
+static void net_start(void)
+{
+    const bn_net_session *ns = bn_netapp_session(&g.net);
+    g.me = ns->me;
+    g.net_started = 1;
+    g.net_start_ns = g.last_clock_ns;
+    bn_netapp_restart_sim(&g.sim, g.world, g.map, ns->cfg.seed, ns->cfg.nplayers);
+    g.look_ang = g.sim.players[g.me].ang;
+    g.look_horiz = 0;
+    interp_register();
+    bn_ui_reset(&g.ui);
+    printf("[bn] net: game started, player %d of %d, input delay %d ticks\n", (int)g.me, (int)ns->cfg.nplayers,
+           (int)ns->cfg.delay);
+}
+
+/* M10: тики по кадрам хоста. Кадра нет — игра стоит, и долг часов больше 4 тиков не копится. */
+static void net_ticks(uint64_t now, int32_t due)
+{
+    bn_net_session *ns = bn_netapp_session(&g.net);
+    const uint32_t now_ms = (uint32_t)((now - g.run_start_ns) / 1000000u);
+    bn_netapp_receive(&g.net, now_ms);
+    if (!g.net_started && ns->state == BN_NET_RUNNING && ns->me >= 0) net_start();
+    int32_t i = 0;
+    for (; i < due && g.net_started && ns->state == BN_NET_RUNNING; ++i) {
+        bn_input in[BN_MAX_PLAYERS];
+        if (!bn_net_pop(ns, in)) break;
+        const int32_t sec0 = g.view_pl.sector;
+        bn_interp_before_tick(&g.interp);
+        bn_sim_tick(&g.sim, in);
+        const uint32_t t = ns->next_sim;
+        if (g.args.net_corrupt && t == g.args.net_corrupt) g.sim.players[g.me].x_q8 += 1;   /* проверка дампа */
+        if (t % ns->cfg.hash_every == 0) {
+            bn_netapp_remember(&g.net.nodes[g.net.view], t, &g.sim);
+            bn_net_report_hash(ns, t, bn_sim_hash(&g.sim));
+        }
+        check_prediction(ns);
+        if (bn_netapp_restart_due(&g.sim, in)) { restart_level(); g.net_restarts++; memset(g.pred_tick, 0, sizeof g.pred_tick); }
+        bn_input mine;
+        sample_local_input(&mine);
+        bn_net_push_local(ns, &mine);
+        update_view_player();
+        bn_interp_after_tick(&g.interp);
+        after_local_tick(sec0);
+        bn_clock_consume(&g.clock);
+        g.win_ticks++;
+    }
+    if (i < due && g.clock.acc > UINT64_C(4) * NS_PER_SEC) g.clock.acc = UINT64_C(4) * NS_PER_SEC;
+    bn_netapp_send(&g.net, now_ms);
+    if (ns->state == BN_NET_DESYNC && !g.net.nodes[g.net.view].dumped) {
+        bn_netapp_dump(&g.net.nodes[g.net.view], &g.sim, NULL);
+        g.exit_code = 1;
+    }
+}
+
 /* F5 (разработка): сценарии и тайлы мода заново с диска. Описания те же — игра идёт дальше
  * с новым «мозгом»; изменились — уровень заново. */
 static void reload_content(void)
@@ -1641,10 +1816,15 @@ void bn_app_reload(void) { reload_content(); }
 /* Уровень заново: свежая копия карты, новая симуляция (M5). */
 static void restart_level(void)
 {
-    bn_world_copy(g.world, g.map);
-    bn_sim_init(&g.sim, UINT64_C(0xB0175EED), 1);
-    bn_sim_attach_world(&g.sim, g.world, NULL);
-    g.look_ang = g.sim.players[0].ang;
+    if (g.net.active) {                           /* M10: у всех узлов — на одном тике, с сидом игры */
+        const bn_net_session *ns = bn_netapp_session(&g.net);
+        bn_netapp_restart_sim(&g.sim, g.world, g.map, ns->cfg.seed, ns->cfg.nplayers);
+    } else {
+        bn_world_copy(g.world, g.map);
+        bn_sim_init(&g.sim, UINT64_C(0xB0175EED), 1);
+        bn_sim_attach_world(&g.sim, g.world, NULL);
+    }
+    g.look_ang = g.sim.players[g.me].ang;
     g.look_horiz = 0;
     interp_register();
     bn_ui_reset(&g.ui);
@@ -1767,6 +1947,7 @@ static void bn_frame(void)
     if (!g.clock.started) { g.run_start_ns = now; g.win_start_ns = now; g.win_start_alpha = 0; }
     int32_t due = bn_clock_steps_due(&g.clock, now);
     g.last_clock_ns = now;
+    if (g.net.active) { net_ticks(now, due); due = 0; }    /* M10: тики — по кадрам хоста */
     for (int32_t i = 0; i < due; ++i) {
         if (g.editing) {                       /* редактор: симуляция стоит, тик двигает камеру 3D */
             bn_edapp_tick(g.keys);
@@ -1784,7 +1965,7 @@ static void bn_frame(void)
                 printf("[bn] tour: lap %d done, the bot goes round again\n", (int)g.laps);
             }
         }
-        /* Ввод тика (lockstep в будущем: bn_net_exchange → bn_sim_tick). В демо — из файла. */
+        /* Ввод тика: в демо — из файла, иначе свой (бот маршрута, клавиатура или свободная камера) */
         memset(g.inputs, 0, sizeof g.inputs);
         if (g.args.play) {
             if (g.play_pos < g.demo.ticks)
@@ -1792,42 +1973,23 @@ static void bn_frame(void)
             else
                 g.inputs[0].ang = (uint16_t)(g.sim.players[0].ang >> 16);   /* демо кончилось: стоим */
             g.play_pos++;
-        } else if (bot_driving() && g.sim.world) {
-            bn_walker_input(&g.walker, &g.sim, 0, &g.inputs[0]);
-            g.look_ang = (bn_angle)g.inputs[0].ang << 16;
-            g.look_horiz = 0;
-            if (!g.args.takeover && !g.walk_done_tick && bn_walker_route_done(&g.walker)) g.walk_done_tick = g.sim.tick + 1;
-        } else if (!g.noclip && g.sim.world) {
-            player_input(g.keys, &g.inputs[0]);
         } else {
-            g.inputs[0].ang = (uint16_t)(g.sim.players[0].ang >> 16);
-            cam_tick(g.keys);
+            sample_local_input(&g.inputs[0]);
         }
         if (g.args.record) bn_demo_append(&g.demo, g.inputs);
-        const int32_t sec0 = g.sim.players[0].sector;
+        const int32_t sec0 = g.view_pl.sector;
         bn_interp_before_tick(&g.interp);
         bn_sim_tick(&g.sim, g.inputs);
+        update_view_player();
         bn_interp_after_tick(&g.interp);
-        if (g.sim.world && g.sim.players[0].teleports != g.seen_teleports) {
-            /* M8: прошёл стену-портал — прошлое положение переносится тем же преобразованием
-             * (камера между тиками едет без рывка); телепорт-эффектор — скачок */
-            if (!carry_through_portal(sec0))
-                for (int32_t k = 0; k < g.interp.n; ++k) bn_interp_reset(&g.interp, k);
-            g.seen_teleports = g.sim.players[0].teleports;
-            g.look_ang = g.sim.players[0].ang;          /* телепорт задаёт и направление взгляда */
-        }
-        if (g.sim.world) {
-            bn_camera lc;
-            player_camera(&lc);
-            bn_ui_tick_events(&g.ui, &g.sim, 0, &lc);
-        }
+        after_local_tick(sec0);
         bn_clock_consume(&g.clock);
         g.win_ticks++;
     }
     g.last_sim_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
 
     /* M5: перезапуск уровня — игрок погиб и нажал E, или уровень пройден и нажата E */
-    if (g.sim.world && !g.args.play && !g.editing &&
+    if (g.sim.world && !g.args.play && !g.editing && !g.net.active &&
         (g.sim.game.restart || (g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 60 && (pressed_keys & BN_KEY_E))))
         restart_level();
     if (g.sim.world && !g.args.headless && !g.editing) {
@@ -1882,7 +2044,7 @@ static void bn_frame(void)
         g.running = 0;
     /* --walkthrough: бот дошёл (или погиб, или сбился) — через 2 с выход */
     if (g.args.walkthrough && !g.args.takeover && g.sim.world &&
-        ((g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 120) || g.sim.game.pl[0].dead > 120 || g.walker.failed ||
+        ((g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 120) || g.sim.game.pl[g.me].dead > 120 || g.walker.failed ||
          (g.walk_done_tick && g.sim.tick > g.walk_done_tick + 120)))
         g.running = 0;
 
@@ -2002,6 +2164,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
 {
     memset(a, 0, sizeof *a);
     a->gpu_scale = 3;
+    a->net_lat = 20;
+    a->net_jitter = 10;
     a->tc_fx = TC_FX_ALL;
     a->win_w = 0;                   /* 0 — по кадру: 1280×720 у широкого (ADR-0012), 960×720 у классического */
     a->win_h = 0;
@@ -2036,6 +2200,14 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--gpu-bench"))           a->gpu_bench = 1;
         else if (!strcmp(s, "--orbit"))               a->orbit = 1;
         else if (!strcmp(s, "--fps"))                 a->fps = 1;
+        else if (!strcmp(s, "--net-local") && v)      { a->net_local = atoi(v); if (a->net_local < 1 || a->net_local > BN_MAX_PLAYERS) return 0; ++i; }
+        else if (!strcmp(s, "--net-view") && v)       { a->net_view = atoi(v); ++i; }
+        else if (!strcmp(s, "--net-delay") && v)      { a->net_delay = atoi(v); if (a->net_delay < 0 || a->net_delay > 60) return 0; ++i; }
+        else if (!strcmp(s, "--net-lat") && v)        { a->net_lat = atoi(v); ++i; }
+        else if (!strcmp(s, "--net-jitter") && v)     { a->net_jitter = atoi(v); ++i; }
+        else if (!strcmp(s, "--net-loss") && v)       { a->net_loss = atoi(v); ++i; }
+        else if (!strcmp(s, "--net-late") && v)       { a->net_late = atoi(v); ++i; }
+        else if (!strcmp(s, "--net-corrupt") && v)    { a->net_corrupt = (uint32_t)atoi(v); ++i; }
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
@@ -2143,6 +2315,23 @@ int main(int argc, char **argv)
     }
     interp_register();
     if (!g.args.edit) log_enemies();
+    if (g.args.net_local) {                       /* M10: игроки-боты в этом процессе, сеть — имитатор */
+        if (g.args.edit || g.args.play || g.args.record) { fprintf(stderr, "[bn] --net-local: not with --edit, --play, --record\n"); return 2; }
+        if (g.args.net_view < 0 || g.args.net_view >= g.args.net_local) { fprintf(stderr, "[bn] --net-view: 0..N-1\n"); return 2; }
+        bn_net_config nc;
+        bn_net_config_default(&nc);
+        nc.session      = 0x4E455430u;
+        nc.seed         = UINT64_C(0xB0175EED);
+        nc.content_hash = map_hash;
+        nc.nplayers     = (uint8_t)g.args.net_local;
+        nc.delay        = (uint8_t)g.args.net_delay;
+        nc.late_ms      = (uint16_t)g.args.net_late;
+        if (bn_netapp_local(&g.net, g.args.net_local, g.args.net_view, &nc, g.map, g.args.net_lat, g.args.net_jitter,
+                            g.args.net_loss)) { fprintf(stderr, "[bn] --net-local: out of memory\n"); return 1; }
+        printf("[bn] net: %d players in this process (you are node %d, the host numbers the players), simulated network "
+               "%d+0..%d ms, loss %d/1000, input delay %s\n", (int)g.args.net_local, (int)g.args.net_view, (int)g.args.net_lat, (int)g.args.net_jitter,
+               (int)g.args.net_loss, g.args.net_delay ? "fixed" : "auto");
+    }
     /* ADR-0012: кадр игры — 426×240 (16:9), редактора — 640×400 (его вёрстка — под классический кадр) */
     g.frame.width  = g.args.frame_w > 0 ? g.args.frame_w : (g.args.edit ? BN_SW8_CLASSIC_W : BN_SW8_DEFAULT_W);
     g.frame.height = g.args.frame_h > 0 ? g.args.frame_h : (g.args.edit ? BN_SW8_CLASSIC_H : BN_SW8_DEFAULT_H);

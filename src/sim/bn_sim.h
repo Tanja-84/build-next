@@ -12,6 +12,8 @@
  * хэш — эффекты его меняют. Мир принадлежит вызывающему: для повтора берите свежую копию
  * карты (bn_world_copy), иначе второй прогон начнётся с изменённого мира.
  * M6: поведение врагов, оружия и предметов — в сценариях (bn_scripts.h, ADR-0008).
+ * M10: в игре на нескольких погибший игрок появляется заново на своём старте (как в кооперативе),
+ * уровень заново — только в одиночной игре.
  */
 #ifndef BN_SIM_H
 #define BN_SIM_H
@@ -46,6 +48,8 @@ void     bn_sim_init(bn_sim_state *s, uint64_t seed, uint32_t nplayers);
 /* Подключить мир и поставить игроков на старт карты (params NULL — по умолчанию). */
 void     bn_sim_attach_world(bn_sim_state *s, bn_world *w, const bn_player_params *params);
 void     bn_sim_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS]);
+/* Точка старта игрока p: старт карты, остальные — рядом (через 256 единиц вправо от взгляда). */
+void     bn_sim_start_spot(const bn_sim_state *s, uint32_t p, bn_coord *x, bn_coord *y, int32_t *sect);
 uint64_t bn_sim_hash(const bn_sim_state *s);
 
 /* Время симуляции в «часах» движка (120 Гц), для таймеров в стиле Build. */

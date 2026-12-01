@@ -24,15 +24,24 @@ void bn_sim_attach_world(bn_sim_state *s, bn_world *w, const bn_player_params *p
     if (!params) { bn_player_params_default(&def); params = &def; }
     s->world = w;
     bn_player_tune(&s->tuning, params, BN_SIM_HZ);
-    /* старт карты; остальные игроки — рядом, через 256 единиц вправо от взгляда */
-    const int64_t rx = -(int64_t)bn_sin_lerp(w->start.ang) >> 22, ry = (int64_t)bn_cos_lerp(w->start.ang) >> 22;
     for (uint32_t p = 0; p < s->nplayers; ++p) {
-        bn_coord x = (bn_coord)(w->start.x + rx * (int64_t)p), y = (bn_coord)(w->start.y + ry * (int64_t)p);
-        int32_t sect = bn_updatesector(w, x, y, w->start.sector);
-        if (sect < 0) { x = w->start.x; y = w->start.y; sect = w->start.sector; }
+        bn_coord x, y;
+        int32_t sect;
+        bn_sim_start_spot(s, p, &x, &y, &sect);
         bn_player_spawn(&s->players[p], w, &s->tuning, x, y, sect, w->start.ang);
     }
     bn_game_init(s);       /* M5: эффекты, актёры, тела игроков */
+}
+
+void bn_sim_start_spot(const bn_sim_state *s, uint32_t p, bn_coord *x, bn_coord *y, int32_t *sect)
+{
+    /* старт карты; остальные игроки — рядом, через 256 единиц вправо от взгляда */
+    const bn_world *w = s->world;
+    const int64_t rx = -(int64_t)bn_sin_lerp(w->start.ang) >> 22, ry = (int64_t)bn_cos_lerp(w->start.ang) >> 22;
+    *x = (bn_coord)(w->start.x + rx * (int64_t)p);
+    *y = (bn_coord)(w->start.y + ry * (int64_t)p);
+    *sect = bn_updatesector(w, *x, *y, w->start.sector);
+    if (*sect < 0) { *x = w->start.x; *y = w->start.y; *sect = w->start.sector; }
 }
 
 void bn_sim_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS])

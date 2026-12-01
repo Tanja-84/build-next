@@ -64,6 +64,25 @@ void bn_g_damage_player(bn_sim_state *s, int32_t p, int32_t damage, int32_t atta
     }
 }
 
+/* M10 (кооператив): игрок появляется на своём старте с начальным оружием; убитые враги, найденные
+ * секреты и ключи остаются за ним. */
+static void respawn(bn_sim_state *s, int32_t p)
+{
+    bn_pgame *pg = &G(s)->pl[p];
+    bn_coord x, y;
+    int32_t sect;
+    bn_sim_start_spot(s, (uint32_t)p, &x, &y, &sect);
+    bn_player_spawn(&s->players[p], s->world, &s->tuning, x, y, sect, s->world->start.ang);
+    const int32_t kills = pg->kills, secrets = pg->secrets;
+    const uint32_t keys = pg->keys;
+    bn_wpn_player_init(s, pg);
+    pg->kills = kills;
+    pg->secrets = secrets;
+    pg->keys = keys;
+    pg->last_sector = s->players[p].sector;
+    bn_act_player_body(s, p);
+}
+
 void bn_wpn_dead_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed)
 {
     bn_game *g = G(s);
@@ -76,7 +95,10 @@ void bn_wpn_dead_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t p
     bn_player_tick(&s->players[p], s->world, &s->tuning, &lie);
     bn_act_player_body(s, p);
     pg->dead++;
-    if (pg->dead > 60 && (pressed & (BN_BTN_USE | BN_BTN_FIRE))) g->restart = 1;
+    if (pg->dead > 60 && (pressed & (BN_BTN_USE | BN_BTN_FIRE))) {
+        if (s->nplayers > 1) respawn(s, p);        /* M10: на нескольких — заново только он */
+        else g->restart = 1;
+    }
 }
 
 /* ---- предметы ---- */
