@@ -68,36 +68,10 @@ struct bn_edui {
 
 /* ---- клавиши ---- */
 
-static const char *const k_names[BN_K_COUNT] = {
-    [BN_K_SPACE] = "SPACE", [BN_K_ENTER] = "ENTER", [BN_K_ESC] = "ESC", [BN_K_TAB] = "TAB",
-    [BN_K_BACKSPACE] = "BACKSPACE", [BN_K_DELETE] = "DELETE", [BN_K_INSERT] = "INSERT", [BN_K_LEFT] = "LEFT",
-    [BN_K_RIGHT] = "RIGHT", [BN_K_UP] = "UP", [BN_K_DOWN] = "DOWN", [BN_K_PGUP] = "PGUP", [BN_K_PGDN] = "PGDN",
-    [BN_K_HOME] = "HOME", [BN_K_END] = "END", [BN_K_PLUS] = "PLUS", [BN_K_MINUS] = "MINUS", [BN_K_COMMA] = "COMMA",
-    [BN_K_PERIOD] = "PERIOD", [BN_K_SLASH] = "SLASH", [BN_K_LBRACKET] = "LBRACKET", [BN_K_RBRACKET] = "RBRACKET",
-    [BN_K_SEMICOLON] = "SEMICOLON", [BN_K_QUOTE] = "QUOTE", [BN_K_F1] = "F1", [BN_K_F2] = "F2", [BN_K_F3] = "F3",
-    [BN_K_F4] = "F4", [BN_K_F5] = "F5", [BN_K_F6] = "F6", [BN_K_F7] = "F7", [BN_K_F8] = "F8", [BN_K_F9] = "F9",
-    [BN_K_F10] = "F10",
-};
+/* Имена — общие с файлом настроек (core/bn_keys.c); в журнал попадают только клавиши очереди. */
+const char *bn_ui_key_name(int32_t key) { return bn_key_name(key); }
 
-const char *bn_ui_key_name(int32_t key)
-{
-    static char one[2][2] = { { 0, 0 }, { 0, 0 } };
-    static int which;
-    if (key >= BN_K_A && key <= BN_K_Z) { which ^= 1; one[which][0] = (char)('A' + key - BN_K_A); return one[which]; }
-    if (key >= BN_K_0 && key <= BN_K_9) { which ^= 1; one[which][0] = (char)('0' + key - BN_K_0); return one[which]; }
-    return key > 0 && key < BN_K_COUNT && k_names[key] ? k_names[key] : "?";
-}
-
-int32_t bn_ui_key_by_name(const char *name)
-{
-    if (name[0] && !name[1]) {
-        if (name[0] >= 'A' && name[0] <= 'Z') return BN_K_A + (name[0] - 'A');
-        if (name[0] >= 'a' && name[0] <= 'z') return BN_K_A + (name[0] - 'a');
-        if (name[0] >= '0' && name[0] <= '9') return BN_K_0 + (name[0] - '0');
-    }
-    for (int32_t k = 0; k < BN_K_COUNT; ++k) if (k_names[k] && strcmp(k_names[k], name) == 0) return k;
-    return BN_K_NONE;
-}
+int32_t bn_ui_key_by_name(const char *name) { return bn_key_by_name(name); }
 
 /* ---- журнал ---- */
 

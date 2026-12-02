@@ -24,6 +24,7 @@ static const char *const k_msg[BN_MSG_COUNT] = {
 int bn_ui_init(bn_ui *ui, int audio)
 {
     memset(ui, 0, sizeof *ui);
+    ui->flashes = 1;                                 /* M11.4: по умолчанию вспышки есть */
     if (bn_soundbank_make(&ui->bank) == 0) ui->bank_ok = 1;
     bn_mixer_init(&ui->mixer, ui->bank_ok ? &ui->bank : NULL);
     if (audio && ui->bank_ok) ui->audio_ok = bn_plat_audio_open(BN_AUDIO_RATE);
@@ -42,6 +43,7 @@ void bn_ui_reset(bn_ui *ui)
     bn_mixer_stop_all(&ui->mixer);
     ui->msg[0] = 0;
     ui->msg_ticks = 0;
+    bn_captions_clear(&ui->caps);
 }
 
 /* M8: видимое из сектора слушателя положение источника из сектора src (через порталы). */
@@ -66,14 +68,16 @@ void bn_ui_tick_events(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_ca
     const bn_game *g = &s->game;
     const bn_world *w = s->world;
     if (ui->msg_ticks > 0) ui->msg_ticks--;
+    bn_captions_tick(&ui->caps);
     for (int32_t i = 0; i < g->nevents; ++i) {
         const bn_event *e = &g->events[i];
-        if (e->type == BN_EV_SOUND && ui->bank_ok) {
+        if (e->type == BN_EV_SOUND && (ui->bank_ok || ui->subtitles)) {
             const int32_t hint = e->sprite >= 0 ? w->sprites[e->sprite].sectnum : listener->sector;
             int32_t x = e->x, y = e->y, z = e->z;
             const int32_t src = bn_updatesector_z(w, x, y, z, hint) >= 0 ? bn_updatesector_z(w, x, y, z, hint) : bn_updatesector(w, x, y, hint);
             apparent(w, src, listener->sector, &x, &y, &z);
-            bn_mixer_play3d(&ui->mixer, e->id, x, y, z, e->sprite, occluded(w, listener, x, y, z, src));
+            if (ui->subtitles) bn_captions_sound(&ui->caps, e->id, x, y, listener->x, listener->y, listener->ang);   /* M11.4 */
+            if (ui->bank_ok) bn_mixer_play3d(&ui->mixer, e->id, x, y, z, e->sprite, occluded(w, listener, x, y, z, src));
         } else if (e->type == BN_EV_MESSAGE && (e->player < 0 || e->player == me) && e->id < BN_MSG_COUNT) {
             snprintf(ui->msg, sizeof ui->msg, "%s", k_msg[e->id]);
             ui->msg_ticks = 150;
@@ -192,6 +196,8 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
 
     /* сообщение */
     if (ui->msg_ticks > 0 && ui->msg[0]) text_center(f, Y400(40), k, gold, ui->msg);
+    /* M11.4: субтитры звуков — внизу, на тёмной подложке */
+    if (ui->subtitles) bn_captions_draw(&ui->caps, f, k, bn_pal_index(BN_RAMP_GRAY, 1), white);
 
     /* смерть и конец уровня */
     if (pg->dead) {
@@ -230,8 +236,8 @@ const bn_palette *bn_ui_palette(bn_ui *ui, const bn_sim_state *s, int32_t me, in
     if (!s->game.active) return base;
     int32_t r = 0, gg = 0, b = 0, k = 0;
     if (pg->dead)             { r = 120; gg = 0;   b = 0;   k = 110; }
-    else if (pg->hurt > 0)    { r = 255; gg = 20;  b = 10;  k = pg->hurt * 5 > 150 ? 150 : pg->hurt * 5; }
-    else if (pg->bonus > 0)   { r = 255; gg = 220; b = 80;  k = pg->bonus * 6; }
+    else if (pg->hurt > 0 && ui->flashes)  { r = 255; gg = 20;  b = 10;  k = pg->hurt * 5 > 150 ? 150 : pg->hurt * 5; }
+    else if (pg->bonus > 0 && ui->flashes) { r = 255; gg = 220; b = 80;  k = pg->bonus * 6; }   /* M11.4: можно выключить */
     else if (underwater)      { r = 20;  gg = 110; b = 140; k = 90; }
     if (k <= 0) return base;
     ui->flash_rgbk[0] = r; ui->flash_rgbk[1] = gg; ui->flash_rgbk[2] = b; ui->flash_rgbk[3] = k;

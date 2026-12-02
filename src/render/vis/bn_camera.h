@@ -16,6 +16,10 @@
  * 640×400 (как в симуляции, weapons.c), в кадре другой высоты сдвиг масштабируется по focal_y:
  * угол наклона не зависит от разрешения. Тайл-экран («камера в тайл») — квадратный пиксель,
  * обзор 90°, сдвиг без масштаба (bn_view_setup_square).
+ *
+ * M11.4: угол обзора — настройка игрока (60–120°, по умолчанию 90). Это горизонтальный угол
+ * классического кадра 4:3; широкий кадр шире по Hor+, как прежде. Фокус умножается на
+ * 1/tg(угол/2) (таблица Q16, без float); при 90° — ровно прежние значения (эталоны те же).
  */
 #ifndef BN_CAMERA_H
 #define BN_CAMERA_H
@@ -50,7 +54,30 @@ static inline int bn_frame_wide(int32_t w, int32_t h)
 /* Вертикальный фокус опорного кадра 640×400 (Q16) — единица camera.horiz. */
 #define BN_VIEW_REF_FOCAL_Y_Q16 (((int64_t)320 << 16) * 4 * 400 / (3 * 640))
 
-static inline void bn_view_setup(bn_view *v, const bn_camera *c, int32_t w, int32_t h)
+#define BN_FOV_MIN     60
+#define BN_FOV_MAX     120
+#define BN_FOV_DEFAULT 90
+
+/* 1/tg(угол/2) в Q16 для углов BN_FOV_MIN..BN_FOV_MAX (90° — 65536). */
+static inline int64_t bn_fov_scale_q16(int32_t fov)
+{
+    static const int32_t k[BN_FOV_MAX - BN_FOV_MIN + 1] = {
+        113512, 111258, 109070, 106945, 104880, 102871, 100917, 99014,
+        97161, 95355, 93595, 91878, 90203, 88567, 86969, 85408,
+        83882, 82390, 80930, 79502, 78103, 76733, 75391, 74075,
+        72785, 71520, 70279, 69061, 67865, 66690, 65536, 64402,
+        63287, 62191, 61113, 60053, 59009, 57981, 56970, 55973,
+        54991, 54024, 53070, 52130, 51202, 50288, 49385, 48494,
+        47615, 46746, 45889, 45042, 44205, 43377, 42560, 41751,
+        40951, 40161, 39378, 38604, 37837,
+    };
+    if (fov < BN_FOV_MIN) fov = BN_FOV_MIN;
+    if (fov > BN_FOV_MAX) fov = BN_FOV_MAX;
+    return k[fov - BN_FOV_MIN];
+}
+
+/* Проекция с углом обзора fov (градусы, 4:3; 0 — по умолчанию 90). */
+static inline void bn_view_setup_fov(bn_view *v, const bn_camera *c, int32_t w, int32_t h, int32_t fov)
 {
     v->w = w;
     v->h = h;
@@ -62,6 +89,11 @@ static inline void bn_view_setup(bn_view *v, const bn_camera *c, int32_t w, int3
         v->focal = w / 2;
         v->focal_y_q16 = ((int64_t)v->focal << 16) * 4 * h / (3 * (int64_t)w);
     }
+    if (fov && fov != BN_FOV_DEFAULT) {
+        const int64_t k = bn_fov_scale_q16(fov);
+        v->focal = (int32_t)(((int64_t)v->focal * k + 32768) >> 16);
+        v->focal_y_q16 = (v->focal_y_q16 * k + 32768) >> 16;
+    }
     /* сдвиг горизонта — в опорных пикселях; у 640×400 множитель ровно 1 */
     const int64_t num = (int64_t)c->horiz * v->focal_y_q16;
     const int64_t sh = num >= 0 ? (num + BN_VIEW_REF_FOCAL_Y_Q16 / 2) / BN_VIEW_REF_FOCAL_Y_Q16
@@ -71,6 +103,11 @@ static inline void bn_view_setup(bn_view *v, const bn_camera *c, int32_t w, int3
     v->sin_q30 = bn_sin_lerp(c->ang);
     v->cos_q16 = v->cos_q30 >> 14;
     v->sin_q16 = v->sin_q30 >> 14;
+}
+
+static inline void bn_view_setup(bn_view *v, const bn_camera *c, int32_t w, int32_t h)
+{
+    bn_view_setup_fov(v, c, w, h, BN_FOV_DEFAULT);
 }
 
 /* Квадратный пиксель и обзор 90° по горизонтали — «камера в тайл» (тайл — текстура). */

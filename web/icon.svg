@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Build-Next (M11.5): своя иконка — коридор в перспективе с проёмом в конце. -->
+  <rect width="512" height="512" rx="96" fill="#0b0d11"/>
+  <polygon points="72,72 440,72 300,206 212,206" fill="#1c2230"/>
+  <polygon points="72,440 440,440 300,298 212,298" fill="#3b2a10"/>
+  <polygon points="72,72 212,206 212,298 72,440" fill="#2c3445"/>
+  <polygon points="440,72 300,206 300,298 440,440" fill="#232a38"/>
+  <g stroke="#f59e0b" stroke-opacity="0.55" stroke-width="6" fill="none">
+    <line x1="150" y1="360" x2="362" y2="360"/>
+    <line x1="112" y1="398" x2="400" y2="398"/>
+    <line x1="236" y1="298" x2="196" y2="440"/>
+    <line x1="276" y1="298" x2="316" y2="440"/>
+  </g>
+  <g stroke="#0b0d11" stroke-opacity="0.45" stroke-width="5">
+    <line x1="72" y1="200" x2="212" y2="240"/>
+    <line x1="72" y1="320" x2="212" y2="270"/>
+    <line x1="440" y1="200" x2="300" y2="240"/>
+    <line x1="440" y1="320" x2="300" y2="270"/>
+  </g>
+  <rect x="212" y="206" width="88" height="92" fill="#f59e0b"/>
+  <rect x="236" y="230" width="40" height="68" fill="#fde68a"/>
+  <rect x="72" y="72" width="368" height="368" fill="none" stroke="#0b0d11" stroke-width="8"/>
+</svg>

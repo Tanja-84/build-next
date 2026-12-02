@@ -87,7 +87,7 @@ static void test_keys(void)
         ++named;
         BN_CHECK(bn_ui_key_by_name(n) == k);
     }
-    BN_CHECK_EQ_I64(named, 26 + 10 + 24 + 10);
+    BN_CHECK_EQ_I64(named, 26 + 10 + 24 + 10 + 14);    /* M11.2: F11, F12, модификаторы, мышь, колесо */
     BN_CHECK(bn_ui_key_by_name("j") == BN_K_A + ('J' - 'A'));
     BN_CHECK(bn_ui_key_by_name("NOPE") == BN_K_NONE);
     BN_CHECK(strcmp(bn_ui_key_name(BN_K_A), "A") == 0 && strcmp(bn_ui_key_name(BN_K_9), "9") == 0);

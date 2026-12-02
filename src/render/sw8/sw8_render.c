@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+void bn_sw8_renderer_set_fov(bn_sw8_renderer *r, int32_t fov) { r->fov = fov; }
+
 bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *pd)
 {
     bn_sw8_renderer *r = (bn_sw8_renderer *)calloc(1, sizeof(*r));
@@ -170,6 +172,13 @@ static void draw_wall(bn_sw8_renderer *r, int32_t vwi)
     const int        fsky = (sec->floor.stat & BN_PLANE_PARALLAX) != 0;
     const int        both_csky = nsec && csky && (nsec->ceiling.stat & BN_PLANE_PARALLAX);
     const int        both_fsky = nsec && fsky && (nsec->floor.stat & BN_PLANE_PARALLAX);
+    /* Плоскость видна только с лицевой стороны: потолок — снизу, пол — сверху (как в Build: высота
+     * плоскости в точке камеры). В карте без перекрытий сектор с полом выше глаз виден лишь через
+     * ступень портала, и эти строки уже закрыты. Перекрывающийся сектор другого этажа (пандусы на
+     * второй этаж в карте portals) — нет: его пол снизу не рисуется, строки остаются открытыми для
+     * сектора этого этажа (DEVLOG #039). */
+    const int        cam_over_ceil = r->cam->z < bn_plane_z_at(w, vw->sector, &sec->ceiling, r->cam->x, r->cam->y);
+    const int        cam_under_floor = r->cam->z > bn_plane_z_at(w, vw->sector, &sec->floor, r->cam->x, r->cam->y);
     const int32_t    factor = bn_sw8i_vis_factor(sec->visibility);
     const int        align = (wl->cstat & BN_WALL_ALIGN_BOTTOM) != 0;
 
@@ -227,7 +236,8 @@ static void draw_wall(bn_sw8_renderer *r, int32_t vwi)
         /* M8: камера над потолком сектора (вид вниз через пол-портал) или под полом (вверх через
          * потолок-портал): строки за линией плоскости — лучи, проходящие над (под) стеной, а не
          * потолок (пол). Они остаются открытыми. У обычной камеры внутри сектора так не бывает. */
-        const int over = r->plane_view == 1 && r->cam->z < cz, under = r->plane_view == 2 && r->cam->z > fz;
+        const int over = (r->plane_view == 1 && r->cam->z < cz) || cam_over_ceil;
+        const int under = (r->plane_view == 2 && r->cam->z > fz) || cam_under_floor;
         if (cb >= um && !over) {
             if (csky) draw_sky_column(r, x, um, cb, &sec->ceiling);
             else { r->ctop[x] = um; r->cbot[x] = cb; }
@@ -670,6 +680,7 @@ static void draw_mirror(bn_sw8_renderer *r, const bn_sw8_sil *m)
     o.clear_color = 0;
     r->child->depth = r->depth + 1;
     r->child->square_pixels = r->square_pixels;
+    r->child->fov = r->fov;
     r->child->clip_on = 0;
     r->child->plane_view = r->plane_view;
     bn_sw8_viewinfo *vi = child_view(r, BN_SW8_VK_MIRROR, 1);
@@ -722,6 +733,7 @@ static void draw_portal_view(bn_sw8_renderer *r, const bn_sw8_view *v)
     o.clear_color = 0;
     r->child->depth = r->depth + 1;
     r->child->square_pixels = r->square_pixels;
+    r->child->fov = r->fov;
     const int water = v->kind == BN_SW8_VIEW_PLANE && (p->flags & BN_PORTAL_WATER) && v->sector >= 0;
     bn_sw8_viewinfo *vi = child_view(r, v->kind == BN_SW8_VIEW_PLANE ? BN_SW8_VK_PLANE : BN_SW8_VK_WALL, 0);
     if (vi) {
@@ -762,7 +774,7 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
     r->cam = cam;
     r->f = f;
     if (r->square_pixels) bn_view_setup_square(&r->view, cam, W, H);
-    else bn_view_setup(&r->view, cam, W, H);
+    else bn_view_setup_fov(&r->view, cam, W, H, r->fov);
     r->fy16 = r->view.focal_y_q16 * 16;
     r->open = 0;
     for (int32_t x = 0; x < W; ++x) {

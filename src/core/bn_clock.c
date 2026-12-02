@@ -35,6 +35,12 @@ int32_t bn_clock_steps_due(bn_clock *c, uint64_t now_ns)
     return (int32_t)due;
 }
 
+void bn_clock_hold(bn_clock *c, uint64_t now_ns)
+{
+    c->last_ns = now_ns;
+    if (!c->started) c->started = 1;
+}
+
 void bn_clock_consume(bn_clock *c)
 {
     if (c->acc >= NS_PER_SEC) c->acc -= NS_PER_SEC;

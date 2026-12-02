@@ -24,6 +24,16 @@
  *     та же свёртка, что native (TOUR_PORTALS_FNV = BN_TOUR_PORTALS_FNV в
  *     tests/unit/test_portal.c); в окне ?map=portals&walk=1&takeover=1 бот через будку попадает
  *     в зал L, нажатие W передаёт управление игроку (бот больше не ведёт);
+ *   - (M11.1) быстрое сохранение: F6 в игре — сохранение в IndexedDB; страница открыта заново,
+ *     F7 — загружено то же состояние (тик и хэш как при сохранении);
+ *   - (M11.2) настройки: первый запуск пишет /save/settings.cfg в IndexedDB; F4 запоминает вид;
+ *     в файле quick_save = K — страница заново: вид тот же, F6 не сохраняет, K сохраняет;
+ *   - (M11.4) настройки меню: угол обзора 100, субтитры — в settings.cfg; VSync в браузере не меняется;
+ *   - (M11.3) меню по Esc: игра стоит; настройки (разрешение) меняются; клавиша назначается («вперёд» = K,
+ *     запись в settings.cfg); сохранение в ячейку 1 через меню; Esc — назад в игру, тики идут;
+ *   - (M11.5) офлайн: первый визит — service worker кэширует страницу, build_next.js и .wasm;
+ *     сервер выключен совсем — страница открывается снова и игра идёт; мод, загруженный при первом
+ *     визите, тоже есть без сети;
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
  *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c; с M9.4 — и виды с зеркалами,
  *     порталами, «спиралью» (перекрывающиеся секторы), и маршрут бота через порталы (решает движок);
@@ -45,7 +55,8 @@ const { chromium } = require('playwright');
 const dir = path.resolve(process.argv[2] || 'build/web-release');
 const seconds = Number(process.argv[3] || 5);
 const shot = process.argv[4];
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.map': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.map': 'application/json',
+                '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 function serve() {
   return new Promise(resolve => {
@@ -168,6 +179,100 @@ const GPU_PSNR_MIN = 35;
   /* горячая перезагрузка (F5 в режиме разработки): сценарии мода заново из виртуальной ФС */
   await modPage.evaluate(() => Module._bn_debug_reload());
   await modPage.waitForTimeout(300);
+  /* Ждать строку журнала (CI-раннер бывает медленным: фиксированные паузы давали ложные FAIL). */
+  const waitLog = async (logs, test, ms = 10000) => {
+    for (let t = 0; t < ms; t += 100) {
+      const hit = logs.find(test);
+      if (hit) return hit;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return null;
+  };
+  /* M11.1: F6 — сохранение в IndexedDB, страница заново, F7 — то же состояние */
+  const svCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+  const svPage = await svCtx.newPage();
+  const svLogs = [];
+  svPage.on('pageerror', e => errors.push('save pageerror: ' + e.message));
+  svPage.on('console', m => { svLogs.push(m.text()); if (m.type() === 'error') errors.push('save console: ' + m.text()); });
+  const svUrl = `http://127.0.0.1:${srv.address().port}/build_next.html?map=slice`;
+  await svPage.goto(svUrl);
+  await svPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 90, null, { timeout: 30000 });
+  await svPage.focus('#canvas');
+  await svPage.keyboard.down('w');
+  await svPage.waitForTimeout(500);
+  await svPage.keyboard.up('w');
+  const stored = svPage.evaluate(() => new Promise(r => { Module.onGameSaved = r; }));
+  await svPage.keyboard.press('F6');
+  const sv = { stored: await Promise.race([stored, new Promise(r => setTimeout(() => r('timeout'), 10000))]) };
+  sv.save = svLogs.find(l => l.startsWith('[bn] save: tick')) || null;
+  await svPage.goto(svUrl);
+  await svPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  await svPage.focus('#canvas');
+  await svPage.keyboard.press('F7');
+  sv.load = await waitLog(svLogs, l => l.startsWith('[bn] load:'));
+  sv.found = svLogs.some(l => l.startsWith('[shell] saved game in IndexedDB'));
+  await svCtx.close();
+  /* M11.2: настройки в IndexedDB, F4 запоминается, переназначенная клавиша сохраняет игру */
+  const stCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+  const stPage = await stCtx.newPage();
+  const stLogs = [];
+  stPage.on('pageerror', e => errors.push('settings pageerror: ' + e.message));
+  stPage.on('console', m => { stLogs.push(m.text()); if (m.type() === 'error') errors.push('settings console: ' + m.text()); });
+  await stPage.goto(svUrl);
+  await stPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  const st = { first: stLogs.find(l => l.startsWith('[bn] settings: /save/settings.cfg not found')) || null };
+  await stPage.focus('#canvas');
+  const f4saved = stPage.evaluate(() => new Promise(r => { Module.onSettingsSaved = r; }));
+  await stPage.keyboard.press('F4');
+  st.f4 = await Promise.race([f4saved, new Promise(r => setTimeout(() => r('timeout'), 10000))]);
+  st.renderer = stLogs.find(l => l.startsWith('[bn] renderer:')) || null;
+  st.edited = await stPage.evaluate(() => new Promise(r => {
+    const FS = Module.FS, t = new TextDecoder().decode(FS.readFile('/save/settings.cfg'));
+    FS.writeFile('/save/settings.cfg', t.replace(/^bind quick_save .*$/m, 'bind quick_save = K'));
+    FS.syncfs(false, err => r(!err));
+  }));
+  await stPage.goto(svUrl);
+  await stPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  st.loaded = stLogs.find(l => l.startsWith('[bn] settings: /save/settings.cfg, renderer')) || null;
+  await stPage.focus('#canvas');
+  const savesBefore = () => stLogs.filter(l => l.startsWith('[bn] save: tick')).length;
+  await stPage.keyboard.press('F6');
+  await stPage.waitForTimeout(1500);                       /* отказ виден только отсутствием строки */
+  st.f6saves = savesBefore();
+  await stPage.keyboard.press('k');
+  await waitLog(stLogs, l => l.startsWith('[bn] save: tick'));
+  st.ksaves = savesBefore();
+  await stCtx.close();
+  /* M11.3: меню по Esc — пауза, настройки, клавиша, ячейка сохранения, назад в игру */
+  const mnCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+  const mnPage = await mnCtx.newPage();
+  const mnLogs = [];
+  mnPage.on('pageerror', e => errors.push('menu pageerror: ' + e.message));
+  mnPage.on('console', m => { mnLogs.push(m.text()); if (m.type() === 'error') errors.push('menu console: ' + m.text()); });
+  await mnPage.goto(svUrl);
+  await mnPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 60, null, { timeout: 30000 });
+  await mnPage.focus('#canvas');
+  const tick = () => mnPage.evaluate(() => Module._bn_debug_tick());
+  const press = async (...keys) => { for (const k of keys) { await mnPage.keyboard.press(k); await mnPage.waitForTimeout(120); } };
+  await press('Escape');
+  const mn = { open: await mnPage.evaluate(() => Module._bn_web_menu_open()) };
+  const p0 = await tick();
+  await mnPage.waitForTimeout(600);
+  mn.paused = (await tick()) === p0;
+  await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowRight');                     /* настройки: разрешение */
+  await press('ArrowDown', 'Enter');                                                          /* VSync: в браузере — нет */
+  await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight');  /* M11.4: обзор 100 */
+  await press('ArrowDown', 'Enter', 'Escape');                                                /* субтитры */
+  await press('ArrowDown', 'Enter', 'Enter', 'k', 'Escape');                                  /* клавиши: «вперёд» = K */
+  mn.cfg = await mnPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
+  await press('Home', 'ArrowDown', 'Enter', 'Enter');                                        /* сохранить в ячейку 1 */
+  mn.saved = await waitLog(mnLogs, l => /\[bn\] save: tick \d+ -> \/save\/slot1\.bnsave/.test(l));
+  mn.closedAfterSave = !(await mnPage.evaluate(() => Module._bn_web_menu_open()));
+  const r0 = await tick();
+  await mnPage.waitForTimeout(1500);                       /* true color под SwiftShader — мало кадров */
+  mn.resumed = (await tick()) > r0;
+  mn.renderer = mnLogs.find(l => l.startsWith('[bn] renderer:')) || null;
+  await mnCtx.close();
   /* Приёмка M7: «срез» собирается в редакторе в браузере по журналу действий */
   const edLogs = [];
   const edCtx = await browser.newContext({ viewport: { width: 1024, height: 860 }, acceptDownloads: true });
@@ -200,6 +305,37 @@ const GPU_PSNR_MIN = 35;
   await edPage.keyboard.press('F9');
   await edPage.waitForTimeout(1000);
   ed.playTicks = await edPage.evaluate(() => Module._bn_debug_tick());
+  /* M11.5: офлайн — первый визит со своим сервером, потом сервер выключен совсем, страница заново */
+  const off = {};
+  const offSrv = await serve();
+  const offBase = `http://127.0.0.1:${offSrv.address().port}/build_next.html`;
+  const offCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+  const offLogs = [];
+  const watch = (pg, tag) => {
+    pg.on('pageerror', e => errors.push(tag + ' pageerror: ' + e.message));
+    pg.on('console', m => { offLogs.push(m.text()); if (m.type() === 'error') errors.push(tag + ' console: ' + m.text()); });
+  };
+  const off1 = await offCtx.newPage();
+  watch(off1, 'offline (1st visit)');
+  await off1.goto(offBase + '?mod=strider');
+  off.ready = await waitLog(offLogs, l => l.startsWith('[shell] offline: ready'), 30000);
+  await off1.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  off.badge = await off1.evaluate(() => { const e = document.getElementById('offline'); return e.hidden ? null : e.textContent; });
+  await off1.close();
+  offSrv.closeAllConnections();
+  await new Promise(r => offSrv.close(r));
+  const off2 = await offCtx.newPage();
+  watch(off2, 'offline (no server)');
+  offLogs.length = 0;
+  const offResp = await off2.goto(offBase + '?map=portals&walk=1').catch(e => e);
+  off.fromSW = !!(offResp && offResp.fromServiceWorker && offResp.fromServiceWorker());
+  off.ticks = await off2.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 120,
+                                         null, { timeout: 30000 }).then(() => off2.evaluate(() => Module._bn_debug_tick()), () => 0);
+  const off3 = await offCtx.newPage();
+  watch(off3, 'offline mod');
+  await off3.goto(offBase + '?mod=strider');
+  off.mod = await waitLog(offLogs, l => l.includes('[bn] enemies: 15 total, trooper 7, drone 5, strider 3'), 30000);
+  await offCtx.close();
   await browser.close();
   srv.close();
 
@@ -223,7 +359,31 @@ const GPU_PSNR_MIN = 35;
   console.log(`editor: slice from the journal ${ed.hex} (expected ${EDMACRO_WORLD_FNV}), bad ${ed.bad}, refusals ${ed.refusals}; ` +
               `walkthrough done ${ed.walk.done} in ${ed.walk.ticks} ticks; IndexedDB save ${ed.saved}, reload ${ed.reloaded}; ` +
               `export ${ed.download}; F9 play ticks ${ed.playTicks}`);
+  console.log(`save: ${sv.save}; IndexedDB ${sv.stored}; page reopened, found ${sv.found}; ${sv.load}`);
+  console.log(`settings: first run ${!!st.first}, F4 stored ${st.f4} (${st.renderer}), edited ${st.edited}; reopened: ${st.loaded}; ` +
+              `saves after F6 ${st.f6saves}, after K ${st.ksaves}`);
+  mn.acc = /fov = 100 /.test(mn.cfg) && /subtitles = 1 /.test(mn.cfg) && /vsync = 1 /.test(mn.cfg);
+  console.log(`menu: open ${mn.open}, paused ${mn.paused}, ${mn.renderer}, forward=K ${/bind forward += K /.test(mn.cfg)}, ` +
+              `fov 100 + subtitles on + vsync untouched ${mn.acc}, ` +
+              `saved ${!!mn.saved}, closed after save ${mn.closedAfterSave}, game goes on ${mn.resumed}`);
+  console.log(`offline: first visit ${off.ready}, badge ${off.badge}; server stopped: page from service worker ${off.fromSW}, ` +
+              `ticks ${off.ticks}; mod without network ${!!off.mod}`);
   const fail = [];
+  if (!off.ready || !off.badge) fail.push(`offline: the first visit did not cache the game (${off.ready}, ${off.badge})`);
+  if (!off.fromSW || !(off.ticks > 120)) fail.push(`offline: no game without the server (${off.fromSW}, ${off.ticks})`);
+  if (!off.mod) fail.push('offline: the mod loaded on the first visit is not available without the network');
+  if (mn.open !== 1 || !mn.paused) fail.push(`menu: Esc did not open it or the game did not pause (${mn.open}, ${mn.paused})`);
+  if (!/true color/.test(mn.renderer || '') || !/renderer = truecolor/.test(mn.cfg) || !/bind forward += K /.test(mn.cfg))
+    fail.push(`menu: settings or key binding not applied (${mn.renderer})`);
+  if (!mn.acc) fail.push('menu: field of view / subtitles not stored, or vsync changed in a browser');
+  if (!mn.saved || !mn.closedAfterSave || !mn.resumed) fail.push(`menu: slot save or return to the game failed (${mn.saved})`);
+  if (!st.first || st.f4 !== true || !/true color/.test(st.renderer || '')) fail.push(`settings: defaults or F4 not stored (${st.first}, ${st.f4}, ${st.renderer})`);
+  if (st.edited !== true || !/renderer truecolor, 0 warning/.test(st.loaded || '')) fail.push(`settings: not restored after reopening (${st.loaded})`);
+  if (st.f6saves !== 0 || st.ksaves !== 1) fail.push(`settings: rebinding quick_save to K failed (F6 ${st.f6saves}, K ${st.ksaves})`);
+  const svM = /save: tick (\d+) .*sim hash (0x[0-9a-f]+)/.exec(sv.save || '');
+  if (sv.stored !== true || !svM) fail.push(`save: F6 did not save to IndexedDB (${sv.stored}, ${sv.save})`);
+  else if (!sv.found || !(sv.load || '').includes(`tick ${svM[1]}, 1 player(s), sim hash ${svM[2]}`))
+    fail.push(`save: F7 after reopening the page did not load the saved state (${sv.load})`);
   if (!modLogs.some(l => l.includes('[bn] enemies: 15 total, trooper 7, drone 5, strider 3'))) fail.push('mod strider was not loaded in the browser');
   if (!modLogs.some(l => l.includes('[bn] F5: scripts reloaded (game continues)'))) fail.push('hot reload of mod scripts failed in the browser');
   if (slice.done !== 1) fail.push('slice walkthrough did not reach the exit');

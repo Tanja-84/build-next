@@ -88,6 +88,7 @@ struct bn_sw8_renderer {
     int32_t     clip_on;
     bn_coord    clip_ax, clip_ay, clip_bx, clip_by;
     int32_t     square_pixels;          /* рендер в тайл: пиксель 1:1 */
+    int32_t     fov;                    /* M11.4: угол обзора, градусы (0 — 90); вложенным видам — тот же */
     struct bn_sw8_renderer *child;      /* рендерер следующего уровня вложенных видов (лениво) */
     uint8_t    *scratch;                /* кадр для вложенного вида */
     size_t      scratch_size;

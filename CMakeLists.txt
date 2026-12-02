@@ -46,6 +46,7 @@ add_library(bn_core STATIC
   src/core/bn_clock.c
   src/core/bn_hash.c
   src/core/bn_interp.c
+  src/core/bn_keys.c
   src/core/bn_rng.c
   src/core/bn_sintab_gen.c
   "${BN_GEN_DIR}/bn_sintab_data.c")
@@ -70,6 +71,12 @@ bn_apply_flags(bn_script)
 
 # Редактор карт (M7): операции над миром с инвариантами, отмена; интерфейс — editor/edui.
 # Целочисленный (проверяется sim_purity): одни и те же действия дают одну и ту же карту на native и wasm.
+# M11.2: настройки игрока и переназначение клавиш (без ОС: файл читает приложение)
+add_library(bn_config STATIC src/config/bind.c src/config/settings.c)
+target_link_libraries(bn_config PUBLIC bn_core)
+bn_apply_flags(bn_config)
+bn_apply_sanitizers(bn_config)
+
 add_library(bn_editor STATIC src/editor/edit.c)
 target_link_libraries(bn_editor PUBLIC bn_world bn_core)
 bn_apply_flags(bn_editor)
@@ -89,7 +96,7 @@ bn_embed_scripts("${BN_GEN_DIR}/bn_game_scripts.c" ${BN_GAME_SCRIPTS})
 
 add_library(bn_sim STATIC src/sim/bn_sim.c src/sim/bn_player.c src/sim/bn_demo.c
             src/sim/game.c src/sim/effects.c src/sim/actors.c src/sim/weapons.c src/sim/bn_walk.c
-            src/sim/scripts.c "${BN_GEN_DIR}/bn_game_scripts.c")
+            src/sim/scripts.c src/sim/save.c "${BN_GEN_DIR}/bn_game_scripts.c")
 target_link_libraries(bn_sim PUBLIC bn_world bn_script bn_core)
 bn_apply_flags(bn_sim)
 bn_apply_sanitizers(bn_sim)
@@ -155,6 +162,12 @@ add_library(bn_sw8 STATIC
 target_link_libraries(bn_sw8 PUBLIC bn_vis bn_world bn_core)
 bn_apply_flags(bn_sw8)
 bn_apply_sanitizers(bn_sw8)
+
+# M11.3: меню игры по Esc (без ОС: навигация, настройки, клавиши, рисование в кадр SW8)
+add_library(bn_menu STATIC src/ui/menu.c src/ui/captions.c)
+target_link_libraries(bn_menu PUBLIC bn_config bn_sw8 bn_core)
+bn_apply_flags(bn_menu)
+bn_apply_sanitizers(bn_menu)
 
 # Интерфейс редактора (M7): 2D/3D, ввод, оверлеи, панель свойств, журнал. Без SDL, целочисленный.
 add_library(bn_edui STATIC src/editor/edui.c)
@@ -310,10 +323,11 @@ if(BN_BUILD_APP)
     src/platform/net_udp.c
     src/platform/net_ws.c
     src/platform/net_wsc.c
+    src/platform/net_tunnel.c
     src/platform/mods.c
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
-  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_net bn_audio bn_core ${BN_SDL3_TARGET})
+  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_menu bn_sw8 bn_world bn_sim bn_net bn_config bn_audio bn_core ${BN_SDL3_TARGET})
   if(WIN32)
     target_link_libraries(build_next PRIVATE ws2_32)          # M10.3: UDP (Winsock)
   endif()
@@ -331,13 +345,28 @@ if(BN_BUILD_APP)
       -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
       -sENVIRONMENT=web
       -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=['FS','addRunDependency','removeRunDependency']"   # ?mod=: файлы мода (M6)
-      -lidbfs.js                           # редактор (M7): сохранение карты в IndexedDB
+      -lidbfs.js                           # IndexedDB: карта редактора (M7), сохранения игры (M11.1)
       -lwebsocket.js                       # M10.4: вход в игру native-хоста по WebSocket
       "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
       target_link_options(build_next PRIVATE -sASSERTIONS=2 -gsource-map)
     endif()
+    # M11.5: офлайн — манифест PWA, иконки и sw.js (service worker со списком файлов и их SHA-256)
+    # рядом со страницей. Моды и журналы не в списке: их service worker кэширует при первой загрузке.
+    set(BN_WEB_EXTRA offline.js manifest.webmanifest icon.svg icon-192.png icon-512.png)
+    set(BN_WEB_FILES build_next.html build_next.js build_next.wasm ${BN_WEB_EXTRA})
+    list(TRANSFORM BN_WEB_EXTRA PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/web/" OUTPUT_VARIABLE bn_web_extra_src)
+    string(REPLACE ";" "," bn_web_files_csv "${BN_WEB_FILES}")
+    add_custom_command(TARGET build_next POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different ${bn_web_extra_src} "${CMAKE_BINARY_DIR}"
+      # M11.6: лицензия (0BSD, ADR-0017) и уведомления сторонних компонентов — рядом со страницей
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+              "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY.md" "${CMAKE_BINARY_DIR}"
+      COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_BINARY_DIR} -DFILES=${bn_web_files_csv} -DSTART=build_next.html
+              -DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/web/sw.js.in -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnWebOffline.cmake
+      VERBATIM)
+    set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/sw.js.in" ${bn_web_extra_src})
   endif()
 endif()
 
@@ -351,11 +380,15 @@ if(BN_BUILD_TESTS)
   add_test(NAME sim_purity
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
+  # M11.6 (ADR-0001): в своём коде нет чужих уведомлений и лицензий, в репозитории нет данных
+  # Build/Duke3D, каждый каталог third_party/ — с LICENSE и в THIRD-PARTY.md.
+  add_test(NAME clean_room
+           COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnCleanRoom.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config menu)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_net bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_menu bn_sw8 bn_mesh bn_world bn_sim bn_net bn_config bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
@@ -369,6 +402,14 @@ if(BN_BUILD_TESTS)
   target_compile_definitions(test_mod PRIVATE "BN_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
   if(EMSCRIPTEN)
     target_link_options(test_mod PRIVATE -sNODERAWFS=1)
+  endif()
+
+  # M11.5: бюджет загрузки страницы игры — build_next.wasm + build_next.js в gzip (так их отдают
+  # GitHub Pages и большинство хостингов). Рост сверх бюджета — осознанное решение с записью в DEVLOG.
+  if(BN_BUILD_APP AND EMSCRIPTEN)
+    set(BN_WEB_GZIP_BUDGET 680000 CACHE STRING "M11.5: download budget of the web game, bytes of gzip (wasm + js)")
+    add_test(NAME web_size COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_BINARY_DIR} -DFILES=build_next.wasm,build_next.js
+             -DBUDGET=${BN_WEB_GZIP_BUDGET} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnWebSize.cmake)
   endif()
 
   # Критерий приёмки M0 «ровно 60 тиков в секунду» на реальных часах (native, без окна).
@@ -391,6 +432,18 @@ if(BN_BUILD_TESTS)
              -DDIR=${CMAKE_BINARY_DIR} "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}"
              -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnNetUdpTest.cmake)
     set_tests_properties(app_net_udp PROPERTIES TIMEOUT 120)
+    # M11.1: сохранение после тика 200 и загрузка — демо доигрывается до того же состояния
+    add_test(NAME app_save_load COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}
+             "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSaveTest.cmake)
+    set_tests_properties(app_save_load PROPERTIES TIMEOUT 120)
+    # ADR-0016 (шаг 1 — позже): --tunnel и --net-password есть, но честно отвечают «пока нет»; игра по сети идёт как раньше
+    add_test(NAME app_tunnel_stub COMMAND build_next --headless --seconds 1 --host 2 --port 27664 --tunnel --net-password x)
+    set_tests_properties(app_tunnel_stub PROPERTIES
+      PASS_REGULAR_EXPRESSION "--net-password: not available yet.*--tunnel: not available yet.*hosting a game for 2 players")
+    # M11.2: settings.cfg — умолчания пишутся, правки руками читаются (с предупреждениями) и не затираются
+    add_test(NAME app_settings COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}
+             "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSettingsTest.cmake)
+    set_tests_properties(app_settings PROPERTIES TIMEOUT 60)
     add_test(NAME app_net_desync COMMAND build_next --headless --seconds 10 --net-local 3 --net-corrupt 300)
     set_tests_properties(app_net_desync PROPERTIES PASS_REGULAR_EXPRESSION "desync YES at tick 300.*desync dump|desync dump.*desync YES at tick 300")
     # Приёмка M7: «срез» собирается в редакторе приложения по журналу действий (edmacro) —

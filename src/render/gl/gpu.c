@@ -71,6 +71,7 @@ typedef struct { int32_t q0, nq, oi0, noi, ti0, nti, om0, nom; } gview;
 typedef struct { GLuint tex; int32_t rows; float *shadow; size_t shadow_cap; } table;
 
 struct bn_gpu {
+    int32_t fov;                     /* M11.4: угол обзора (0 — 90), тот же, что у SW8 */
     const bn_tileset *ts;
     const bn_paldata *pd;
     GLuint prog;
@@ -1086,7 +1087,7 @@ static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int
         const bn_sw8_viewinfo *vi = &vs->views[v];
         gview *gw = &g->gv[v];
         bn_view view;
-        bn_view_setup(&view, &vi->cam, W, H);
+        bn_view_setup_fov(&view, &vi->cam, W, H, g->fov);
         camf c = { (float)vi->cam.x, (float)vi->cam.y, (float)vi->cam.z, (float)view.cos_q30 / 1073741824.0f,
                    (float)view.sin_q30 / 1073741824.0f };
         int32_t cnt = 0;
@@ -1762,7 +1763,7 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
         const bn_sw8_viewinfo *vi = &vs->views[v];
         const gview *gw = &g->gv[v];
         bn_view view;
-        bn_view_setup(&view, &vi->cam, W, H);
+        bn_view_setup_fov(&view, &vi->cam, W, H, g->fov);
         glUniform3f(g->u_cam, (float)vi->cam.x, (float)vi->cam.y, (float)vi->cam.z);
         glUniform2f(g->u_dir, (float)view.cos_q30 / 1073741824.0f, (float)view.sin_q30 / 1073741824.0f);
         glUniform4f(g->u_proj, (float)view.focal, (float)view.focal_y_q16 / 65536.0f, (float)view.cx, (float)view.horizon);
@@ -1993,6 +1994,13 @@ int32_t bn_gpu_owner_mismatch(bn_gpu *g)
 }
 
 uint32_t bn_gpu_color_texture(const bn_gpu *g) { return g ? (uint32_t)(g->tc ? g->tex_out : g->tex_color) : 0u; }
+
+void bn_gpu_set_fov(bn_gpu *g, int32_t fov)
+{
+    if (!g) return;
+    g->fov = fov;
+    bn_sw8_renderer_set_fov(g->oracle, fov);          /* видимость (ADR-0011) — с тем же углом */
+}
 
 void bn_gpu_set_truecolor(bn_gpu *g, int on, int exact)
 {

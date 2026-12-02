@@ -23,6 +23,14 @@ else()
   set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
   set(SDL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+  if(EMSCRIPTEN)
+    # M11.5 (размер загрузки): в браузере игре нужны окно, WebGL, события и звук. 2D-рендер SDL,
+    # камера, джойстики и геймпады, датчики, диалоги, трей, GPU API не используются: без них
+    # wasm меньше на 84 КБ (33 КБ в gzip). Для поддержки геймпада вернуть SDL_JOYSTICK (и HIDAPI).
+    foreach(sub RENDER CAMERA DIALOG GPU HAPTIC HIDAPI JOYSTICK VIRTUAL_JOYSTICK POWER SENSOR TRAY OFFSCREEN DISKAUDIO)
+      set(SDL_${sub} OFF CACHE BOOL "" FORCE)
+    endforeach()
+  endif()
   FetchContent_Declare(SDL3
     GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
     GIT_TAG        ${BN_SDL3_TAG}

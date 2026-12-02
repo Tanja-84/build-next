@@ -80,7 +80,7 @@ void    bn_vis_set_clip_line(bn_vis *v, bn_coord ax, bn_coord ay, bn_coord bx, b
 /* Точка за линией отсечения (по другую сторону от камеры) или отсечения нет. */
 int     bn_vis_beyond_clip(const bn_vis *v, int64_t px, int64_t py);
 
-/* 1 — стена a спереди b, 0 — b спереди a (индексы стен мира). */
+/* 1 — стена a спереди b, 0 — b спереди a, −1 — порядок неизвестен (стены на одной прямой) (индексы стен мира). */
 int     bn_vis_wallfront(const bn_vis *v, int32_t wall_a, int32_t wall_b);
 /* То же для произвольных отрезков A и B в мировых координатах (спрайты-стены). */
 int     bn_vis_segfront(const bn_vis *v, int64_t ax1, int64_t ay1, int64_t bx1, int64_t by1,

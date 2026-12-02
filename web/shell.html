@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Build-Next</title>
+  <!-- M11.5: PWA — манифест и иконки; офлайн — sw.js (service worker, см. web/sw.js.in) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0b0d11">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <style>
     :root { --bg: #0b0d11; --fg: #d8dee9; --muted: #7b8597; --accent: #f59e0b; --panel: #141821; --border: #262c38; }
     * { box-sizing: border-box; }
@@ -20,6 +25,8 @@
     #bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; justify-content: center; color: var(--muted); }
     #bar b { color: var(--fg); font-weight: 600; }
     #status.ok b { color: #34d399; }
+    #offline { color: #34d399; }
+    #offline.update { color: var(--accent); }
     button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--border);
              border-radius: 6px; padding: 3px 10px; cursor: pointer; }
     button:hover { border-color: var(--accent); }
@@ -33,8 +40,9 @@
     <span>tps <b id="tps">—</b></span>
     <span>fps <b id="fps">—</b></span>
     <span>3D-кадр <b id="rus">—</b> мс</span>
+    <span id="offline" hidden></span>
     <button id="fs" type="button">Fullscreen</button>
-    <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
+    <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · Esc — меню (пауза, сохранения, настройки, клавиши) · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
     <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?macro=slice.journal — собрать «срез» по журналу</span>
   </div>
   <script>
@@ -74,6 +82,7 @@
         if (q.get('walk') && !EDIT) a.push('--walkthrough');          /* M8: ?map=portals&walk=1 — экскурсия бота */
         if (q.get('walk') && q.get('takeover') && !EDIT) a.push('--takeover');   /* клавиша — управление игроку */
         if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — разрешение */
+        /* ADR-0016, шаг 1 (позже): страница https:// → wss://АДРЕС/net (адрес тоннеля хоста, поле на странице демо) */
         var join = q.get('join');                                                  /* M10.4: к native-хосту */
         if (join !== null && !EDIT) {
           if (join === '' || join === 'auto') join = location.host;
@@ -100,8 +109,19 @@
       })(),
       /* ?mod=NAME (M6): файлы мода — по списку mods/NAME/mod.txt — в виртуальную ФС до main() */
       preRun: [function () {
-        if (!EDIT) return;
         var a = Module.arguments, FS = Module.FS;
+        if (!EDIT) {                     /* M11.1: игра — быстрое сохранение (F6/F7) в IndexedDB, каталог /save */
+          a.push('--save-dir', '/save', '--config', '/save/settings.cfg');   /* M11.2: настройки и клавиши */
+          Module.addRunDependency('save');
+          FS.mkdir('/save');
+          FS.mount(IDBFS, {}, '/save');
+          FS.syncfs(true, function (err) {
+            if (err) console.error('[shell] IndexedDB: ' + err);
+            else if (FS.analyzePath('/save/quick.bnsave').exists) console.log('[shell] saved game in IndexedDB (F7 loads it)');
+            Module.removeRunDependency('save');
+          });
+          return;
+        }
         a.push('--edit', '--save', EDIT_SAVE, '--export', (EDIT === 'new' ? 'new' : (Q.get('map') || 'slice')) + '-edited.bnmap');
         if (Q.get('speed')) a.push('--macro-speed', String(parseInt(Q.get('speed'), 10) || 0));
         Module.addRunDependency('save');
@@ -180,11 +200,16 @@
         if ((e.ctrlKey || e.metaKey) && 'secqzyv'.indexOf(k) >= 0 && k.length === 1) e.preventDefault();
         if (e.key === 'F1' || e.key === 'F8' || e.key === 'F9' || e.key === 'Tab' || e.key === ' ') e.preventDefault();
       }, true);
+    } else {
+      window.addEventListener('keydown', function (e) {          /* F-клавиши — игре (их можно переназначить) */
+        if (/^F([2-8]|10|12)$/.test(e.key)) e.preventDefault();   /* M11.1–M11.2: клавиши игры, не браузера */
+      }, true);
     }
     document.getElementById('canvas').addEventListener('click', function (e) {
       var c = e.currentTarget;
       c.focus();
       if (EDIT) return;                                   /* редактор: указатель свободен */
+      if (Module._bn_web_menu_open && Module._bn_web_menu_open()) return;   /* M11.3: в меню мышь свободна */
       if (document.pointerLockElement !== c && c.requestPointerLock) {
         var p = c.requestPointerLock();
         if (p && p.catch) p.catch(function () {});
@@ -198,6 +223,7 @@
       document.getElementById('status').textContent = 'ошибка: ' + e.message;
     });
   </script>
+  <script src="offline.js"></script>   <!-- M11.5: офлайн (service worker), значок #offline -->
   {{{ SCRIPT }}}
 </body>
 </html>
