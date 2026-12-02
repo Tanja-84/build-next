@@ -377,6 +377,10 @@ if(BN_BUILD_TESTS)
   add_test(NAME sim_purity
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
+  # M11.6 (ADR-0001): в своём коде нет чужих уведомлений и лицензий, в репозитории нет данных
+  # Build/Duke3D, каждый каталог third_party/ — с LICENSE и в THIRD-PARTY.md.
+  add_test(NAME clean_room
+           COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnCleanRoom.cmake)
 
   foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config menu)
     add_executable(test_${t} tests/unit/test_${t}.c)
