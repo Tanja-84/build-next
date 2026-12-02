@@ -309,6 +309,58 @@ static void test_golden(void)
     free(f.pixels);
 }
 
+/* Дыра в стене-портале (DEVLOG #039): сектор 19 второго этажа лежит в плане поверх сектора 15
+ * первого (их связывают пандусы 18 и 21, стены 87/108 и 92/113 совпадают). Из камеры на первом
+ * этаже SW8 рисовал пол сектора 19 — он выше глаз, его видно только сверху — в строки, открытые
+ * стеной 92, и стена сзади пропадала. Пол 19 целиком выше камеры: в основном виде сектор 19 не
+ * может владеть ни одним пикселем ниже горизонта. Камеры — кадр экскурсии (тик 3360) при 90° и 110°. */
+static void test_overlap_floors(void)
+{
+    enum { W = 426, H = 240, UPPER = 19 };
+    static bn_paldata pd;
+    static bn_tileset ts;
+    static uint8_t pix[W * H];
+    static uint32_t own[W * H];
+    static bn_sw8_visibility v;
+    bn_pal_make_base(&pd);
+    BN_CHECK(bn_tileset_make_test(&ts) == 0);
+    bn_sw8_renderer *r = bn_sw8_renderer_create(&ts, &pd);
+    BN_CHECK(r != NULL && bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    if (!r) return;
+    bn_frame8 f = { pix, W, H, W };
+    static const int32_t cams[][2] = { { 111, 90 }, { 2045, 110 } };   /* угол Build, угол обзора */
+    for (size_t i = 0; i < sizeof cams / sizeof cams[0]; ++i) {
+        bn_camera c;
+        memset(&c, 0, sizeof c);
+        c.x = 305; c.y = -215; c.z = -26624;
+        c.ang = bn_angle_from_build(cams[i][0]);
+        c.sector = bn_updatesector_z(g_w, c.x, c.y, c.z, -1);
+        BN_CHECK(c.sector >= 0 && c.sector != UPPER);
+        BN_CHECK(g_w->sectors[UPPER].floor.z < c.z && !(g_w->sectors[UPPER].floor.stat & BN_PLANE_SLOPED));
+        bn_sw8_renderer_set_fov(r, cams[i][1]);
+        bn_sw8_visibility_free(&v);
+        memset(&v, 0, sizeof v);
+        bn_sw8_render_visibility(r, &v, &f, W, H, g_w, &c, NULL);
+        bn_sw8_visibility_owner_map(&v, own);
+        int32_t below = 0, unowned = 0;
+        for (int32_t y = 0; y < H; ++y)
+            for (int32_t x = 0; x < W; ++x) {
+                const uint32_t o = own[y * W + x];
+                unowned += o == 0;
+                below += y >= H / 2 && BN_SW8_OWNER_VIEW(o) == 0 && BN_SW8_OWNER_SECTOR(o) == UPPER;
+            }
+        printf("overlap floors: angle %d, fov %d: sector %d, views %d, upper-floor pixels below horizon %d, unowned %d\n",
+               (int)cams[i][0], (int)cams[i][1], (int)c.sector, (int)v.nviews, (int)below, (int)unowned);
+        BN_CHECK_EQ_I64(below, 0);
+        BN_CHECK_EQ_I64(unowned, 0);
+        BN_CHECK(!v.overflow);
+    }
+    bn_sw8_renderer_set_fov(r, 90);
+    bn_sw8_visibility_free(&v);
+    bn_sw8_renderer_destroy(r);
+    bn_tileset_free(&ts);
+}
+
 /* ---- физика через порталы (M8.3) ---- */
 
 static bn_sim_state g_sim;
@@ -769,6 +821,7 @@ int main(void)
     BN_RUN(test_validator_catches);
     BN_RUN(test_bnmap);
     BN_RUN(test_golden);
+    BN_RUN(test_overlap_floors);
     BN_RUN(test_physics);
     BN_RUN(test_ai);
     BN_RUN(test_tour);
