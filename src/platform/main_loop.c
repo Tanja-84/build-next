@@ -89,6 +89,7 @@
 #include "sim/bn_demo.h"
 #include "sim/bn_walk.h"
 #include "sim/bn_save.h"
+#include "config/bn_settings.h"
 #include "render/gl/bn_gpu.h"
 #include <math.h>
 #include "core/bn_interp.h"
@@ -180,6 +181,8 @@ typedef struct {
     const char *save_dir;       /* --save-dir DIR (M11.1): быстрое сохранение — DIR/quick.bnsave (по умолчанию saves) */
     const char *load;           /* --load ФАЙЛ: начать с сохранения */
     uint32_t    save_at;        /* --save-at T: быстрое сохранение после тика T (проверки) */
+    const char *config;         /* --config ФАЙЛ (M11.2): настройки; по умолчанию settings.cfg, без окна — нет */
+    int32_t     gpu_given;      /* --renderer задан: настройки его не меняют */
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
@@ -237,7 +240,6 @@ static struct {
     /* M5: игровой интерфейс, звук */
     bn_ui         ui;
     uint32_t      prev_keys;
-    int32_t       wheel;            /* колесо мыши: накоплено до следующего тика */
     int32_t       shown_flash;      /* в present сейчас палитра со вспышкой */
     bn_walker     walker;           /* --walkthrough */
     bn_bot        bot;              /* M10.3 --net-bot: свой игрок — бот */
@@ -273,6 +275,11 @@ static struct {
     char          save_path[512];
     /* M11.1: сохранения */
     int32_t       save_at_done;
+    /* M11.2: настройки и привязки клавиш */
+    bn_settings   cfg;
+    char          cfg_path[600];    /* пусто — без файла (без окна и без --config) */
+    uint64_t      ctl_prev;         /* действия прошлого кадра (нажатие — фронт) */
+    uint32_t      keys_latch;       /* нажатое с прошлого тика: тик видит и короткое нажатие, и колесо */
     int32_t       demo_end_said;    /* --play: хэш на последнем тике демо напечатан */
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
@@ -1278,8 +1285,7 @@ static void player_input(uint32_t keys, bn_input *in)
     if (keys & BN_KEY_1) in->buttons |= BN_BTN_WEAPON1;
     if (keys & BN_KEY_2) in->buttons |= BN_BTN_WEAPON2;
     if (keys & BN_KEY_3) in->buttons |= BN_BTN_WEAPON3;
-    if ((keys & BN_KEY_Q) || g.wheel != 0) in->buttons |= BN_BTN_WEAPON_NEXT;
-    g.wheel = 0;
+    if (keys & BN_KEY_Q) in->buttons |= BN_BTN_WEAPON_NEXT;      /* M11.2: колесо — клавиша привязки */
 }
 
 static void update_view_player(void);
@@ -1742,11 +1748,12 @@ static void sample_local_input(bn_input *in)
         g.look_horiz = 0;
         if (!g.args.takeover && !g.walk_done_tick && bn_walker_route_done(&g.walker)) g.walk_done_tick = g.sim.tick + 1;
     } else if (!g.noclip && g.sim.world) {
-        player_input(g.keys, in);
+        player_input(g.keys | g.keys_latch, in);
     } else {
         in->ang = (uint16_t)(g.sim.players[g.me].ang >> 16);
-        cam_tick(g.keys);
+        cam_tick(g.keys | g.keys_latch);
     }
+    g.keys_latch = 0;                                     /* дальше в этом кадре — только удерживаемое */
 }
 
 /* Игрок для камеры: свой из симуляции; в сети (M10) — ещё его ввод, отданный на будущие тики
@@ -1978,12 +1985,14 @@ static const char *save_dir(void) { return g.args.save_dir ? g.args.save_dir : "
 static void quick_save_path(char *out, size_t cap) { snprintf(out, cap, "%s/quick.bnsave", save_dir()); }
 
 #if defined(__EMSCRIPTEN__)
-/* Браузер: каталог сохранений смонтирован оболочкой в IndexedDB (/save) — записать его туда. */
-EM_JS(void, bn_js_save_persist, (void), {
+/* Браузер: каталог /save смонтирован оболочкой в IndexedDB — записать его туда (сохранение, настройки). */
+EM_JS(void, bn_js_idb_sync, (const char *what_c), {
+    var what = UTF8ToString(what_c);
     FS.syncfs(false, function (err) {
         if (err) console.error('[shell] IndexedDB: ' + err);
-        else console.log('[bn] save: stored in IndexedDB');
-        if (Module.onGameSaved) Module.onGameSaved(!err);
+        else console.log('[bn] ' + what + ': stored in IndexedDB');
+        if (what === 'save' && Module.onGameSaved) Module.onGameSaved(!err);
+        if (what === 'settings' && Module.onSettingsSaved) Module.onSettingsSaved(!err);
     });
 })
 #endif
@@ -2039,7 +2048,7 @@ static void quick_save(void)
         printf("[bn] save: tick %u -> %s (%zu bytes, sim hash 0x%016llx)\n", g.sim.tick, path, b.size,
                (unsigned long long)bn_sim_hash(&g.sim));
 #if defined(__EMSCRIPTEN__)
-        bn_js_save_persist();
+        bn_js_idb_sync("save");
 #endif
     }
     bn_wbuf_free(&b);
@@ -2084,6 +2093,83 @@ static int load_game(const char *path, int at_start)
     return 0;
 }
 
+/* ---- M11.2: настройки (config/bn_settings.h) ----
+ * settings.cfg рядом с игрой (--config ФАЙЛ; в браузере — /save/settings.cfg в IndexedDB). Нет файла —
+ * пишутся умолчания, чтобы было что править. Без окна (тесты, сервер) файла нет, если не задан --config. */
+static void settings_save(void)
+{
+    if (!g.cfg_path[0]) return;
+    bn_wbuf b;
+    bn_wbuf_init(&b);
+#if defined(_WIN32)
+    bn_settings_write(&g.cfg, &b, 1);                      /* CRLF: Блокнот Windows 7 */
+#else
+    bn_settings_write(&g.cfg, &b, 0);
+#endif
+    FILE *f = fopen(g.cfg_path, "wb");
+    int ok = f && !b.failed && fwrite(b.data, 1, b.size, f) == b.size;
+    if (f && fclose(f) != 0) ok = 0;
+    bn_wbuf_free(&b);
+    if (!ok) { printf("[bn] settings: cannot write %s\n", g.cfg_path); return; }
+    printf("[bn] settings: saved %s\n", g.cfg_path);
+#if defined(__EMSCRIPTEN__)
+    bn_js_idb_sync("settings");
+#endif
+}
+
+static void settings_load(void)
+{
+    bn_settings_default(&g.cfg);
+    const char *path = g.args.config ? g.args.config : (g.args.headless || bn_plat_is_web() ? NULL : "settings.cfg");
+    if (!path) return;
+    snprintf(g.cfg_path, sizeof g.cfg_path, "%s", path);
+    size_t size = 0;
+    uint8_t *data = read_file(path, &size);
+    if (!data) {
+        printf("[bn] settings: %s not found, writing the defaults\n", path);
+        settings_save();
+        return;
+    }
+    char warn[2048];
+    const int32_t nw = bn_settings_parse(&g.cfg, (const char *)data, size, warn, sizeof warn);
+    free(data);
+    printf("[bn] settings: %s, renderer %s, %d warning(s)\n", path, bn_settings_renderer_name(g.cfg.renderer), (int)nw);
+    for (char *l = warn, *e; *l; l = e + 1) {
+        e = strchr(l, '\n');
+        if (!e) break;
+        *e = 0;
+        printf("[bn] settings: %s\n", l);
+    }
+    int32_t key, a, b;
+    if (bn_bind_conflict(&g.cfg.bind, &key, &a, &b))
+        printf("[bn] settings: key %s does both %s and %s\n", bn_key_name(key), bn_ctl_name(a), bn_ctl_name(b));
+    if (nw) {
+        char m[48];
+        snprintf(m, sizeof m, "SETTINGS: %d PROBLEM(S) - SEE LOG", (int)nw);
+        show_notice(m);
+    }
+}
+
+/* Действия → клавиши-биты BN_KEY_* (ими пользуются ввод игрока и свободная камера). */
+static uint32_t keys_of(uint64_t ctl, uint64_t ctl_no_wheel)
+{
+    static const struct { uint8_t ctl; uint32_t key; } map[] = {
+        { BN_CTL_FORWARD, BN_KEY_FORWARD }, { BN_CTL_BACK, BN_KEY_BACK }, { BN_CTL_STRAFE_LEFT, BN_KEY_LEFT },
+        { BN_CTL_STRAFE_RIGHT, BN_KEY_RIGHT }, { BN_CTL_TURN_LEFT, BN_KEY_TURN_L }, { BN_CTL_TURN_RIGHT, BN_KEY_TURN_R },
+        { BN_CTL_LOOK_UP, BN_KEY_LOOK_UP }, { BN_CTL_LOOK_DOWN, BN_KEY_LOOK_DOWN }, { BN_CTL_RUN, BN_KEY_RUN },
+        { BN_CTL_LOOK_CENTER, BN_KEY_CENTER }, { BN_CTL_JUMP, BN_KEY_SPACE }, { BN_CTL_USE, BN_KEY_E },
+        { BN_CTL_WEAPON_NEXT, BN_KEY_Q }, { BN_CTL_CROUCH, BN_KEY_C }, { BN_CTL_JETPACK, BN_KEY_J },
+        { BN_CTL_FIRE, BN_KEY_FIRE }, { BN_CTL_WEAPON1, BN_KEY_1 }, { BN_CTL_WEAPON2, BN_KEY_2 }, { BN_CTL_WEAPON3, BN_KEY_3 },
+    };
+    uint32_t k = 0;
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; ++i)
+        if (ctl & BN_CTL_BIT(map[i].ctl)) k |= map[i].key;
+    /* свободная камера: вверх — прыжок или «использовать», вниз — присесть или «следующее оружие» (без колеса) */
+    if (ctl & (BN_CTL_BIT(BN_CTL_JUMP) | BN_CTL_BIT(BN_CTL_USE))) k |= BN_KEY_UP;
+    if (ctl_no_wheel & (BN_CTL_BIT(BN_CTL_CROUCH) | BN_CTL_BIT(BN_CTL_WEAPON_NEXT))) k |= BN_KEY_DOWN;
+    return k;
+}
+
 /* M7: F9 в редакторе — играть на редактируемой карте (после проверки); F9 в игре — назад. */
 static void edit_play(void)
 {
@@ -2118,16 +2204,40 @@ static void bn_frame(void)
     bn_plat_events ev;
     bn_plat_poll(&ev);
     if (ev.quit) g.running = 0;
+    /* M11.2: в игре клавиши — по привязкам (settings.cfg); в редакторе — его постоянные клавиши */
+    uint64_t ctl = 0, ctl_nw = 0;
+    if (!g.editing) {
+        ctl = bn_bind_eval(&g.cfg.bind, ev.held);
+        uint32_t nw[BN_KEYSET_WORDS];
+        memcpy(nw, ev.held, sizeof nw);
+        nw[BN_K_WHEEL_UP >> 5] &= ~(1u << (BN_K_WHEEL_UP & 31));
+        nw[BN_K_WHEEL_DOWN >> 5] &= ~(1u << (BN_K_WHEEL_DOWN & 31));
+        ctl_nw = bn_bind_eval(&g.cfg.bind, nw);
+    }
+    const uint64_t ctl_pressed = ctl & ~g.ctl_prev;
+    g.ctl_prev = ctl;
+    if (!g.editing) {
+        ev.toggle_view = !!(ctl_pressed & BN_CTL_BIT(BN_CTL_VIEW));
+        ev.toggle_tilt = !!(ctl_pressed & BN_CTL_BIT(BN_CTL_TILT));
+        ev.toggle_noclip = !!(ctl_pressed & BN_CTL_BIT(BN_CTL_FREE_CAMERA));
+        ev.toggle_fps = !!(ctl_pressed & BN_CTL_BIT(BN_CTL_FPS));
+        ev.toggle_scanlines = !!(ctl_pressed & BN_CTL_BIT(BN_CTL_SCANLINES));
+        ev.reload = !!(ctl_pressed & BN_CTL_BIT(BN_CTL_RELOAD));
+        ev.keys = keys_of(ctl, ctl_nw);
+    }
     if (ev.toggle_fullscreen) {
         g.fullscreen = !g.fullscreen;
         bn_plat_set_fullscreen(g.fullscreen);
         /* в полноэкранном режиме счётчик кадров — сам; на выходе — как было до него */
         if (g.fullscreen) { g.fps_before_fs = g.fps_overlay; g.fps_overlay = 1; }
         else g.fps_overlay = g.fps_before_fs;
+        if (!bn_plat_is_web()) { g.cfg.fullscreen = g.fullscreen; settings_save(); }   /* браузер: только по жесту */
     }
     if (ev.toggle_fps) {
         g.fps_overlay = !g.fps_overlay;
         printf("[bn] fps counter: %s\n", g.fps_overlay ? "on" : "off");
+        g.cfg.fps_counter = g.fps_overlay;
+        settings_save();
     }
     if (g.editing) {
         int32_t w = 0, h = 0;
@@ -2143,37 +2253,34 @@ static void bn_frame(void)
     if (ev.toggle_view) g.view = (g.view + 1) % VIEW_COUNT;
     /* F4 — разрешение 3D-вида: меньшее (кадр SW8, 426×240) ↔ большее (true color на GPU, кадр
      * ×--gpu-scale, 1278×720); Shift+F4 — по кругу SW8 → GPU палитрой (для сверки) → true color */
-    if (!g.editing)
-        for (int32_t i = 0; i < ev.nkeys; ++i)
-            if (ev.keyq[i].key == BN_K_F4) {
-                if (!g.gpu) {
-                    show_notice("NO GPU - ONLY SW8");
-                    printf("[bn] renderer: GPU unavailable, SW8 only\n");
-                    continue;
-                }
-                if (ev.keyq[i].mods & BN_KM_SHIFT) g.use_gpu = (g.use_gpu + 1) % 3;
-                else g.use_gpu = g.use_gpu == 2 ? 0 : 2;
-                bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
-                char res[32], msg[48];
-                view_res_label(res, sizeof res);
-                const int32_t k = g.use_gpu == 2 ? g.args.gpu_scale : 1;
-                snprintf(msg, sizeof msg, "%s %dx%d", g.use_gpu == 2 ? "HIGH RES - TRUE COLOR"
-                         : (g.use_gpu ? "GPU PALETTE" : "LOW RES - CLASSIC"),
-                         (int)(g.frame.width * k), (int)(g.frame.height * k));
-                show_notice(msg);
-                printf("[bn] renderer: %s, %s\n", g.use_gpu == 2 ? "GPU (Millennium, true color)"
-                                                  : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"), res);
-            }
-    /* M11.1: F6 — быстрое сохранение, F7 — загрузка */
-    if (!g.editing)
-        for (int32_t i = 0; i < ev.nkeys; ++i) {
-            if (ev.keyq[i].key == BN_K_F6) quick_save();
-            else if (ev.keyq[i].key == BN_K_F7) {
-                char path[600];
-                quick_save_path(path, sizeof path);
-                load_game(path, 0);
-            }
+    if (!g.editing && (ctl_pressed & BN_CTL_BIT(BN_CTL_RESOLUTION))) {
+        if (!g.gpu) {
+            show_notice("NO GPU - ONLY SW8");
+            printf("[bn] renderer: GPU unavailable, SW8 only\n");
+        } else {
+            if (bn_keyset_has(ev.held, BN_K_SHIFT)) g.use_gpu = (g.use_gpu + 1) % 3;
+            else g.use_gpu = g.use_gpu == 2 ? 0 : 2;
+            bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
+            char res[32], msg[48];
+            view_res_label(res, sizeof res);
+            const int32_t k = g.use_gpu == 2 ? g.args.gpu_scale : 1;
+            snprintf(msg, sizeof msg, "%s %dx%d", g.use_gpu == 2 ? "HIGH RES - TRUE COLOR"
+                     : (g.use_gpu ? "GPU PALETTE" : "LOW RES - CLASSIC"),
+                     (int)(g.frame.width * k), (int)(g.frame.height * k));
+            show_notice(msg);
+            printf("[bn] renderer: %s, %s\n", g.use_gpu == 2 ? "GPU (Millennium, true color)"
+                                              : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"), res);
+            g.cfg.renderer = g.use_gpu;                   /* M11.2: следующий запуск — в нём же */
+            settings_save();
         }
+    }
+    /* M11.1: F6 — быстрое сохранение, F7 — загрузка (M11.2: клавиши — по привязкам) */
+    if (!g.editing && (ctl_pressed & BN_CTL_BIT(BN_CTL_QUICK_SAVE))) quick_save();
+    if (!g.editing && (ctl_pressed & BN_CTL_BIT(BN_CTL_QUICK_LOAD))) {
+        char path[600];
+        quick_save_path(path, sizeof path);
+        load_game(path, 0);
+    }
     /* M10.3: хост в лобби — Enter начинает игру, не дожидаясь всех (недостающие стоят) */
     if (g.net.active == BN_NETAPP_UDP && bn_netapp_session(&g.net)->role == BN_NET_HOST &&
         bn_netapp_session(&g.net)->state == BN_NET_LOBBY)
@@ -2204,12 +2311,14 @@ static void bn_frame(void)
         else if (ev.wheel) take_over("mouse wheel");
         else if (ev.mouse_captured && (ev.mouse_dx || ev.mouse_dy)) take_over("mouse");
     }
-    g.wheel += bot_driving() ? 0 : ev.wheel;
     if (!bot_driving()) cam_mouse(ev.mouse_dx, ev.mouse_dy);
     if (ev.toggle_scanlines && g.present) {
         g.scanlines = g.scanlines ? 0 : 60;
         bn_present_set_scanlines(g.present, g.scanlines);
+        g.cfg.scanlines = g.scanlines != 0;
+        settings_save();
     }
+    g.keys_latch |= g.keys;
 
     uint64_t now = bn_plat_time_ns();
     if (!g.clock.started) { g.run_start_ns = now; g.win_start_ns = now; g.win_start_alpha = 0; }
@@ -2472,7 +2581,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--play") && v)         { a->play = v; ++i; }
         else if (!strcmp(s, "--walkthrough"))         a->walkthrough = 1;
         else if (!strcmp(s, "--takeover"))            a->takeover = 1;
-        else if (!strcmp(s, "--renderer") && v)     { a->gpu = !strcmp(v, "gpu") ? 1 : (!strcmp(v, "truecolor") ? 2 : 0); ++i; }
+        else if (!strcmp(s, "--renderer") && v)     { a->gpu = !strcmp(v, "gpu") ? 1 : (!strcmp(v, "truecolor") ? 2 : 0); a->gpu_given = 1; ++i; }
         else if (!strcmp(s, "--gpu-scale") && v)    { a->gpu_scale = atoi(v); if (a->gpu_scale < 1 || a->gpu_scale > 6) return 0; ++i; }
         else if (!strcmp(s, "--tc-fx") && v)        { if ((a->tc_fx = parse_tc_fx(v)) < 0) return 0; ++i; }
         else if (!strcmp(s, "--gpu-check"))           a->gpu_check = 1;
@@ -2495,6 +2604,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--save-dir") && v)       { a->save_dir = v; ++i; }
         else if (!strcmp(s, "--load") && v)           { a->load = v; ++i; }
         else if (!strcmp(s, "--save-at") && v)      { a->save_at = (uint32_t)strtoul(v, NULL, 10); ++i; }
+        else if (!strcmp(s, "--config") && v)         { a->config = v; ++i; }
         else if (!strcmp(s, "--web-root") && v)       { a->web_root = v; ++i; }
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
@@ -2537,6 +2647,8 @@ int main(int argc, char **argv)
     }
     bn_plat_config cfg = { "Build-Next M9", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
     if (!bn_plat_init(&cfg)) return 1;
+    settings_load();                              /* M11.2: settings.cfg — клавиши, вид при запуске */
+    if (!g.args.gpu_given) g.args.gpu = g.cfg.renderer;
 
     bn_clock_init(&g.clock, BN_SIM_HZ, BN_MAX_STEPS_PER_FRAME);
     bn_sim_init(&g.sim, UINT64_C(0xB0175EED), 1);
@@ -2707,7 +2819,17 @@ int main(int argc, char **argv)
         g.gpu = bn_gpu_create(&g.tiles, g.paldata);
         if (!g.gpu) fprintf(stderr, "[bn] GPU renderer is not available, SW8 only\n");
         g.use_gpu = g.gpu ? g.args.gpu : 0;
-        g.fps_overlay = g.args.fps;
+        g.fps_overlay = g.args.fps || g.cfg.fps_counter;
+        if (g.cfg.scanlines) {
+            g.scanlines = 60;
+            bn_present_set_scanlines(g.present, g.scanlines);
+        }
+        if (g.cfg.fullscreen && !bn_plat_is_web()) {   /* как F11: счётчик кадров в полном экране — сам */
+            g.fullscreen = 1;
+            bn_plat_set_fullscreen(1);
+            g.fps_before_fs = g.fps_overlay;
+            g.fps_overlay = 1;
+        }
         if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
         apply_tc_fx();
         if (g.args.gpu_bench && !g.args.gpu_check) {

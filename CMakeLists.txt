@@ -46,6 +46,7 @@ add_library(bn_core STATIC
   src/core/bn_clock.c
   src/core/bn_hash.c
   src/core/bn_interp.c
+  src/core/bn_keys.c
   src/core/bn_rng.c
   src/core/bn_sintab_gen.c
   "${BN_GEN_DIR}/bn_sintab_data.c")
@@ -70,6 +71,12 @@ bn_apply_flags(bn_script)
 
 # Редактор карт (M7): операции над миром с инвариантами, отмена; интерфейс — editor/edui.
 # Целочисленный (проверяется sim_purity): одни и те же действия дают одну и ту же карту на native и wasm.
+# M11.2: настройки игрока и переназначение клавиш (без ОС: файл читает приложение)
+add_library(bn_config STATIC src/config/bind.c src/config/settings.c)
+target_link_libraries(bn_config PUBLIC bn_core)
+bn_apply_flags(bn_config)
+bn_apply_sanitizers(bn_config)
+
 add_library(bn_editor STATIC src/editor/edit.c)
 target_link_libraries(bn_editor PUBLIC bn_world bn_core)
 bn_apply_flags(bn_editor)
@@ -313,7 +320,7 @@ if(BN_BUILD_APP)
     src/platform/mods.c
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
-  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_net bn_audio bn_core ${BN_SDL3_TARGET})
+  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_net bn_config bn_audio bn_core ${BN_SDL3_TARGET})
   if(WIN32)
     target_link_libraries(build_next PRIVATE ws2_32)          # M10.3: UDP (Winsock)
   endif()
@@ -352,10 +359,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_net bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_net bn_config bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
@@ -395,6 +402,10 @@ if(BN_BUILD_TESTS)
     add_test(NAME app_save_load COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}
              "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSaveTest.cmake)
     set_tests_properties(app_save_load PROPERTIES TIMEOUT 120)
+    # M11.2: settings.cfg — умолчания пишутся, правки руками читаются (с предупреждениями) и не затираются
+    add_test(NAME app_settings COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}
+             "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSettingsTest.cmake)
+    set_tests_properties(app_settings PROPERTIES TIMEOUT 60)
     add_test(NAME app_net_desync COMMAND build_next --headless --seconds 10 --net-local 3 --net-corrupt 300)
     set_tests_properties(app_net_desync PROPERTIES PASS_REGULAR_EXPRESSION "desync YES at tick 300.*desync dump|desync dump.*desync YES at tick 300")
     # Приёмка M7: «срез» собирается в редакторе приложения по журналу действий (edmacro) —

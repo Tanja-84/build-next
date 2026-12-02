@@ -48,13 +48,19 @@ enum {
 typedef struct {
     int32_t  quit;
     int32_t  toggle_fullscreen;
-    int32_t  toggle_scanlines;
+    int32_t  toggle_scanlines;  /* F2 (в игре — по привязкам) */
+    /* M11.2: в игре эти флаги ставит приложение по привязкам (config/bn_bind.h), платформа — только
+     * toggle_fps в редакторе (F8) */
     int32_t  toggle_view;       /* F3: 3D → карта → тестовый кадр */
     int32_t  toggle_tilt;       /* T: наклон экрана (демонстрация rotatesprite) */
     int32_t  toggle_noclip;     /* N: игрок ↔ свободная камера */
     int32_t  toggle_fps;        /* F8: счётчик кадров на экране */
     int32_t  reload;            /* F5: перезагрузить сценарии и тайлы (разработка, M6) */
-    uint32_t keys;              /* BN_KEY_*: что удерживается сейчас */
+    uint32_t keys;              /* BN_KEY_*: постоянная раскладка — для редактора (в игре — привязки) */
+    /* M11.2: нажатые клавиши (BN_K_*, по физическому положению — WASD на любой раскладке), кнопки мыши
+     * (только когда мышь захвачена) и колесо. Нажатое и отпущенное за кадр тоже здесь: короткое
+     * нажатие не теряется. */
+    uint32_t held[BN_KEYSET_WORDS];
     int32_t  mouse_dx, mouse_dy;/* движение мыши за кадр, только когда указатель захвачен */
     int32_t  mouse_captured;    /* native: клик в окне, Esc — отпустить; web: pointer lock */
     int32_t  wheel;             /* прокрутка колеса за кадр (вверх > 0) */

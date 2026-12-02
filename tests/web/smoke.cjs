@@ -26,6 +26,8 @@
  *     в зал L, нажатие W передаёт управление игроку (бот больше не ведёт);
  *   - (M11.1) быстрое сохранение: F6 в игре — сохранение в IndexedDB; страница открыта заново,
  *     F7 — загружено то же состояние (тик и хэш как при сохранении);
+ *   - (M11.2) настройки: первый запуск пишет /save/settings.cfg в IndexedDB; F4 запоминает вид;
+ *     в файле quick_save = K — страница заново: вид тот же, F6 не сохраняет, K сохраняет;
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
  *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c; с M9.4 — и виды с зеркалами,
  *     порталами, «спиралью» (перекрывающиеся секторы), и маршрут бота через порталы (решает движок);
@@ -195,6 +197,37 @@ const GPU_PSNR_MIN = 35;
   sv.load = svLogs.find(l => l.startsWith('[bn] load:')) || null;
   sv.found = svLogs.some(l => l.startsWith('[shell] saved game in IndexedDB'));
   await svCtx.close();
+  /* M11.2: настройки в IndexedDB, F4 запоминается, переназначенная клавиша сохраняет игру */
+  const stCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+  const stPage = await stCtx.newPage();
+  const stLogs = [];
+  stPage.on('pageerror', e => errors.push('settings pageerror: ' + e.message));
+  stPage.on('console', m => { stLogs.push(m.text()); if (m.type() === 'error') errors.push('settings console: ' + m.text()); });
+  await stPage.goto(svUrl);
+  await stPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  const st = { first: stLogs.find(l => l.startsWith('[bn] settings: /save/settings.cfg not found')) || null };
+  await stPage.focus('#canvas');
+  const f4saved = stPage.evaluate(() => new Promise(r => { Module.onSettingsSaved = r; }));
+  await stPage.keyboard.press('F4');
+  st.f4 = await Promise.race([f4saved, new Promise(r => setTimeout(() => r('timeout'), 10000))]);
+  st.renderer = stLogs.find(l => l.startsWith('[bn] renderer:')) || null;
+  st.edited = await stPage.evaluate(() => new Promise(r => {
+    const FS = Module.FS, t = new TextDecoder().decode(FS.readFile('/save/settings.cfg'));
+    FS.writeFile('/save/settings.cfg', t.replace(/^bind quick_save .*$/m, 'bind quick_save = K'));
+    FS.syncfs(false, err => r(!err));
+  }));
+  await stPage.goto(svUrl);
+  await stPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  st.loaded = stLogs.find(l => l.startsWith('[bn] settings: /save/settings.cfg, renderer')) || null;
+  await stPage.focus('#canvas');
+  const savesBefore = () => stLogs.filter(l => l.startsWith('[bn] save: tick')).length;
+  await stPage.keyboard.press('F6');
+  await stPage.waitForTimeout(400);
+  st.f6saves = savesBefore();
+  await stPage.keyboard.press('k');
+  await stPage.waitForTimeout(400);
+  st.ksaves = savesBefore();
+  await stCtx.close();
   /* Приёмка M7: «срез» собирается в редакторе в браузере по журналу действий */
   const edLogs = [];
   const edCtx = await browser.newContext({ viewport: { width: 1024, height: 860 }, acceptDownloads: true });
@@ -251,7 +284,12 @@ const GPU_PSNR_MIN = 35;
               `walkthrough done ${ed.walk.done} in ${ed.walk.ticks} ticks; IndexedDB save ${ed.saved}, reload ${ed.reloaded}; ` +
               `export ${ed.download}; F9 play ticks ${ed.playTicks}`);
   console.log(`save: ${sv.save}; IndexedDB ${sv.stored}; page reopened, found ${sv.found}; ${sv.load}`);
+  console.log(`settings: first run ${!!st.first}, F4 stored ${st.f4} (${st.renderer}), edited ${st.edited}; reopened: ${st.loaded}; ` +
+              `saves after F6 ${st.f6saves}, after K ${st.ksaves}`);
   const fail = [];
+  if (!st.first || st.f4 !== true || !/true color/.test(st.renderer || '')) fail.push(`settings: defaults or F4 not stored (${st.first}, ${st.f4}, ${st.renderer})`);
+  if (st.edited !== true || !/renderer truecolor, 0 warning/.test(st.loaded || '')) fail.push(`settings: not restored after reopening (${st.loaded})`);
+  if (st.f6saves !== 0 || st.ksaves !== 1) fail.push(`settings: rebinding quick_save to K failed (F6 ${st.f6saves}, K ${st.ksaves})`);
   const svM = /save: tick (\d+) .*sim hash (0x[0-9a-f]+)/.exec(sv.save || '');
   if (sv.stored !== true || !svM) fail.push(`save: F6 did not save to IndexedDB (${sv.stored}, ${sv.save})`);
   else if (!sv.found || !(sv.load || '').includes(`tick ${svM[1]}, 1 player(s), sim hash ${svM[2]}`))

@@ -102,7 +102,7 @@
       preRun: [function () {
         var a = Module.arguments, FS = Module.FS;
         if (!EDIT) {                     /* M11.1: игра — быстрое сохранение (F6/F7) в IndexedDB, каталог /save */
-          a.push('--save-dir', '/save');
+          a.push('--save-dir', '/save', '--config', '/save/settings.cfg');   /* M11.2: настройки и клавиши */
           Module.addRunDependency('save');
           FS.mkdir('/save');
           FS.mount(IDBFS, {}, '/save');
@@ -192,8 +192,8 @@
         if (e.key === 'F1' || e.key === 'F8' || e.key === 'F9' || e.key === 'Tab' || e.key === ' ') e.preventDefault();
       }, true);
     } else {
-      window.addEventListener('keydown', function (e) {          /* M11.1: F6/F7 — сохранение игры, не браузер */
-        if (e.key === 'F6' || e.key === 'F7') e.preventDefault();
+      window.addEventListener('keydown', function (e) {          /* F-клавиши — игре (их можно переназначить) */
+        if (/^F([2-8]|10|12)$/.test(e.key)) e.preventDefault();   /* M11.1–M11.2: клавиши игры, не браузера */
       }, true);
     }
     document.getElementById('canvas').addEventListener('click', function (e) {

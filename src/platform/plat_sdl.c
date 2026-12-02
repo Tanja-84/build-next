@@ -140,6 +140,75 @@ void bn_plat_set_editor(int32_t on)
 #endif
 }
 
+/* M11.2: физическая клавиша (scancode) → BN_K_* для привязок: WASD остаются на месте при любой
+ * раскладке. Цифровой блок не назначается (как до M11.2). */
+static int32_t map_scancode(SDL_Scancode sc)
+{
+    if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) return BN_K_A + (int32_t)(sc - SDL_SCANCODE_A);
+    if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) return BN_K_0 + 1 + (int32_t)(sc - SDL_SCANCODE_1);
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12) return BN_K_F1 + (int32_t)(sc - SDL_SCANCODE_F1);   /* F1..F12 подряд */
+    switch (sc) {
+    case SDL_SCANCODE_0:            return BN_K_0;
+    case SDL_SCANCODE_SPACE:        return BN_K_SPACE;
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return BN_K_ENTER;
+    case SDL_SCANCODE_ESCAPE:       return BN_K_ESC;
+    case SDL_SCANCODE_TAB:          return BN_K_TAB;
+    case SDL_SCANCODE_BACKSPACE:    return BN_K_BACKSPACE;
+    case SDL_SCANCODE_DELETE:       return BN_K_DELETE;
+    case SDL_SCANCODE_INSERT:       return BN_K_INSERT;
+    case SDL_SCANCODE_LEFT:         return BN_K_LEFT;
+    case SDL_SCANCODE_RIGHT:        return BN_K_RIGHT;
+    case SDL_SCANCODE_UP:           return BN_K_UP;
+    case SDL_SCANCODE_DOWN:         return BN_K_DOWN;
+    case SDL_SCANCODE_PAGEUP:       return BN_K_PGUP;
+    case SDL_SCANCODE_PAGEDOWN:     return BN_K_PGDN;
+    case SDL_SCANCODE_HOME:         return BN_K_HOME;
+    case SDL_SCANCODE_END:          return BN_K_END;
+    case SDL_SCANCODE_EQUALS:       return BN_K_PLUS;
+    case SDL_SCANCODE_MINUS:        return BN_K_MINUS;
+    case SDL_SCANCODE_COMMA:        return BN_K_COMMA;
+    case SDL_SCANCODE_PERIOD:       return BN_K_PERIOD;
+    case SDL_SCANCODE_SLASH:        return BN_K_SLASH;
+    case SDL_SCANCODE_LEFTBRACKET:  return BN_K_LBRACKET;
+    case SDL_SCANCODE_RIGHTBRACKET: return BN_K_RBRACKET;
+    case SDL_SCANCODE_SEMICOLON:    return BN_K_SEMICOLON;
+    case SDL_SCANCODE_APOSTROPHE:   return BN_K_QUOTE;
+    case SDL_SCANCODE_GRAVE:        return BN_K_BACKQUOTE;
+    case SDL_SCANCODE_BACKSLASH:    return BN_K_BACKSLASH;
+    case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: return BN_K_SHIFT;
+    case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL:   return BN_K_CTRL;
+    case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT:     return BN_K_ALT;
+    default:                        return BN_K_NONE;
+    }
+}
+
+static int32_t map_mouse_button(uint8_t b)
+{
+    switch (b) {
+    case SDL_BUTTON_LEFT:   return BN_K_MOUSE1;
+    case SDL_BUTTON_RIGHT:  return BN_K_MOUSE2;
+    case SDL_BUTTON_MIDDLE: return BN_K_MOUSE3;
+    case SDL_BUTTON_X1:     return BN_K_MOUSE4;
+    case SDL_BUTTON_X2:     return BN_K_MOUSE5;
+    default:                return BN_K_NONE;
+    }
+}
+
+/* Нажатые клавиши для привязок: состояние клавиатуры и мыши сейчас плюс нажатое за кадр (latch). */
+static void held_set(uint32_t *held, const uint32_t *latch)
+{
+    int n = 0;
+    const bool *k = SDL_GetKeyboardState(&n);
+    for (int sc = 0; sc < n; ++sc)
+        if (k[sc]) bn_keyset_add(held, map_scancode((SDL_Scancode)sc));
+    if (mouse_captured()) {
+        const SDL_MouseButtonFlags m = SDL_GetMouseState(NULL, NULL);
+        for (uint8_t b = 1; b <= 5; ++b)
+            if (m & SDL_BUTTON_MASK(b)) bn_keyset_add(held, map_mouse_button(b));
+    }
+    for (int w = 0; w < BN_KEYSET_WORDS; ++w) held[w] |= latch[w];
+}
+
 /* Клавиша SDL → BN_K_* (по символу клавиши, с учётом раскладки; цифровой блок — как цифры). */
 static int32_t map_key(SDL_Keycode k)
 {
@@ -204,6 +273,7 @@ void bn_plat_poll(bn_plat_events *ev)
 {
     memset(ev, 0, sizeof *ev);
     if (g_headless) return;
+    uint32_t latch[BN_KEYSET_WORDS] = { 0 };
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
@@ -211,6 +281,7 @@ void bn_plat_poll(bn_plat_events *ev)
             ev->quit = 1;
             break;
         case SDL_EVENT_KEY_DOWN: {
+            if (!e.key.repeat) bn_keyset_add(latch, map_scancode(e.key.scancode));
             const int32_t key = map_key(e.key.key);
             if (key && ev->nkeys < BN_PLAT_MAX_KEYQ && (!e.key.repeat || repeats(key))) {
                 uint32_t m = 0;
@@ -224,24 +295,23 @@ void bn_plat_poll(bn_plat_events *ev)
             if (e.key.repeat) break;
             if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                 ev->toggle_fullscreen = 1;
-            if (e.key.key == SDLK_F8) ev->toggle_fps = 1;              /* и в редакторе */
-            if (g_editor) break;            /* остальное в редакторе — его клавиши */
+            if (g_editor) {                 /* остальное в редакторе — его клавиши */
+                if (e.key.key == SDLK_F8) ev->toggle_fps = 1;          /* в игре F8 — по привязкам */
+                break;
+            }
             /* Esc на web принадлежит браузеру (выход из fullscreen/pointer lock), поэтому
              * на native Esc сначала отпускает захваченную мышь и только потом выходит. */
             if (e.key.key == SDLK_ESCAPE && !bn_plat_is_web()) {
                 if (mouse_captured()) SDL_SetWindowRelativeMouseMode(g_win, false);
                 else ev->quit = 1;
             }
-            if (e.key.key == SDLK_F2) ev->toggle_scanlines = 1;
-            if (e.key.key == SDLK_F3) ev->toggle_view = 1;
-            if (e.key.key == SDLK_F5) ev->reload = 1;
-            if (e.key.key == SDLK_T) ev->toggle_tilt = 1;
-            if (e.key.key == SDLK_N) ev->toggle_noclip = 1;
+            /* F2, F3, F5, T, N и остальное в игре — по привязкам приложения (M11.2) */
             break;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
             const int down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            if (down && !g_editor && mouse_captured()) bn_keyset_add(latch, map_mouse_button(e.button.button));
 #if !defined(__EMSCRIPTEN__)
             if (down && !g_editor && e.button.button == SDL_BUTTON_LEFT && g_win && !mouse_captured())
                 SDL_SetWindowRelativeMouseMode(g_win, true);
@@ -265,6 +335,8 @@ void bn_plat_poll(bn_plat_events *ev)
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             ev->wheel += e.wheel.y > 0 ? 1 : (e.wheel.y < 0 ? -1 : 0);
+            if (e.wheel.y > 0) bn_keyset_add(latch, BN_K_WHEEL_UP);
+            if (e.wheel.y < 0) bn_keyset_add(latch, BN_K_WHEEL_DOWN);
             break;
         case SDL_EVENT_MOUSE_MOTION:
             if (mouse_captured()) {
@@ -283,6 +355,7 @@ void bn_plat_poll(bn_plat_events *ev)
         }
     }
     ev->keys = held_keys();
+    held_set(ev->held, latch);
     ev->ptr_x = g_ptr_x;
     ev->ptr_y = g_ptr_y;
     ev->rdrag_dx = (int32_t)g_rdrag_fx;
