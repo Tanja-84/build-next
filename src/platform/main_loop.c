@@ -185,6 +185,8 @@ typedef struct {
     uint32_t    save_at;        /* --save-at T: быстрое сохранение после тика T (проверки) */
     const char *config;         /* --config ФАЙЛ (M11.2): настройки; по умолчанию settings.cfg, без окна — нет */
     int32_t     gpu_given;      /* --renderer задан: настройки его не меняют */
+    int32_t     vsync_given;    /* --no-vsync задан: настройка vsync на этот запуск не действует */
+    int32_t     fov;            /* --fov N (M11.4): угол обзора на этот запуск (0 — из настроек), в файл не пишется */
     int32_t     tunnel;         /* --tunnel (ADR-0016, шаг 1): пока заглушка — отвечает «пока нет» */
     const char *net_password;   /* --net-password (ADR-0016): пока заглушка */
 } bn_args;
@@ -291,6 +293,7 @@ static struct {
     uint64_t      menu_auto_ns;     /* меню открылось само (потеря захвата): Esc вслед его не закрывает */
     int32_t       menu_ptr_x, menu_ptr_y;   /* где был указатель: выбор строки — только если мышь двинулась */
     uint64_t      paused_ns;        /* сколько игра стояла на паузе (итог темпа) */
+    int32_t       mouse_rem_y;      /* M11.4: остаток движения мыши по вертикали × 100 (чувствительность) */
     bn_tunnel     tunnel;           /* ADR-0016: заглушка */
     int32_t       demo_end_said;    /* --play: хэш на последнем тике демо напечатан */
     /* статистика */
@@ -516,8 +519,8 @@ static void gpu_tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
     }
     if (psnr < BN_GPU_TOUR_PSNR_MIN) {
         t->bad++;
-        printf("[bn] gpu-check tour %s tick %u: PSNR %.1f dB, same pixels %.1f%% (camera %d,%d,%d sector %d)\n", t->label, tick,
-               psnr, same, (int)c.x, (int)c.y, (int)c.z, (int)c.sector);
+        printf("[bn] gpu-check tour %s tick %u: PSNR %.1f dB, same pixels %.1f%% (camera %d,%d,%d angle %d horiz %d sector %d)\n",
+               t->label, tick, psnr, same, (int)c.x, (int)c.y, (int)c.z, (int)bn_angle_to_build(c.ang), (int)c.horiz, (int)c.sector);
     }
     t->sum += psnr;
     t->same_sum += same;
@@ -1245,12 +1248,18 @@ static void cam_tick(uint32_t keys)
 static void cam_mouse(int32_t dx, int32_t dy)
 {
     if (!dx && !dy) return;
+    /* M11.4: чувствительность (%) и инверсия; по вертикали доли копятся — медленная мышь не теряет движений */
+    const int32_t sens = g.cfg.mouse_sens > 0 ? g.cfg.mouse_sens : 100;
+    if (g.cfg.invert_mouse) dy = -dy;
+    const bn_angle da = (bn_angle)(uint32_t)((int64_t)dx * (2 << 21) * sens / 100);   /* 2 единицы Build на отсчёт при 100 % */
+    g.mouse_rem_y += dy * sens;
+    dy = g.mouse_rem_y / 100;
+    g.mouse_rem_y -= dy * 100;
     if (!g.noclip) {
-        g.look_ang += (bn_angle)((uint32_t)dx * (2u << 21));
+        g.look_ang += da;
         g.look_horiz = bn_clamp32(g.look_horiz - dy, -200, 200);   /* опорные пиксели (кадр 640×400, ADR-0012) */
         return;
     }
-    bn_angle da = (bn_angle)((uint32_t)dx * (2u << 21));          /* 2 единицы Build на отсчёт */
     g.cam.ang += da;
     g.cam_prev.ang += da;
     g.cam.horiz = bn_clamp32(g.cam.horiz - dy, -200, 200);
@@ -1349,7 +1358,7 @@ static void player_camera(bn_camera *c)
     c->ang = g.args.play ? pl->ang : g.look_ang;
     c->horiz = g.args.play ? pl->horiz : g.look_horiz;
     /* землетрясение и взрывы рядом: камера дрожит (только вид, не симуляция) */
-    const int32_t q = g.sim.game.active ? g.sim.game.pl[g.me].quake : 0;
+    const int32_t q = g.sim.game.active && g.cfg.screen_shake ? g.sim.game.pl[g.me].quake : 0;   /* M11.4: можно выключить */
     if (q > 0) {
         const uint32_t t = g.sim.tick * 2654435761u;
         c->x += (bn_coord)((int32_t)((t >> 8) & 15) - 8) * q / 4;
@@ -2294,6 +2303,11 @@ static void menu_apply_settings(void)
                                           : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"), res);
     }
     g.fps_overlay = g.cfg.fps_counter;
+    if (!bn_plat_is_web() && !g.args.headless && g.cfg.vsync != g.args.vsync) {   /* M11.4 */
+        g.args.vsync = g.cfg.vsync;
+        bn_plat_set_vsync(g.args.vsync);
+        printf("[bn] vsync: %s\n", g.args.vsync ? "on" : "off");
+    }
     if (!bn_plat_is_web() && !g.args.headless && g.cfg.fullscreen != g.fullscreen) {
         g.fullscreen = g.cfg.fullscreen;
         bn_plat_set_fullscreen(g.fullscreen);
@@ -2447,6 +2461,12 @@ static void bn_frame(void)
     if (ev.quit) g.running = 0;
     /* M11.3: меню по Esc — пока открыто, клавиши и мышь у него */
     const int in_menu = menu_frame(&ev);
+    /* M11.4: доступность и угол обзора — из настроек (редактор — со своим обзором 90°, его указатель по нему) */
+    g.ui.subtitles = g.cfg.subtitles;
+    g.ui.flashes = g.cfg.screen_flashes;
+    const int32_t fov = g.editing ? 0 : (g.args.fov ? g.args.fov : g.cfg.fov);
+    if (g.renderer) bn_sw8_renderer_set_fov(g.renderer, fov);
+    if (g.gpu) bn_gpu_set_fov(g.gpu, fov);
     /* M11.2: в игре клавиши — по привязкам (settings.cfg); в редакторе — его постоянные клавиши */
     uint64_t ctl = 0, ctl_nw = 0;
     if (!g.editing && !in_menu) {
@@ -2814,7 +2834,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         const char *s = argv[i];
         const char *v = i + 1 < argc ? argv[i + 1] : NULL;
         if      (!strcmp(s, "--headless"))            a->headless = 1;
-        else if (!strcmp(s, "--no-vsync"))            a->vsync = 0;
+        else if (!strcmp(s, "--no-vsync"))          { a->vsync = 0; a->vsync_given = 1; }
         else if (!strcmp(s, "--seconds") && v)      { a->seconds = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--expect-tps") && v)   { a->expect_tps = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--dump-frame") && v)   { a->dump_frame = v; ++i; }
@@ -2858,6 +2878,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--save-at") && v)      { a->save_at = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--config") && v)         { a->config = v; ++i; }
         else if (!strcmp(s, "--tunnel"))                a->tunnel = 1;
+        else if (!strcmp(s, "--fov") && v)          { a->fov = (int32_t)strtol(v, NULL, 10); ++i;
+                                                      if (a->fov < BN_FOV_MIN || a->fov > BN_FOV_MAX) { fprintf(stderr, "[bn] --fov: 60..120\n"); return 0; } }
         else if (!strcmp(s, "--net-password") && v)   { a->net_password = v; ++i; }
         else if (!strcmp(s, "--web-root") && v)       { a->web_root = v; ++i; }
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
@@ -2903,6 +2925,11 @@ int main(int argc, char **argv)
     if (!bn_plat_init(&cfg)) return 1;
     settings_load();                              /* M11.2: settings.cfg — клавиши, вид при запуске */
     bn_menu_init(&g.menu, &g.cfg);                /* M11.3: меню по Esc */
+    if (!g.args.vsync_given && !g.args.headless && g.cfg.vsync != g.args.vsync) {   /* M11.4 */
+        g.args.vsync = g.cfg.vsync;
+        bn_plat_set_vsync(g.args.vsync);
+        printf("[bn] vsync: %s (settings)\n", g.args.vsync ? "on" : "off");
+    }
     if (!g.args.gpu_given) g.args.gpu = g.cfg.renderer;
 
     bn_clock_init(&g.clock, BN_SIM_HZ, BN_MAX_STEPS_PER_FRAME);
@@ -3101,6 +3128,10 @@ int main(int argc, char **argv)
             return ok ? 0 : 1;
         }
         if (g.args.gpu_check) {
+            const int32_t fov = g.args.fov ? g.args.fov : g.cfg.fov;    /* M11.4: SW8 и GPU — с одним углом обзора */
+            bn_sw8_renderer_set_fov(g.renderer, fov);
+            bn_gpu_set_fov(g.gpu, fov);
+            printf("[bn] gpu-check: field of view %d\n", (int)fov);
             const int ok = g.gpu && bn_app_gpu_check(0, 0, NULL, NULL) == 0;
             bn_gpu_destroy(g.gpu);
             bn_present_destroy(g.present);

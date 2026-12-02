@@ -83,6 +83,9 @@ void     bn_plat_poll(bn_plat_events *ev);
 void     bn_plat_drawable_size(int32_t *w, int32_t *h);
 void     bn_plat_swap(void);
 void     bn_plat_set_fullscreen(int32_t on);
+/* M11.4: вертикальная синхронизация на лету (1 — кадры по частоте монитора, 0 — сколько успеет).
+ * В браузере частоту кадров задаёт браузер (requestAnimationFrame): ничего не делает. */
+void     bn_plat_set_vsync(int32_t on);
 void    *bn_plat_gl_getproc(const char *name);
 int32_t  bn_plat_is_web(void);
 /* M7: режим редактора — клик не захватывает мышь, Esc и клавиши-переключатели игры (T, N, F2,

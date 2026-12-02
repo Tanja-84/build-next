@@ -406,6 +406,16 @@ void bn_plat_set_fullscreen(int32_t on)
     SDL_SetWindowFullscreen(g_win, on ? true : false);
 }
 
+void bn_plat_set_vsync(int32_t on)
+{
+#if !defined(__EMSCRIPTEN__)
+    if (g_win && !SDL_GL_SetSwapInterval(on ? 1 : 0))
+        fprintf(stderr, "[bn] SDL_GL_SetSwapInterval: %s\n", SDL_GetError());
+#else
+    (void)on;
+#endif
+}
+
 void *bn_plat_gl_getproc(const char *name)
 {
     SDL_FunctionPointer fp = SDL_GL_GetProcAddress(name);

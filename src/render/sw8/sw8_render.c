@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+void bn_sw8_renderer_set_fov(bn_sw8_renderer *r, int32_t fov) { r->fov = fov; }
+
 bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *pd)
 {
     bn_sw8_renderer *r = (bn_sw8_renderer *)calloc(1, sizeof(*r));
@@ -670,6 +672,7 @@ static void draw_mirror(bn_sw8_renderer *r, const bn_sw8_sil *m)
     o.clear_color = 0;
     r->child->depth = r->depth + 1;
     r->child->square_pixels = r->square_pixels;
+    r->child->fov = r->fov;
     r->child->clip_on = 0;
     r->child->plane_view = r->plane_view;
     bn_sw8_viewinfo *vi = child_view(r, BN_SW8_VK_MIRROR, 1);
@@ -722,6 +725,7 @@ static void draw_portal_view(bn_sw8_renderer *r, const bn_sw8_view *v)
     o.clear_color = 0;
     r->child->depth = r->depth + 1;
     r->child->square_pixels = r->square_pixels;
+    r->child->fov = r->fov;
     const int water = v->kind == BN_SW8_VIEW_PLANE && (p->flags & BN_PORTAL_WATER) && v->sector >= 0;
     bn_sw8_viewinfo *vi = child_view(r, v->kind == BN_SW8_VIEW_PLANE ? BN_SW8_VK_PLANE : BN_SW8_VK_WALL, 0);
     if (vi) {
@@ -762,7 +766,7 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
     r->cam = cam;
     r->f = f;
     if (r->square_pixels) bn_view_setup_square(&r->view, cam, W, H);
-    else bn_view_setup(&r->view, cam, W, H);
+    else bn_view_setup_fov(&r->view, cam, W, H, r->fov);
     r->fy16 = r->view.focal_y_q16 * 16;
     r->open = 0;
     for (int32_t x = 0; x < W; ++x) {

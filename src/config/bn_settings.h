@@ -7,6 +7,13 @@
  *   fps_counter = 0               # 0 | 1 (on/off, yes/no, true/false)
  *   fullscreen = 0
  *   scanlines = 0
+ *   vsync = 1                     # M11.4: кадры — по частоте монитора (в браузере — всегда)
+ *   fov = 90                      # угол обзора 60–120° (горизонтальный у кадра 4:3)
+ *   subtitles = 0                 # подписи к звукам (с направлением)
+ *   screen_flashes = 1            # вспышки экрана от урона и подбора
+ *   screen_shake = 1              # тряска камеры от взрывов и землетрясений
+ *   mouse_sensitivity = 100       # 10–400 %
+ *   invert_mouse = 0              # мышь вверх — взгляд вниз
  *   bind forward = W, UP          # до 4 клавиш; none — ни одной
  *
  * Файл правится любым редактором. Игра переписывает его, когда игрок меняет что-то клавишами (F2, F4,
@@ -23,8 +30,10 @@
 #include "bn_bind.h"
 #include "core/bn_buf.h"
 
-#define BN_SETTINGS_VERSION 1
+#define BN_SETTINGS_VERSION 1           /* M11.4 добавила строки, старые файлы читаются (умолчания) */
 #define BN_SETTINGS_EXTRA   2048
+#define BN_SENS_MIN         10
+#define BN_SENS_MAX         400
 
 enum { BN_RENDER_CLASSIC = 0, BN_RENDER_GPU = 1, BN_RENDER_TRUECOLOR = 2 };   /* как use_gpu в приложении */
 
@@ -34,6 +43,14 @@ typedef struct {
     int32_t     fps_counter;    /* счётчик кадров на экране (F8) */
     int32_t     fullscreen;     /* во весь экран (F11; в браузере не восстанавливается — нужен жест) */
     int32_t     scanlines;      /* F2 */
+    /* M11.4 */
+    int32_t     vsync;          /* 1 — кадры по частоте монитора; 0 — сколько успеет машина (native) */
+    int32_t     fov;            /* угол обзора, градусы (BN_FOV_MIN..BN_FOV_MAX в bn_camera.h, 90) */
+    int32_t     subtitles;      /* подписи к звукам */
+    int32_t     screen_flashes; /* вспышки экрана (урон, подбор) */
+    int32_t     screen_shake;   /* тряска камеры */
+    int32_t     mouse_sens;     /* чувствительность мыши, % (BN_SENS_MIN..BN_SENS_MAX) */
+    int32_t     invert_mouse;   /* мышь по вертикали наоборот */
     bn_bindings bind;
     char        extra[BN_SETTINGS_EXTRA];   /* непонятые строки, через \n */
     uint32_t    extra_len;

@@ -9,15 +9,19 @@
  *   - клавиши: назначить (вместо), добавить, убрать, забрать у другого действия, отмена, Esc и F11
  *     нельзя, «по умолчанию», 4 клавиши на действие;
  *   - прокрутка длинного списка, указатель и щелчок по строке;
- *   - кадры меню 426×240 и 640×400 — эталон BN_MENU_FNV (native = wasm).
+ *   - M11.4: настройки VSync (в браузере — нет), угол обзора, чувствительность мыши, субтитры, вспышки,
+ *     тряска, инверсия; субтитры звуков — направление, свои выстрелы, повтор, вытеснение, время;
+ *   - кадры меню и субтитров 426×240 и 640×400 — эталон BN_MENU_FNV (native = wasm).
  */
 #include "bn_test.h"
 #include <stdio.h>
 #include <string.h>
 #include "core/bn_hash.h"
 #include "ui/bn_menu.h"
+#include "ui/bn_captions.h"
+#include "sim/bn_sounds.h"
 
-#define BN_MENU_FNV UINT64_C(0x68f936ba942f7b6b)
+#define BN_MENU_FNV UINT64_C(0xa6e0587ca653bdcd)
 
 static bn_settings g_cfg;
 static bn_menu g_m;
@@ -167,19 +171,54 @@ static void test_settings(void)
     BN_CHECK_EQ_I64(g_cfg.renderer, BN_RENDER_CLASSIC);
     key(BN_K_LEFT);
     BN_CHECK_EQ_I64(g_cfg.renderer, BN_RENDER_GPU);
-    key(BN_K_DOWN);
+    select_item("Frame counter");
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SETTINGS);
     BN_CHECK_EQ_I64(g_cfg.fps_counter, 1);
     g_m.env.web = 1;
-    key(BN_K_DOWN);
+    select_item("Fullscreen");
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);              /* полный экран в браузере — у браузера */
     BN_CHECK_EQ_I64(g_cfg.fullscreen, 0);
+    select_item("Vertical sync");                                    /* M11.4: в браузере кадры задаёт браузер */
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
+    BN_CHECK(strstr(g_m.note, "BROWSER SETS THE FRAME RATE") != NULL);
+    BN_CHECK_EQ_I64(g_cfg.vsync, 1);
     g_m.env.web = 0;
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SETTINGS);
+    BN_CHECK_EQ_I64(g_cfg.vsync, 0);
+    text_of(g_m.sel, t, v);
+    BN_CHECK(strcmp(v, "off - unlimited") == 0);
+    select_item("Fullscreen");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SETTINGS);
     BN_CHECK_EQ_I64(g_cfg.fullscreen, 1);
-    key(BN_K_DOWN);
+    select_item("Scanlines");
     key(BN_K_LEFT);
     BN_CHECK_EQ_I64(g_cfg.scanlines, 1);
+    /* угол обзора: шаг 5, ← → до края, Enter — по кругу */
+    select_item("Field of view");
+    key(BN_K_RIGHT);
+    BN_CHECK_EQ_I64(g_cfg.fov, 95);
+    for (int i = 0; i < 20; ++i) key(BN_K_LEFT);
+    BN_CHECK_EQ_I64(g_cfg.fov, 60);
+    for (int i = 0; i < 12; ++i) key(BN_K_RIGHT);
+    BN_CHECK_EQ_I64(g_cfg.fov, 120);
+    key(BN_K_ENTER);
+    BN_CHECK_EQ_I64(g_cfg.fov, 60);
+    select_item("Mouse sensitivity");
+    key(BN_K_LEFT);
+    text_of(g_m.sel, t, v);
+    BN_CHECK(g_cfg.mouse_sens == 90 && strcmp(v, "90%") == 0);
+    for (int i = 0; i < 40; ++i) key(BN_K_RIGHT);
+    BN_CHECK_EQ_I64(g_cfg.mouse_sens, 400);
+    select_item("Subtitles for sounds");
+    key(BN_K_ENTER);
+    select_item("Screen flashes");
+    key(BN_K_ENTER);
+    select_item("Screen shake");
+    key(BN_K_RIGHT);
+    select_item("Invert mouse");
+    key(BN_K_ENTER);
+    BN_CHECK(g_cfg.subtitles == 1 && g_cfg.screen_flashes == 0 && g_cfg.screen_shake == 0 && g_cfg.invert_mouse == 1);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 12);
     snap(426, 240, 1);
     BN_CHECK_EQ_I64(key(BN_K_BACKSPACE).cmd, BN_MCMD_NONE);          /* Backspace — назад */
     BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
@@ -271,12 +310,71 @@ static void test_controls(void)
     BN_CHECK(c.cmd == BN_MCMD_CLOSE && !bn_menu_is_open(&g_m));
 }
 
+static int has(const bn_captions *c, const char *t)
+{
+    for (int32_t i = 0; i < BN_CAPTIONS; ++i)
+        if (c->line[i].ticks > 0 && !strcmp(c->line[i].text, t)) return 1;
+    return 0;
+}
+
+static int32_t count(const bn_captions *c)
+{
+    int32_t n = 0;
+    for (int32_t i = 0; i < BN_CAPTIONS; ++i) n += c->line[i].ticks > 0;
+    return n;
+}
+
+static void test_captions(void)
+{
+    static bn_captions c;
+    bn_captions_clear(&c);
+    /* слушатель в (0, 0) смотрит вдоль +X: вправо — +Y (bn_camera.h) */
+    bn_captions_sound(&c, BN_SND_EXPLOSION, 2000, 100, 0, 0, 0);
+    bn_captions_sound(&c, BN_SND_TROOPER_ALERT, 300, 2000, 0, 0, 0);
+    bn_captions_sound(&c, BN_SND_DOOR_MOVE, -3000, 200, 0, 0, 0);
+    bn_captions_sound(&c, BN_SND_DRONE_ALERT, 100, -1500, 0, 0, 0);
+    BN_CHECK(has(&c, "EXPLOSION") && has(&c, "TROOPER SHOUTS >") && has(&c, "DOOR MOVING (BEHIND)") && has(&c, "< DRONE BUZZES"));
+    /* повёрнут на 90° (смотрит вдоль +Y): взрыв на +X теперь слева */
+    bn_captions_clear(&c);
+    bn_captions_sound(&c, BN_SND_EXPLOSION, 2000, 0, 0, 0, (bn_angle)1 << 30);
+    BN_CHECK(has(&c, "< EXPLOSION"));
+    bn_captions_clear(&c);
+    bn_captions_sound(&c, BN_SND_PISTOL, 10, 10, 0, 0, 0);                  /* свой выстрел — без подписи */
+    bn_captions_sound(&c, BN_SND_HUM, 500, 0, 0, 0, 0);                     /* фоновый гул — без подписи */
+    bn_captions_sound(&c, BN_SND_GLASS, 30000, 0, 0, 0, 0);                 /* далеко — не слышно */
+    BN_CHECK_EQ_I64(count(&c), 0);
+    bn_captions_sound(&c, BN_SND_PICKUP, 50, 0, 0, 0, 0);                   /* рядом — без стрелки */
+    bn_captions_sound(&c, BN_SND_PISTOL, 4000, 0, 0, 0, 0);                 /* чужой выстрел */
+    BN_CHECK(has(&c, "PICKUP") && has(&c, "PISTOL SHOT"));
+    for (int i = 0; i < 60; ++i) bn_captions_tick(&c);
+    bn_captions_sound(&c, BN_SND_PICKUP, 50, 0, 0, 0, 0);                   /* повтор: время заново, строка одна */
+    BN_CHECK_EQ_I64(count(&c), 2);
+    bn_captions_sound(&c, BN_SND_SPLASH, 50, 0, 0, 0, 0);
+    bn_captions_sound(&c, BN_SND_TELEPORT, 50, 0, 0, 0, 0);
+    bn_captions_sound(&c, BN_SND_SECRET, 50, 0, 0, 0, 0);                   /* пятая — вытесняет самую старую */
+    BN_CHECK(count(&c) == BN_CAPTIONS && !has(&c, "PISTOL SHOT") && has(&c, "PICKUP") && has(&c, "SECRET CHIME"));
+    bn_frame8 f = { g_pix, 426, 240, 426 };
+    memset(g_pix, 7, sizeof g_pix);
+    bn_captions_draw(&c, &f, 1, 1, 15);
+    g_fold = bn_hash_bytes(g_fold, g_pix, 426 * 240);
+    bn_frame8 f2 = { g_pix, 640, 400, 640 };
+    memset(g_pix, 7, sizeof g_pix);
+    bn_captions_draw(&c, &f2, 2, 1, 15);
+    g_fold = bn_hash_bytes(g_fold, g_pix, 640 * 400);
+    for (int i = 0; i < BN_CAPTION_TICKS; ++i) bn_captions_tick(&c);
+    BN_CHECK_EQ_I64(count(&c), 0);                                           /* 2 с — исчезли */
+    BN_CHECK(bn_caption_name(BN_SND_HUM) == NULL && bn_caption_name(BN_SND_COUNT) == NULL);
+    for (int32_t i = 1; i < BN_SND_COUNT; ++i)
+        if (i != BN_SND_HUM) BN_CHECK(bn_caption_name(i) != NULL);           /* новый звук — нужна подпись */
+}
+
 int main(void)
 {
     test_main();
     test_slots();
     test_settings();
     test_controls();
+    test_captions();
     printf("menu: frames fold FNV=0x%016llx\n", (unsigned long long)g_fold);
     BN_CHECK_EQ_U64(g_fold, BN_MENU_FNV);
     BN_TEST_MAIN_END();

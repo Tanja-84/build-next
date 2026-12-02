@@ -28,6 +28,7 @@
  *     F7 — загружено то же состояние (тик и хэш как при сохранении);
  *   - (M11.2) настройки: первый запуск пишет /save/settings.cfg в IndexedDB; F4 запоминает вид;
  *     в файле quick_save = K — страница заново: вид тот же, F6 не сохраняет, K сохраняет;
+ *   - (M11.4) настройки меню: угол обзора 100, субтитры — в settings.cfg; VSync в браузере не меняется;
  *   - (M11.3) меню по Esc: игра стоит; настройки (разрешение) меняются; клавиша назначается («вперёд» = K,
  *     запись в settings.cfg); сохранение в ячейку 1 через меню; Esc — назад в игру, тики идут;
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
@@ -246,7 +247,10 @@ const GPU_PSNR_MIN = 35;
   const p0 = await tick();
   await mnPage.waitForTimeout(600);
   mn.paused = (await tick()) === p0;
-  await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowRight', 'Escape');          /* настройки: разрешение */
+  await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowRight');                     /* настройки: разрешение */
+  await press('ArrowDown', 'Enter');                                                          /* VSync: в браузере — нет */
+  await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight');  /* M11.4: обзор 100 */
+  await press('ArrowDown', 'Enter', 'Escape');                                                /* субтитры */
   await press('ArrowDown', 'Enter', 'Enter', 'k', 'Escape');                                  /* клавиши: «вперёд» = K */
   mn.cfg = await mnPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
   await press('Home', 'ArrowDown', 'Enter', 'Enter');                                        /* сохранить в ячейку 1 */
@@ -316,12 +320,15 @@ const GPU_PSNR_MIN = 35;
   console.log(`save: ${sv.save}; IndexedDB ${sv.stored}; page reopened, found ${sv.found}; ${sv.load}`);
   console.log(`settings: first run ${!!st.first}, F4 stored ${st.f4} (${st.renderer}), edited ${st.edited}; reopened: ${st.loaded}; ` +
               `saves after F6 ${st.f6saves}, after K ${st.ksaves}`);
+  mn.acc = /fov = 100 /.test(mn.cfg) && /subtitles = 1 /.test(mn.cfg) && /vsync = 1 /.test(mn.cfg);
   console.log(`menu: open ${mn.open}, paused ${mn.paused}, ${mn.renderer}, forward=K ${/bind forward += K /.test(mn.cfg)}, ` +
+              `fov 100 + subtitles on + vsync untouched ${mn.acc}, ` +
               `saved ${!!mn.saved}, closed after save ${mn.closedAfterSave}, game goes on ${mn.resumed}`);
   const fail = [];
   if (mn.open !== 1 || !mn.paused) fail.push(`menu: Esc did not open it or the game did not pause (${mn.open}, ${mn.paused})`);
   if (!/true color/.test(mn.renderer || '') || !/renderer = truecolor/.test(mn.cfg) || !/bind forward += K /.test(mn.cfg))
     fail.push(`menu: settings or key binding not applied (${mn.renderer})`);
+  if (!mn.acc) fail.push('menu: field of view / subtitles not stored, or vsync changed in a browser');
   if (!mn.saved || !mn.closedAfterSave || !mn.resumed) fail.push(`menu: slot save or return to the game failed (${mn.saved})`);
   if (!st.first || st.f4 !== true || !/true color/.test(st.renderer || '')) fail.push(`settings: defaults or F4 not stored (${st.first}, ${st.f4}, ${st.renderer})`);
   if (st.edited !== true || !/renderer truecolor, 0 warning/.test(st.loaded || '')) fail.push(`settings: not restored after reopening (${st.loaded})`);

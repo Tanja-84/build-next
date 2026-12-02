@@ -3,10 +3,28 @@
  */
 #include "bn_settings.h"
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
 #define LINE_MAX_LEN 512
+#define FOV_MIN 60                    /* как BN_FOV_MIN / BN_FOV_MAX в render/vis/bn_camera.h */
+#define FOV_MAX 120
+
+/* Флаги «0 | 1» и числа с пределами — таблицей: имя в файле и поле. */
+typedef struct { const char *name; size_t off; } flag_def;
+#define FLAG(n, f) { n, offsetof(bn_settings, f) }
+static const flag_def k_flags[] = {
+    FLAG("fps_counter", fps_counter), FLAG("fullscreen", fullscreen), FLAG("scanlines", scanlines),
+    FLAG("vsync", vsync), FLAG("subtitles", subtitles), FLAG("screen_flashes", screen_flashes),
+    FLAG("screen_shake", screen_shake), FLAG("invert_mouse", invert_mouse),
+};
+typedef struct { const char *name; size_t off; int32_t lo, hi; } int_def;
+static const int_def k_ints[] = {
+    { "fov", offsetof(bn_settings, fov), FOV_MIN, FOV_MAX },
+    { "mouse_sensitivity", offsetof(bn_settings, mouse_sens), BN_SENS_MIN, BN_SENS_MAX },
+};
+static int32_t *field(bn_settings *s, size_t off) { return (int32_t *)(void *)((char *)s + off); }
 
 static const char *const k_render[3] = { "classic", "gpu", "truecolor" };
 
@@ -17,6 +35,11 @@ void bn_settings_default(bn_settings *s)
     memset(s, 0, sizeof *s);
     s->version = BN_SETTINGS_VERSION;
     s->renderer = BN_RENDER_CLASSIC;
+    s->vsync = 1;
+    s->fov = 90;
+    s->screen_flashes = 1;
+    s->screen_shake = 1;
+    s->mouse_sens = 100;
     bn_bind_default(&s->bind);
 }
 
@@ -129,12 +152,31 @@ int32_t bn_settings_parse(bn_settings *s, const char *text, size_t len, char *wa
             int found = 0;
             for (int32_t r = 0; r < 3; ++r) if (!strcmp(val, k_render[r])) { s->renderer = r; found = 1; }
             if (!found) warnf(warn, warncap, &nw, "line %d: renderer '%s' (classic, truecolor or gpu)", line, val);
-        } else if (!strcmp(name, "fps_counter") || !strcmp(name, "fullscreen") || !strcmp(name, "scanlines")) {
-            if ((f = parse_flag(val)) < 0) { warnf(warn, warncap, &nw, "line %d: %s = '%s' (0 or 1)", line, name, val); continue; }
-            if (name[0] == 'f' && name[1] == 'p') s->fps_counter = f;
-            else if (name[0] == 'f') s->fullscreen = f;
-            else s->scanlines = f;
         } else {
+            int done = 0;
+            for (size_t i = 0; i < sizeof k_flags / sizeof k_flags[0] && !done; ++i) {
+                if (strcmp(name, k_flags[i].name)) continue;
+                done = 1;
+                if ((f = parse_flag(val)) < 0) warnf(warn, warncap, &nw, "line %d: %s = '%s' (0 or 1)", line, name, val);
+                else *field(s, k_flags[i].off) = f;
+            }
+            for (size_t i = 0; i < sizeof k_ints / sizeof k_ints[0] && !done; ++i) {
+                if (strcmp(name, k_ints[i].name)) continue;
+                done = 1;
+                int v = 0;
+                char tail = 0;
+                if (sscanf(val, "%d%c", &v, &tail) != 1) {
+                    warnf(warn, warncap, &nw, "line %d: %s = '%s' (a number)", line, name, val);
+                } else if (v < k_ints[i].lo || v > k_ints[i].hi) {
+                    const int32_t c = v < k_ints[i].lo ? k_ints[i].lo : k_ints[i].hi;
+                    warnf(warn, warncap, &nw, "line %d: %s = %d is out of %d-%d, using %d", line, name, v,
+                          (int)k_ints[i].lo, (int)k_ints[i].hi, (int)c);
+                    *field(s, k_ints[i].off) = c;
+                } else {
+                    *field(s, k_ints[i].off) = v;
+                }
+            }
+            if (done) continue;
             warnf(warn, warncap, &nw, "line %d: unknown setting '%s' (kept)", line, name);
             keep_extra(s, raw);
         }
@@ -148,29 +190,44 @@ static void put(bn_wbuf *o, int crlf, const char *line)
     bn_wbuf_str(o, crlf ? "\r\n" : "\n");
 }
 
+/* «имя = значение   # пояснение» — пояснения в одну колонку. */
+static void kv(bn_wbuf *o, int crlf, const char *name, const char *value, const char *comment)
+{
+    char lhs[64], line[256];
+    snprintf(lhs, sizeof lhs, "%s = %s", name, value);
+    snprintf(line, sizeof line, "%-24s # %s", lhs, comment);
+    put(o, crlf, line);
+}
+
 void bn_settings_write(const bn_settings *s, bn_wbuf *o, int crlf)
 {
-    char line[256], keys[96];
-    put(o, crlf, "# Build-Next settings. Edit with any text editor; the game rewrites this file when you");
-    put(o, crlf, "# change something with keys (F2 scanlines, F4 resolution, F8 frame counter, F11 fullscreen).");
+    char line[256], keys[96], num[16];
+    put(o, crlf, "# Build-Next settings. Edit with any text editor; the game rewrites this file when you change");
+    put(o, crlf, "# something in the menu (Esc) or with keys (F2 scanlines, F4 resolution, F8 counter, F11 fullscreen).");
     put(o, crlf, "# Lines: name = value, or bind ACTION = KEY, KEY (up to 4 keys, none - no key). # - comment.");
     put(o, crlf, "# Keys: A-Z, 0-9, SPACE, ENTER, TAB, BACKSPACE, DELETE, INSERT, LEFT, RIGHT, UP, DOWN, PGUP,");
     put(o, crlf, "# PGDN, HOME, END, PLUS, MINUS, COMMA, PERIOD, SLASH, LBRACKET, RBRACKET, SEMICOLON, QUOTE,");
     put(o, crlf, "# BACKQUOTE, BACKSLASH, F1-F10, F12, SHIFT, CTRL, ALT, MOUSE1-MOUSE5, WHEELUP, WHEELDOWN.");
-    put(o, crlf, "# Esc (release the mouse, quit) and F11 / Alt+Enter (fullscreen) are fixed.");
+    put(o, crlf, "# Esc (menu) and F11 / Alt+Enter (fullscreen) are fixed.");
     snprintf(line, sizeof line, "version = %d", BN_SETTINGS_VERSION);
     put(o, crlf, line);
     put(o, crlf, "");
     put(o, crlf, "# Video");
-    snprintf(line, sizeof line, "renderer = %-10s # classic (426x240) | truecolor (1278x720) | gpu (GPU, 256 colors)",
-             bn_settings_renderer_name(s->renderer));
-    put(o, crlf, line);
-    snprintf(line, sizeof line, "fps_counter = %d", s->fps_counter ? 1 : 0);
-    put(o, crlf, line);
-    snprintf(line, sizeof line, "fullscreen = %d", s->fullscreen ? 1 : 0);
-    put(o, crlf, line);
-    snprintf(line, sizeof line, "scanlines = %d", s->scanlines ? 1 : 0);
-    put(o, crlf, line);
+    kv(o, crlf, "renderer", bn_settings_renderer_name(s->renderer), "classic (426x240) | truecolor (1278x720) | gpu (GPU, 256 colors)");
+    kv(o, crlf, "fps_counter", s->fps_counter ? "1" : "0", "frame counter on the screen (F8)");
+    kv(o, crlf, "fullscreen", s->fullscreen ? "1" : "0", "F11 or Alt+Enter");
+    kv(o, crlf, "scanlines", s->scanlines ? "1" : "0", "F2");
+    kv(o, crlf, "vsync", s->vsync ? "1" : "0", "1 - frames follow the monitor (no tearing); 0 - as many as the PC can");
+    snprintf(num, sizeof num, "%d", (int)s->fov);
+    kv(o, crlf, "fov", num, "field of view, 60-120 degrees (4:3 horizontal; wide screens see more)");
+    put(o, crlf, "");
+    put(o, crlf, "# Accessibility");
+    kv(o, crlf, "subtitles", s->subtitles ? "1" : "0", "captions for sounds, with direction");
+    kv(o, crlf, "screen_flashes", s->screen_flashes ? "1" : "0", "red and gold flashes on damage and pickups");
+    kv(o, crlf, "screen_shake", s->screen_shake ? "1" : "0", "camera shake from explosions and quakes");
+    snprintf(num, sizeof num, "%d", (int)s->mouse_sens);
+    kv(o, crlf, "mouse_sensitivity", num, "10-400 percent");
+    kv(o, crlf, "invert_mouse", s->invert_mouse ? "1" : "0", "mouse up - look down");
     put(o, crlf, "");
     put(o, crlf, "# Controls: movement and combat");
     for (int32_t c = 0; c < BN_CTL_COUNT; ++c) {

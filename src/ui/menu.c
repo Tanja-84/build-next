@@ -5,15 +5,19 @@
  * тот же список.
  */
 #include "bn_menu.h"
+#include "render/vis/bn_camera.h"
 #include <stdio.h>
 #include <string.h>
 
 enum {
     IT_CONTINUE = 1, IT_SAVE, IT_LOAD, IT_SETTINGS, IT_CONTROLS, IT_INTERNET, IT_RESTART, IT_QUIT,
     IT_BACK, IT_RES, IT_FPS, IT_FULL, IT_SCAN, IT_RESET,
-    IT_SLOT0 = 20,                    /* + номер ячейки (0 — быстрое сохранение) */
+    IT_VSYNC, IT_FOV, IT_SUBS, IT_FLASH, IT_SHAKE, IT_SENS, IT_INVERT,     /* M11.4 */
+    IT_SLOT0 = 60,                    /* + номер ячейки (0 — быстрое сохранение); выше всех пунктов настроек */
     IT_CTL0 = 100                     /* + действие BN_CTL_* */
 };
+
+_Static_assert(IT_INVERT < IT_SLOT0 && IT_SLOT0 + BN_MENU_SLOTS < IT_CTL0, "menu item ids overlap");
 
 #define MAX_ITEMS (BN_CTL_COUNT + 4)
 
@@ -33,6 +37,7 @@ static void add(item *it, int32_t *n, int32_t id, const char *text, const char *
 static int32_t items(const bn_menu *m, item *it)
 {
     int32_t n = 0;
+    char num[16];
     const bn_settings *c = m->cfg;
     switch (m->screen) {
     case BN_MENU_MAIN:
@@ -60,10 +65,20 @@ static int32_t items(const bn_menu *m, item *it)
     case BN_MENU_SETTINGS:
         add(it, &n, IT_RES, "Resolution", m->env.res_name[c->renderer >= 0 && c->renderer < 3 ? c->renderer : 0],
             m->env.gpu ? NULL : "NO GPU: ONLY THE CLASSIC RESOLUTION");
+        add(it, &n, IT_VSYNC, "Vertical sync", c->vsync ? "on - monitor rate" : "off - unlimited",
+            m->env.web ? "IN A BROWSER THE BROWSER SETS THE FRAME RATE" : NULL);
         add(it, &n, IT_FPS, "Frame counter", c->fps_counter ? "on" : "off", NULL);
         add(it, &n, IT_FULL, "Fullscreen", c->fullscreen ? "on" : "off",
             m->env.web ? "IN A BROWSER: ITS OWN FULLSCREEN (F11)" : NULL);
         add(it, &n, IT_SCAN, "Scanlines", c->scanlines ? "on" : "off", NULL);
+        snprintf(num, sizeof num, "%d", (int)c->fov);
+        add(it, &n, IT_FOV, "Field of view", num, NULL);
+        add(it, &n, IT_SUBS, "Subtitles for sounds", c->subtitles ? "on" : "off", NULL);
+        add(it, &n, IT_FLASH, "Screen flashes", c->screen_flashes ? "on" : "off", NULL);
+        add(it, &n, IT_SHAKE, "Screen shake", c->screen_shake ? "on" : "off", NULL);
+        snprintf(num, sizeof num, "%d%%", (int)c->mouse_sens);
+        add(it, &n, IT_SENS, "Mouse sensitivity", num, NULL);
+        add(it, &n, IT_INVERT, "Invert mouse", c->invert_mouse ? "on" : "off", NULL);
         add(it, &n, IT_BACK, "Back", NULL, NULL);
         break;
     case BN_MENU_CONTROLS:
@@ -144,8 +159,17 @@ static bn_menu_cmd back(bn_menu *m)
 
 static void cycle(int32_t *v, int32_t n, int32_t dir) { *v = ((*v + dir) % n + n) % n; }
 
-/* Изменить значение настройки (Enter, ←, →). */
-static bn_menu_cmd change(bn_menu *m, int32_t id, int32_t dir)
+/* Число с шагом: ← → — до края; Enter (wrap) — по кругу. */
+static int32_t step(int32_t v, int32_t dir, int32_t st, int32_t lo, int32_t hi, int wrap)
+{
+    v = (v + dir * st) / st * st;                         /* на сетку шага */
+    if (v > hi) return wrap ? lo : hi;
+    if (v < lo) return wrap ? hi : lo;
+    return v;
+}
+
+/* Изменить значение настройки (Enter — по кругу, ← →). */
+static bn_menu_cmd change(bn_menu *m, int32_t id, int32_t dir, int wrap)
 {
     bn_settings *c = m->cfg;
     switch (id) {
@@ -161,6 +185,13 @@ static bn_menu_cmd change(bn_menu *m, int32_t id, int32_t dir)
     case IT_FPS:  c->fps_counter = !c->fps_counter; break;
     case IT_FULL: c->fullscreen = !c->fullscreen; break;
     case IT_SCAN: c->scanlines = !c->scanlines; break;
+    case IT_VSYNC:  c->vsync = !c->vsync; break;
+    case IT_SUBS:   c->subtitles = !c->subtitles; break;
+    case IT_FLASH:  c->screen_flashes = !c->screen_flashes; break;
+    case IT_SHAKE:  c->screen_shake = !c->screen_shake; break;
+    case IT_INVERT: c->invert_mouse = !c->invert_mouse; break;
+    case IT_FOV:  c->fov = step(c->fov, dir, 5, BN_FOV_MIN, BN_FOV_MAX, wrap); break;
+    case IT_SENS: c->mouse_sens = step(c->mouse_sens, dir, 10, BN_SENS_MIN, BN_SENS_MAX, wrap); break;
     default: return cmd(BN_MCMD_NONE, 0);
     }
     return cmd(BN_MCMD_SETTINGS, 0);
@@ -186,8 +217,9 @@ static bn_menu_cmd activate(bn_menu *m)
         bn_bind_default(&m->cfg->bind);
         bn_menu_note(m, "ALL KEYS ARE BACK TO THE DEFAULTS");
         return cmd(BN_MCMD_SETTINGS, 0);
-    case IT_RES: case IT_FPS: case IT_FULL: case IT_SCAN:
-        return change(m, t->id, 1);
+    case IT_RES: case IT_FPS: case IT_FULL: case IT_SCAN: case IT_VSYNC: case IT_FOV: case IT_SUBS:
+    case IT_FLASH: case IT_SHAKE: case IT_SENS: case IT_INVERT:
+        return change(m, t->id, 1, 1);
     default:
         break;
     }
@@ -217,7 +249,7 @@ bn_menu_cmd bn_menu_key(bn_menu *m, int32_t key)
     case BN_K_ENTER: case BN_K_SPACE: return activate(m);
     case BN_K_ESC:   return back(m);
     case BN_K_LEFT: case BN_K_RIGHT:
-        if (m->screen == BN_MENU_SETTINGS && !it[m->sel].why) return change(m, it[m->sel].id, key == BN_K_RIGHT ? 1 : -1);
+        if (m->screen == BN_MENU_SETTINGS && !it[m->sel].why) return change(m, it[m->sel].id, key == BN_K_RIGHT ? 1 : -1, 0);
         break;
     case BN_K_BACKSPACE: case BN_K_DELETE:
         if (m->screen == BN_MENU_CONTROLS && it[m->sel].id >= IT_CTL0) {

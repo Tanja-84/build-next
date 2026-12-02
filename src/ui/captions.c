@@ -1,0 +1,90 @@
+/*
+ * captions.c — субтитры звуков (bn_captions.h).
+ */
+#include "bn_captions.h"
+#include <stdio.h>
+#include <string.h>
+#include "sim/bn_sounds.h"
+
+static const char *const k_name[BN_SND_COUNT] = {
+    [BN_SND_PISTOL] = "PISTOL SHOT", [BN_SND_LAUNCHER] = "ROCKET LAUNCH", [BN_SND_THROW] = "GRENADE THROWN",
+    [BN_SND_EXPLOSION] = "EXPLOSION", [BN_SND_RICOCHET] = "RICOCHET", [BN_SND_BOUNCE] = "GRENADE BOUNCES",
+    [BN_SND_DOOR_MOVE] = "DOOR MOVING", [BN_SND_DOOR_STOP] = "DOOR STOPS", [BN_SND_LIFT_MOVE] = "LIFT MOVING",
+    [BN_SND_SWITCH] = "SWITCH CLICKS", [BN_SND_LOCKED] = "LOCKED", [BN_SND_PICKUP] = "PICKUP",
+    [BN_SND_PICKUP_WEAPON] = "WEAPON PICKUP", [BN_SND_PICKUP_KEY] = "KEY PICKUP", [BN_SND_PLAYER_PAIN] = "YOU ARE HIT",
+    [BN_SND_PLAYER_DIE] = "YOU DIE", [BN_SND_SPLASH] = "SPLASH", [BN_SND_TELEPORT] = "TELEPORT",
+    [BN_SND_SECRET] = "SECRET CHIME", [BN_SND_LEVEL_DONE] = "LEVEL FANFARE",
+    [BN_SND_TROOPER_ALERT] = "TROOPER SHOUTS", [BN_SND_TROOPER_PAIN] = "TROOPER GROANS",
+    [BN_SND_TROOPER_DIE] = "TROOPER DIES", [BN_SND_TROOPER_SHOT] = "TROOPER FIRES",
+    [BN_SND_DRONE_ALERT] = "DRONE BUZZES", [BN_SND_DRONE_DIE] = "DRONE EXPLODES", [BN_SND_DRONE_SHOT] = "DRONE FIRES",
+    [BN_SND_PLASMA_HIT] = "PLASMA HIT", [BN_SND_GLASS] = "GLASS BREAKS", [BN_SND_QUAKE] = "RUMBLING",
+    [BN_SND_DEMOLISH] = "WALL COLLAPSES", [BN_SND_TRAIN] = "TRAIN MOVING", [BN_SND_EMPTY] = "CLICK - NO AMMO",
+    [BN_SND_STARTER] = "LAMP CLICKS", [BN_SND_TUBE_ON] = "LAMP FLICKERS ON",
+    /* BN_SND_HUM — фоновый гул лампы: без подписи */
+};
+
+const char *bn_caption_name(int32_t snd) { return snd > 0 && snd < BN_SND_COUNT ? k_name[snd] : NULL; }
+
+void bn_captions_clear(bn_captions *c) { memset(c, 0, sizeof *c); }
+
+void bn_captions_tick(bn_captions *c)
+{
+    for (int32_t i = 0; i < BN_CAPTIONS; ++i)
+        if (c->line[i].ticks > 0) c->line[i].ticks--;
+}
+
+void bn_captions_sound(bn_captions *c, int32_t snd, int32_t x, int32_t y, int32_t lx, int32_t ly, bn_angle ang)
+{
+    const char *name = bn_caption_name(snd);
+    if (!name) return;
+    const int64_t dx = (int64_t)x - lx, dy = (int64_t)y - ly, d2 = dx * dx + dy * dy;
+    if (d2 > (int64_t)BN_CAPTION_RANGE * BN_CAPTION_RANGE) return;
+    const int near = d2 < (int64_t)384 * 384;
+    if (near && (snd == BN_SND_PISTOL || snd == BN_SND_LAUNCHER || snd == BN_SND_THROW)) return;   /* свой выстрел */
+    char text[48];
+    if (near) {
+        snprintf(text, sizeof text, "%s", name);
+    } else {
+        /* вперёд = (cos, sin), вправо = (−sin, cos) (bn_camera.h) */
+        const int64_t co = bn_cos_lerp(ang) >> 14, si = bn_sin_lerp(ang) >> 14;
+        const int64_t fwd = dx * co + dy * si, right = -dx * si + dy * co;
+        const int64_t af = fwd < 0 ? -fwd : fwd, ar = right < 0 ? -right : right;
+        if (ar * 2 > af) snprintf(text, sizeof text, right > 0 ? "%s >" : "< %s", name);      /* сбоку (>27°) */
+        else if (fwd < 0) snprintf(text, sizeof text, "%s (BEHIND)", name);
+        else snprintf(text, sizeof text, "%s", name);
+    }
+    int32_t slot = -1;
+    for (int32_t i = 0; i < BN_CAPTIONS && slot < 0; ++i)
+        if (c->line[i].ticks > 0 && !strcmp(c->line[i].text, text)) slot = i;            /* тот же — время заново */
+    if (slot < 0) {
+        slot = 0;
+        for (int32_t i = 0; i < BN_CAPTIONS; ++i) {           /* пустая или та, что скоро исчезнет сама */
+            if (c->line[i].ticks <= 0) { slot = i; break; }
+            const bn_caption *a = &c->line[i], *b = &c->line[slot];
+            if (a->ticks < b->ticks || (a->ticks == b->ticks && a->seq < b->seq)) slot = i;
+        }
+        snprintf(c->line[slot].text, sizeof c->line[slot].text, "%s", text);
+        c->line[slot].seq = ++c->seq;
+    }
+    c->line[slot].ticks = BN_CAPTION_TICKS;
+}
+
+void bn_captions_draw(const bn_captions *c, bn_frame8 *f, int32_t k, uint8_t bg, uint8_t fg)
+{
+    int32_t order[BN_CAPTIONS], n = 0;
+    for (int32_t i = 0; i < BN_CAPTIONS; ++i)
+        if (c->line[i].ticks > 0) order[n++] = i;
+    for (int32_t a = 1; a < n; ++a)                                                    /* по seq: старые сверху */
+        for (int32_t b = a; b > 0 && c->line[order[b]].seq < c->line[order[b - 1]].seq; --b) {
+            const int32_t t = order[b];
+            order[b] = order[b - 1];
+            order[b - 1] = t;
+        }
+    const int32_t row = 8 * k, bottom = f->height - 24 * k;                           /* над полосой состояния */
+    for (int32_t r = 0; r < n; ++r) {
+        const char *t = c->line[order[r]].text;
+        const int32_t w = (int32_t)strlen(t) * 4 * k, x = (f->width - w) / 2, y = bottom - (n - 1 - r) * row;
+        bn_sw8_fill_rect(f, x - 2 * k, y - 2 * k, w + 3 * k, 9 * k, bg);
+        bn_sw8_text(f, x, y, k, fg, t);
+    }
+}

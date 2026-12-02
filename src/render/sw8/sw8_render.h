@@ -57,6 +57,8 @@ typedef struct bn_sw8_renderer bn_sw8_renderer;
 
 /* Тайлы и таблицы палитры должны жить дольше рендерера. NULL при нехватке памяти. */
 bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *pd);
+/* M11.4: угол обзора в градусах (60–120, 0 — по умолчанию 90); зеркала и порталы — тот же. */
+void bn_sw8_renderer_set_fov(bn_sw8_renderer *r, int32_t fov);
 void             bn_sw8_renderer_destroy(bn_sw8_renderer *r);
 
 /* Нарисовать вид из камеры. cam->sector — сектор камеры (−1: кадр только заливается).

@@ -164,7 +164,7 @@ bn_apply_flags(bn_sw8)
 bn_apply_sanitizers(bn_sw8)
 
 # M11.3: меню игры по Esc (без ОС: навигация, настройки, клавиши, рисование в кадр SW8)
-add_library(bn_menu STATIC src/ui/menu.c)
+add_library(bn_menu STATIC src/ui/menu.c src/ui/captions.c)
 target_link_libraries(bn_menu PUBLIC bn_config bn_sw8 bn_core)
 bn_apply_flags(bn_menu)
 bn_apply_sanitizers(bn_menu)

@@ -9,6 +9,7 @@
 #ifndef BN_GAME_UI_H
 #define BN_GAME_UI_H
 
+#include "ui/bn_captions.h"
 #include <stdint.h>
 #include "audio/bn_audio.h"
 #include "render/palette.h"
@@ -28,6 +29,10 @@ typedef struct {
     bn_palette   flash;               /* палитра с вспышкой этого кадра */
     int32_t      flash_on;
     int32_t      flash_rgbk[4];       /* та же вспышка цветом и долей (из 256) — для кадра true color (M9.5) */
+    /* M11.4: доступность (ставит приложение из настроек) */
+    int32_t      subtitles;           /* подписи к звукам */
+    int32_t      flashes;             /* вспышки урона и подбора (0 — нет; тёмный экран смерти и вода — остаются) */
+    bn_captions  caps;
 } bn_ui;
 
 /* Создать банк звуков и микшер; audio — открыть устройство вывода. 0 — успех. */
