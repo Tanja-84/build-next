@@ -352,6 +352,18 @@ if(BN_BUILD_APP)
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
       target_link_options(build_next PRIVATE -sASSERTIONS=2 -gsource-map)
     endif()
+    # M11.5: офлайн — манифест PWA, иконки и sw.js (service worker со списком файлов и их SHA-256)
+    # рядом со страницей. Моды и журналы не в списке: их service worker кэширует при первой загрузке.
+    set(BN_WEB_EXTRA offline.js manifest.webmanifest icon.svg icon-192.png icon-512.png)
+    set(BN_WEB_FILES build_next.html build_next.js build_next.wasm ${BN_WEB_EXTRA})
+    list(TRANSFORM BN_WEB_EXTRA PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/web/" OUTPUT_VARIABLE bn_web_extra_src)
+    string(REPLACE ";" "," bn_web_files_csv "${BN_WEB_FILES}")
+    add_custom_command(TARGET build_next POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different ${bn_web_extra_src} "${CMAKE_BINARY_DIR}"
+      COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_BINARY_DIR} -DFILES=${bn_web_files_csv} -DSTART=build_next.html
+              -DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/web/sw.js.in -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnWebOffline.cmake
+      VERBATIM)
+    set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/sw.js.in" ${bn_web_extra_src})
   endif()
 endif()
 
@@ -383,6 +395,14 @@ if(BN_BUILD_TESTS)
   target_compile_definitions(test_mod PRIVATE "BN_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
   if(EMSCRIPTEN)
     target_link_options(test_mod PRIVATE -sNODERAWFS=1)
+  endif()
+
+  # M11.5: бюджет загрузки страницы игры — build_next.wasm + build_next.js в gzip (так их отдают
+  # GitHub Pages и большинство хостингов). Рост сверх бюджета — осознанное решение с записью в DEVLOG.
+  if(BN_BUILD_APP AND EMSCRIPTEN)
+    set(BN_WEB_GZIP_BUDGET 680000 CACHE STRING "M11.5: download budget of the web game, bytes of gzip (wasm + js)")
+    add_test(NAME web_size COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_BINARY_DIR} -DFILES=build_next.wasm,build_next.js
+             -DBUDGET=${BN_WEB_GZIP_BUDGET} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnWebSize.cmake)
   endif()
 
   # Критерий приёмки M0 «ровно 60 тиков в секунду» на реальных часах (native, без окна).

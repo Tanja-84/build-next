@@ -1,0 +1,17 @@
+{
+  "name": "Build-Next",
+  "short_name": "Build-Next",
+  "description": "Build-Next: 2.5D engine in the spirit of Build (WebAssembly). Works offline after the first visit.",
+  "lang": "ru",
+  "start_url": "build_next.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0d11",
+  "theme_color": "#0b0d11",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

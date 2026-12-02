@@ -49,6 +49,9 @@ jobs:
           cmake --build --preset web-release --target build_next mod_strider
           mkdir -p web-pkg/mods
           cp build/web-release/build_next.html build/web-release/build_next.js build/web-release/build_next.wasm web-pkg/
+          # M11.5: офлайн и PWA (service worker работает на http://localhost:27660; по адресу в сети — нет)
+          cp build/web-release/sw.js build/web-release/offline.js build/web-release/manifest.webmanifest \
+             build/web-release/icon.svg build/web-release/icon-192.png build/web-release/icon-512.png web-pkg/
           cp -r build/web-release/mods/strider web-pkg/mods/
       - uses: actions/upload-artifact@v7
         with:

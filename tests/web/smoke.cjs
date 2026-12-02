@@ -31,6 +31,9 @@
  *   - (M11.4) настройки меню: угол обзора 100, субтитры — в settings.cfg; VSync в браузере не меняется;
  *   - (M11.3) меню по Esc: игра стоит; настройки (разрешение) меняются; клавиша назначается («вперёд» = K,
  *     запись в settings.cfg); сохранение в ячейку 1 через меню; Esc — назад в игру, тики идут;
+ *   - (M11.5) офлайн: первый визит — service worker кэширует страницу, build_next.js и .wasm;
+ *     сервер выключен совсем — страница открывается снова и игра идёт; мод, загруженный при первом
+ *     визите, тоже есть без сети;
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
  *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c; с M9.4 — и виды с зеркалами,
  *     порталами, «спиралью» (перекрывающиеся секторы), и маршрут бота через порталы (решает движок);
@@ -52,7 +55,8 @@ const { chromium } = require('playwright');
 const dir = path.resolve(process.argv[2] || 'build/web-release');
 const seconds = Number(process.argv[3] || 5);
 const shot = process.argv[4];
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.map': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.map': 'application/json',
+                '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 function serve() {
   return new Promise(resolve => {
@@ -301,6 +305,37 @@ const GPU_PSNR_MIN = 35;
   await edPage.keyboard.press('F9');
   await edPage.waitForTimeout(1000);
   ed.playTicks = await edPage.evaluate(() => Module._bn_debug_tick());
+  /* M11.5: офлайн — первый визит со своим сервером, потом сервер выключен совсем, страница заново */
+  const off = {};
+  const offSrv = await serve();
+  const offBase = `http://127.0.0.1:${offSrv.address().port}/build_next.html`;
+  const offCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+  const offLogs = [];
+  const watch = (pg, tag) => {
+    pg.on('pageerror', e => errors.push(tag + ' pageerror: ' + e.message));
+    pg.on('console', m => { offLogs.push(m.text()); if (m.type() === 'error') errors.push(tag + ' console: ' + m.text()); });
+  };
+  const off1 = await offCtx.newPage();
+  watch(off1, 'offline (1st visit)');
+  await off1.goto(offBase + '?mod=strider');
+  off.ready = await waitLog(offLogs, l => l.startsWith('[shell] offline: ready'), 30000);
+  await off1.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  off.badge = await off1.evaluate(() => { const e = document.getElementById('offline'); return e.hidden ? null : e.textContent; });
+  await off1.close();
+  offSrv.closeAllConnections();
+  await new Promise(r => offSrv.close(r));
+  const off2 = await offCtx.newPage();
+  watch(off2, 'offline (no server)');
+  offLogs.length = 0;
+  const offResp = await off2.goto(offBase + '?map=portals&walk=1').catch(e => e);
+  off.fromSW = !!(offResp && offResp.fromServiceWorker && offResp.fromServiceWorker());
+  off.ticks = await off2.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 120,
+                                         null, { timeout: 30000 }).then(() => off2.evaluate(() => Module._bn_debug_tick()), () => 0);
+  const off3 = await offCtx.newPage();
+  watch(off3, 'offline mod');
+  await off3.goto(offBase + '?mod=strider');
+  off.mod = await waitLog(offLogs, l => l.includes('[bn] enemies: 15 total, trooper 7, drone 5, strider 3'), 30000);
+  await offCtx.close();
   await browser.close();
   srv.close();
 
@@ -331,7 +366,12 @@ const GPU_PSNR_MIN = 35;
   console.log(`menu: open ${mn.open}, paused ${mn.paused}, ${mn.renderer}, forward=K ${/bind forward += K /.test(mn.cfg)}, ` +
               `fov 100 + subtitles on + vsync untouched ${mn.acc}, ` +
               `saved ${!!mn.saved}, closed after save ${mn.closedAfterSave}, game goes on ${mn.resumed}`);
+  console.log(`offline: first visit ${off.ready}, badge ${off.badge}; server stopped: page from service worker ${off.fromSW}, ` +
+              `ticks ${off.ticks}; mod without network ${!!off.mod}`);
   const fail = [];
+  if (!off.ready || !off.badge) fail.push(`offline: the first visit did not cache the game (${off.ready}, ${off.badge})`);
+  if (!off.fromSW || !(off.ticks > 120)) fail.push(`offline: no game without the server (${off.fromSW}, ${off.ticks})`);
+  if (!off.mod) fail.push('offline: the mod loaded on the first visit is not available without the network');
   if (mn.open !== 1 || !mn.paused) fail.push(`menu: Esc did not open it or the game did not pause (${mn.open}, ${mn.paused})`);
   if (!/true color/.test(mn.renderer || '') || !/renderer = truecolor/.test(mn.cfg) || !/bind forward += K /.test(mn.cfg))
     fail.push(`menu: settings or key binding not applied (${mn.renderer})`);

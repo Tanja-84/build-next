@@ -91,6 +91,10 @@ jobs:
             build/web-release/build_next.html
             build/web-release/build_next.js
             build/web-release/build_next.wasm
+            build/web-release/sw.js
+            build/web-release/offline.js
+            build/web-release/manifest.webmanifest
+            build/web-release/icon*.*
             web-smoke.png
 
   experimental:

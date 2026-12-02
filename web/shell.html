@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Build-Next</title>
+  <!-- M11.5: PWA — манифест и иконки; офлайн — sw.js (service worker, см. web/sw.js.in) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0b0d11">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <style>
     :root { --bg: #0b0d11; --fg: #d8dee9; --muted: #7b8597; --accent: #f59e0b; --panel: #141821; --border: #262c38; }
     * { box-sizing: border-box; }
@@ -20,6 +25,8 @@
     #bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; justify-content: center; color: var(--muted); }
     #bar b { color: var(--fg); font-weight: 600; }
     #status.ok b { color: #34d399; }
+    #offline { color: #34d399; }
+    #offline.update { color: var(--accent); }
     button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--border);
              border-radius: 6px; padding: 3px 10px; cursor: pointer; }
     button:hover { border-color: var(--accent); }
@@ -33,6 +40,7 @@
     <span>tps <b id="tps">—</b></span>
     <span>fps <b id="fps">—</b></span>
     <span>3D-кадр <b id="rus">—</b> мс</span>
+    <span id="offline" hidden></span>
     <button id="fs" type="button">Fullscreen</button>
     <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · Esc — меню (пауза, сохранения, настройки, клавиши) · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
     <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?macro=slice.journal — собрать «срез» по журналу</span>
@@ -215,6 +223,7 @@
       document.getElementById('status').textContent = 'ошибка: ' + e.message;
     });
   </script>
+  <script src="offline.js"></script>   <!-- M11.5: офлайн (service worker), значок #offline -->
   {{{ SCRIPT }}}
 </body>
 </html>

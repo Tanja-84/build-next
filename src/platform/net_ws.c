@@ -180,6 +180,8 @@ static const char *mime_of(const char *path)
     if (!strcmp(dot, ".txt") || !strcmp(dot, ".lua") || !strcmp(dot, ".journal")) return "text/plain; charset=utf-8";
     if (!strcmp(dot, ".png"))  return "image/png";
     if (!strcmp(dot, ".json")) return "application/json";
+    if (!strcmp(dot, ".svg"))  return "image/svg+xml";                       /* M11.5: иконка, манифест PWA */
+    if (!strcmp(dot, ".webmanifest")) return "application/manifest+json";
     return "application/octet-stream";
 }
 
