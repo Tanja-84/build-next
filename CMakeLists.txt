@@ -163,6 +163,12 @@ target_link_libraries(bn_sw8 PUBLIC bn_vis bn_world bn_core)
 bn_apply_flags(bn_sw8)
 bn_apply_sanitizers(bn_sw8)
 
+# M11.3: меню игры по Esc (без ОС: навигация, настройки, клавиши, рисование в кадр SW8)
+add_library(bn_menu STATIC src/ui/menu.c)
+target_link_libraries(bn_menu PUBLIC bn_config bn_sw8 bn_core)
+bn_apply_flags(bn_menu)
+bn_apply_sanitizers(bn_menu)
+
 # Интерфейс редактора (M7): 2D/3D, ввод, оверлеи, панель свойств, журнал. Без SDL, целочисленный.
 add_library(bn_edui STATIC src/editor/edui.c)
 target_link_libraries(bn_edui PUBLIC bn_editor bn_sw8 bn_vis bn_world bn_core)
@@ -317,10 +323,11 @@ if(BN_BUILD_APP)
     src/platform/net_udp.c
     src/platform/net_ws.c
     src/platform/net_wsc.c
+    src/platform/net_tunnel.c
     src/platform/mods.c
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
-  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_sw8 bn_world bn_sim bn_net bn_config bn_audio bn_core ${BN_SDL3_TARGET})
+  target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_menu bn_sw8 bn_world bn_sim bn_net bn_config bn_audio bn_core ${BN_SDL3_TARGET})
   if(WIN32)
     target_link_libraries(build_next PRIVATE ws2_32)          # M10.3: UDP (Winsock)
   endif()
@@ -359,10 +366,10 @@ if(BN_BUILD_TESTS)
            COMMAND ${CMAKE_COMMAND} -DBN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSimPurity.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config menu)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
-    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_sw8 bn_mesh bn_world bn_sim bn_net bn_config bn_audio bn_script bn_core)
+    target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_menu bn_sw8 bn_mesh bn_world bn_sim bn_net bn_config bn_audio bn_script bn_core)
     bn_apply_flags(test_${t})
     bn_apply_sanitizers(test_${t})
     if(EMSCRIPTEN)
@@ -402,6 +409,10 @@ if(BN_BUILD_TESTS)
     add_test(NAME app_save_load COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}
              "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSaveTest.cmake)
     set_tests_properties(app_save_load PROPERTIES TIMEOUT 120)
+    # ADR-0016 (шаг 1 — позже): --tunnel и --net-password есть, но честно отвечают «пока нет»; игра по сети идёт как раньше
+    add_test(NAME app_tunnel_stub COMMAND build_next --headless --seconds 1 --host 2 --port 27664 --tunnel --net-password x)
+    set_tests_properties(app_tunnel_stub PROPERTIES
+      PASS_REGULAR_EXPRESSION "--net-password: not available yet.*--tunnel: not available yet.*hosting a game for 2 players")
     # M11.2: settings.cfg — умолчания пишутся, правки руками читаются (с предупреждениями) и не затираются
     add_test(NAME app_settings COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}
              "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnSettingsTest.cmake)

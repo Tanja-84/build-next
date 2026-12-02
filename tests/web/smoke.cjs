@@ -28,6 +28,8 @@
  *     F7 — загружено то же состояние (тик и хэш как при сохранении);
  *   - (M11.2) настройки: первый запуск пишет /save/settings.cfg в IndexedDB; F4 запоминает вид;
  *     в файле quick_save = K — страница заново: вид тот же, F6 не сохраняет, K сохраняет;
+ *   - (M11.3) меню по Esc: игра стоит; настройки (разрешение) меняются; клавиша назначается («вперёд» = K,
+ *     запись в settings.cfg); сохранение в ячейку 1 через меню; Esc — назад в игру, тики идут;
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
  *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c; с M9.4 — и виды с зеркалами,
  *     порталами, «спиралью» (перекрывающиеся секторы), и маршрут бота через порталы (решает движок);
@@ -228,6 +230,34 @@ const GPU_PSNR_MIN = 35;
   await stPage.waitForTimeout(400);
   st.ksaves = savesBefore();
   await stCtx.close();
+  /* M11.3: меню по Esc — пауза, настройки, клавиша, ячейка сохранения, назад в игру */
+  const mnCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+  const mnPage = await mnCtx.newPage();
+  const mnLogs = [];
+  mnPage.on('pageerror', e => errors.push('menu pageerror: ' + e.message));
+  mnPage.on('console', m => { mnLogs.push(m.text()); if (m.type() === 'error') errors.push('menu console: ' + m.text()); });
+  await mnPage.goto(svUrl);
+  await mnPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 60, null, { timeout: 30000 });
+  await mnPage.focus('#canvas');
+  const tick = () => mnPage.evaluate(() => Module._bn_debug_tick());
+  const press = async (...keys) => { for (const k of keys) { await mnPage.keyboard.press(k); await mnPage.waitForTimeout(120); } };
+  await press('Escape');
+  const mn = { open: await mnPage.evaluate(() => Module._bn_web_menu_open()) };
+  const p0 = await tick();
+  await mnPage.waitForTimeout(600);
+  mn.paused = (await tick()) === p0;
+  await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowRight', 'Escape');          /* настройки: разрешение */
+  await press('ArrowDown', 'Enter', 'Enter', 'k', 'Escape');                                  /* клавиши: «вперёд» = K */
+  mn.cfg = await mnPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
+  await press('Home', 'ArrowDown', 'Enter', 'Enter');                                        /* сохранить в ячейку 1 */
+  await mnPage.waitForTimeout(400);
+  mn.saved = mnLogs.find(l => /\[bn\] save: tick \d+ -> \/save\/slot1\.bnsave/.test(l)) || null;
+  mn.closedAfterSave = !(await mnPage.evaluate(() => Module._bn_web_menu_open()));
+  const r0 = await tick();
+  await mnPage.waitForTimeout(1500);                       /* true color под SwiftShader — мало кадров */
+  mn.resumed = (await tick()) > r0;
+  mn.renderer = mnLogs.find(l => l.startsWith('[bn] renderer:')) || null;
+  await mnCtx.close();
   /* Приёмка M7: «срез» собирается в редакторе в браузере по журналу действий */
   const edLogs = [];
   const edCtx = await browser.newContext({ viewport: { width: 1024, height: 860 }, acceptDownloads: true });
@@ -286,7 +316,13 @@ const GPU_PSNR_MIN = 35;
   console.log(`save: ${sv.save}; IndexedDB ${sv.stored}; page reopened, found ${sv.found}; ${sv.load}`);
   console.log(`settings: first run ${!!st.first}, F4 stored ${st.f4} (${st.renderer}), edited ${st.edited}; reopened: ${st.loaded}; ` +
               `saves after F6 ${st.f6saves}, after K ${st.ksaves}`);
+  console.log(`menu: open ${mn.open}, paused ${mn.paused}, ${mn.renderer}, forward=K ${/bind forward += K /.test(mn.cfg)}, ` +
+              `saved ${!!mn.saved}, closed after save ${mn.closedAfterSave}, game goes on ${mn.resumed}`);
   const fail = [];
+  if (mn.open !== 1 || !mn.paused) fail.push(`menu: Esc did not open it or the game did not pause (${mn.open}, ${mn.paused})`);
+  if (!/true color/.test(mn.renderer || '') || !/renderer = truecolor/.test(mn.cfg) || !/bind forward += K /.test(mn.cfg))
+    fail.push(`menu: settings or key binding not applied (${mn.renderer})`);
+  if (!mn.saved || !mn.closedAfterSave || !mn.resumed) fail.push(`menu: slot save or return to the game failed (${mn.saved})`);
   if (!st.first || st.f4 !== true || !/true color/.test(st.renderer || '')) fail.push(`settings: defaults or F4 not stored (${st.first}, ${st.f4}, ${st.renderer})`);
   if (st.edited !== true || !/renderer truecolor, 0 warning/.test(st.loaded || '')) fail.push(`settings: not restored after reopening (${st.loaded})`);
   if (st.f6saves !== 0 || st.ksaves !== 1) fail.push(`settings: rebinding quick_save to K failed (F6 ${st.f6saves}, K ${st.ksaves})`);

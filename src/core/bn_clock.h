@@ -35,6 +35,9 @@ void    bn_clock_init(bn_clock *c, uint32_t sim_hz, int32_t max_steps);
  * кадре (не больше max_steps; лишнее отбрасывается и считается в dropped). */
 int32_t bn_clock_steps_due(bn_clock *c, uint64_t now_ns);
 
+/* Пауза (M11.3, меню): время идёт, шагов нет и долга не копится; доля тика (alpha) та же. */
+void    bn_clock_hold(bn_clock *c, uint64_t now_ns);
+
 /* Отметить выполненный шаг. Вызывать после каждого bn_sim_tick. */
 void    bn_clock_consume(bn_clock *c);
 

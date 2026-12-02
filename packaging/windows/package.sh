@@ -18,6 +18,9 @@ rm -rf "$out"; mkdir -p "$out/mods"
 cp "$build/build_next.exe" "$out/"
 cp -r "$build/mods/strider" "$out/mods/"
 if [ -n "$webdir" ]; then mkdir -p "$out/web" && cp -r "$webdir"/. "$out/web/"; fi
+# ADR-0016, шаг 1 (позже, решение автора 2026-12-02): сюда — cloudflared.exe (тоннель для игры через интернет
+# со страницы HTTPS; для пакета win7 — сборка Go 1.20), его лицензия Apache 2.0 — в THIRD-PARTY, ярлык
+# host-internet.bat (--host N --tunnel). Пока тоннеля нет: --tunnel отвечает «пока нет» (src/platform/net_tunnel.h).
 crlf() { sed 's/$/\r/' "$1" > "$2"; }
 for b in "$here"/bat/*.bat; do crlf "$b" "$out/$(basename "$b")"; done
 { printf '\xef\xbb\xbf'; sed -e "s|@OS@|$os|g" -e "s|@REQ@|$req|g" -e "s|@CC@|$cc|g" -e 's/$/\r/' "$here/README.txt"; } > "$out/README.txt"

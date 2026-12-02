@@ -1,0 +1,283 @@
+/*
+ * test_menu.c — меню игры по Esc (M11.3, src/ui).
+ *
+ * Клавишами и щелчками проходится всё меню:
+ *   - главный экран: недоступные пункты объясняют причину и ничего не делают («Internet game» —
+ *     заглушка ADR-0016); в браузере нет «Quit»; Esc — назад в игру;
+ *   - сохранить: ячейки 1–6 → команда «сохранить в ячейку»; загрузить: быстрое и ячейки, пустые — нет;
+ *   - настройки: разрешение по кругу (classic → true color → gpu), без видеокарты — нельзя; флаги;
+ *   - клавиши: назначить (вместо), добавить, убрать, забрать у другого действия, отмена, Esc и F11
+ *     нельзя, «по умолчанию», 4 клавиши на действие;
+ *   - прокрутка длинного списка, указатель и щелчок по строке;
+ *   - кадры меню 426×240 и 640×400 — эталон BN_MENU_FNV (native = wasm).
+ */
+#include "bn_test.h"
+#include <stdio.h>
+#include <string.h>
+#include "core/bn_hash.h"
+#include "ui/bn_menu.h"
+
+#define BN_MENU_FNV UINT64_C(0x68f936ba942f7b6b)
+
+static bn_settings g_cfg;
+static bn_menu g_m;
+static uint64_t g_fold = BN_HASH_INIT;
+static uint8_t g_pix[640 * 400];
+
+static int32_t K(const char *n) { return bn_key_by_name(n); }
+
+static bn_menu_cmd key(int32_t k) { return bn_menu_key(&g_m, k); }
+
+static void text_of(int32_t i, char *t, char *v)
+{
+    bn_menu_item_text(&g_m, i, t, 48, v, 48);
+}
+
+static int32_t find(const char *t)
+{
+    char a[48], b[48];
+    for (int32_t i = 0; i < bn_menu_count(&g_m); ++i) {
+        text_of(i, a, b);
+        if (!strcmp(a, t)) return i;
+    }
+    return -1;
+}
+
+static void select_item(const char *t)
+{
+    const int32_t i = find(t);
+    BN_CHECK(i >= 0);
+    g_m.sel = i;
+}
+
+static void keys_of(int32_t ctl, char *out) { bn_bind_keys_text(&g_cfg.bind, ctl, out, 96); }
+
+static void snap(int32_t w, int32_t h, int32_t scale)
+{
+    bn_frame8 f = { g_pix, w, h, w };
+    memset(g_pix, 7, sizeof g_pix);
+    bn_menu_layout(&g_m, w, h, scale);
+    static const bn_menu_colors c = { 1, 2, 3, 4, 5, 6, 8, 9, 10, 0 };
+    bn_menu_draw(&g_m, &f, &c);
+    g_fold = bn_hash_bytes(g_fold, g_pix, (size_t)w * (size_t)h);
+}
+
+static void test_main(void)
+{
+    bn_settings_default(&g_cfg);
+    bn_menu_init(&g_m, &g_cfg);
+    BN_CHECK(!bn_menu_is_open(&g_m));
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);           /* закрытое меню клавиш не берёт */
+    bn_menu_open(&g_m);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 8);
+    g_m.env.web = 1;
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 7);                        /* в браузере нет «Quit» */
+    BN_CHECK_EQ_I64(find("Quit"), -1);
+    g_m.env.web = 0;
+    snap(426, 240, 1);
+    /* недоступное: причина внизу, ничего не происходит */
+    g_m.env.no_save = "NOT IN A NETWORK GAME";
+    key(BN_K_DOWN);
+    BN_CHECK_EQ_I64(g_m.sel, 1);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
+    BN_CHECK(strcmp(g_m.note, "NOT IN A NETWORK GAME") == 0);
+    snap(426, 240, 1);
+    select_item("Internet game");                                    /* ADR-0016: заглушка */
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
+    BN_CHECK(strstr(g_m.note, "ADR-0016") != NULL);
+    g_m.env.no_save = NULL;
+    /* по кругу: вверх с первого — на последний */
+    key(BN_K_HOME);
+    key(BN_K_UP);
+    char t[48], v[48];
+    text_of(g_m.sel, t, v);
+    BN_CHECK(strcmp(t, "Quit") == 0);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_QUIT);
+    select_item("Restart level");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_RESTART);
+    key(BN_K_HOME);
+    bn_menu_cmd c = key(BN_K_ENTER);
+    BN_CHECK(c.cmd == BN_MCMD_CLOSE && !bn_menu_is_open(&g_m));     /* «Continue» */
+    bn_menu_open(&g_m);
+    BN_CHECK_EQ_I64(key(BN_K_ESC).cmd, BN_MCMD_CLOSE);               /* Esc в главном — в игру */
+}
+
+static void test_slots(void)
+{
+    bn_menu_open(&g_m);
+    select_item("Save game");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SLOTS);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_SAVE);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), BN_MENU_SLOTS + 1);         /* 6 ячеек и «Back» */
+    g_m.env.slot[2].used = 1;
+    snprintf(g_m.env.slot[2].label, sizeof g_m.env.slot[2].label, "SLICE 1:23");
+    char t[48], v[48];
+    text_of(1, t, v);
+    BN_CHECK(!strcmp(t, "Slot 2") && !strcmp(v, "SLICE 1:23"));
+    snap(426, 240, 1);
+    key(BN_K_DOWN);
+    bn_menu_cmd c = key(BN_K_ENTER);
+    BN_CHECK(c.cmd == BN_MCMD_SAVE && c.arg == 2);
+    BN_CHECK_EQ_I64(key(BN_K_ESC).cmd, BN_MCMD_NONE);                /* назад — в главный, на «Save game» */
+    BN_CHECK(g_m.screen == BN_MENU_MAIN && g_m.sel == find("Save game"));
+    key(BN_K_DOWN);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SLOTS);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_LOAD);
+    g_m.env.slot[0].used = 1;
+    snprintf(g_m.env.slot[0].label, sizeof g_m.env.slot[0].label, "ZOO 0:10");
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), BN_MENU_SLOTS + 2);         /* быстрое, 6 ячеек, «Back» */
+    key(BN_K_DOWN);                                                   /* ячейка 1 — пустая */
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
+    BN_CHECK(strcmp(g_m.note, "THIS SLOT IS EMPTY") == 0);
+    key(BN_K_DOWN);
+    c = key(BN_K_ENTER);
+    BN_CHECK(c.cmd == BN_MCMD_LOAD && c.arg == 2);
+    key(BN_K_HOME);
+    c = key(BN_K_ENTER);
+    BN_CHECK(c.cmd == BN_MCMD_LOAD && c.arg == 0);                   /* быстрое сохранение */
+    snap(426, 240, 1);
+    key(BN_K_END);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);              /* «Back» */
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
+}
+
+static void test_settings(void)
+{
+    bn_menu_open(&g_m);
+    select_item("Settings");
+    key(BN_K_ENTER);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_SETTINGS);
+    g_m.env.gpu = 0;
+    BN_CHECK_EQ_I64(key(BN_K_RIGHT).cmd, BN_MCMD_NONE);              /* без видеокарты — нельзя */
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
+    BN_CHECK(strstr(g_m.note, "NO GPU") != NULL);
+    BN_CHECK_EQ_I64(g_cfg.renderer, BN_RENDER_CLASSIC);
+    g_m.env.gpu = 1;
+    snprintf(g_m.env.res_name[BN_RENDER_TRUECOLOR], 32, "true color 1278x720");
+    BN_CHECK_EQ_I64(key(BN_K_RIGHT).cmd, BN_MCMD_SETTINGS);
+    BN_CHECK_EQ_I64(g_cfg.renderer, BN_RENDER_TRUECOLOR);
+    char t[48], v[48];
+    text_of(0, t, v);
+    BN_CHECK(strcmp(v, "true color 1278x720") == 0);
+    key(BN_K_RIGHT);
+    BN_CHECK_EQ_I64(g_cfg.renderer, BN_RENDER_GPU);
+    key(BN_K_RIGHT);
+    BN_CHECK_EQ_I64(g_cfg.renderer, BN_RENDER_CLASSIC);
+    key(BN_K_LEFT);
+    BN_CHECK_EQ_I64(g_cfg.renderer, BN_RENDER_GPU);
+    key(BN_K_DOWN);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SETTINGS);
+    BN_CHECK_EQ_I64(g_cfg.fps_counter, 1);
+    g_m.env.web = 1;
+    key(BN_K_DOWN);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);              /* полный экран в браузере — у браузера */
+    BN_CHECK_EQ_I64(g_cfg.fullscreen, 0);
+    g_m.env.web = 0;
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SETTINGS);
+    BN_CHECK_EQ_I64(g_cfg.fullscreen, 1);
+    key(BN_K_DOWN);
+    key(BN_K_LEFT);
+    BN_CHECK_EQ_I64(g_cfg.scanlines, 1);
+    snap(426, 240, 1);
+    BN_CHECK_EQ_I64(key(BN_K_BACKSPACE).cmd, BN_MCMD_NONE);          /* Backspace — назад */
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
+}
+
+static void test_controls(void)
+{
+    bn_settings_default(&g_cfg);
+    bn_menu_open(&g_m);
+    select_item("Controls");
+    key(BN_K_ENTER);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_CONTROLS);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), BN_CTL_COUNT + 2);
+    char k[96];
+    /* назначить «вперёд» = K (вместо W и ↑) */
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
+    BN_CHECK(bn_menu_capturing(&g_m));
+    BN_CHECK_EQ_I64(key(BN_K_DOWN).cmd, BN_MCMD_NONE);               /* пока ждём клавишу — навигации нет */
+    BN_CHECK_EQ_I64(g_m.sel, 0);
+    snap(426, 240, 1);
+    BN_CHECK_EQ_I64(bn_menu_bind_key(&g_m, BN_K_F11).cmd, BN_MCMD_NONE);   /* F11 — полный экран */
+    BN_CHECK(strstr(g_m.note, "F11 CANNOT BE USED") != NULL);
+    BN_CHECK_EQ_I64(bn_menu_bind_key(&g_m, K("K")).cmd, BN_MCMD_SETTINGS);
+    BN_CHECK(!bn_menu_capturing(&g_m));
+    keys_of(BN_CTL_FORWARD, k);
+    BN_CHECK(strcmp(k, "K") == 0);
+    /* добавить ↑ */
+    key(BN_K_INSERT);
+    BN_CHECK_EQ_I64(g_m.capture, 2);
+    bn_menu_bind_key(&g_m, K("UP"));
+    keys_of(BN_CTL_FORWARD, k);
+    BN_CHECK(strcmp(k, "K, UP") == 0);
+    /* прыжок = Q: Q забирается у «следующего оружия» */
+    select_item("Jump");
+    key(BN_K_ENTER);
+    bn_menu_bind_key(&g_m, K("Q"));
+    keys_of(BN_CTL_JUMP, k);
+    BN_CHECK(strcmp(k, "Q") == 0);
+    keys_of(BN_CTL_WEAPON_NEXT, k);
+    BN_CHECK(strcmp(k, "WHEELUP, WHEELDOWN") == 0);
+    BN_CHECK(strcmp(g_m.note, "Q WAS TAKEN FROM Next weapon") == 0);
+    snap(426, 240, 1);
+    /* огонь — правая кнопка мыши; отмена Esc ничего не меняет */
+    select_item("Fire");
+    key(BN_K_ENTER);
+    BN_CHECK_EQ_I64(bn_menu_key(&g_m, BN_K_ESC).cmd, BN_MCMD_NONE);
+    BN_CHECK(!bn_menu_capturing(&g_m) && g_m.screen == BN_MENU_CONTROLS);
+    keys_of(BN_CTL_FIRE, k);
+    BN_CHECK(strcmp(k, "MOUSE1, CTRL, F") == 0);
+    /* 5-я клавиша на действие заменяет последнюю */
+    key(BN_K_INSERT);
+    bn_menu_bind_key(&g_m, BN_K_MOUSE2);
+    keys_of(BN_CTL_FIRE, k);
+    BN_CHECK(strcmp(k, "MOUSE1, CTRL, F, MOUSE2") == 0);
+    key(BN_K_INSERT);
+    bn_menu_bind_key(&g_m, BN_K_MOUSE3);
+    keys_of(BN_CTL_FIRE, k);
+    BN_CHECK(strcmp(k, "MOUSE1, CTRL, F, MOUSE3") == 0);
+    BN_CHECK(strstr(g_m.note, "4 KEYS AT MOST") != NULL);
+    /* убрать все: Delete */
+    BN_CHECK_EQ_I64(key(BN_K_DELETE).cmd, BN_MCMD_SETTINGS);
+    keys_of(BN_CTL_FIRE, k);
+    BN_CHECK(strcmp(k, "none") == 0);
+    /* прокрутка: последний пункт виден */
+    bn_menu_layout(&g_m, 426, 240, 1);
+    BN_CHECK(g_m.rows < bn_menu_count(&g_m));
+    key(BN_K_END);
+    bn_menu_layout(&g_m, 426, 240, 1);
+    BN_CHECK(g_m.top > 0 && g_m.sel >= g_m.top && g_m.sel < g_m.top + g_m.rows);
+    snap(426, 240, 1);
+    snap(640, 400, 2);
+    /* «по умолчанию» — щелчком мыши по строке */
+    const int32_t reset = find("Default keys");
+    bn_menu_layout(&g_m, 426, 240, 1);
+    const int32_t y = g_m.list_y + (reset - g_m.top) * g_m.row_h + 2;
+    bn_menu_hover(&g_m, g_m.px + 20, y);
+    BN_CHECK_EQ_I64(g_m.sel, reset);
+    BN_CHECK_EQ_I64(bn_menu_click(&g_m, g_m.px + 20, y).cmd, BN_MCMD_SETTINGS);
+    bn_bindings d;
+    bn_bind_default(&d);
+    BN_CHECK(memcmp(&d, &g_cfg.bind, sizeof d) == 0);
+    BN_CHECK_EQ_I64(bn_menu_click(&g_m, 1, 1).cmd, BN_MCMD_NONE);   /* мимо панели */
+    /* назад и щелчок по «Continue» в главном */
+    key(BN_K_ESC);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
+    bn_menu_layout(&g_m, 640, 400, 2);
+    snap(640, 400, 2);
+    const bn_menu_cmd c = bn_menu_click(&g_m, g_m.px + 40, g_m.list_y + 4);
+    BN_CHECK(c.cmd == BN_MCMD_CLOSE && !bn_menu_is_open(&g_m));
+}
+
+int main(void)
+{
+    test_main();
+    test_slots();
+    test_settings();
+    test_controls();
+    printf("menu: frames fold FNV=0x%016llx\n", (unsigned long long)g_fold);
+    BN_CHECK_EQ_U64(g_fold, BN_MENU_FNV);
+    BN_TEST_MAIN_END();
+}

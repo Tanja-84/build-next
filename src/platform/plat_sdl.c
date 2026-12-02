@@ -132,6 +132,28 @@ static uint32_t held_keys(void)
     return m;
 }
 
+static int g_menu;
+#if !defined(__EMSCRIPTEN__)
+static int g_menu_recapture;                      /* мышь была захвачена до меню — захватить снова */
+#endif
+
+void bn_plat_set_menu(int32_t on)
+{
+    on = !!on;
+    if (g_menu == on) return;
+    g_menu = on;
+#if defined(__EMSCRIPTEN__)
+    if (on) emscripten_exit_pointerlock();             /* снова — щелчком (жест пользователя) */
+#else
+    if (on) {
+        g_menu_recapture = mouse_captured();
+        if (g_win && g_menu_recapture) SDL_SetWindowRelativeMouseMode(g_win, false);
+    } else if (g_win && g_menu_recapture) {
+        SDL_SetWindowRelativeMouseMode(g_win, true);
+    }
+#endif
+}
+
 void bn_plat_set_editor(int32_t on)
 {
     g_editor = on;
@@ -201,7 +223,7 @@ static void held_set(uint32_t *held, const uint32_t *latch)
     const bool *k = SDL_GetKeyboardState(&n);
     for (int sc = 0; sc < n; ++sc)
         if (k[sc]) bn_keyset_add(held, map_scancode((SDL_Scancode)sc));
-    if (mouse_captured()) {
+    if (mouse_captured() || g_menu) {
         const SDL_MouseButtonFlags m = SDL_GetMouseState(NULL, NULL);
         for (uint8_t b = 1; b <= 5; ++b)
             if (m & SDL_BUTTON_MASK(b)) bn_keyset_add(held, map_mouse_button(b));
@@ -299,21 +321,17 @@ void bn_plat_poll(bn_plat_events *ev)
                 if (e.key.key == SDLK_F8) ev->toggle_fps = 1;          /* в игре F8 — по привязкам */
                 break;
             }
-            /* Esc на web принадлежит браузеру (выход из fullscreen/pointer lock), поэтому
-             * на native Esc сначала отпускает захваченную мышь и только потом выходит. */
-            if (e.key.key == SDLK_ESCAPE && !bn_plat_is_web()) {
-                if (mouse_captured()) SDL_SetWindowRelativeMouseMode(g_win, false);
-                else ev->quit = 1;
-            }
+            /* M11.3: Esc открывает меню игры (приложение по очереди нажатий; меню отпускает мышь);
+             * выход — пунктом меню или закрытием окна. В браузере Esc ещё и у браузера (pointer lock). */
             /* F2, F3, F5, T, N и остальное в игре — по привязкам приложения (M11.2) */
             break;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
             const int down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-            if (down && !g_editor && mouse_captured()) bn_keyset_add(latch, map_mouse_button(e.button.button));
+            if (down && !g_editor && (mouse_captured() || g_menu)) bn_keyset_add(latch, map_mouse_button(e.button.button));
 #if !defined(__EMSCRIPTEN__)
-            if (down && !g_editor && e.button.button == SDL_BUTTON_LEFT && g_win && !mouse_captured())
+            if (down && !g_editor && !g_menu && e.button.button == SDL_BUTTON_LEFT && g_win && !mouse_captured())
                 SDL_SetWindowRelativeMouseMode(g_win, true);
 #endif
             const int32_t b = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0;

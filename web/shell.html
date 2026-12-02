@@ -34,7 +34,7 @@
     <span>fps <b id="fps">—</b></span>
     <span>3D-кадр <b id="rus">—</b> мс</span>
     <button id="fs" type="button">Fullscreen</button>
-    <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
+    <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · Esc — меню (пауза, сохранения, настройки, клавиши) · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
     <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?macro=slice.journal — собрать «срез» по журналу</span>
   </div>
   <script>
@@ -74,6 +74,7 @@
         if (q.get('walk') && !EDIT) a.push('--walkthrough');          /* M8: ?map=portals&walk=1 — экскурсия бота */
         if (q.get('walk') && q.get('takeover') && !EDIT) a.push('--takeover');   /* клавиша — управление игроку */
         if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — разрешение */
+        /* ADR-0016, шаг 1 (позже): страница https:// → wss://АДРЕС/net (адрес тоннеля хоста, поле на странице демо) */
         var join = q.get('join');                                                  /* M10.4: к native-хосту */
         if (join !== null && !EDIT) {
           if (join === '' || join === 'auto') join = location.host;
@@ -200,6 +201,7 @@
       var c = e.currentTarget;
       c.focus();
       if (EDIT) return;                                   /* редактор: указатель свободен */
+      if (Module._bn_web_menu_open && Module._bn_web_menu_open()) return;   /* M11.3: в меню мышь свободна */
       if (document.pointerLockElement !== c && c.requestPointerLock) {
         var p = c.requestPointerLock();
         if (p && p.catch) p.catch(function () {});
