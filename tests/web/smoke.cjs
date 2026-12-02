@@ -175,6 +175,15 @@ const GPU_PSNR_MIN = 35;
   /* горячая перезагрузка (F5 в режиме разработки): сценарии мода заново из виртуальной ФС */
   await modPage.evaluate(() => Module._bn_debug_reload());
   await modPage.waitForTimeout(300);
+  /* Ждать строку журнала (CI-раннер бывает медленным: фиксированные паузы давали ложные FAIL). */
+  const waitLog = async (logs, test, ms = 10000) => {
+    for (let t = 0; t < ms; t += 100) {
+      const hit = logs.find(test);
+      if (hit) return hit;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return null;
+  };
   /* M11.1: F6 — сохранение в IndexedDB, страница заново, F7 — то же состояние */
   const svCtx = await browser.newContext({ viewport: { width: 1024, height: 860 } });
   const svPage = await svCtx.newPage();
@@ -196,8 +205,7 @@ const GPU_PSNR_MIN = 35;
   await svPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
   await svPage.focus('#canvas');
   await svPage.keyboard.press('F7');
-  await svPage.waitForTimeout(500);
-  sv.load = svLogs.find(l => l.startsWith('[bn] load:')) || null;
+  sv.load = await waitLog(svLogs, l => l.startsWith('[bn] load:'));
   sv.found = svLogs.some(l => l.startsWith('[shell] saved game in IndexedDB'));
   await svCtx.close();
   /* M11.2: настройки в IndexedDB, F4 запоминается, переназначенная клавиша сохраняет игру */
@@ -225,10 +233,10 @@ const GPU_PSNR_MIN = 35;
   await stPage.focus('#canvas');
   const savesBefore = () => stLogs.filter(l => l.startsWith('[bn] save: tick')).length;
   await stPage.keyboard.press('F6');
-  await stPage.waitForTimeout(400);
+  await stPage.waitForTimeout(1500);                       /* отказ виден только отсутствием строки */
   st.f6saves = savesBefore();
   await stPage.keyboard.press('k');
-  await stPage.waitForTimeout(400);
+  await waitLog(stLogs, l => l.startsWith('[bn] save: tick'));
   st.ksaves = savesBefore();
   await stCtx.close();
   /* M11.3: меню по Esc — пауза, настройки, клавиша, ячейка сохранения, назад в игру */
@@ -254,8 +262,7 @@ const GPU_PSNR_MIN = 35;
   await press('ArrowDown', 'Enter', 'Enter', 'k', 'Escape');                                  /* клавиши: «вперёд» = K */
   mn.cfg = await mnPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
   await press('Home', 'ArrowDown', 'Enter', 'Enter');                                        /* сохранить в ячейку 1 */
-  await mnPage.waitForTimeout(400);
-  mn.saved = mnLogs.find(l => /\[bn\] save: tick \d+ -> \/save\/slot1\.bnsave/.test(l)) || null;
+  mn.saved = await waitLog(mnLogs, l => /\[bn\] save: tick \d+ -> \/save\/slot1\.bnsave/.test(l));
   mn.closedAfterSave = !(await mnPage.evaluate(() => Module._bn_web_menu_open()));
   const r0 = await tick();
   await mnPage.waitForTimeout(1500);                       /* true color под SwiftShader — мало кадров */
