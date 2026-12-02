@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # package.sh BUILD_DIR OUT_DIR NAME win7|win10 [WEB_DIR] — папка для Windows: build_next.exe, мод
 # «Шагоход», .bat-ярлыки, README.txt (UTF-8 с BOM и CRLF — Блокнот Windows 7 читает его правильно),
+# LICENSE.txt и THIRD-PARTY.txt (M11.6),
 # веб-сборка в web/ (M10.4: хост отдаёт её браузерам в локальной сети).
 #   win7  — сборка MinGW-w64 (msvcrt.dll): Windows 7 SP1 и новее, в том числе слабые машины;
 #   win10 — сборка Microsoft Visual C++ (UCRT, она встроена в Windows 10): Windows 10 и 11.
@@ -23,6 +24,16 @@ if [ -n "$webdir" ]; then mkdir -p "$out/web" && cp -r "$webdir"/. "$out/web/"; 
 # host-internet.bat (--host N --tunnel). Пока тоннеля нет: --tunnel отвечает «пока нет» (src/platform/net_tunnel.h).
 crlf() { sed 's/$/\r/' "$1" > "$2"; }
 for b in "$here"/bat/*.bat; do crlf "$b" "$out/$(basename "$b")"; done
+# M11.6: лицензия (0BSD, ADR-0017) и уведомления сторонних компонентов (THIRD-PARTY.md) — UTF-8 с BOM
+# и CRLF для Блокнота. Пакет win7: уведомления среды выполнения MinGW-w64 (она входит в .exe статически).
+txt() { { printf '\xef\xbb\xbf'; sed 's/$/\r/' "$1"; } > "$2"; }
+txt "$here/../../LICENSE" "$out/LICENSE.txt"
+txt "$here/../../THIRD-PARTY.md" "$out/THIRD-PARTY.txt"
+if [ "$profile" = win7 ]; then
+  mw=/usr/share/doc/mingw-w64-common/copyright
+  [ -f "$mw" ] || { echo "$mw not found (package mingw-w64-common)" >&2; exit 1; }
+  mkdir -p "$out/licenses" && txt "$mw" "$out/licenses/mingw-w64-runtime.txt"
+fi
 { printf '\xef\xbb\xbf'; sed -e "s|@OS@|$os|g" -e "s|@REQ@|$req|g" -e "s|@CC@|$cc|g" -e 's/$/\r/' "$here/README.txt"; } > "$out/README.txt"
 sha="${GITHUB_SHA:-$(git -C "$here" rev-parse HEAD 2>/dev/null || echo unknown)}"
 printf 'Build-Next %s, %s (commit %s), built %s\r\n' "${GITHUB_REF_NAME:-local}" "$profile" "${sha:0:7}" "$(date -u +%Y-%m-%d)" > "$out/VERSION.txt"

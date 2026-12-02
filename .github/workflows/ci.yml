@@ -95,6 +95,8 @@ jobs:
             build/web-release/offline.js
             build/web-release/manifest.webmanifest
             build/web-release/icon*.*
+            build/web-release/LICENSE
+            build/web-release/THIRD-PARTY.md
             web-smoke.png
 
   experimental:

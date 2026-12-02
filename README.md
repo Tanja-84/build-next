@@ -10,6 +10,7 @@
 |---|---|
 | [HANDBOOK.md](HANDBOOK.md) | Что где лежит, статус, инварианты, как безопасно менять |
 | [DEVLOG.md](DEVLOG.md) | Дневник разработки |
+| [LICENSE](LICENSE), [THIRD-PARTY.md](THIRD-PARTY.md) | Лицензия 0BSD; сторонние компоненты и их уведомления |
 | [docs/spec/build-next-spec-v2.html](docs/spec/build-next-spec-v2.html) | Действующая спецификация (открыть в браузере) |
 | [docs/research/BUILD-REFERENCE.md](docs/research/BUILD-REFERENCE.md) | Как устроены Build и Duke3D, проверено по коду |
 | [docs/research/SOURCES.md](docs/research/SOURCES.md) | Библиография |
@@ -57,6 +58,14 @@
 ```bash
 scripts/build_all.sh
 ```
+
+## Лицензия
+
+Build-Next — **0BSD** ([LICENSE](LICENSE), [ADR-0017](docs/adr/ADR-0017-license-0bsd.md)): код и свой
+контент можно использовать, менять и распространять с любой целью, без условий. Сторонние компоненты
+(SDL3, Lua, среда выполнения Emscripten и другие) — под своими разрешительными лицензиями; что куда
+входит и тексты их уведомлений — [THIRD-PARTY.md](THIRD-PARTY.md). Распространяя сборку, прикладывайте
+этот файл (в пакетах Windows и рядом со страницей веб-сборки он уже лежит).
 
 Build Engine — © Ken Silverman. Duke Nukem 3D — © 3D Realms / Gearbox. Проект с ними не
 связан, их код и ассеты не использует (см. ADR-0001).

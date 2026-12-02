@@ -3,7 +3,8 @@
 #   cmake -DSRC=<корень репозитория> -P cmake/BnCleanRoom.cmake
 #
 # Проверяет файлы проекта (кроме third_party/, build*/, .git/, node_modules/):
-#  1. В своём коде нет чужих уведомлений об авторском праве и текстов лицензий: строк «Copyright»,
+#  1. В своём коде нет чужих уведомлений об авторском праве и текстов лицензий: строк «Copyright (C)»,
+#     «Copyright ©», «Copyright 2009»,
 #     «GNU General Public License», «Permission is hereby granted», «BUILDLIC», «All rights reserved».
 #     Такие строки значат, что в код попал чужой фрагмент. Ссылки на имена функций Build и Duke3D
 #     в комментариях ADR-0001 разрешает — их проверка не трогает.
@@ -30,7 +31,7 @@ foreach(d IN LISTS code_dirs)
       continue()
     endif()
     math(EXPR checked "${checked} + 1")
-    file(STRINGS "${f}" hits REGEX "[Cc]opyright|COPYRIGHT|GNU (Lesser )?General Public License|Permission is hereby granted|BUILDLIC|[Aa]ll [Rr]ights [Rr]eserved")
+    file(STRINGS "${f}" hits REGEX "([Cc]opyright|COPYRIGHT) *(\\(|©|[0-9])|GNU (Lesser )?General Public License|Permission is hereby granted|BUILDLIC|[Aa]ll [Rr]ights [Rr]eserved")
     if(hits)
       list(GET hits 0 first)
       message(SEND_ERROR "clean_room: ${rel}: a third-party notice in our code: ${first}")

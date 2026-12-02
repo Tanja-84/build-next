@@ -360,6 +360,9 @@ if(BN_BUILD_APP)
     string(REPLACE ";" "," bn_web_files_csv "${BN_WEB_FILES}")
     add_custom_command(TARGET build_next POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different ${bn_web_extra_src} "${CMAKE_BINARY_DIR}"
+      # M11.6: лицензия (0BSD, ADR-0017) и уведомления сторонних компонентов — рядом со страницей
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+              "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY.md" "${CMAKE_BINARY_DIR}"
       COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_BINARY_DIR} -DFILES=${bn_web_files_csv} -DSTART=build_next.html
               -DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/web/sw.js.in -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnWebOffline.cmake
       VERBATIM)
