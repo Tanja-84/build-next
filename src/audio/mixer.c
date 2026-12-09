@@ -97,6 +97,20 @@ static int32_t music_sample(bn_music *mu)
     return out;
 }
 
+/* ADR-0019: дорожка из пакета — 22050 Гц, линейная интерполяция до BN_AUDIO_RATE, по кругу;
+ * громкость записи 0..256. */
+static int32_t track_sample(bn_music *mu, const bn_sample *t)
+{
+    const uint32_t i = mu->track_pos, j = i + 1 < (uint32_t)t->len ? i + 1 : 0;
+    const int32_t a = t->data[i], b = t->data[j];
+    const int32_t s = a + (int32_t)(((int64_t)(b - a) * (int32_t)mu->track_frac) >> 16);
+    mu->track_frac += (uint32_t)(((uint64_t)BN_SFX_RATE << 16) / BN_AUDIO_RATE);
+    mu->track_pos += mu->track_frac >> 16;
+    mu->track_frac &= 0xFFFFu;
+    if (mu->track_pos >= (uint32_t)t->len) mu->track_pos -= (uint32_t)t->len;
+    return (int32_t)((int64_t)s * t->volume >> 8);
+}
+
 /* ---- микшер ---- */
 
 void bn_mixer_init(bn_mixer *m, const bn_soundbank *bank)
@@ -234,7 +248,9 @@ void bn_mixer_mix(bn_mixer *m, int16_t *out, int32_t frames)
         l = (int32_t)((int64_t)(l >> 8) * m->sfx_vol >> 8);
         r = (int32_t)((int64_t)(r >> 8) * m->sfx_vol >> 8);
         if (m->music_on) {
-            const int32_t mu = (int32_t)((int64_t)music_sample(&m->music) * m->music_vol >> 8);
+            const int32_t raw = (m->bank && m->bank->music.len > 1) ? track_sample(&m->music, &m->bank->music)
+                                                                  : music_sample(&m->music);
+            const int32_t mu = (int32_t)((int64_t)raw * m->music_vol >> 8);
             l += mu;
             r += mu;
         }

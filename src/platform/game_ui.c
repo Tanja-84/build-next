@@ -33,6 +33,16 @@ int bn_ui_init(bn_ui *ui, int audio)
     return ui->bank_ok ? 0 : -1;
 }
 
+int bn_ui_load_sounds(bn_ui *ui, const void *data, size_t size, char *err, size_t errlen)
+{
+    if (!ui->bank_ok) { snprintf(err, errlen, "no sound bank"); return -1; }
+    bn_mixer_stop_all(&ui->mixer);                   /* голоса не должны указывать в прежний пакет */
+    if (bn_soundbank_load_pack(&ui->bank, data, size, err, errlen)) return -1;
+    ui->mixer.music.track_pos = 0;
+    ui->mixer.music.track_frac = 0;
+    return 0;
+}
+
 void bn_ui_shutdown(bn_ui *ui)
 {
     bn_soundbank_free(&ui->bank);
@@ -154,8 +164,12 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
             const int32_t bx = (int32_t)(((int64_t)bn_sin_lerp(ph) * amp) >> 30);
             int32_t by = (int32_t)(((int64_t)bn_cos_lerp(ph * 2) * amp) >> 31);
             if (by < 0) by = -by;
-            const bn_sw8_src src = bn_sw8_src_tile(bn_tileset_get(ts, pic));
-            bn_sw8_rotatesprite(f, &src, pd, (160 + bx) << 16, (158 + by) << 16, 98304, 0, 0, 0, 0, NULL);
+            /* тайл до 64 px высотой (процедурный набор) — ×1,5; выше (пиксель-арт базового контента,
+             * ADR-0018, нарисован под 320×200) — 1:1; низ тайла в обоих случаях на строке 206 */
+            const bn_tile *vt = bn_tileset_get(ts, pic);
+            const int32_t vh = 1 << vt->hlog, vs = vh > 64 ? 65536 : 98304;
+            const bn_sw8_src src = bn_sw8_src_tile(vt);
+            bn_sw8_rotatesprite(f, &src, pd, (160 + bx) << 16, (206 - ((vh * vs) >> 17) + by) << 16, vs, 0, 0, 0, 0, NULL);
         }
         const bn_sw8_src cross = bn_sw8_src_tile(bn_tileset_get(ts, BN_PIC_CROSSHAIR));
         bn_sw8_rotatesprite(f, &cross, pd, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);

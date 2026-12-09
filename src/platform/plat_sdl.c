@@ -28,6 +28,16 @@ static int32_t       g_editor;                  /* M7: режим редакто
 static int32_t       g_ptr_x = -1, g_ptr_y = -1;
 static float         g_rdrag_fx, g_rdrag_fy;
 
+const char *bn_plat_base_dir(void)
+{
+#if defined(__EMSCRIPTEN__)
+    return "";                                   /* в браузере контент передаёт оболочка (--content) */
+#else
+    const char *b = SDL_GetBasePath();           /* SDL3: строка принадлежит SDL */
+    return b ? b : "";
+#endif
+}
+
 int32_t bn_plat_is_web(void)
 {
 #if defined(__EMSCRIPTEN__)

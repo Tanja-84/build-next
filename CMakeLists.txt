@@ -83,7 +83,7 @@ bn_apply_flags(bn_editor)
 bn_apply_sanitizers(bn_editor)
 
 # Звук (M5): микшер, синтез звуков и музыки. Целочисленный (проверяется sim_purity), без SDL.
-add_library(bn_audio STATIC src/audio/sfx.c src/audio/mixer.c)
+add_library(bn_audio STATIC src/audio/sfx.c src/audio/mixer.c src/audio/soundpack.c)
 target_link_libraries(bn_audio PUBLIC bn_core)
 bn_apply_flags(bn_audio)
 
@@ -225,6 +225,37 @@ foreach(tool tilepack spritebake)
   endif()
 endforeach()
 
+# ADR-0019: пакеты звуков BNSOUNDS из WAV (звуки и музыка из файлов, декодированные заранее)
+add_executable(soundpack tools/soundpack/soundpack.c)
+target_link_libraries(soundpack PRIVATE bn_content bn_audio bn_core)
+bn_apply_flags(soundpack)
+bn_apply_sanitizers(soundpack)
+if(EMSCRIPTEN)
+  target_link_options(soundpack PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
+endif()
+
+# Базовый контент игры (ADR-0018, ADR-0019): тайлы, звуки и музыка из склада assets/library, подготовленные
+# скриптом game/content/src/make_content.py (картинки TGA, WAV и манифесты лежат в репозитории), собираются
+# штатными инструментами в <build>/content: base.bntiles (tilepack) и base.bnsounds (soundpack). Игра грузит
+# их поверх процедурных тайлов и синтезированных звуков (--content; без каталога — только процедурные).
+set(BN_CONTENT_SRC "${CMAKE_CURRENT_SOURCE_DIR}/game/content")
+set(BN_CONTENT_OUT "${CMAKE_BINARY_DIR}/content")
+file(GLOB bn_content_art CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/art/*.tga")
+file(GLOB bn_content_wav CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/sounds/*.wav" "${BN_CONTENT_SRC}/music/*.wav")
+add_custom_command(
+  OUTPUT "${BN_CONTENT_OUT}/base.bntiles"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_SRC}/base.tiles"
+  DEPENDS tilepack "${BN_CONTENT_SRC}/base.tiles" ${bn_content_art}
+  COMMENT "Content: base.bntiles (tilepack)")
+add_custom_command(
+  OUTPUT "${BN_CONTENT_OUT}/base.bnsounds"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:soundpack> build "${BN_CONTENT_OUT}/base.bnsounds" "${BN_CONTENT_SRC}/base.sounds"
+  DEPENDS soundpack "${BN_CONTENT_SRC}/base.sounds" ${bn_content_wav}
+  COMMENT "Content: base.bnsounds (soundpack)")
+add_custom_target(game_content ALL DEPENDS "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_OUT}/base.bnsounds")
+
 # Мод-пример «Шагоход» (M6): новый враг без пересборки движка. Мод собирается штатными
 # инструментами (spritebake — тайлы из модели, bnmaptool — карта среза с шагоходами) в
 # <build>/mods/strider; движок его только читает (--mod, в браузере ?mod=strider).
@@ -355,7 +386,10 @@ if(BN_BUILD_APP)
     # M11.5: офлайн — манифест PWA, иконки и sw.js (service worker со списком файлов и их SHA-256)
     # рядом со страницей. Моды и журналы не в списке: их service worker кэширует при первой загрузке.
     set(BN_WEB_EXTRA offline.js manifest.webmanifest icon.svg icon-192.png icon-512.png)
-    set(BN_WEB_FILES build_next.html build_next.js build_next.wasm ${BN_WEB_EXTRA})
+    set(BN_WEB_FILES build_next.html build_next.js build_next.wasm ${BN_WEB_EXTRA} content/base.bntiles content/base.bnsounds)
+    add_dependencies(build_next game_content)       # ADR-0018/0019: content/ рядом со страницей — в списке sw.js
+    # новый контент — новый sw.js (хэши файлов): страница перелинковывается, и POST_BUILD ниже пишет его заново
+    set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_OUT}/base.bnsounds")
     list(TRANSFORM BN_WEB_EXTRA PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/web/" OUTPUT_VARIABLE bn_web_extra_src)
     string(REPLACE ";" "," bn_web_files_csv "${BN_WEB_FILES}")
     add_custom_command(TARGET build_next POST_BUILD

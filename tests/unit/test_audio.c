@@ -8,10 +8,14 @@
 #include <string.h>
 #include "audio/bn_audio.h"
 #include "core/bn_hash.h"
+#include "core/bn_fixed.h"
 
 /* Эталоны: при намеренном изменении звука — обновить отдельным коммитом с записью в DEVLOG. */
 #define BN_SOUNDBANK_FNV UINT64_C(0x42747d0674a5be64)
 #define BN_MIX_FNV       UINT64_C(0x7fd56c3b019aeacb)
+/* ADR-0019: кодер IMA ADPCM на синтетическом свипе и музыка из пакета в микшере (native = wasm) */
+#define BN_ADPCM_FNV     UINT64_C(0x5db4caabd198c4d9)
+#define BN_TRACK_MIX_FNV UINT64_C(0x2d01873d8cb00179)
 
 static bn_soundbank g_bank;
 static bn_mixer g_mix;
@@ -99,11 +103,119 @@ static void test_mix(void)
     BN_CHECK_EQ_U64(a, BN_MIX_FNV);
 }
 
+/* ---- ADR-0019: пакет BNSOUNDS, IMA ADPCM, музыка из пакета ---- */
+
+/* Синтетический сигнал без float: свип синуса + огибающая (целочисленно, как у движка). */
+static void make_signal(int16_t *x, int32_t n, uint32_t seed)
+{
+    uint32_t ph = 0, inc = 40000000u;
+    for (int32_t i = 0; i < n; ++i) {
+        ph += inc;
+        inc += 3000u + seed;
+        const int32_t env = i < n / 2 ? i * 2 * 256 / n : (n - i) * 2 * 256 / n;     /* 0..256 */
+        x[i] = (int16_t)(((int64_t)(bn_sin(ph) >> 16) * env) >> 8);
+    }
+}
+
+static int64_t sq(int64_t v) { return v * v; }
+
+static void test_adpcm(void)
+{
+    enum { N = 22050 };
+    static int16_t x[N], y[N];
+    static uint8_t a[N / 2 + 1];
+    make_signal(x, N, 0);
+    BN_CHECK_EQ_I64((int64_t)bn_adpcm_bytes(N), N / 2);
+    BN_CHECK_EQ_I64((int64_t)bn_adpcm_bytes(5), 3);
+    bn_adpcm_encode(x, N, a);
+    bn_adpcm_decode(a, N, y);
+    int64_t sig = 0, err = 0;
+    for (int32_t i = 0; i < N; ++i) { sig += sq(x[i]); err += sq((int64_t)x[i] - y[i]); }
+    printf("adpcm: signal %lld, error %lld (%lld:1), FNV=0x%016llx\n", (long long)sig, (long long)err,
+           (long long)(err ? sig / err : 0), (unsigned long long)bn_hash_bytes(BN_HASH_INIT, a, sizeof a));
+    BN_CHECK(err * 300 < sig);                       /* лучше 25 дБ на тоне */
+    BN_CHECK_EQ_U64(bn_hash_bytes(BN_HASH_INIT, a, sizeof a), BN_ADPCM_FNV);
+}
+
+static void test_pack(void)
+{
+    enum { NS = 3000, NM = 22050 };
+    static int16_t s1[NS], s2[NS], mu[NM];
+    make_signal(s1, NS, 1);
+    make_signal(s2, NS, 7);
+    make_signal(mu, NM, 3);
+    const bn_soundpack_entry e[3] = {
+        { BN_SND_KIND_SFX, BN_SND_PISTOL, BN_SND_CODEC_PCM16, 230, s1, NS },
+        { BN_SND_KIND_SFX, BN_SND_GLASS, BN_SND_CODEC_ADPCM, 180, s2, NS },
+        { BN_SND_KIND_MUSIC, 0, BN_SND_CODEC_ADPCM, 160, mu, NM },
+    };
+    bn_wbuf w;
+    bn_wbuf_init(&w);
+    BN_CHECK(bn_soundpack_write(e, 3, &w) == 0);
+    BN_CHECK_EQ_I64((int64_t)w.size, 20 + 3 * 16 + NS * 2 + NS / 2 + NM / 2 + 8);
+    bn_soundbank b;
+    BN_CHECK(bn_soundbank_make(&b) == 0);
+    const bn_sample synth_pistol = b.sfx[BN_SND_PISTOL], synth_glass = b.sfx[BN_SND_GLASS];
+    char err[256];
+    /* испорченный пакет: банк не меняется */
+    w.data[40] ^= 1;
+    BN_CHECK(bn_soundbank_load_pack(&b, w.data, w.size, err, sizeof err) != 0);
+    printf("damaged pack: %s\n", err);
+    BN_CHECK(b.sfx[BN_SND_PISTOL].data == synth_pistol.data && b.music.len == 0 && !b.pack_storage);
+    w.data[40] ^= 1;
+    BN_CHECK(bn_soundbank_load_pack(&b, w.data, w.size, err, sizeof err) == 0);
+    BN_CHECK_EQ_I64(b.pack_sounds, 2);
+    BN_CHECK_EQ_I64(b.sfx[BN_SND_PISTOL].len, NS);
+    BN_CHECK_EQ_I64(b.sfx[BN_SND_PISTOL].volume, 230);
+    BN_CHECK(memcmp(b.sfx[BN_SND_PISTOL].data, s1, sizeof s1) == 0);           /* PCM — без потерь */
+    BN_CHECK_EQ_I64(b.sfx[BN_SND_GLASS].len, NS);
+    BN_CHECK_EQ_I64(b.music.len, NM);
+    BN_CHECK_EQ_I64(b.music.volume, 160);
+    BN_CHECK(b.sfx[BN_SND_EXPLOSION].len > 0 && b.sfx[BN_SND_EXPLOSION].data != NULL);   /* прочие — синтезированные */
+    /* повторная загрузка (только звук стекла): пистолет снова синтезированный, музыки нет */
+    bn_wbuf w2;
+    bn_wbuf_init(&w2);
+    BN_CHECK(bn_soundpack_write(&e[1], 1, &w2) == 0);
+    BN_CHECK(bn_soundbank_load_pack(&b, w2.data, w2.size, err, sizeof err) == 0);
+    BN_CHECK(b.sfx[BN_SND_PISTOL].data == synth_pistol.data && b.sfx[BN_SND_PISTOL].len == synth_pistol.len);
+    BN_CHECK(b.sfx[BN_SND_GLASS].data != synth_glass.data);
+    BN_CHECK_EQ_I64(b.music.len, 0);
+    /* неверные записи */
+    const bn_soundpack_entry bad = { BN_SND_KIND_SFX, BN_SND_PISTOL, BN_SND_CODEC_PCM16, 300, s1, NS };
+    bn_wbuf w3;
+    bn_wbuf_init(&w3);
+    BN_CHECK(bn_soundpack_write(&bad, 1, &w3) != 0);
+    /* музыка из пакета в микшере: детерминированно, по кругу, звучит */
+    BN_CHECK(bn_soundbank_load_pack(&b, w.data, w.size, err, sizeof err) == 0);
+    static bn_mixer m;
+    bn_mixer_init(&m, &b);
+    static int16_t out[2 * BN_AUDIO_RATE];
+    uint64_t h = BN_HASH_INIT;
+    int32_t peak = 0;
+    for (int32_t k = 0; k < 3; ++k) {                /* 3 с: дорожка 1 с прошла по кругу трижды */
+        bn_mixer_mix(&m, out, BN_AUDIO_RATE);
+        for (int32_t i = 0; i < 2 * BN_AUDIO_RATE; ++i) {
+            h = bn_hash_u32(h, (uint32_t)(uint16_t)out[i]);
+            if (out[i] > peak) peak = out[i];
+        }
+    }
+    printf("track mix: 3 s FNV=0x%016llx peak %d, position %u\n", (unsigned long long)h, (int)peak, (unsigned)m.music.track_pos);
+    BN_CHECK(peak > 1000);
+    BN_CHECK(m.music.track_pos < (uint32_t)NM);
+    BN_CHECK_EQ_U64(h, BN_TRACK_MIX_FNV);
+    bn_wbuf_free(&w);
+    bn_wbuf_free(&w2);
+    bn_wbuf_free(&w3);
+    bn_soundbank_free(&b);
+}
+
 int main(void)
 {
     BN_RUN(test_bank);
     BN_RUN(test_spatial);
     BN_RUN(test_mix);
+    BN_RUN(test_adpcm);
+    BN_RUN(test_pack);
     bn_soundbank_free(&g_bank);
     BN_TEST_MAIN_END();
 }

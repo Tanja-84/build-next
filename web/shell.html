@@ -149,6 +149,25 @@
             .then(function () { Module.removeRunDependency('macro'); });
         }
       }, function () {
+        /* ADR-0018/0019: базовый контент игры — тайлы и звуки (content/ рядом со страницей) → /content;
+         * ?content=0 — без него (процедурные тайлы и синтезированный звук, как до ADR-0018) */
+        var a = Module.arguments;
+        if (Q.get('content') === '0') { a.push('--content', 'none'); return; }
+        Module.addRunDependency('content');
+        Module.FS.mkdirTree('/content');
+        Promise.all(['base.bntiles', 'base.bnsounds'].map(function (f) {
+          return fetch('content/' + f).then(function (r) {
+            if (!r.ok) throw new Error('content/' + f + ': HTTP ' + r.status);
+            return r.arrayBuffer();
+          }).then(function (b) { Module.FS.writeFile('/content/' + f, new Uint8Array(b)); return b.byteLength; });
+        })).then(function (n) {
+          a.push('--content', '/content');
+          console.log('[shell] content downloaded: ' + n.join(' + ') + ' bytes');
+        }, function (e) {
+          a.push('--content', 'none');
+          console.error('[shell] content: ' + e.message + ' (built-in procedural tiles and sounds)');
+        }).then(function () { Module.removeRunDependency('content'); });
+      }, function () {
         var name = modName();
         if (!name) return;
         Module.addRunDependency('mod');

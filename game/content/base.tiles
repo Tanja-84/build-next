@@ -1,0 +1,95 @@
+# base.tiles — манифест tilepack базового контента (делает game/content/src/make_content.py).
+# Номер тайла (world/bn_pics.h) → картинка art/*.tga и флаги; пакет — content/base.bntiles.
+# Тайлы, которых здесь нет (8 «нет арта», 10 стекло, 11 зеркало, 23 экран камеры, 24 панель HUD,
+# 25–26 маркеры редактора), остаются процедурными.
+0 art/000_brick.tga
+1 art/001_floor_tile.tga
+2 art/002_ceil_panel.tga
+3 art/003_moss.tga
+4 art/004_sky.tga
+5 art/005_concrete.tga
+6 art/006_planks.tga
+7 art/007_metal.tga
+9 art/009_grate.tga
+12 art/012_poster.tga sprite
+13 art/013_rug.tga sprite
+14 art/014_lamp.tga sprite fullbright
+15 art/015_barrel.tga sprite
+16 art/016_sentry0.tga sprite rot5
+17 art/017_sentry1.tga sprite
+18 art/018_sentry2.tga sprite
+19 art/019_sentry3.tga sprite
+20 art/020_sentry4.tga sprite
+21 art/021_tree.tga sprite
+22 art/022_crosshair.tga sprite
+27 art/027_switch_off.tga
+28 art/028_switch_on.tga
+29 art/029_door.tga
+30 art/030_door_red.tga
+31 art/031_door_blue.tga
+32 art/032_crack.tga
+33 art/033_rubble.tga
+34 art/034_water.tga
+35 art/035_conveyor.tga
+36 art/036_telepad.tga
+37 art/037_exit.tga
+38 art/038_lamp_broken.tga sprite
+39 art/039_hazard.tga
+40 art/040_trooper_40_0.tga sprite rot5
+41 art/041_trooper_40_1.tga sprite
+42 art/042_trooper_40_2.tga sprite
+43 art/043_trooper_40_3.tga sprite
+44 art/044_trooper_40_4.tga sprite
+45 art/045_trooper_45_0.tga sprite rot5
+46 art/046_trooper_45_1.tga sprite
+47 art/047_trooper_45_2.tga sprite
+48 art/048_trooper_45_3.tga sprite
+49 art/049_trooper_45_4.tga sprite
+50 art/050_trooper_50_0.tga sprite rot5
+51 art/051_trooper_50_1.tga sprite
+52 art/052_trooper_50_2.tga sprite
+53 art/053_trooper_50_3.tga sprite
+54 art/054_trooper_50_4.tga sprite
+55 art/055_trooper_pain.tga sprite
+56 art/056_trooper_die0.tga sprite
+57 art/057_trooper_die1.tga sprite
+58 art/058_trooper_die2.tga sprite
+59 art/059_trooper_die3.tga sprite
+60 art/060_drone_60_0.tga sprite rot5
+61 art/061_drone_60_1.tga sprite
+62 art/062_drone_60_2.tga sprite
+63 art/063_drone_60_3.tga sprite
+64 art/064_drone_60_4.tga sprite
+65 art/065_drone_65_0.tga sprite rot5
+66 art/066_drone_65_1.tga sprite
+67 art/067_drone_65_2.tga sprite
+68 art/068_drone_65_3.tga sprite
+69 art/069_drone_65_4.tga sprite
+70 art/070_drone_die0.tga sprite
+71 art/071_drone_die1.tga sprite
+72 art/072_drone_die2.tga sprite
+73 art/073_puff.tga sprite fullbright
+74 art/074_rocket.tga sprite fullbright
+75 art/075_plasma.tga sprite fullbright
+76 art/076_grenade.tga sprite
+77 art/077_explosion0.tga sprite fullbright
+78 art/078_explosion1.tga sprite fullbright
+79 art/079_explosion2.tga sprite fullbright
+80 art/080_explosion3.tga sprite fullbright
+81 art/081_debris.tga sprite
+82 art/082_health.tga sprite
+83 art/083_medkit.tga sprite
+84 art/084_armor.tga sprite
+85 art/085_ammo_pistol.tga sprite
+86 art/086_ammo_rockets.tga sprite
+87 art/087_ammo_grenades.tga sprite
+88 art/088_weapon_launcher.tga sprite
+89 art/089_weapon_grenades.tga sprite
+90 art/090_key_red.tga sprite
+91 art/091_key_blue.tga sprite
+92 art/092_view_pistol.tga sprite
+93 art/093_view_pistol_fire.tga sprite
+94 art/094_view_launcher.tga sprite
+95 art/095_view_launcher_fire.tga sprite
+96 art/096_view_grenade.tga sprite
+97 art/097_view_grenade_throw.tga sprite

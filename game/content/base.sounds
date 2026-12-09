@@ -1,0 +1,40 @@
+# base.sounds — манифест soundpack базового контента (делает game/content/src/make_sounds.py).
+# sfx ИМЯ (sim/bn_sounds.h) или music НОМЕР → WAV 22050 Гц моно; volume — 0..256; пакет —
+# content/base.bnsounds (IMA ADPCM). Звуки, которых здесь нет, остаются синтезированными.
+sfx PISTOL         sounds/pistol.wav           volume=230 pcm   # ADPCM 14 dB
+sfx LAUNCHER       sounds/launcher.wav         volume=230   # ADPCM 44 dB
+sfx THROW          sounds/throw.wav            volume=180 pcm   # ADPCM 15 dB
+sfx EXPLOSION      sounds/explosion.wav        volume=256   # ADPCM 25 dB
+sfx RICOCHET       sounds/ricochet.wav         volume=150   # ADPCM 40 dB
+sfx BOUNCE         sounds/bounce.wav           volume=160 pcm   # ADPCM 17 dB
+sfx DOOR_MOVE      sounds/door_move.wav        volume=180 pcm   # ADPCM 15 dB
+sfx DOOR_STOP      sounds/door_stop.wav        volume=200 pcm   # ADPCM 15 dB
+sfx LIFT_MOVE      sounds/lift_move.wav        volume=160   # ADPCM 26 dB
+sfx SWITCH         sounds/switch.wav           volume=200   # ADPCM 24 dB
+sfx LOCKED         sounds/locked.wav           volume=200   # ADPCM 22 dB
+sfx PICKUP         sounds/pickup.wav           volume=200   # ADPCM 21 dB
+sfx PICKUP_WEAPON  sounds/pickup_weapon.wav    volume=220 pcm   # ADPCM 18 dB
+sfx PICKUP_KEY     sounds/pickup_key.wav       volume=220 pcm   # ADPCM 15 dB
+sfx PLAYER_PAIN    sounds/player_pain.wav      volume=220   # ADPCM 33 dB
+sfx PLAYER_DIE     sounds/player_die.wav       volume=230   # ADPCM 27 dB
+sfx SPLASH         sounds/splash.wav           volume=200 pcm   # ADPCM 17 dB
+sfx TELEPORT       sounds/teleport.wav         volume=210   # ADPCM 29 dB
+sfx SECRET         sounds/secret.wav           volume=220   # ADPCM 41 dB
+sfx LEVEL_DONE     sounds/level_done.wav       volume=220   # ADPCM 48 dB
+sfx TROOPER_ALERT  sounds/trooper_alert.wav    volume=220   # ADPCM 28 dB
+sfx TROOPER_PAIN   sounds/trooper_pain.wav     volume=220   # ADPCM 27 dB
+sfx TROOPER_DIE    sounds/trooper_die.wav      volume=230   # ADPCM 33 dB
+sfx TROOPER_SHOT   sounds/trooper_shot.wav     volume=210 pcm   # ADPCM 14 dB
+sfx DRONE_ALERT    sounds/drone_alert.wav      volume=200 pcm   # ADPCM 17 dB
+sfx DRONE_DIE      sounds/drone_die.wav        volume=230 pcm   # ADPCM 17 dB
+sfx DRONE_SHOT     sounds/drone_shot.wav       volume=200   # ADPCM 29 dB
+sfx PLASMA_HIT     sounds/plasma_hit.wav       volume=190   # ADPCM 20 dB
+sfx GLASS          sounds/glass.wav            volume=200 pcm   # ADPCM 16 dB
+sfx QUAKE          sounds/quake.wav            volume=240   # ADPCM 53 dB
+sfx DEMOLISH       sounds/demolish.wav         volume=256   # ADPCM 30 dB
+sfx TRAIN          sounds/train.wav            volume=180   # ADPCM 47 dB
+sfx EMPTY          sounds/empty.wav            volume=180 pcm   # ADPCM 17 dB
+sfx HUM            sounds/hum.wav              volume=150   # ADPCM 38 dB
+sfx STARTER        sounds/starter.wav          volume=190 pcm   # ADPCM 14 dB
+sfx TUBE_ON        sounds/tube_on.wav          volume=170   # ADPCM 45 dB
+music 0 music/track0.wav volume=170

@@ -13,13 +13,20 @@
  * тише. Нет прямой видимости (cansee считает приложение) — тише и глуше (фильтр низких
  * частот, «мягче», чем в оригинале). Под водой — общий фильтр и тон ниже.
  *
+ * Звуки и музыка из файлов (ADR-0019): пакет BNSOUNDS (docs/formats/BNSOUNDS.md, soundpack.c) —
+ * заранее декодированные отсчёты (PCM или IMA ADPCM, 22050 Гц, моно) — загружается поверх
+ * синтезированного банка: записи пакета заменяют звуки с теми же номерами, дорожка музыки
+ * играет вместо синтезированной мелодии (по кругу). Без пакета всё как в M5.
+ *
  * Всё целочисленно: синус — таблица ядра, шум — свой LCG. Модуль проверяется sim_purity.
  */
 #ifndef BN_AUDIO_H
 #define BN_AUDIO_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include "core/bn_angle.h"
+#include "core/bn_buf.h"
 #include "sim/bn_sounds.h"
 
 #define BN_AUDIO_RATE     44100     /* выход: стерео int16 */
@@ -36,12 +43,42 @@ typedef struct {
     bn_sample sfx[BN_SND_COUNT];
     int16_t  *storage;
     int32_t   total;                 /* отсчётов во всём банке */
+    /* ADR-0019: пакет BNSOUNDS поверх синтезированного банка */
+    bn_sample music;                 /* дорожка музыки (22050 Гц, по кругу); len = 0 — синтезированная */
+    int16_t  *pack_storage;          /* отсчёты пакета (звуки пакета и музыка указывают сюда) */
+    int32_t   pack_sounds;           /* звуков заменено пакетом */
+    int32_t   pack_samples;          /* отсчётов в пакете */
+    bn_sample synth[BN_SND_COUNT];   /* звуки до первого пакета: следующий пакет ложится снова на них */
 } bn_soundbank;
 
 /* Синтезировать все звуки. 0 — успех. */
 int      bn_soundbank_make(bn_soundbank *b);
 void     bn_soundbank_free(bn_soundbank *b);
 uint64_t bn_soundbank_hash(const bn_soundbank *b);
+
+/* ---- пакет звуков BNSOUNDS (ADR-0019) ---- */
+enum { BN_SND_KIND_SFX = 0, BN_SND_KIND_MUSIC = 1 };
+enum { BN_SND_CODEC_PCM16 = 0, BN_SND_CODEC_ADPCM = 1 };
+
+typedef struct {
+    int32_t        kind;             /* BN_SND_KIND_* */
+    int32_t        id;               /* номер звука (BN_SND_*) или дорожки музыки (0) */
+    int32_t        codec;            /* BN_SND_CODEC_* */
+    int32_t        volume;           /* 0..256 */
+    const int16_t *pcm;              /* отсчёты, 22050 Гц, моно */
+    int32_t        len;
+} bn_soundpack_entry;
+
+/* Пакет поверх банка: всё или ничего (при ошибке банк не меняется, текст — в err). 0 — успех.
+ * Повторная загрузка заменяет прежний пакет (звуки, которых в новом нет, — снова синтезированные);
+ * голоса микшера со звуками прежнего пакета перед этим надо остановить (bn_mixer_stop_all). */
+int    bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char *err, size_t errlen);
+/* Записать пакет (инструмент soundpack, тесты). 0 — успех. */
+int    bn_soundpack_write(const bn_soundpack_entry *e, int32_t n, bn_wbuf *out);
+/* IMA ADPCM: 4 бита на отсчёт, поток с состояния (0, 0), младший полубайт — первый. */
+size_t bn_adpcm_bytes(int32_t samples);
+void   bn_adpcm_encode(const int16_t *pcm, int32_t n, uint8_t *out);
+void   bn_adpcm_decode(const uint8_t *in, int32_t n, int16_t *pcm);
 
 /* ---- музыка ---- */
 typedef struct {
@@ -54,6 +91,8 @@ typedef struct {
     int32_t  drum;                   /* 0 — нет, 1 бочка, 2 малый, 3 хэт */
     int32_t  lp;                     /* фильтр баса */
     uint32_t inc[128];               /* шаг фазы ноты (MIDI) при BN_AUDIO_RATE */
+    uint32_t track_pos;              /* ADR-0019: отсчёт дорожки пакета (22050 Гц) */
+    uint32_t track_frac;             /* доля отсчёта, Q16 */
 } bn_music;
 
 /* ---- микшер ---- */

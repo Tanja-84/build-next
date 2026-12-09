@@ -10,6 +10,7 @@
 #define BN_GAME_UI_H
 
 #include "ui/bn_captions.h"
+#include <stddef.h>
 #include <stdint.h>
 #include "audio/bn_audio.h"
 #include "render/palette.h"
@@ -37,6 +38,9 @@ typedef struct {
 
 /* Создать банк звуков и микшер; audio — открыть устройство вывода. 0 — успех. */
 int  bn_ui_init(bn_ui *ui, int audio);
+/* ADR-0019: пакет звуков BNSOUNDS (звуки и музыка из файлов) поверх синтезированного банка.
+ * 0 — загружен, −1 — ошибка (текст — в err; банк не меняется). */
+int  bn_ui_load_sounds(bn_ui *ui, const void *data, size_t size, char *err, size_t errlen);
 void bn_ui_shutdown(bn_ui *ui);
 /* Перезапуск уровня: тишина, без сообщений. */
 void bn_ui_reset(bn_ui *ui);

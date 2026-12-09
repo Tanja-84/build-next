@@ -12,6 +12,8 @@
 Источник:   https://opengameart.org/content/decorations-torches-trees-some-corpses
 Скачано:    2026-12-09
 Для чего:   враги на 8 направлений (5 кадров + зеркало, как ROT5): охранник с дробовиком (enforcer), солдат (stability officer), мутанты, крысолюд, дроид-паук, жук и др.; предметы (броня, патроны, аптечки); декорации (факелы, лампы, деревья, бочки)
+Примечание: harubus_sheet_palleted.png, wargrinsheet_a_palleted_0.png, droid_sheet_0.png, bug_fullsheet_palette_0.png,
+            stability_officer_sheet_palette_0.png — файлы со страницы Harkubus (того же автора, CC0).
 Примечание: Фон листов — бирюзовый (0, 255, 255): при нарезке его надо сделать прозрачным. Автор просит (не требует) указать его в титрах.
 Пожелание автора (с OpenGameArt): Made it myself. Credit is not mandatory, but it will be very nice if you credit me as author.
 Пожелание автора (с OpenGameArt): Made entirely from scratch for my game. Please give me credit if you use. [Attribution is not mandatory under CC0]

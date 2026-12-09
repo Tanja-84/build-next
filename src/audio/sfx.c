@@ -139,6 +139,7 @@ int bn_soundbank_make(bn_soundbank *b)
 void bn_soundbank_free(bn_soundbank *b)
 {
     free(b->storage);
+    free(b->pack_storage);
     memset(b, 0, sizeof *b);
 }
 

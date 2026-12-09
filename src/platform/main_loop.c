@@ -24,6 +24,10 @@
  *   --play F.bndemo        проиграть демо (ввод из файла) — только native
  *   --mod DIR              мод (M6): DIR/mod.txt — сценарии, пакеты тайлов, карта (mods.h);
  *                          в браузере — ?mod=NAME (оболочка скачивает mods/NAME)
+ *   --content DIR|none     базовый контент игры (ADR-0018): DIR/base.bntiles — тайлы, DIR/base.bnsounds —
+ *                          звуки и музыка поверх встроенных процедурных; по умолчанию content/ рядом с
+ *                          программой (или в текущем каталоге); none — только процедурные (как до ADR-0018);
+ *                          в браузере оболочка скачивает content/ и передаёт --content /content
  *   --scripts DIR          встроенные сценарии читать из DIR (game/scripts) — для правки на лету
  *   --dev                  режим разработки: F5 — перезагрузить сценарии и тайлы, раз в секунду
  *                          проверка, что сценарии не хранят состояние (в debug-сборке — всегда)
@@ -160,6 +164,7 @@ typedef struct {
     int32_t     orbit;          /* --orbit: свободная камера поворачивается на месте (показ, M9.7) */
     int32_t     fps;            /* --fps: счётчик кадров на экране с самого начала (F8 — вкл./выкл.) */
     const char *mod;            /* --mod DIR (M6) */
+    const char *content;        /* --content DIR|none (ADR-0018): базовый контент игры; по умолчанию content/ */
     const char *scripts;        /* --scripts DIR */
     int32_t     dev;            /* --dev: F5 и проверка сценариев */
     int32_t     edit;           /* --edit (M7) */
@@ -271,6 +276,7 @@ static struct {
     /* M6: мод и сценарии */
     bn_mod        mod;
     int32_t       have_mod;
+    char          content_dir[600];  /* базовый контент (ADR-0018): пусто — только процедурный */
     char          mod_map[640];
     bn_scripts   *scripts;          /* набор текущей игры (встроенный или с модом) */
     int32_t       scripts_warned;
@@ -1713,6 +1719,70 @@ static void log_enemies(void)
     printf("%s\n", line);
 }
 
+/* Базовый контент (ADR-0018): каталог с base.bntiles и base.bnsounds. --content DIR — только он,
+ * none — без контента; иначе content/ в текущем каталоге, затем рядом с программой. */
+static int file_exists(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+
+static void find_content(void)
+{
+    char path[700];
+    g.content_dir[0] = '\0';
+    if (g.args.content && !strcmp(g.args.content, "none")) { printf("[bn] content: none (built-in procedural tiles and sounds)\n"); return; }
+    const char *base = bn_plat_base_dir();
+    char cand[2][600];
+    int32_t n = 0;
+    if (g.args.content) snprintf(cand[n++], sizeof cand[0], "%s", g.args.content);
+    else {
+        snprintf(cand[n++], sizeof cand[0], "content");
+        if (base && base[0]) snprintf(cand[n++], sizeof cand[0], "%scontent", base);
+    }
+    for (int32_t i = 0; i < n; ++i) {
+        snprintf(path, sizeof path, "%s/base.bntiles", cand[i]);
+        if (file_exists(path)) { snprintf(g.content_dir, sizeof g.content_dir, "%s", cand[i]); return; }
+    }
+    if (g.args.content) fprintf(stderr, "[bn] content: %s/base.bntiles not found — built-in procedural tiles and sounds\n", g.args.content);
+    else printf("[bn] content: not found (content/) — built-in procedural tiles and sounds\n");
+}
+
+static uint8_t *read_file(const char *path, size_t *size)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    size_t cap = 1 << 16, n = 0;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    while (buf) {
+        n += fread(buf + n, 1, cap - n, f);
+        if (n < cap) break;
+        uint8_t *nb = (uint8_t *)realloc(buf, cap * 2);
+        if (!nb) { free(buf); buf = NULL; break; }
+        buf = nb;
+        cap *= 2;
+    }
+    fclose(f);
+    *size = n;
+    return buf;
+}
+
+/* Тайлы базового контента поверх процедурных (до тайлов мода). 0 — успех или контента нет. */
+static int load_content_tiles(void)
+{
+    if (!g.content_dir[0]) return 0;
+    char path[700], err[256];
+    size_t size = 0;
+    snprintf(path, sizeof path, "%s/base.bntiles", g.content_dir);
+    uint8_t *d = read_file(path, &size);
+    if (!d) { fprintf(stderr, "[bn] content: %s: cannot read\n", path); return -1; }
+    const int rc = bn_tileset_load_pack(&g.tiles, d, size, err, sizeof err);
+    free(d);
+    if (rc) { fprintf(stderr, "[bn] content: %s: %s\n", path, err); return -1; }
+    return 0;
+}
+
 /* Мод и сценарии (M6): до подключения мира — мод может задать карту. 0 — ошибка. */
 static int setup_content(void)
 {
@@ -1949,9 +2019,9 @@ static void reload_content(void)
     char err[512];
     bn_scripts *sc = bn_mod_load_scripts(g.have_mod ? &g.mod : NULL, g.args.scripts, err, sizeof err);
     if (!sc) { printf("[bn] F5: %s (old scripts stay)\n", err); return; }
-    if (g.have_mod) {
+    if (g.have_mod || g.content_dir[0]) {
         bn_tileset_free(&g.tiles);
-        if (bn_tileset_make_test(&g.tiles) || bn_mod_load_tiles(&g.mod, &g.tiles, err, sizeof err))
+        if (bn_tileset_make_test(&g.tiles) || load_content_tiles() || bn_mod_load_tiles(&g.mod, &g.tiles, err, sizeof err))
             printf("[bn] F5: tiles: %s\n", err);
         if (load_voxels()) printf("[bn] F5: voxels failed\n");
         bn_gpu_tiles_changed(g.gpu);                 /* M9: атлас GPU — заново */
@@ -2715,25 +2785,6 @@ static void bn_frame(void)
 #endif
 }
 
-static uint8_t *read_file(const char *path, size_t *size)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    size_t cap = 1 << 16, n = 0;
-    uint8_t *buf = (uint8_t *)malloc(cap);
-    while (buf) {
-        n += fread(buf + n, 1, cap - n, f);
-        if (n < cap) break;
-        uint8_t *nb = (uint8_t *)realloc(buf, cap * 2);
-        if (!nb) { free(buf); buf = NULL; break; }
-        buf = nb;
-        cap *= 2;
-    }
-    fclose(f);
-    *size = n;
-    return buf;
-}
-
 /* Загрузить карту (файл или синтетическую), проверить валидатором. */
 static int load_world(void)
 {
@@ -2883,6 +2934,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--net-password") && v)   { a->net_password = v; ++i; }
         else if (!strcmp(s, "--web-root") && v)       { a->web_root = v; ++i; }
         else if (!strcmp(s, "--mod") && v)          { a->mod = v; ++i; }
+        else if (!strcmp(s, "--content") && v)      { a->content = v; ++i; }
         else if (!strcmp(s, "--scripts") && v)      { a->scripts = v; ++i; }
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
         else if (!strcmp(s, "--edit"))                a->edit = 1;
@@ -2944,6 +2996,9 @@ int main(int argc, char **argv)
     if (!g.paldata) return 1;
     bn_pal_make_base(g.paldata);
     if (bn_tileset_make_test(&g.tiles)) return 1;
+    find_content();
+    if (load_content_tiles()) return 1;
+    if (g.content_dir[0]) printf("[bn] content: %s (tiles %d)\n", g.content_dir, (int)g.tiles.count);
     if (load_voxels()) return 1;
     if (g.have_mod) {
         char err[512];
@@ -2954,6 +3009,17 @@ int main(int argc, char **argv)
     g.renderer = bn_sw8_renderer_create(&g.tiles, g.paldata);
     if (!g.renderer) return 1;
     if (bn_ui_init(&g.ui, !g.args.headless)) fprintf(stderr, "[bn] sound bank failed (no sound)\n");
+    if (g.content_dir[0]) {                       /* ADR-0019: звуки и музыка базового контента */
+        char path[700], err[256];
+        size_t size = 0;
+        snprintf(path, sizeof path, "%s/base.bnsounds", g.content_dir);
+        uint8_t *d = read_file(path, &size);
+        if (!d) printf("[bn] content: %s: none (synthesized sounds)\n", path);
+        else if (bn_ui_load_sounds(&g.ui, d, size, err, sizeof err)) fprintf(stderr, "[bn] content: %s: %s\n", path, err);
+        else printf("[bn] content: %d sound(s), music %.0f s from %s\n", (int)g.ui.bank.pack_sounds,
+                    (double)g.ui.bank.music.len / BN_SFX_RATE, path);
+        free(d);
+    }
     memset(&g.cam, 0, sizeof g.cam);
     if (g.args.have_cam) {
         g.cam.x = (bn_coord)g.args.cam[0];
