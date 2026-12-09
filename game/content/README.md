@@ -9,10 +9,12 @@
 |---|---|
 | `art/NNN_имя.tga` | картинка тайла NNN (`world/bn_pics.h`), RGBA, TGA со сжатием RLE |
 | `base.tiles` | манифест `tilepack`: номер тайла → картинка, флаги (`sprite`, `rot5`, `fullbright`) |
-| `sounds/*.wav`, `music/*.wav` | звуки и музыка: PCM, моно, 22050 Гц, 16 бит |
-| `base.sounds` | манифест `soundpack`: звук `BN_SND_*` или дорожка музыки → WAV, громкость, `pcm` |
+| `sounds/*.wav` | звуки: PCM, моно, 22050 Гц, 16 бит |
+| `base.sounds` | манифест `soundpack`: звук `BN_SND_*` → WAV, громкость, `pcm` |
+| `musicN.bnsounds` | дорожка музыки N — готовый пакет BNSOUNDS (IMA ADPCM; WAV музыки занял бы ~18 МБ) |
+| `content.txt` | состав контента для игры: `tiles`/`sounds`/`music` ФАЙЛ (`docs/formats/BNSOUNDS.md`) |
 | `sources_tiles.tsv`, `sources_sounds.tsv` | откуда в складе каждый тайл и звук |
-| `src/make_content.py`, `src/make_sounds.py` | скрипт подготовки: склад → картинки, WAV и манифесты |
+| `src/make_content.py`, `src/make_sounds.py` | скрипт подготовки: склад → картинки, WAV, пакеты музыки и манифесты |
 
 ## Сборка
 
@@ -20,12 +22,15 @@
 
 ```
 tilepack build  <build>/content/base.bntiles  game/content/base.tiles      # BNTILES, 91 тайл, ~0,5 МБ
-soundpack build <build>/content/base.bnsounds game/content/base.sounds     # BNSOUNDS, 36 звуков + музыка, ~2,2 МБ
+soundpack build <build>/content/base.bnsounds game/content/base.sounds     # BNSOUNDS, 45 звуков, ~0,6 МБ
 ```
+
+`content.txt` и `musicN.bnsounds` копируются туда же как есть (6 дорожек, ~4,3 МБ).
 
 Игра ищет `content/` в текущем каталоге, затем рядом с программой; `--content DIR` — другой каталог,
 `--content none` — только процедурное (как до ADR-0018). В браузере оболочка скачивает `content/` рядом со
-страницей (`?content=0` — без него). Пакеты для Windows кладут `content/` рядом с `build_next.exe`.
+страницей (`?content=0` — без него): тайлы и звуки — до запуска, музыку — после, по одной дорожке (меню —
+первой); игра подхватывает дорожку, когда файл пришёл. Пакеты для Windows кладут `content/` рядом с `build_next.exe`.
 
 ## Что заменено
 
@@ -38,15 +43,28 @@ soundpack build <build>/content/base.bnsounds game/content/base.sounds     # BNS
   экрана (`src/platform/game_ui.c`); процедурные тайлы 64 px — по-прежнему ×1,5.
 - **Небо** — панорама vladislavzh (apocalypse-land): движок повторяет тайл неба 4 раза по кругу, поэтому взят
   кусок 90° с плавно сведёнными краями.
-- **Звуки** — все 36 (`sim/bn_sounds.h`); короткие резкие (выстрелы и т. п.) — без сжатия, остальные — IMA ADPCM
+- **Звуки** — все 45 (`sim/bn_sounds.h`); короткие резкие (выстрелы и т. п.) — без сжатия, остальные — IMA ADPCM
   (правило — отношение сигнал/шум ADPCM не хуже 20 дБ, ADR-0019).
-- **Музыка** — «Night Prowler» (Section 31 - Tech), 2,5 минуты по кругу вместо синтезированной мелодии.
+- **Шаги** (DEVLOG #045) — камень (Fantozzi, qubodup), металл (thimras), дерево и вода (rubberduck), приземление
+  (yd). Только оформление (`src/platform/game_ui.c`): поверхность — по тайлу пола, шаг — по пройденному пути;
+  свои шаги — без направления, чужие и шаги врагов (кроме летающих) — в 3D. Симуляцию не трогают.
+- **Музыка** — шесть дорожек по кругу, громкость выровнена по среднему уровню, стык петли без щелчка:
+
+  | Дорожка | Где | Трек |
+  |---|---|---|
+  | 0 | «срез», карты модов | «Night Prowler» — Section 31 - Tech, 2:32 |
+  | 1 | меню | «Loading screen loop» — haeldb, 0:21 |
+  | 2 | порталы | «Dark Sci-Fi — transmission» — srg774, 1:34 |
+  | 3 | «Зоопарк» | «rocky musicloop» — johndekale, 0:51 |
+  | 4 | ловушки | «Psycho Punch» — Kilua Boy, 0:24 |
+  | 5 | прочие тестовые карты | «Dark Sci-Fi — airy» — srg774, 1:03 |
 
 ## Как поменять ассет
 
 1. Поправить таблицы в `src/make_content.py` (картинки) или `src/make_sounds.py` (звуки, музыка): файл склада,
    рамка кадра, масштаб, громкость.
-2. Из корня репозитория: `python3 game/content/src/make_content.py` (нужны Pillow, numpy, ffmpeg). Вывод
+2. Из корня репозитория: `python3 game/content/src/make_content.py` (нужны Pillow, numpy, ffmpeg; для музыки —
+   собранный `soundpack`: `cmake --workflow --preset core` или переменная `BN_SOUNDPACK`). Вывод
    детерминирован: те же исходники — те же файлы.
 3. Пересобрать (`cmake --build <build> --target game_content`) и посмотреть в игре; в режиме разработки F5
    перечитывает тайлы.

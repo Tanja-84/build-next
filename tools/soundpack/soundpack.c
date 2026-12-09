@@ -6,7 +6,7 @@
  *
  * Манифест — текст, строка на запись (пути — от каталога манифеста, # — комментарий):
  *   sfx <ИМЯ> <файл.wav> [volume=N] [pcm]      звук BN_SND_<ИМЯ> (sim/bn_sounds.h)
- *   music <номер> <файл.wav> [volume=N] [pcm]  дорожка музыки (в версии 1 — только 0)
+ *   music <номер> <файл.wav> [volume=N] [pcm]  дорожка музыки 0..15 (BNSOUNDS v2)
  *     volume — 0..256 (по умолчанию 200); pcm — без сжатия (по умолчанию IMA ADPCM, 4 бита)
  * WAV — PCM 16 бит, моно, 22050 Гц (так их пишет game/content/src/make_content.py из склада).
  * Всё целочисленно: тот же манифест — тот же пакет побайтно.
@@ -32,6 +32,9 @@ static const struct { const char *name; int32_t id; } k_names[] = {
     { "PLASMA_HIT", BN_SND_PLASMA_HIT }, { "GLASS", BN_SND_GLASS }, { "QUAKE", BN_SND_QUAKE },
     { "DEMOLISH", BN_SND_DEMOLISH }, { "TRAIN", BN_SND_TRAIN }, { "EMPTY", BN_SND_EMPTY }, { "HUM", BN_SND_HUM },
     { "STARTER", BN_SND_STARTER }, { "TUBE_ON", BN_SND_TUBE_ON },
+    { "STEP", BN_SND_STEP }, { "STEP2", BN_SND_STEP2 }, { "STEP_METAL", BN_SND_STEP_METAL },
+    { "STEP_METAL2", BN_SND_STEP_METAL2 }, { "STEP_WOOD", BN_SND_STEP_WOOD }, { "STEP_WOOD2", BN_SND_STEP_WOOD2 },
+    { "STEP_WATER", BN_SND_STEP_WATER }, { "STEP_WATER2", BN_SND_STEP_WATER2 }, { "LAND", BN_SND_LAND },
 };
 #define NNAMES ((int32_t)(sizeof k_names / sizeof k_names[0]))
 _Static_assert(sizeof k_names / sizeof k_names[0] == BN_SND_COUNT - 1, "soundpack: name every sound of sim/bn_sounds.h");
@@ -113,7 +116,13 @@ static int cmd_build(const char *out, const char *manifest)
             if (en->id < 0) { fprintf(stderr, "%s:%d: unknown sound '%s'\n", manifest, (int)line, tok[1]); rc = 1; break; }
         } else if (!strcmp(tok[0], "music")) {
             en->kind = BN_SND_KIND_MUSIC;
-            en->id = (int32_t)strtol(tok[1], NULL, 10);
+            char *end = NULL;
+            en->id = (int32_t)strtol(tok[1], &end, 10);
+            if (!end || *end || en->id < 0 || en->id >= BN_MUSIC_TRACKS) {
+                fprintf(stderr, "%s:%d: music track is 0..%d\n", manifest, (int)line, BN_MUSIC_TRACKS - 1);
+                rc = 1;
+                break;
+            }
         } else { fprintf(stderr, "%s:%d: unknown kind '%s'\n", manifest, (int)line, tok[0]); rc = 1; break; }
         for (int32_t k = 3; k < nt; ++k) {
             if (!strcmp(tok[k], "pcm")) en->codec = BN_SND_CODEC_PCM16;
@@ -159,10 +168,12 @@ static int cmd_list(const char *path)
         const bn_sample *s = &bank.sfx[k_names[k].id];
         if (s->len) printf("  sfx   %-14s %6.2f s  volume %3d\n", k_names[k].name, (double)s->len / BN_SFX_RATE, (int)s->volume);
     }
-    if (bank.music.len) printf("  music 0              %6.1f s  volume %3d\n", (double)bank.music.len / BN_SFX_RATE, (int)bank.music.volume);
-    printf("%s: %d sounds, music %s, %.1f s in all, %ld bytes\n", path, (int)bank.pack_sounds, bank.music.len ? "yes" : "no",
+    for (int32_t k = 0; k < BN_MUSIC_TRACKS; ++k)
+        if (bank.music[k].len) printf("  music %-2d             %6.1f s  volume %3d\n", (int)k, (double)bank.music[k].len / BN_SFX_RATE,
+                                      (int)bank.music[k].volume);
+    printf("%s: %d sounds, %d music track(s), %.1f s in all, %ld bytes\n", path, (int)bank.pack_sounds, (int)bank.music_tracks,
            (double)bank.pack_samples / BN_SFX_RATE, (long)size);
-    free(bank.pack_storage);
+    bn_soundbank_clear_packs(&bank);
     free(d);
     return 0;
 }

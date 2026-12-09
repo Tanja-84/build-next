@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PACK_VERSION 1u
+#define PACK_VERSION 2u                         /* 2: дорожки музыки 0..15; версия 1 (только дорожка 0) читается */
 #define HEADER_BYTES 20u
 #define ENTRY_BYTES  16u
 #define MAX_ENTRIES  256u
@@ -140,7 +140,8 @@ int bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char 
     bn_rbuf_init(&r, p, size - 8);
     bn_rbuf_skip(&r, 8);
     const uint32_t version = bn_rbuf_u32(&r), count = bn_rbuf_u32(&r), flags = bn_rbuf_u32(&r);
-    if (version != PACK_VERSION) FAIL("unsupported BNSOUNDS version %ld", (long)version);
+    if (version != 1u && version != PACK_VERSION) FAIL("unsupported BNSOUNDS version %ld", (long)version);
+    if (b->npacks >= BN_SOUND_PACKS_MAX) FAIL("too many sound packs (max %d)", BN_SOUND_PACKS_MAX);
     if (flags != 0) FAIL("unknown pack flags 0x%lx", (long)flags);
     if (count == 0 || count > MAX_ENTRIES) FAIL("bad entry count %ld", (long)count);
     if (bn_rbuf_left(&r) < (size_t)count * ENTRY_BYTES) FAIL("truncated entry table");
@@ -160,7 +161,9 @@ int bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char 
         if (e->kind == BN_SND_KIND_SFX) {
             if (e->id == 0 || e->id >= BN_SND_COUNT) FAIL("entry %ld: sound %ld is not 1..%d", (long)i, (long)e->id, BN_SND_COUNT - 1);
         } else if (e->kind == BN_SND_KIND_MUSIC) {
-            if (e->id != 0) FAIL("entry %ld: music track %ld (only track 0 in version 1)", (long)i, (long)e->id);
+            if (version == 1u ? e->id != 0 : e->id >= BN_MUSIC_TRACKS)
+                FAIL("entry %ld: music track %ld (version %ld: 0..%d)", (long)i, (long)e->id, (long)version,
+                     version == 1u ? 0 : BN_MUSIC_TRACKS - 1);
         } else FAIL("entry %ld: unknown kind %ld", (long)i, (long)e->kind);
         if (e->samples < 2 || e->samples > MAX_SAMPLES) FAIL("entry %ld: %ld samples", (long)i, (long)e->samples);
         if (e->volume > 256) FAIL("entry %ld: volume %ld over 256", (long)i, (long)e->volume);
@@ -177,10 +180,8 @@ int bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char 
     int16_t *store = (int16_t *)malloc(samples * sizeof(int16_t));
     if (!store) FAIL("out of memory");
 
-    /* применить: всё проверено — распаковать и заменить звуки банка (поверх синтезированных) */
-    if (!b->pack_storage) memcpy(b->synth, b->sfx, sizeof b->synth);
-    else memcpy(b->sfx, b->synth, sizeof b->sfx);
-    memset(&b->music, 0, sizeof b->music);
+    /* применить: всё проверено — распаковать и заменить звуки и дорожки банка (поверх прежних) */
+    if (b->npacks == 0) memcpy(b->synth, b->sfx, sizeof b->synth);
     size_t at = 0;
     const uint8_t *d = p + r.pos;
     for (uint32_t i = 0; i < count; ++i) {
@@ -190,18 +191,27 @@ int bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char 
             for (uint32_t k = 0; k < e->samples; ++k) out[k] = (int16_t)(uint16_t)(d[2 * k] | (d[2 * k + 1] << 8));
         else
             bn_adpcm_decode(d, (int32_t)e->samples, out);
-        bn_sample *s = e->kind == BN_SND_KIND_SFX ? &b->sfx[e->id] : &b->music;
+        bn_sample *s = e->kind == BN_SND_KIND_SFX ? &b->sfx[e->id] : &b->music[e->id];
         s->data = out;
         s->len = (int32_t)e->samples;
         s->volume = e->volume;
         at += e->samples;
         d += e->bytes;
     }
-    free(b->pack_storage);
-    b->pack_storage = store;
-    b->pack_sounds = 0;
-    for (uint32_t i = 0; i < count; ++i) b->pack_sounds += ent[i].kind == BN_SND_KIND_SFX;
-    b->pack_samples = (int32_t)samples;
+    b->pack_storage[b->npacks++] = store;
+    b->pack_sounds = b->music_tracks = 0;
+    for (int32_t k = 1; k < BN_SND_COUNT; ++k) b->pack_sounds += b->sfx[k].data != b->synth[k].data;
+    for (int32_t k = 0; k < BN_MUSIC_TRACKS; ++k) b->music_tracks += b->music[k].len > 0;
+    b->pack_samples += (int32_t)samples;
     free(ent);
     return 0;
+}
+
+void bn_soundbank_clear_packs(bn_soundbank *b)
+{
+    if (b->npacks == 0) return;
+    memcpy(b->sfx, b->synth, sizeof b->sfx);
+    memset(b->music, 0, sizeof b->music);
+    for (int32_t i = 0; i < b->npacks; ++i) { free(b->pack_storage[i]); b->pack_storage[i] = NULL; }
+    b->npacks = b->pack_sounds = b->pack_samples = b->music_tracks = 0;
 }

@@ -38,7 +38,7 @@ ALSA, PulseAudio, OpenGL) SDL3 подгружает с машины пользо
 
 ## Ассеты (базовый контент игры, ADR-0018)
 
-Тайлы, звуки и музыка базового контента (`content/base.bntiles`, `content/base.bnsounds`; исходники —
+Тайлы, звуки и музыка базового контента (`content/base.bntiles`, `content/base.bnsounds`, `content/musicN.bnsounds`; исходники —
 `game/content/`) сделаны из чужих свободных ассетов склада `assets/library/`. Все — **CC0 1.0** (отказ от прав:
 https://creativecommons.org/publicdomain/zero/1.0/): их можно менять и распространять с любой целью, указывать автора
 не обязательно. Мы указываем: так видно, откуда взят каждый файл, и так просили многие авторы. Изменения: вырезка из
@@ -63,7 +63,7 @@ IMA ADPCM. Какой тайл и звук из какого файла — `gam
 | ракета, телепорт, взрывы, гул машин, сигнал дроида | 50 CC0 Sci-Fi SFX | rubberduck | https://opengameart.org/content/50-cc0-sci-fi-sfx |
 | взрыв гранаты | 25 CC0 bang / firework SFX | rubberduck | https://opengameart.org/content/25-cc0-bang-firework-sfx |
 | выключатель, всплеск, стекло | 100 CC0 SFX | rubberduck | https://opengameart.org/content/100-cc0-sfx |
-| бросок, фоновый гул | 100 CC0 SFX #2 | rubberduck | https://opengameart.org/content/100-cc0-sfx-2 |
+| бросок, фоновый гул, шаги по дереву и воде | 100 CC0 SFX #2 | rubberduck | https://opengameart.org/content/100-cc0-sfx-2 |
 | отскок, ключи | 100 CC0 metal and wood SFX | rubberduck | https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
 | двери, рикошет, землетрясение, поезд, лампа, лазер дрона | Sci-Fi Sounds | Kenney | https://opengameart.org/content/sci-fi-sounds |
 | «заперто», стартер лампы | Interface Sounds | Kenney | https://opengameart.org/content/interface-sounds |
@@ -73,7 +73,14 @@ IMA ADPCM. Какой тайл и звук из какого файла — `gam
 | крики и боль | Male Grunt/Yelling sounds | haeldb | https://opengameart.org/content/male-gruntyelling-sounds |
 | смерть | Death sounds | Exewin | https://opengameart.org/content/death-sounds-0 |
 | уровень пройден | Dark Sci-Fi Audio Pack (victory) | srg774 | https://opengameart.org/content/dark-sci-fi-audio-pack |
-| музыка уровня | Night Prowler | Section 31 - Tech | https://opengameart.org/content/night-prowler |
+| шаги по камню | Fantozzi's Footsteps (Grass/Sand & Stone) | Fantozzi, qubodup | https://opengameart.org/content/fantozzis-footsteps-grasssand-stone |
+| шаги по металлу | Metal footsteps on concrete | thimras | https://opengameart.org/content/metal-footsteps-on-concrete |
+| приземление | Platformer Sounds: Terminal, Interaction, Door, Shots, Bang and Footsteps | yd | https://opengameart.org/content/platformer-sounds-terminal-interaction-door-shots-bang-and-footsteps |
+| музыка «среза» и карт модов | Night Prowler | Section 31 - Tech | https://opengameart.org/content/night-prowler |
+| музыка меню | Loading screen loop | haeldb | https://opengameart.org/content/loading-screen-loop |
+| музыка порталов и прочих тестовых карт | Dark Sci-Fi Audio Pack (transmission, airy) | srg774 | https://opengameart.org/content/dark-sci-fi-audio-pack |
+| музыка «Зоопарка» | rocky musicloop | johndekale | https://opengameart.org/content/rocky-musicloop |
+| музыка ловушек | Psycho Punch / Loop / FPS / Shoot 'em up | Kilua Boy | https://opengameart.org/content/psycho-punch-loop-fps-shoot-em-up |
 
 ## Тексты уведомлений
 

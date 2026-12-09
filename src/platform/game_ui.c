@@ -10,6 +10,7 @@
 #include "world/bn_geom.h"
 #include "world/bn_pics.h"
 #include "world/bn_ray.h"
+#include "core/bn_fixed.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -25,6 +26,7 @@ int bn_ui_init(bn_ui *ui, int audio)
 {
     memset(ui, 0, sizeof *ui);
     ui->flashes = 1;                                 /* M11.4: по умолчанию вспышки есть */
+    for (int32_t i = 0; i < BN_GAME_MAX_ACTORS; ++i) ui->astep_sprite[i] = -1;
     if (bn_soundbank_make(&ui->bank) == 0) ui->bank_ok = 1;
     bn_mixer_init(&ui->mixer, ui->bank_ok ? &ui->bank : NULL);
     if (audio && ui->bank_ok) ui->audio_ok = bn_plat_audio_open(BN_AUDIO_RATE);
@@ -36,11 +38,9 @@ int bn_ui_init(bn_ui *ui, int audio)
 int bn_ui_load_sounds(bn_ui *ui, const void *data, size_t size, char *err, size_t errlen)
 {
     if (!ui->bank_ok) { snprintf(err, errlen, "no sound bank"); return -1; }
-    bn_mixer_stop_all(&ui->mixer);                   /* голоса не должны указывать в прежний пакет */
-    if (bn_soundbank_load_pack(&ui->bank, data, size, err, errlen)) return -1;
-    ui->mixer.music.track_pos = 0;
-    ui->mixer.music.track_frac = 0;
-    return 0;
+    /* голоса не останавливаются: пакеты ложатся друг на друга и не освобождаются, микшер берёт звук по номеру и
+     * проверяет длину — музыка, докачанная в браузере посреди боя, не обрывает выстрелы */
+    return bn_soundbank_load_pack(&ui->bank, data, size, err, errlen);
 }
 
 void bn_ui_shutdown(bn_ui *ui)
@@ -51,6 +51,8 @@ void bn_ui_shutdown(bn_ui *ui)
 void bn_ui_reset(bn_ui *ui)
 {
     bn_mixer_stop_all(&ui->mixer);
+    ui->step_dist = ui->step_foot = ui->step_ground = ui->step_air_vz = 0;
+    for (int32_t i = 0; i < BN_GAME_MAX_ACTORS; ++i) ui->astep_sprite[i] = -1, ui->astep_dist[i] = 0;
     ui->msg[0] = 0;
     ui->msg_ticks = 0;
     bn_captions_clear(&ui->caps);
@@ -92,6 +94,105 @@ void bn_ui_tick_events(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_ca
             snprintf(ui->msg, sizeof ui->msg, "%s", k_msg[e->id]);
             ui->msg_ticks = 150;
         }
+    }
+}
+
+/* ---- шаги ---- */
+
+#define STEP_STRIDE  420               /* единиц пути на шаг: ходьба ~1,8 шага в секунду, бег ~3,7 */
+#define ASTEP_STRIDE 360               /* враги — чуть чаще (шаг короче) */
+#define STEP_VOLUME  170               /* свои шаги тише (звук «в голове», из 256) */
+
+/* Звук шага по покрытию: пол сектора (тайл), вода; foot — какая нога (0/1). */
+static int32_t step_sound(const bn_world *w, int32_t sector, int32_t water, int32_t foot)
+{
+    int32_t base = BN_SND_STEP;
+    if (water) base = BN_SND_STEP_WATER;
+    else if (sector >= 0 && sector < w->numsectors) {
+        const int32_t pic = w->sectors[sector].floor.picnum;
+        if (pic == BN_PIC_WATER) base = BN_SND_STEP_WATER;
+        else if (pic == BN_PIC_METAL || pic == BN_PIC_HAZARD || pic == BN_PIC_CONVEYOR || pic == BN_PIC_GRATE ||
+                 pic == BN_PIC_TELEPAD) base = BN_SND_STEP_METAL;
+        else if (pic == BN_PIC_PLANKS) base = BN_SND_STEP_WOOD;
+    }
+    return base + (foot & 1);
+}
+
+static int32_t speed_q8_units(int64_t vx_q8, int64_t vy_q8)
+{
+    return (int32_t)(bn_isqrt64((uint64_t)(vx_q8 * vx_q8 + vy_q8 * vy_q8)) >> 8);
+}
+
+void bn_ui_tick_steps(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_camera *listener)
+{
+    const bn_world *w = s->world;
+    const bn_game *g = &s->game;
+    if (!w || !ui->bank_ok || !g->active) return;
+    /* свой игрок */
+    const bn_player *pl = &s->players[me];
+    const int32_t ground = (pl->flags & BN_PL_ON_GROUND) != 0, dead = g->pl[me].dead;
+    if (!dead && ground && !ui->step_ground && ui->step_air_vz >= (int32_t)(s->tuning.jump * 3 / 4)) {
+        bn_mixer_play2d(&ui->mixer, BN_SND_LAND, STEP_VOLUME);       /* приземление после прыжка или падения */
+        ui->landings++;
+        ui->step_dist = 0;
+    }
+    if (ground) ui->step_air_vz = 0;
+    else if (pl->vz_q8 > ui->step_air_vz) ui->step_air_vz = (int32_t)pl->vz_q8;
+    ui->step_ground = ground;
+    if (!dead && ground && !(pl->flags & BN_PL_JETPACK)) {
+        const int32_t v = speed_q8_units(pl->vx_q8, pl->vy_q8);
+        if (v >= 2) {
+            ui->step_dist += v;
+            if (ui->step_dist >= STEP_STRIDE) {
+                ui->step_dist -= STEP_STRIDE;
+                ui->step_foot ^= 1;
+                bn_mixer_play2d(&ui->mixer, step_sound(w, pl->sector, (pl->flags & BN_PL_IN_WATER) != 0, ui->step_foot), STEP_VOLUME);
+                ui->steps_own++;
+            }
+        } else ui->step_dist = STEP_STRIDE * 2 / 3;                    /* с места — первый шаг скоро */
+    }
+    /* другие игроки (сеть, кооператив) — в мире */
+    for (uint32_t k = 0; k < s->nplayers && k < BN_MAX_PLAYERS; ++k) {
+        if ((int32_t)k == me || g->pl[k].dead) continue;
+        const bn_player *op = &s->players[k];
+        if (!(op->flags & BN_PL_ON_GROUND)) continue;
+        const int32_t v = speed_q8_units(op->vx_q8, op->vy_q8);
+        const int32_t slot = BN_GAME_MAX_ACTORS - 1 - (int32_t)k;     /* у игроков — последние слоты учёта */
+        if (v < 2) { ui->astep_dist[slot] = 0; continue; }
+        ui->astep_dist[slot] += v;
+        if (ui->astep_dist[slot] < STEP_STRIDE) continue;
+        ui->astep_dist[slot] -= STEP_STRIDE;
+        const int32_t x = (int32_t)(op->x_q8 >> 8), y = (int32_t)(op->y_q8 >> 8), z = (int32_t)(op->z_q8 >> 8);
+        bn_mixer_play3d(&ui->mixer, step_sound(w, op->sector, (op->flags & BN_PL_IN_WATER) != 0, ui->astep_dist[slot] & 1),
+                        x, y, z, -1, occluded(w, listener, x, y, z, op->sector));
+        ui->steps_world++;
+    }
+    /* враги на земле (летающие — без шагов): путь их спрайта за тик */
+    for (int32_t i = 0; i < g->nactors_hi && i < BN_GAME_MAX_ACTORS - BN_MAX_PLAYERS; ++i) {
+        const bn_actor *a = &g->actors[i];
+        const int32_t d = a->sprite >= 0 ? bn_game_enemy_def(a) : -1;
+        const bn_enemy_def *def = d >= 0 ? bn_scripts_enemy(s->scripts, d) : NULL;
+        if (!def || def->flies || a->health <= 0) { ui->astep_sprite[i] = -1; continue; }
+        const bn_sprite *sp = &w->sprites[a->sprite];
+        if (ui->astep_sprite[i] != a->sprite) {                       /* новый враг в слоте */
+            ui->astep_sprite[i] = a->sprite;
+            ui->astep_x[i] = sp->x; ui->astep_y[i] = sp->y;
+            ui->astep_dist[i] = (int32_t)((uint32_t)i * 97u % ASTEP_STRIDE);   /* не в ногу друг с другом */
+            continue;
+        }
+        const int64_t dx = (int64_t)sp->x - ui->astep_x[i], dy = (int64_t)sp->y - ui->astep_y[i];
+        ui->astep_x[i] = sp->x; ui->astep_y[i] = sp->y;
+        const int32_t v = (int32_t)bn_isqrt64((uint64_t)(dx * dx + dy * dy));
+        if (v < 2 || v > 256) continue;                               /* стоит или телепортировался */
+        ui->astep_dist[i] += v;
+        if (ui->astep_dist[i] < ASTEP_STRIDE) continue;
+        ui->astep_dist[i] -= ASTEP_STRIDE;
+        const int32_t foot = (int32_t)(((uint32_t)g->tick / 8u + (uint32_t)i) & 1u);
+        int32_t x = sp->x, y = sp->y, z = sp->z;
+        apparent(w, sp->sectnum, listener->sector, &x, &y, &z);
+        bn_mixer_play3d(&ui->mixer, step_sound(w, sp->sectnum, 0, foot), x, y, z, a->sprite,
+                        occluded(w, listener, x, y, z, sp->sectnum));
+        ui->steps_world++;
     }
 }
 

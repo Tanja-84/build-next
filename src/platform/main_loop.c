@@ -277,6 +277,10 @@ static struct {
     bn_mod        mod;
     int32_t       have_mod;
     char          content_dir[600];  /* базовый контент (ADR-0018): пусто — только процедурный */
+    struct { int32_t kind; char file[128]; int32_t done; } content_files[32];   /* content.txt: что в нём */
+    int32_t       ncontent;
+    int32_t       map_music;          /* дорожка музыки карты (map_music_track) */
+    uint32_t      content_poll;       /* кадров до следующей проверки музыки, которая ещё не пришла */
     char          mod_map[640];
     bn_scripts   *scripts;          /* набор текущей игры (встроенный или с модом) */
     int32_t       scripts_warned;
@@ -1689,6 +1693,8 @@ static void finish(void)
                (int)g.sim.game.pl[g.me].kills, (int)g.sim.game.kills_total, (int)g.sim.game.pl[g.me].health);
         if (!ok) g.exit_code = 1;
     }
+    if (g.args.walkthrough) printf("[bn] footsteps: own %d, others %d, landings %d; music track %d\n", (int)g.ui.steps_own,
+                                   (int)g.ui.steps_world, (int)g.ui.landings, (int)g.ui.mixer.music.track_next);
     if (g.args.play) printf("[bn] demo played: %u of %u ticks, sim hash 0x%016llx\n", g.play_pos < g.demo.ticks ? g.play_pos : g.demo.ticks,
                             g.demo.ticks, (unsigned long long)bn_sim_hash(&g.sim));
     if (g.args.edit) {
@@ -1719,34 +1725,20 @@ static void log_enemies(void)
     printf("%s\n", line);
 }
 
-/* Базовый контент (ADR-0018): каталог с base.bntiles и base.bnsounds. --content DIR — только он,
- * none — без контента; иначе content/ в текущем каталоге, затем рядом с программой. */
+/* Базовый контент (ADR-0018, ADR-0019): каталог с content.txt — состав по строкам «tiles ФАЙЛ», «sounds ФАЙЛ»,
+ * «music ФАЙЛ» (# — комментарий; без content.txt — base.bntiles и base.bnsounds). Тайлы и звуки грузятся при
+ * старте, музыка — когда файл есть: в браузере оболочка докачивает её после запуска (content_poll_music).
+ * --content DIR — только этот каталог, none — без контента; иначе content/ в текущем каталоге, затем рядом с
+ * программой. */
+enum { CF_TILES = 0, CF_SOUNDS = 1, CF_MUSIC = 2 };
+/* Дорожки музыки базового контента (game/content/README.md): уровень, меню, карты */
+enum { MUSIC_LEVEL = 0, MUSIC_MENU = 1, MUSIC_PORTALS = 2, MUSIC_ZOO = 3, MUSIC_TRAPS = 4, MUSIC_TESTMAPS = 5 };
+
 static int file_exists(const char *path)
 {
     FILE *f = fopen(path, "rb");
     if (f) fclose(f);
     return f != NULL;
-}
-
-static void find_content(void)
-{
-    char path[700];
-    g.content_dir[0] = '\0';
-    if (g.args.content && !strcmp(g.args.content, "none")) { printf("[bn] content: none (built-in procedural tiles and sounds)\n"); return; }
-    const char *base = bn_plat_base_dir();
-    char cand[2][600];
-    int32_t n = 0;
-    if (g.args.content) snprintf(cand[n++], sizeof cand[0], "%s", g.args.content);
-    else {
-        snprintf(cand[n++], sizeof cand[0], "content");
-        if (base && base[0]) snprintf(cand[n++], sizeof cand[0], "%scontent", base);
-    }
-    for (int32_t i = 0; i < n; ++i) {
-        snprintf(path, sizeof path, "%s/base.bntiles", cand[i]);
-        if (file_exists(path)) { snprintf(g.content_dir, sizeof g.content_dir, "%s", cand[i]); return; }
-    }
-    if (g.args.content) fprintf(stderr, "[bn] content: %s/base.bntiles not found — built-in procedural tiles and sounds\n", g.args.content);
-    else printf("[bn] content: not found (content/) — built-in procedural tiles and sounds\n");
 }
 
 static uint8_t *read_file(const char *path, size_t *size)
@@ -1768,19 +1760,134 @@ static uint8_t *read_file(const char *path, size_t *size)
     return buf;
 }
 
+static void content_add(int32_t kind, const char *file)
+{
+    if (g.ncontent >= (int32_t)(sizeof g.content_files / sizeof g.content_files[0])) return;
+    g.content_files[g.ncontent].kind = kind;
+    g.content_files[g.ncontent].done = 0;
+    snprintf(g.content_files[g.ncontent].file, sizeof g.content_files[0].file, "%s", file);
+    g.ncontent++;
+}
+
+/* content.txt → список файлов. 0 — ошибка (текст выведен). */
+static int read_content_txt(const char *dir)
+{
+    char path[700];
+    size_t size = 0;
+    snprintf(path, sizeof path, "%s/content.txt", dir);
+    char *text = (char *)read_file(path, &size);
+    g.ncontent = 0;
+    if (!text) { content_add(CF_TILES, "base.bntiles"); content_add(CF_SOUNDS, "base.bnsounds"); return 1; }
+    char *tmp = (char *)realloc(text, size + 1);
+    if (!tmp) { free(text); return 0; }
+    text = tmp;
+    text[size] = '\0';
+    int ok = 1, line = 0;
+    for (char *p = text; *p && ok;) {
+        char *e = strchr(p, '\n');
+        if (e) *e = '\0';
+        ++line;
+        char *hash = strchr(p, '#');
+        if (hash) *hash = '\0';
+        char key[16] = "", val[128] = "";
+        const int got = sscanf(p, "%15s %127s", key, val);
+        p = e ? e + 1 : p + strlen(p);
+        if (got <= 0) continue;
+        const int bad_name = got < 2 || val[0] == '/' || val[0] == '\\' || strstr(val, "..") || strchr(val, ':');
+        const int32_t kind = !strcmp(key, "tiles") ? CF_TILES : !strcmp(key, "sounds") ? CF_SOUNDS : !strcmp(key, "music") ? CF_MUSIC : -1;
+        if (kind < 0 || bad_name) { fprintf(stderr, "[bn] content: %s:%d: expected 'tiles|sounds|music FILE' inside the folder\n", path, line); ok = 0; }
+        else content_add(kind, val);
+    }
+    free(text);
+    return ok;
+}
+
+static void find_content(void)
+{
+    char path[700];
+    g.content_dir[0] = '\0';
+    g.ncontent = 0;
+    if (g.args.content && !strcmp(g.args.content, "none")) { printf("[bn] content: none (built-in procedural tiles and sounds)\n"); return; }
+    const char *base = bn_plat_base_dir();
+    char cand[2][600];
+    int32_t n = 0;
+    if (g.args.content) snprintf(cand[n++], sizeof cand[0], "%s", g.args.content);
+    else {
+        snprintf(cand[n++], sizeof cand[0], "content");
+        if (base && base[0]) snprintf(cand[n++], sizeof cand[0], "%scontent", base);
+    }
+    for (int32_t i = 0; i < n; ++i) {
+        snprintf(path, sizeof path, "%s/content.txt", cand[i]);
+        const int has_txt = file_exists(path);
+        snprintf(path, sizeof path, "%s/base.bntiles", cand[i]);
+        if (!has_txt && !file_exists(path)) continue;
+        snprintf(g.content_dir, sizeof g.content_dir, "%s", cand[i]);
+        if (!read_content_txt(g.content_dir)) g.ncontent = 0;
+        return;
+    }
+    if (g.args.content) fprintf(stderr, "[bn] content: %s: no content.txt or base.bntiles — built-in procedural tiles and sounds\n", g.args.content);
+    else printf("[bn] content: not found (content/) — built-in procedural tiles and sounds\n");
+}
+
 /* Тайлы базового контента поверх процедурных (до тайлов мода). 0 — успех или контента нет. */
 static int load_content_tiles(void)
 {
-    if (!g.content_dir[0]) return 0;
-    char path[700], err[256];
-    size_t size = 0;
-    snprintf(path, sizeof path, "%s/base.bntiles", g.content_dir);
-    uint8_t *d = read_file(path, &size);
-    if (!d) { fprintf(stderr, "[bn] content: %s: cannot read\n", path); return -1; }
-    const int rc = bn_tileset_load_pack(&g.tiles, d, size, err, sizeof err);
-    free(d);
-    if (rc) { fprintf(stderr, "[bn] content: %s: %s\n", path, err); return -1; }
+    for (int32_t i = 0; i < g.ncontent; ++i) {
+        if (g.content_files[i].kind != CF_TILES) continue;
+        char path[800], err[256];
+        size_t size = 0;
+        snprintf(path, sizeof path, "%s/%s", g.content_dir, g.content_files[i].file);
+        uint8_t *d = read_file(path, &size);
+        if (!d) { fprintf(stderr, "[bn] content: %s: cannot read\n", path); return -1; }
+        const int rc = bn_tileset_load_pack(&g.tiles, d, size, err, sizeof err);
+        free(d);
+        if (rc) { fprintf(stderr, "[bn] content: %s: %s\n", path, err); return -1; }
+    }
     return 0;
+}
+
+/* Звуки и музыка базового контента (ADR-0019) поверх синтезированного банка. Музыка, которой ещё нет
+ * (браузер докачивает её после запуска), — позже: content_poll_music. */
+static void load_content_sounds(int32_t kinds_mask, int verbose)
+{
+    for (int32_t i = 0; i < g.ncontent; ++i) {
+        const int32_t kind = g.content_files[i].kind;
+        if (kind == CF_TILES || g.content_files[i].done || !(kinds_mask & (1 << kind))) continue;
+        char path[800], err[256];
+        size_t size = 0;
+        snprintf(path, sizeof path, "%s/%s", g.content_dir, g.content_files[i].file);
+        uint8_t *d = read_file(path, &size);
+        if (!d) {
+            if (kind == CF_SOUNDS) { printf("[bn] content: %s: none (synthesized sounds)\n", path); g.content_files[i].done = 1; }
+            continue;                                /* музыка: ещё не пришла */
+        }
+        if (bn_ui_load_sounds(&g.ui, d, size, err, sizeof err)) fprintf(stderr, "[bn] content: %s: %s\n", path, err);
+        else if (verbose || kind == CF_MUSIC)
+            printf("[bn] content: %s: sounds %d, music tracks %d (%.0f s in all packs)\n", g.content_files[i].file,
+                   (int)g.ui.bank.pack_sounds, (int)g.ui.bank.music_tracks, (double)g.ui.bank.pack_samples / BN_SFX_RATE);
+        g.content_files[i].done = 1;
+        free(d);
+    }
+}
+
+static void content_poll_music(void)
+{
+    if (!g.content_dir[0] || g.content_poll-- > 0) return;
+    g.content_poll = 30;                             /* раз в ~полсекунды */
+    load_content_sounds(1 << CF_MUSIC, 0);
+}
+
+/* Дорожка музыки карты: «срез» и карты из файлов (моды) — уровень; порталы, «Зоопарк», ловушки — свои;
+ * остальные тестовые карты — одна общая. */
+static int32_t map_music_track(int from_file)
+{
+    const char *l = g.map_label;
+    if (from_file) return MUSIC_LEVEL;
+    if (!strncmp(l, "SLICE", 5)) return MUSIC_LEVEL;
+    if (!strncmp(l, "PORTALS", 7)) return MUSIC_PORTALS;
+    if (!strncmp(l, "ZOO", 3)) return MUSIC_ZOO;
+    if (!strncmp(l, "TRAPS", 5)) return MUSIC_TRAPS;
+    return MUSIC_TESTMAPS;
 }
 
 /* Мод и сценарии (M6): до подключения мира — мод может задать карту. 0 — ошибка. */
@@ -1893,6 +2000,7 @@ static void after_local_tick(int32_t sec0)
         bn_camera lc;
         player_camera(&lc);
         bn_ui_tick_events(&g.ui, &g.sim, g.me, &lc);
+        bn_ui_tick_steps(&g.ui, &g.sim, g.me, &lc);  /* шаги — по движению после тика (DEVLOG #045) */
     }
 }
 
@@ -2720,6 +2828,9 @@ static void bn_frame(void)
     if (g.sim.world && !g.args.play && !g.editing && !g.net.active &&
         (g.sim.game.restart || (g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 60 && (pressed_keys & BN_KEY_E))))
         restart_level();
+    content_poll_music();                            /* ADR-0019: музыка, докачанная после запуска */
+    if (g.sim.world && !g.editing)                   /* меню — своя музыка, карта — своя */
+        bn_mixer_set_track(&g.ui.mixer, bn_menu_is_open(&g.menu) ? MUSIC_MENU : g.map_music);
     if (g.sim.world && !g.args.headless && !g.editing) {
         bn_camera lc;
         if (g.noclip) lc = g.cam; else player_camera(&lc);
@@ -2823,6 +2934,8 @@ static int load_world(void)
         g.map_label[k] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
     }
     g.map_label[k] = 0;
+    g.map_music = map_music_track(g.args.map_path != NULL);
+    printf("[bn] map %s: music track %d\n", g.map_label, (int)g.map_music);
 
     if (bn_world_copy(g.map, loaded) != 0) { fprintf(stderr, "[bn] cannot copy the map\n"); return 0; }
     bn_val_report r;
@@ -3009,16 +3122,9 @@ int main(int argc, char **argv)
     g.renderer = bn_sw8_renderer_create(&g.tiles, g.paldata);
     if (!g.renderer) return 1;
     if (bn_ui_init(&g.ui, !g.args.headless)) fprintf(stderr, "[bn] sound bank failed (no sound)\n");
-    if (g.content_dir[0]) {                       /* ADR-0019: звуки и музыка базового контента */
-        char path[700], err[256];
-        size_t size = 0;
-        snprintf(path, sizeof path, "%s/base.bnsounds", g.content_dir);
-        uint8_t *d = read_file(path, &size);
-        if (!d) printf("[bn] content: %s: none (synthesized sounds)\n", path);
-        else if (bn_ui_load_sounds(&g.ui, d, size, err, sizeof err)) fprintf(stderr, "[bn] content: %s: %s\n", path, err);
-        else printf("[bn] content: %d sound(s), music %.0f s from %s\n", (int)g.ui.bank.pack_sounds,
-                    (double)g.ui.bank.music.len / BN_SFX_RATE, path);
-        free(d);
+    if (g.content_dir[0] && g.ui.bank_ok) {       /* ADR-0019: звуки и музыка базового контента */
+        for (int32_t i = 0; i < g.ncontent; ++i) if (g.content_files[i].kind == CF_MUSIC) g.ui.mixer.music_files = 1;
+        load_content_sounds((1 << CF_SOUNDS) | (1 << CF_MUSIC), 1);
     }
     memset(&g.cam, 0, sizeof g.cam);
     if (g.args.have_cam) {

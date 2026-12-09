@@ -1,6 +1,6 @@
 # base.sounds — манифест soundpack базового контента (делает game/content/src/make_sounds.py).
-# sfx ИМЯ (sim/bn_sounds.h) или music НОМЕР → WAV 22050 Гц моно; volume — 0..256; пакет —
-# content/base.bnsounds (IMA ADPCM). Звуки, которых здесь нет, остаются синтезированными.
+# sfx ИМЯ (sim/bn_sounds.h) → WAV 22050 Гц моно; volume — 0..256; пакет — content/base.bnsounds
+# (IMA ADPCM, pcm — без сжатия). Звуков, которых здесь нет, — синтезированные; музыка — musicN.bnsounds.
 sfx PISTOL         sounds/pistol.wav           volume=230 pcm   # ADPCM 14 dB
 sfx LAUNCHER       sounds/launcher.wav         volume=230   # ADPCM 44 dB
 sfx THROW          sounds/throw.wav            volume=180 pcm   # ADPCM 15 dB
@@ -37,4 +37,12 @@ sfx EMPTY          sounds/empty.wav            volume=180 pcm   # ADPCM 17 dB
 sfx HUM            sounds/hum.wav              volume=150   # ADPCM 38 dB
 sfx STARTER        sounds/starter.wav          volume=190 pcm   # ADPCM 14 dB
 sfx TUBE_ON        sounds/tube_on.wav          volume=170   # ADPCM 45 dB
-music 0 music/track0.wav volume=170
+sfx STEP           sounds/step.wav             volume=150   # ADPCM 21 dB
+sfx STEP2          sounds/step2.wav            volume=150 pcm   # ADPCM 19 dB
+sfx STEP_METAL     sounds/step_metal.wav       volume=140   # ADPCM 25 dB
+sfx STEP_METAL2    sounds/step_metal2.wav      volume=140   # ADPCM 30 dB
+sfx STEP_WOOD      sounds/step_wood.wav        volume=150   # ADPCM 35 dB
+sfx STEP_WOOD2     sounds/step_wood2.wav       volume=150   # ADPCM 32 dB
+sfx STEP_WATER     sounds/step_water.wav       volume=150 pcm   # ADPCM 17 dB
+sfx STEP_WATER2    sounds/step_water2.wav      volume=150 pcm   # ADPCM 16 dB
+sfx LAND           sounds/land.wav             volume=170   # ADPCM 32 dB

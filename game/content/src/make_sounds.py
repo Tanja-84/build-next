@@ -1,11 +1,18 @@
 """make_sounds.py — звуки и музыка базового контента из склада (вызывается из make_content.py).
 
 Каждый звук: декодирование ffmpeg в моно 22050 Гц 16 бит → обрезка тишины в начале → не длиннее
-max секунд (с затуханием в конце) → нормализация пика до −1 дБ → WAV. Музыка — так же, без обрезки.
-Громкость в движке задаёт манифест base.sounds (volume=, 0..256), а не уровень файла.
+max секунд (с затуханием в конце) → нормализация пика до −1 дБ → WAV (game/content/sounds), пакет
+base.bnsounds собирает CMake. Громкость в движке задаёт манифест base.sounds (volume=, 0..256).
+
+Музыка (ADR-0019, формат версии 2: дорожки 0..15) — по пакету на дорожку, game/content/musicN.bnsounds:
+петля без щелчка (тишина по краям — прочь, стык — перекрёстное затухание или короткие затухания),
+громкость выровнена по среднему уровню. WAV музыки занял бы в репозитории ~18 МБ, поэтому пакеты (IMA
+ADPCM, вчетверо меньше) собирает здесь же штатный soundpack (по умолчанию build/core-only/soundpack,
+иначе переменная BN_SOUNDPACK) — сборке они нужны готовыми. content.txt — состав контента для игры.
 """
 import os
 import subprocess
+import tempfile
 import wave
 
 import numpy as np
@@ -50,12 +57,31 @@ SOUNDS = [
     ('HUM',           'sounds/rubberduck-100-sfx-2/sfx100v2_loop_machine_01.ogg', 1.6, 150),
     ('STARTER',       'sounds/kenney-interface-sounds/click_003.ogg', 0.12, 190),
     ('TUBE_ON',       'sounds/kenney-scifi-sounds/forceField_001.ogg', 0.45, 170),
+    # шаги (ADR-0019; только оформление, game_ui): камень, металл, дерево, вода — по два на чередование ног
+    ('STEP',          'sounds/qubodup-fantozzi-footsteps/Fantozzi-StoneL1.ogg', 0.35, 150),
+    ('STEP2',         'sounds/qubodup-fantozzi-footsteps/Fantozzi-StoneR1.ogg', 0.35, 150),
+    ('STEP_METAL',    'sounds/thimras-metal-footsteps/metal_steps_01.ogg', 0.35, 140),
+    ('STEP_METAL2',   'sounds/thimras-metal-footsteps/metal_steps_02.ogg', 0.35, 140),
+    ('STEP_WOOD',     'sounds/rubberduck-100-sfx-2/sfx100v2_footstep_wood_01.ogg', 0.35, 150),
+    ('STEP_WOOD2',    'sounds/rubberduck-100-sfx-2/sfx100v2_footstep_wood_02.ogg', 0.35, 150),
+    ('STEP_WATER',    'sounds/rubberduck-100-sfx-2/sfx100v2_footstep_wet_01.ogg', 0.4, 150),
+    ('STEP_WATER2',   'sounds/rubberduck-100-sfx-2/sfx100v2_footstep_wet_02.ogg', 0.4, 150),
+    ('LAND',          'sounds/yd-platformer-sounds/landing.ogg', 0.4, 170),
 ]
 
-# дорожка музыки 0 — уровень (по кругу; начало и конец одной громкости — петля без провала)
+# Дорожки музыки (src/platform/main_loop.c, MUSIC_*): номер, файл склада, громкость 0..256,
+# обрезать тишину в начале и в конце, перекрёстное затухание стыка петли, с (0 — петля задумана автором:
+# длина не меняется, на стыке — только затухания по 8 мс, без щелчка). Порядок — порядок в content.txt:
+# браузер докачивает музыку после запуска в этом порядке (меню — первым).
 MUSIC = [
-    (0, 'music/opengameart-cc0/section31_night-prowler.ogg', 170),
+    (1, 'music/opengameart-cc0/haeldb_loading-screen-loop.ogg', 150, False, False, 0.0),    # меню
+    (0, 'music/opengameart-cc0/section31_night-prowler.ogg', 170, False, False, 0.4),       # «срез», карты модов
+    (2, 'music/opengameart-cc0/srg774_dark-scifi_transmission.ogg', 170, True, True, 0.3),  # порталы
+    (3, 'music/opengameart-cc0/johndekale_rocky-musicloop.ogg', 160, False, True, 0.0),     # «Зоопарк»
+    (4, 'music/opengameart-cc0/kiluaboy_psycho-punch.ogg', 150, False, False, 0.0),        # ловушки
+    (5, 'music/opengameart-cc0/srg774_dark-scifi_airy.ogg', 170, True, False, 0.3),        # прочие тестовые карты (в начале 0,5 с тишины)
 ]
+MUSIC_RMS_DB = -17.0    # средний уровень дорожки после выравнивания (пик — не выше −0.5 дБ)
 
 
 def decode(path):
@@ -118,6 +144,45 @@ def adpcm_snr(a):
     return 10 * np.log10(sig / max(err, 1e-9))
 
 
+def loudness_db(a):
+    return 20 * np.log10(np.sqrt((a ** 2).mean()) / 32768.0 + 1e-12)
+
+
+def loopify(a, trim_head, trim_tail, xfade_s):
+    """Петля без щелчка: тишина по краям — прочь; стык — перекрёстное затухание (конец, затухая,
+    ложится на начало, длина короче на xfade_s) или, для петель автора, затухания по 8 мс."""
+    thr = np.abs(a).max() * 0.003
+    loud = np.nonzero(np.abs(a) > thr)[0]
+    if len(loud):
+        a = a[(loud[0] if trim_head else 0):(loud[-1] + 1 if trim_tail else len(a))]
+    a = a.copy()
+    x = int(RATE * xfade_s)
+    if x > 0:
+        t = np.linspace(0.0, 1.0, x)
+        a[:x] = a[:x] * np.sqrt(t) + a[-x:] * np.sqrt(1.0 - t)
+        return a[:-x]
+    f = int(RATE * 0.008)
+    a[:f] *= np.linspace(0.0, 1.0, f)
+    a[-f:] *= np.linspace(1.0, 0.0, f)
+    return a
+
+
+def level(a):
+    """К среднему уровню MUSIC_RMS_DB; пик не выше −0.5 дБ."""
+    g = 10 ** ((MUSIC_RMS_DB - loudness_db(a)) / 20)
+    g = min(g, 31000.0 / max(np.abs(a).max(), 1.0))
+    return a * g
+
+
+def soundpack_tool():
+    tool = os.environ.get('BN_SOUNDPACK') or os.path.join(os.path.dirname(__file__), '..', '..', '..', 'build',
+                                                          'core-only', 'soundpack')
+    if not os.path.exists(tool):
+        raise SystemExit('make_sounds: no soundpack (%s): build it (cmake --workflow --preset core) or set BN_SOUNDPACK'
+                         % tool)
+    return tool
+
+
 def write_wav(path, a):
     pcm = np.clip(np.round(a), -32768, 32767).astype('<i2')
     with wave.open(path, 'wb') as w:
@@ -127,16 +192,42 @@ def write_wav(path, a):
         w.writeframes(pcm.tobytes())
 
 
+def write_music(lib, out):
+    """Пакет на дорожку: game/content/musicN.bnsounds (штатный soundpack, IMA ADPCM)."""
+    tool = soundpack_tool()
+    for f in os.listdir(out):
+        if f.startswith('music') and f.endswith('.bnsounds'):
+            os.remove(os.path.join(out, f))
+    files = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for num, rel, vol, th, tt, xf in MUSIC:
+            a = level(loopify(decode(os.path.join(lib, rel)), th, tt, xf))
+            write_wav(os.path.join(tmp, 'track.wav'), a)
+            with open(os.path.join(tmp, 'music.sounds'), 'w', encoding='utf-8') as f:
+                f.write('music %d track.wav volume=%d\n' % (num, vol))
+            fn = 'music%d.bnsounds' % num
+            subprocess.run([tool, 'build', os.path.join(out, fn), os.path.join(tmp, 'music.sounds')], check=True,
+                           capture_output=True)
+            files.append(fn)
+            print('music %d: %.1f s, %d KB (%s)' % (num, len(a) / RATE, os.path.getsize(os.path.join(out, fn)) // 1024,
+                                                  os.path.basename(rel)))
+    return files
+
+
 def write_sounds(lib, out):
-    sd, md = os.path.join(out, 'sounds'), os.path.join(out, 'music')
-    for d in (sd, md):
-        os.makedirs(d, exist_ok=True)
-        for f in os.listdir(d):
-            if f.endswith('.wav'):
-                os.remove(os.path.join(d, f))
+    sd = os.path.join(out, 'sounds')
+    os.makedirs(sd, exist_ok=True)
+    for f in os.listdir(sd):
+        if f.endswith('.wav'):
+            os.remove(os.path.join(sd, f))
+    old = os.path.join(out, 'music')                      # было до пакетов музыки: music/track0.wav
+    if os.path.isdir(old):
+        for f in os.listdir(old):
+            os.remove(os.path.join(old, f))
+        os.rmdir(old)
     lines = ['# base.sounds — манифест soundpack базового контента (делает game/content/src/make_sounds.py).',
-             '# sfx ИМЯ (sim/bn_sounds.h) или music НОМЕР → WAV 22050 Гц моно; volume — 0..256; пакет —',
-             '# content/base.bnsounds (IMA ADPCM). Звуки, которых здесь нет, остаются синтезированными.']
+             '# sfx ИМЯ (sim/bn_sounds.h) → WAV 22050 Гц моно; volume — 0..256; пакет — content/base.bnsounds',
+             '# (IMA ADPCM, pcm — без сжатия). Звуков, которых здесь нет, — синтезированные; музыка — musicN.bnsounds.']
     total = 0
     for name, rel, max_s, vol in SOUNDS:
         a = normalize(shape(decode(os.path.join(lib, rel)), max_s))
@@ -146,18 +237,18 @@ def write_sounds(lib, out):
         snr = adpcm_snr(a)
         lines.append(('sfx %-14s sounds/%-20s volume=%d%s' % (name, fn, vol, ' pcm' if snr < PCM_BELOW_DB else '')).rstrip()
                      + '   # ADPCM %.0f dB' % snr)
-    for num, rel, vol in MUSIC:
-        a = decode(os.path.join(lib, rel))
-        a = normalize(a, 30000.0)
-        fn = 'track%d.wav' % num
-        write_wav(os.path.join(md, fn), a)
-        lines.append('music %d music/%s volume=%d' % (num, fn, vol))
-        print('music %d: %.1f s' % (num, len(a) / RATE))
     with open(os.path.join(out, 'base.sounds'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')
+    print('sounds: %d, %.1f s' % (len(SOUNDS), total / RATE))
+    music = write_music(lib, out)
     src = ['kind\tid\tname\tsource (assets/library/)']
     src += ['sfx\t%s\t%s.wav\t%s' % (n, n.lower(), rel) for n, rel, _, _ in SOUNDS]
-    src += ['music\t%d\ttrack%d.wav\t%s' % (num, num, rel) for num, rel, _ in MUSIC]
+    src += ['music\t%d\tmusic%d.bnsounds\t%s' % (m[0], m[0], m[1]) for m in MUSIC]
     with open(os.path.join(out, 'sources_sounds.tsv'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(src) + '\n')
-    print('sounds: %d, %.1f s' % (len(SOUNDS), total / RATE))
+    txt = ['# content.txt — состав базового контента (делает game/content/src/make_sounds.py; ADR-0018, ADR-0019).',
+           '# tiles|sounds|music ФАЙЛ: игра грузит их по порядку поверх процедурных тайлов и синтезированных звуков;',
+           '# музыку — когда файл есть (браузер докачивает её после запуска, в этом порядке).',
+           'tiles  base.bntiles', 'sounds base.bnsounds'] + ['music  %s' % f for f in music]
+    with open(os.path.join(out, 'content.txt'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(txt) + '\n')

@@ -11,11 +11,12 @@
 #include "core/bn_fixed.h"
 
 /* Эталоны: при намеренном изменении звука — обновить отдельным коммитом с записью в DEVLOG. */
-#define BN_SOUNDBANK_FNV UINT64_C(0x42747d0674a5be64)
+#define BN_SOUNDBANK_FNV UINT64_C(0x9e5d57862864da29)
 #define BN_MIX_FNV       UINT64_C(0x7fd56c3b019aeacb)
-/* ADR-0019: кодер IMA ADPCM на синтетическом свипе и музыка из пакета в микшере (native = wasm) */
+/* ADR-0019: кодер IMA ADPCM на синтетическом свипе, музыка из пакета в микшере и смена дорожки (native = wasm) */
 #define BN_ADPCM_FNV     UINT64_C(0x5db4caabd198c4d9)
 #define BN_TRACK_MIX_FNV UINT64_C(0x2d01873d8cb00179)
+#define BN_TRACK_SWITCH_FNV UINT64_C(0x88ae7f4b5b08ef31)
 
 static bn_soundbank g_bank;
 static bn_mixer g_mix;
@@ -161,7 +162,7 @@ static void test_pack(void)
     w.data[40] ^= 1;
     BN_CHECK(bn_soundbank_load_pack(&b, w.data, w.size, err, sizeof err) != 0);
     printf("damaged pack: %s\n", err);
-    BN_CHECK(b.sfx[BN_SND_PISTOL].data == synth_pistol.data && b.music.len == 0 && !b.pack_storage);
+    BN_CHECK(b.sfx[BN_SND_PISTOL].data == synth_pistol.data && b.music[0].len == 0 && b.npacks == 0);
     w.data[40] ^= 1;
     BN_CHECK(bn_soundbank_load_pack(&b, w.data, w.size, err, sizeof err) == 0);
     BN_CHECK_EQ_I64(b.pack_sounds, 2);
@@ -169,17 +170,45 @@ static void test_pack(void)
     BN_CHECK_EQ_I64(b.sfx[BN_SND_PISTOL].volume, 230);
     BN_CHECK(memcmp(b.sfx[BN_SND_PISTOL].data, s1, sizeof s1) == 0);           /* PCM — без потерь */
     BN_CHECK_EQ_I64(b.sfx[BN_SND_GLASS].len, NS);
-    BN_CHECK_EQ_I64(b.music.len, NM);
-    BN_CHECK_EQ_I64(b.music.volume, 160);
+    BN_CHECK_EQ_I64(b.music[0].len, NM);
+    BN_CHECK_EQ_I64(b.music[0].volume, 160);
+    BN_CHECK_EQ_I64(b.music_tracks, 1);
     BN_CHECK(b.sfx[BN_SND_EXPLOSION].len > 0 && b.sfx[BN_SND_EXPLOSION].data != NULL);   /* прочие — синтезированные */
-    /* повторная загрузка (только звук стекла): пистолет снова синтезированный, музыки нет */
+    /* второй пакет (только звук стекла) — поверх первого: пистолет и музыка остаются из первого */
     bn_wbuf w2;
     bn_wbuf_init(&w2);
     BN_CHECK(bn_soundpack_write(&e[1], 1, &w2) == 0);
+    const int16_t *glass1 = b.sfx[BN_SND_GLASS].data;
     BN_CHECK(bn_soundbank_load_pack(&b, w2.data, w2.size, err, sizeof err) == 0);
+    BN_CHECK_EQ_I64(b.npacks, 2);
+    BN_CHECK_EQ_I64(b.sfx[BN_SND_PISTOL].len, NS);
+    BN_CHECK(b.sfx[BN_SND_GLASS].data != glass1 && b.sfx[BN_SND_GLASS].data != synth_glass.data);
+    BN_CHECK_EQ_I64(b.music[0].len, NM);
+    /* убрать пакеты: снова синтезированные, музыки нет */
+    bn_soundbank_clear_packs(&b);
     BN_CHECK(b.sfx[BN_SND_PISTOL].data == synth_pistol.data && b.sfx[BN_SND_PISTOL].len == synth_pistol.len);
-    BN_CHECK(b.sfx[BN_SND_GLASS].data != synth_glass.data);
-    BN_CHECK_EQ_I64(b.music.len, 0);
+    BN_CHECK(b.sfx[BN_SND_GLASS].data == synth_glass.data);
+    BN_CHECK(b.music[0].len == 0 && b.music_tracks == 0 && b.npacks == 0);
+    /* версия 1 (только дорожка 0) читается; дорожка 3 в версии 1 — ошибка */
+    {
+        bn_wbuf v;
+        bn_wbuf_init(&v);
+        const bn_soundpack_entry m3 = { BN_SND_KIND_MUSIC, 3, BN_SND_CODEC_ADPCM, 100, mu, NM };
+        for (int pass = 0; pass < 2; ++pass) {
+            v.size = 0;
+            BN_CHECK(bn_soundpack_write(pass ? &m3 : &e[2], 1, &v) == 0);
+            v.data[8] = 1;                                           /* version = 1, сумма — заново */
+            v.size -= 8;
+            const uint64_t hh = bn_hash_bytes(BN_HASH_INIT, v.data, v.size);
+            for (int i = 0; i < 8; ++i) bn_wbuf_u8(&v, (uint8_t)(hh >> (8 * i)));
+            const int rc = bn_soundbank_load_pack(&b, v.data, v.size, err, sizeof err);
+            if (pass) printf("version 1, track 3: %s\n", err);
+            BN_CHECK(pass ? rc != 0 : rc == 0);
+        }
+        BN_CHECK_EQ_I64(b.music[0].len, NM);
+        bn_soundbank_clear_packs(&b);
+        bn_wbuf_free(&v);
+    }
     /* неверные записи */
     const bn_soundpack_entry bad = { BN_SND_KIND_SFX, BN_SND_PISTOL, BN_SND_CODEC_PCM16, 300, s1, NS };
     bn_wbuf w3;
@@ -199,10 +228,37 @@ static void test_pack(void)
             if (out[i] > peak) peak = out[i];
         }
     }
-    printf("track mix: 3 s FNV=0x%016llx peak %d, position %u\n", (unsigned long long)h, (int)peak, (unsigned)m.music.track_pos);
+    printf("track mix: 3 s FNV=0x%016llx peak %d, position %u\n", (unsigned long long)h, (int)peak, (unsigned)m.music.track_pos[0]);
     BN_CHECK(peak > 1000);
-    BN_CHECK(m.music.track_pos < (uint32_t)NM);
+    BN_CHECK(m.music.track_pos[0] < (uint32_t)NM);
     BN_CHECK_EQ_U64(h, BN_TRACK_MIX_FNV);
+    /* смена дорожки: вторая дорожка (3) — в другом пакете; прежняя затухает, новая нарастает, место
+     * дорожки 0 сохраняется; заказанной дорожки нет — тишина (без синтезированной), пока она не придёт */
+    static int16_t m3pcm[NM / 2];
+    make_signal(m3pcm, NM / 2, 11);
+    const bn_soundpack_entry m3 = { BN_SND_KIND_MUSIC, 3, BN_SND_CODEC_ADPCM, 200, m3pcm, NM / 2 };
+    bn_wbuf w4;
+    bn_wbuf_init(&w4);
+    BN_CHECK(bn_soundpack_write(&m3, 1, &w4) == 0);
+    BN_CHECK(bn_soundbank_load_pack(&b, w4.data, w4.size, err, sizeof err) == 0);
+    BN_CHECK_EQ_I64(b.music_tracks, 2);
+    bn_mixer_set_track(&m, 3);
+    const uint32_t pos0 = m.music.track_pos[0];
+    h = BN_HASH_INIT;
+    bn_mixer_mix(&m, out, BN_AUDIO_RATE);
+    for (int32_t i = 0; i < 2 * BN_AUDIO_RATE; ++i) h = bn_hash_u32(h, (uint32_t)(uint16_t)out[i]);
+    printf("track switch 0 -> 3: FNV=0x%016llx, now %d gain %d, track 0 kept at %u (was %u)\n", (unsigned long long)h,
+           (int)m.music.track, (int)m.music.track_gain, (unsigned)m.music.track_pos[0], (unsigned)pos0);
+    BN_CHECK_EQ_I64(m.music.track, 3);
+    BN_CHECK_EQ_I64(m.music.track_gain, 65536);
+    BN_CHECK(m.music.track_pos[0] > pos0 && m.music.track_pos[0] < pos0 + BN_SFX_RATE / 2);   /* ≈0,3 с затухания */
+    BN_CHECK_EQ_U64(h, BN_TRACK_SWITCH_FNV);
+    bn_mixer_set_track(&m, 5);                       /* дорожки 5 нет: тишина */
+    bn_mixer_mix(&m, out, BN_AUDIO_RATE);
+    int32_t loud = 0;
+    for (int32_t i = BN_AUDIO_RATE; i < 2 * BN_AUDIO_RATE; ++i) loud |= out[i] != 0;
+    BN_CHECK_EQ_I64(loud, 0);
+    bn_wbuf_free(&w4);
     bn_wbuf_free(&w);
     bn_wbuf_free(&w2);
     bn_wbuf_free(&w3);

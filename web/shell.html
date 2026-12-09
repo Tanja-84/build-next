@@ -149,24 +149,43 @@
             .then(function () { Module.removeRunDependency('macro'); });
         }
       }, function () {
-        /* ADR-0018/0019: базовый контент игры — тайлы и звуки (content/ рядом со страницей) → /content;
-         * ?content=0 — без него (процедурные тайлы и синтезированный звук, как до ADR-0018) */
+        /* ADR-0018/0019: базовый контент игры (content/ рядом со страницей) → /content. Состав — content.txt
+         * («tiles|sounds|music ФАЙЛ»; нет его — base.bntiles и base.bnsounds): тайлы и звуки — до запуска,
+         * музыка — после, по порядку списка (игра подхватит файл, когда он появится). ?content=0 — без
+         * контента (процедурные тайлы и синтезированный звук, как до ADR-0018). */
         var a = Module.arguments;
         if (Q.get('content') === '0') { a.push('--content', 'none'); return; }
         Module.addRunDependency('content');
         Module.FS.mkdirTree('/content');
-        Promise.all(['base.bntiles', 'base.bnsounds'].map(function (f) {
+        function getContent(f) {
           return fetch('content/' + f).then(function (r) {
             if (!r.ok) throw new Error('content/' + f + ': HTTP ' + r.status);
             return r.arrayBuffer();
           }).then(function (b) { Module.FS.writeFile('/content/' + f, new Uint8Array(b)); return b.byteLength; });
-        })).then(function (n) {
+        }
+        var music = [];
+        getContent('content.txt').then(function () {
+          var text = new TextDecoder().decode(Module.FS.readFile('/content/content.txt'));
+          return text.split('\n').map(function (l) { return l.replace(/#.*/, '').trim().split(/\s+/); })
+            .filter(function (w) { return w.length === 2 && /^[\w.-]+$/.test(w[1]); });
+        }, function () { return [['tiles', 'base.bntiles'], ['sounds', 'base.bnsounds']]; }).then(function (list) {
+          music = list.filter(function (w) { return w[0] === 'music'; }).map(function (w) { return w[1]; });
+          return Promise.all(list.filter(function (w) { return w[0] !== 'music'; }).map(function (w) { return getContent(w[1]); }));
+        }).then(function (n) {
           a.push('--content', '/content');
-          console.log('[shell] content downloaded: ' + n.join(' + ') + ' bytes');
+          console.log('[shell] content downloaded: ' + n.join(' + ') + ' bytes; music: ' + music.length + ' file(s) after start');
         }, function (e) {
           a.push('--content', 'none');
+          music = [];
           console.error('[shell] content: ' + e.message + ' (built-in procedural tiles and sounds)');
-        }).then(function () { Module.removeRunDependency('content'); });
+        }).then(function () {
+          Module.removeRunDependency('content');
+          music.reduce(function (p, f) {                  /* по одному: первая дорожка (меню) — быстрее */
+            return p.then(function () { return getContent(f); }).then(function (n) {
+              console.log('[shell] music ' + f + ': ' + n + ' bytes');
+            }, function (e) { console.error('[shell] music: ' + e.message); });
+          }, Promise.resolve());
+        });
       }, function () {
         var name = modName();
         if (!name) return;

@@ -364,8 +364,10 @@ static void test_captions(void)
     for (int i = 0; i < BN_CAPTION_TICKS; ++i) bn_captions_tick(&c);
     BN_CHECK_EQ_I64(count(&c), 0);                                           /* 2 с — исчезли */
     BN_CHECK(bn_caption_name(BN_SND_HUM) == NULL && bn_caption_name(BN_SND_COUNT) == NULL);
+    BN_CHECK(bn_caption_name(BN_SND_STEP) == NULL && bn_caption_name(BN_SND_LAND) == NULL);   /* шаги — без подписей */
     for (int32_t i = 1; i < BN_SND_COUNT; ++i)
-        if (i != BN_SND_HUM) BN_CHECK(bn_caption_name(i) != NULL);           /* новый звук — нужна подпись */
+        if (i != BN_SND_HUM && (i < BN_SND_STEP || i > BN_SND_LAND))
+            BN_CHECK(bn_caption_name(i) != NULL);                                /* новый звук — нужна подпись */
 }
 
 int main(void)

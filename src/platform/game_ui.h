@@ -34,6 +34,11 @@ typedef struct {
     int32_t      subtitles;           /* подписи к звукам */
     int32_t      flashes;             /* вспышки урона и подбора (0 — нет; тёмный экран смерти и вода — остаются) */
     bn_captions  caps;
+    /* шаги (DEVLOG #045): звук по пройденному пути — его считает приложение, симуляция не меняется */
+    int32_t      step_dist, step_foot, step_ground, step_air_vz;   /* свой игрок */
+    int32_t      astep_sprite[BN_GAME_MAX_ACTORS];                 /* враги: чей слот (−1 — нет), путь, нога */
+    int32_t      astep_x[BN_GAME_MAX_ACTORS], astep_y[BN_GAME_MAX_ACTORS], astep_dist[BN_GAME_MAX_ACTORS];
+    int32_t      steps_own, steps_world, landings;                 /* сколько сыграно (проверка без звука) */
 } bn_ui;
 
 /* Создать банк звуков и микшер; audio — открыть устройство вывода. 0 — успех. */
@@ -48,6 +53,9 @@ void bn_ui_reset(bn_ui *ui);
 /* После каждого тика: события симуляции → звук (с прямой видимостью от слушателя) и
  * сообщения для игрока me. */
 void bn_ui_tick_events(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_camera *listener);
+/* Шаги после тика (DEVLOG #045): свой игрок — «в голове», враги на земле и другие игроки — в мире;
+ * покрытие — по тайлу пола (металл, дерево, вода, остальное — камень); приземление после прыжка. */
+void bn_ui_tick_steps(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_camera *listener);
 /* Раз в кадр: слушатель, звуки за спрайтами, подкачка в устройство. */
 void bn_ui_audio_frame(bn_ui *ui, const bn_sim_state *s, const bn_camera *listener, int32_t underwater);
 /* HUD поверх 3D-кадра; t_q16 — время (тик и доля) для покачивания оружия. */

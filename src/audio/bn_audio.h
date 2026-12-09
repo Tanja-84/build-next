@@ -32,6 +32,8 @@
 #define BN_AUDIO_RATE     44100     /* выход: стерео int16 */
 #define BN_SFX_RATE       22050     /* звуки в банке: моно int16 */
 #define BN_AUDIO_VOICES   32
+#define BN_MUSIC_TRACKS   16        /* ADR-0019, BNSOUNDS v2: дорожки музыки 0..15 */
+#define BN_SOUND_PACKS_MAX 16       /* пакетов BNSOUNDS поверх банка одновременно */
 
 typedef struct {
     const int16_t *data;
@@ -43,12 +45,14 @@ typedef struct {
     bn_sample sfx[BN_SND_COUNT];
     int16_t  *storage;
     int32_t   total;                 /* отсчётов во всём банке */
-    /* ADR-0019: пакет BNSOUNDS поверх синтезированного банка */
-    bn_sample music;                 /* дорожка музыки (22050 Гц, по кругу); len = 0 — синтезированная */
-    int16_t  *pack_storage;          /* отсчёты пакета (звуки пакета и музыка указывают сюда) */
-    int32_t   pack_sounds;           /* звуков заменено пакетом */
-    int32_t   pack_samples;          /* отсчётов в пакете */
-    bn_sample synth[BN_SND_COUNT];   /* звуки до первого пакета: следующий пакет ложится снова на них */
+    /* ADR-0019: пакеты BNSOUNDS поверх синтезированного банка (каждый следующий — поверх прежних) */
+    bn_sample music[BN_MUSIC_TRACKS];  /* дорожки музыки (22050 Гц, по кругу); len = 0 — дорожки нет */
+    int16_t  *pack_storage[BN_SOUND_PACKS_MAX];   /* отсчёты пакетов (звуки и музыка пакетов указывают сюда) */
+    int32_t   npacks;
+    int32_t   pack_sounds;           /* звуков заменено пакетами */
+    int32_t   pack_samples;          /* отсчётов во всех пакетах */
+    int32_t   music_tracks;          /* дорожек музыки из пакетов */
+    bn_sample synth[BN_SND_COUNT];   /* звуки до первого пакета (bn_soundbank_clear_packs возвращает их) */
 } bn_soundbank;
 
 /* Синтезировать все звуки. 0 — успех. */
@@ -62,17 +66,19 @@ enum { BN_SND_CODEC_PCM16 = 0, BN_SND_CODEC_ADPCM = 1 };
 
 typedef struct {
     int32_t        kind;             /* BN_SND_KIND_* */
-    int32_t        id;               /* номер звука (BN_SND_*) или дорожки музыки (0) */
+    int32_t        id;               /* номер звука (BN_SND_*) или дорожки музыки (0..BN_MUSIC_TRACKS − 1) */
     int32_t        codec;            /* BN_SND_CODEC_* */
     int32_t        volume;           /* 0..256 */
     const int16_t *pcm;              /* отсчёты, 22050 Гц, моно */
     int32_t        len;
 } bn_soundpack_entry;
 
-/* Пакет поверх банка: всё или ничего (при ошибке банк не меняется, текст — в err). 0 — успех.
- * Повторная загрузка заменяет прежний пакет (звуки, которых в новом нет, — снова синтезированные);
- * голоса микшера со звуками прежнего пакета перед этим надо остановить (bn_mixer_stop_all). */
+/* Пакет поверх банка (и поверх прежних пакетов: его записи заменяют те же звуки и дорожки): всё или
+ * ничего (при ошибке банк не меняется, текст — в err). 0 — успех. */
 int    bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char *err, size_t errlen);
+/* Убрать все пакеты: снова синтезированные звуки, музыки из файлов нет. Голоса микшера со звуками
+ * пакетов перед этим надо остановить (bn_mixer_stop_all). */
+void   bn_soundbank_clear_packs(bn_soundbank *b);
 /* Записать пакет (инструмент soundpack, тесты). 0 — успех. */
 int    bn_soundpack_write(const bn_soundpack_entry *e, int32_t n, bn_wbuf *out);
 /* IMA ADPCM: 4 бита на отсчёт, поток с состояния (0, 0), младший полубайт — первый. */
@@ -91,8 +97,10 @@ typedef struct {
     int32_t  drum;                   /* 0 — нет, 1 бочка, 2 малый, 3 хэт */
     int32_t  lp;                     /* фильтр баса */
     uint32_t inc[128];               /* шаг фазы ноты (MIDI) при BN_AUDIO_RATE */
-    uint32_t track_pos;              /* ADR-0019: отсчёт дорожки пакета (22050 Гц) */
-    uint32_t track_frac;             /* доля отсчёта, Q16 */
+    uint32_t track_pos[BN_MUSIC_TRACKS];    /* ADR-0019: отсчёт каждой дорожки (22050 Гц): вернулись — играет дальше */
+    uint32_t track_frac[BN_MUSIC_TRACKS];   /* доля отсчёта, Q16 */
+    int32_t  track, track_next;      /* что играет и что заказано (bn_mixer_set_track) */
+    int32_t  track_gain;             /* Q16: переход — затухание старой, нарастание новой */
 } bn_music;
 
 /* ---- микшер ---- */
@@ -117,12 +125,17 @@ typedef struct {
     int32_t             underwater;
     int32_t             sfx_vol, music_vol, master_vol;   /* 0..256 */
     int32_t             music_on;
+    int32_t             music_files;  /* 1 — музыка только из пакетов: пока дорожки нет — тишина, а не синтезированная */
     bn_music            music;
     int32_t             uw_l, uw_r;   /* общий фильтр под водой */
     uint32_t            rng, clock;
 } bn_mixer;
 
 void    bn_mixer_init(bn_mixer *m, const bn_soundbank *bank);
+/* ADR-0019: какую дорожку музыки играть (0..BN_MUSIC_TRACKS − 1). Смена — прежняя затухает, новая
+ * нарастает (по 0,3 с); у каждой дорожки своё место — вернулись к ней, играет дальше. Музыка из пакетов
+ * играет, если в банке есть хоть одна дорожка или music_files = 1; иначе — синтезированная. */
+void    bn_mixer_set_track(bn_mixer *m, int32_t track);
 void    bn_mixer_listener(bn_mixer *m, int32_t x, int32_t y, int32_t z, bn_angle ang, int32_t underwater);
 /* Звук в точке мира (sprite ≥ 0 — следовать за спрайтом). Возвращает номер голоса или −1. */
 int32_t bn_mixer_play3d(bn_mixer *m, int32_t snd, int32_t x, int32_t y, int32_t z, int32_t sprite, int32_t occluded);
