@@ -147,7 +147,8 @@
 
 ### Проверено
 - `scripts/build_all.sh` (Xvfb, EMSDK 7.0.1): core — 34/34; native (ASan/UBSan) — 43/43; web (node) — 35/35, в том
-  числе новые эталоны звука: **native = wasm**; web smoke (Chromium, WebGL2) — PASS (итог для сети — ниже).
+  числе новые эталоны звука: **native = wasm**; web smoke (Chromium, WebGL2) — PASS; сеть native ↔ браузер (`net_ws`: хост, клиент по UDP, 2 Chromium по
+  WebSocket) — PASS.
 - **Симуляция не зависит от контента:** бот проходит «срез» с контентом и без (`--content none`) за одни и те же
   4772 тика, хэш состояния один — `0x81c8ee6b1390b456`, kills 12/12.
 - `--gpu-check` (native, Mesa llvmpipe; WebGL2 в Chromium): 70 видов, PSNR min 38,4 дБ (процедурный — 37,1),
