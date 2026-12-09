@@ -1,0 +1,11 @@
+Название:   8 Directional Sprite Sets; Public Domain First Person Pistols
+Автор:      technopeasant (Charlie Vermin)
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/8-directional-sprite-sets
+Источник:   https://opengameart.org/content/public-domain-first-person-pistols
+Скачано:    2026-12-09
+Для чего:   враги в формате кадров Doom (имя = кадр + угол: A1, A2A8…): зомби, психопат, громила, полицейский; пистолет в руке с выстрелом
+Пожелание автора (с OpenGameArt): "CC0 would be fine! People can credit me if they want, but I don't want anyone to worry about permissions. Also, you can credit me as Charlie Vermin - that's my main username, and most apt for an all-purpose videogame asset website I think."
+Пожелание автора (с OpenGameArt): Copyright 2022 Graham L. Wilson
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

@@ -1,0 +1,9 @@
+Название:   Retro Skyboxes Pack (панорамы)
+Автор:      vladislavzh
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/retro-skyboxes-pack
+Скачано:    2026-12-09
+Для чего:   небо (BN_PIC_SKY): панорама 2048×512 = 4 боковые грани куба подряд (front, right, back, left), без масштабирования
+Примечание: Сделано нами из исходных граней 512×512: склейка без изменений пикселей. Весь пак (20 небес, 147 МБ с .dds) — по ссылке.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

@@ -1,0 +1,8 @@
+Название:   LowPoly Animated Monsters
+Автор:      Quaternius
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/lowpoly-animated-monsters
+Скачано:    2026-12-09
+Для чего:   дракон, скелет, слизень, летучая мышь (OBJ — поза покоя)
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

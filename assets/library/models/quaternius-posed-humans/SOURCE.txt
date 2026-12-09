@@ -1,0 +1,9 @@
+Название:   LowPoly Posed Humans
+Автор:      Quaternius
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/lowpoly-posed-humans
+Скачано:    2026-12-09
+Для чего:   люди в позах (стоит, идёт, бежит, машет…) — основа для врагов/NPC через spritebake (8 направлений)
+Примечание: Взяты OBJ+MTL (цвета материалов, без текстур — как раз то, что читает spritebake). FBX и .blend — по ссылке.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

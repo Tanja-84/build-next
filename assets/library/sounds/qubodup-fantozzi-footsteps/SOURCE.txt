@@ -1,0 +1,8 @@
+Название:   Fantozzi's Footsteps (Grass/Sand & Stone)
+Автор:      Fantozzi, qubodup
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+Скачано:    2026-12-09
+Для чего:   шаги по песку/траве и камню (левая/правая нога)
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

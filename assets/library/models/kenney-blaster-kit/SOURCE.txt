@@ -1,0 +1,10 @@
+Название:   Blaster Kit 2.1
+Автор:      Kenney
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/blaster-kit
+Скачано:    2026-12-09
+Для чего:   игрушечные бластеры, гранаты, обоймы, ящики, мишени
+Примечание: Материал — атлас colormap.png (map_Kd): spritebake пока текстуры не читает, нужен перенос цветов в Kd или доработка.
+Пожелание автора (с OpenGameArt): Credit "Kenney.nl" or "www.kenney.nl", this is not mandatory.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

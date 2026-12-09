@@ -1,0 +1,10 @@
+Название:   Gunshots
+Автор:      kurt
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/gunshots
+Скачано:    2026-12-09
+Для чего:   настоящие выстрелы: .22 пистолет и магнум (BN_SND_PISTOL)
+Пожелание автора (с OpenGameArt): None needed.
+Обработка:  WAV/FLAC перекодированы в OGG Vorbis (качество 6) ради размера; оригиналы — по ссылке.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

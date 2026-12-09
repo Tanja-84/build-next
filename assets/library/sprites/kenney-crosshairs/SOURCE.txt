@@ -1,0 +1,10 @@
+Название:   Crosshair pack (200×)
+Автор:      Kenney
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/crosshair-pack-200%C3%97
+Скачано:    2026-12-09
+Для чего:   200 прицелов (светлые, 64 px) для HUD
+Примечание: Взяты только светлые PNG (Light); остальные цвета, размеры и SVG — по ссылке.
+Пожелание автора (с OpenGameArt): You may give credit to "Kenney.nl" or "www.kenney.nl", this is not mandatory but nonetheless appreciated.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

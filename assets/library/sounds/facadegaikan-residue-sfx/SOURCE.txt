@@ -1,0 +1,9 @@
+Название:   Residue-sfx
+Автор:      facadegaikan
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/residue-sfx
+Скачано:    2026-12-09
+Для чего:   подбор патронов и аптечки (BN_SND_PICKUP), пустая обойма, шаги, вентилятор, плевок, «пила»
+Примечание: Взяты OGG; те же звуки в WAV и исходники SunVox — по ссылке.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

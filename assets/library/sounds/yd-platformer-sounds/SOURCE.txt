@@ -1,0 +1,8 @@
+Название:   Platformer Sounds: Terminal, Interaction, Door, Shots, Bang and Footsteps
+Автор:      yd
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/platformer-sounds-terminal-interaction-door-shots-bang-and-footsteps
+Скачано:    2026-12-09
+Для чего:   терминал, дверь, взрыв, приземление, шаги по железу и лестнице
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

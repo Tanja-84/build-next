@@ -1,0 +1,9 @@
+Название:   Medieval Theme Voxels Asset Pack
+Автор:      FuzzyManStudios
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/medieval-theme-voxels-asset-pack
+Скачано:    2026-12-09
+Для чего:   363 модели MagicaVoxel (бочки, ящики, факелы, оружие, мебель, растения…)
+Примечание: Models.vox — исходник (363 модели в одном файле). split/ — те же модели по одной в файле (наша нарезка без изменений вокселей и палитры): движок читает из .vox только первую модель (sw8_vox.c). Модель 136 px по одной оси (больше BN_VOX_MAXDIM = 128) пропущена.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

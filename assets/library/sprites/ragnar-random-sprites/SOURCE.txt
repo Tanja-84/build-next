@@ -1,0 +1,11 @@
+Название:   FPS Weapon Sprites; FPS Monster Enemies
+Автор:      Ragnar Random
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/fps-weapon-sprites
+Источник:   https://opengameart.org/content/fps-monster-enemies
+Скачано:    2026-12-09
+Для чего:   оружие в руках: пистолет (5 кадров), дробовик (5), кулак (3); три монстра (листы)
+Примечание: Оружие — производная от CC0-моделей Quaternius (так написано у автора). Увеличенные версии монстров и фото рук не брали — они по ссылке.
+Пожелание автора (с OpenGameArt): sprites by ragnar random derivative of works by quaternius.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

@@ -1,0 +1,8 @@
+Название:   100 CC0 SFX
+Автор:      rubberduck
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/100-cc0-sfx
+Скачано:    2026-12-09
+Для чего:   двери, стекло (BN_SND_GLASS), металл, выключатели, взрыв, выстрелы, всплески (BN_SND_SPLASH), машины
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

@@ -1,0 +1,8 @@
+Название:   63 Digital sound effects
+Автор:      Kenney
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/63-digital-sound-effects-lasers-phasers-space-etc
+Скачано:    2026-12-09
+Для чего:   лазеры, фазеры, подборы (BN_SND_PICKUP), телепорт (BN_SND_TELEPORT), секрет
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

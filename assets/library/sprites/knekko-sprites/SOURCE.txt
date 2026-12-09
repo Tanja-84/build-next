@@ -1,0 +1,19 @@
+Название:   Guard, Vampyr, Dr. Doktor, FPS Weapons Overlay, Oldschool FPS decoration sprites
+Автор:      knekko
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/the-guard
+Источник:   https://opengameart.org/content/vampyr
+Источник:   https://opengameart.org/content/dr-doktor
+Источник:   https://opengameart.org/content/fps-weapons-overlay
+Источник:   https://opengameart.org/content/oldschool-fps-decoration-sprites
+Скачано:    2026-12-09
+Для чего:   охранник на 8 направлений, вампир, доктор; оружие в руках (нож, пистолет, автомат…); декорации и предметы (лампы, бочка, стол, ключи, оружие на полу)
+Пожелание автора (с OpenGameArt): Not required.
+Пожелание автора (с OpenGameArt): Not required
+Пожелание автора (с OpenGameArt): Released as public domain, no attribution required.
+Пожелание автора (с OpenGameArt): No attribution required.
+Пожелание автора (с OpenGameArt): Not required.
+
+Происхождение: декорации из «Oldschool FPS decoration sprites» — переделка чужих работ с OpenGameArt (список — sources.txt рядом). Все 18 проверены 2026-12-09: CC0 (одна — CC0 на выбор среди CC-BY 4.0 / OGA-BY 3.0 / CC0).
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

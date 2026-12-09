@@ -1,0 +1,9 @@
+Название:   Трекерные модули (MOD/XM/IT) с лицензией Public Domain
+Автор:      разные авторы
+Лицензия:   Public Domain (указано авторами на The Mod Archive)
+Источник:   https://modarchive.org/index.php?request=view_by_license&query=publicdomain
+Скачано:    2026-12-09
+Для чего:   ретро-музыка уровней в духе 90-х; файлы по десятки–сотни КБ
+Примечание: Список — в tracks.tsv.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

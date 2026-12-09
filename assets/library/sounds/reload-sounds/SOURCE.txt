@@ -1,0 +1,11 @@
+Название:   Gun reload sounds; Gun Reload Sound Effects
+Автор:      SpringySpringo; Brian MacIntosh (BMacZero)
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/gun-reload-sounds
+Источник:   https://opengameart.org/content/gun-reload-sound-effects
+Скачано:    2026-12-09
+Для чего:   перезарядка пистолета и автомата, затвор дробовика, патрон в обойму; пустой щелчок (BN_SND_EMPTY)
+Пожелание автора (с OpenGameArt): Credit isn't required, but appreciated. If you use this in any project shoot me a link in the comments!
+Пожелание автора (с OpenGameArt): Optionally credit Brian MacIntosh.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

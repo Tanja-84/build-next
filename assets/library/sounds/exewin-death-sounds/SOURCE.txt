@@ -1,0 +1,8 @@
+Название:   Death sounds
+Автор:      Exewin
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/death-sounds-0
+Скачано:    2026-12-09
+Для чего:   стоны боли и смерти (BN_SND_PLAYER_PAIN/DIE, TROOPER_PAIN/DIE)
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

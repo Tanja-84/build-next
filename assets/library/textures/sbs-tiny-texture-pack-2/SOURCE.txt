@@ -1,0 +1,9 @@
+Название:   Tiny Texture Pack 2 (128×128)
+Автор:      Screaming Brain Studios
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/tiny-texture-pack-2
+Скачано:    2026-12-09
+Для чего:   универсальные 160 текстур 128×128: кирпич, земля, стихии (лава, лёд, вода), металл, штукатурка, камень, плитка, дерево
+Пожелание автора (с OpenGameArt): Screaming Brain Studios if you feel inclined, but credit is never required :)
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

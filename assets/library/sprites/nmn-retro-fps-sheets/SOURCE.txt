@@ -1,0 +1,24 @@
+Название:   Sprite-Based retro FPS (листы спрайтов)
+Автор:      nmn
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/monster-mutant-grunt-for-fps-game
+Источник:   https://opengameart.org/content/human-guard-for-sprite-based-fps
+Источник:   https://opengameart.org/content/monster-close-combat-mutant-for-fps-game-using-sprites
+Источник:   https://opengameart.org/content/monster-mutant-leader-for-fps-game
+Источник:   https://opengameart.org/content/monster-mutant-for-fps-game
+Источник:   https://opengameart.org/content/monster-rat-man-for-fps-game-of-25-kind
+Источник:   https://opengameart.org/content/monster-for-3d-fps-based-on-sprites-harkubus
+Источник:   https://opengameart.org/content/items-armor-health-ammo
+Источник:   https://opengameart.org/content/decorations-torches-trees-some-corpses
+Скачано:    2026-12-09
+Для чего:   враги на 8 направлений (5 кадров + зеркало, как ROT5): охранник с дробовиком (enforcer), солдат (stability officer), мутанты, крысолюд, дроид-паук, жук и др.; предметы (броня, патроны, аптечки); декорации (факелы, лампы, деревья, бочки)
+Примечание: Фон листов — бирюзовый (0, 255, 255): при нарезке его надо сделать прозрачным. Автор просит (не требует) указать его в титрах.
+Пожелание автора (с OpenGameArt): Made it myself. Credit is not mandatory, but it will be very nice if you credit me as author.
+Пожелание автора (с OpenGameArt): Made entirely from scratch for my game. Please give me credit if you use. [Attribution is not mandatory under CC0]
+Пожелание автора (с OpenGameArt): Credit is not mandatory but it'd be very nice if you noted me as the original author.
+Пожелание автора (с OpenGameArt): Created entirely from scratch. Feel free to use, but give credit to the author (me) [Attribution is not mandatory under CC0]
+Пожелание автора (с OpenGameArt): Feel free to use but credit me as an author. It was only inspired/got idea from Mancubus and Baron Harkonnen, no copyright violations commited.
+Пожелание автора (с OpenGameArt): Credit is not mandatory but it would be very nice if you listed me as the author.
+Пожелание автора (с OpenGameArt): Credit is not mandatory but it would be very nice.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).
