@@ -88,6 +88,12 @@ struct bn_edui {
     bn_coord  lvl_z;
     /* M12.3: портал — первая половина пары (K): 0 — нет, 1 — стена, 2 — пол, 3 — потолок */
     int32_t   link_kind, link_index;
+    /* M12.4: перетаскивание стены (3) и сектора (4), копия сектора (Ctrl+C) */
+    int32_t   drag_index;
+    bn_point *cpts;
+    bn_wall  *cwalls;
+    int32_t   cn;
+    bn_sector csec;
 };
 
 /* ---- клавиши ---- */
@@ -268,6 +274,8 @@ void bn_edui_destroy(bn_edui *ui)
     bn_edit_destroy(ui->ed);
     free(ui->jbuf);
     free(ui->blist);
+    free(ui->cpts);
+    free(ui->cwalls);
     free(ui);
 }
 
@@ -535,6 +543,45 @@ static void step_level(bn_edui *ui, int up)
     say_level(ui);
 }
 
+/* ---- M12.4 (ADR-0020): копия сектора ---- */
+
+static void copy_sector(bn_edui *ui)
+{
+    const bn_world *w = ui->w;
+    const int32_t s = ui->hover_sector;
+    if (s < 0) { say(ui, "! CTRL+C: point inside a sector"); return; }
+    const bn_sector *sec = &w->sectors[s];
+    int32_t n = 0, i = sec->wallptr;
+    do { ++n; i = w->walls[i].point2; } while (i != sec->wallptr && n <= sec->wallnum);
+    bn_point *p = (bn_point *)realloc(ui->cpts, (size_t)n * sizeof *p);
+    if (p) ui->cpts = p;
+    bn_wall *wl = p ? (bn_wall *)realloc(ui->cwalls, (size_t)n * sizeof *wl) : NULL;
+    if (wl) ui->cwalls = wl;
+    if (!p || !wl) { say(ui, "! out of memory"); return; }
+    i = sec->wallptr;
+    for (int32_t k = 0; k < n; ++k) { p[k].x = w->walls[i].x; p[k].y = w->walls[i].y; wl[k] = w->walls[i]; i = w->walls[i].point2; }
+    ui->cn = n;
+    ui->csec = *sec;
+    char m[80];
+    snprintf(m, sizeof m, "copied sector %d (%d corners): CTRL+V pastes it at the cursor", (int)s, (int)n);
+    say(ui, m);
+}
+
+static void paste_sector(bn_edui *ui)
+{
+    if (ui->cn < 3) { say(ui, "! nothing copied: CTRL+C inside a sector"); return; }
+    bn_point *p = (bn_point *)malloc((size_t)ui->cn * sizeof *p);
+    if (!p) { say(ui, "! out of memory"); return; }
+    const int64_t dx = (int64_t)ui->cx - ui->cpts[0].x, dy = (int64_t)ui->cy - ui->cpts[0].y;
+    for (int32_t k = 0; k < ui->cn; ++k) {
+        p[k].x = (bn_coord)bn_clamp64(ui->cpts[k].x + dx, -BN_COORD_HARD_LIMIT + 1, BN_COORD_HARD_LIMIT - 1);
+        p[k].y = (bn_coord)bn_clamp64(ui->cpts[k].y + dy, -BN_COORD_HARD_LIMIT + 1, BN_COORD_HARD_LIMIT - 1);
+    }
+    int32_t s = -1;
+    check(ui, bn_edit_paste_sector(ui->ed, p, ui->cn, &ui->csec, ui->cwalls, &s), "sector pasted (its first corner at the cursor)");
+    free(p);
+}
+
 static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
 {
     bn_edit *ed = ui->ed;
@@ -592,7 +639,11 @@ static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
         else open_panel_hover(ui, 0);
         break;
     case BN_K_ENTER: to_3d(ui); break;
-    case BN_K_A + ('V' - 'A'): open_browser(ui, (mods & BN_UI_SHIFT) != 0, (mods & BN_UI_SHIFT) != 0); break;
+    case BN_K_A + ('V' - 'A'):
+        if (ctrl) paste_sector(ui);
+        else open_browser(ui, (mods & BN_UI_SHIFT) != 0, (mods & BN_UI_SHIFT) != 0);
+        break;
+    case BN_K_A + ('C' - 'A'): if (ctrl) copy_sector(ui); break;
     case BN_K_PGUP: step_level(ui, 1); break;
     case BN_K_PGDN: step_level(ui, 0); break;
     case BN_K_A + ('L' - 'A'): set_level(ui, 0, ui->lvl_z); say(ui, "all floors (PGUP/PGDN - one floor)"); break;
@@ -1193,9 +1244,19 @@ void bn_edui_event(bn_edui *ui, const bn_ui_event *e)
             update_hover(ui);
             if (ui->hover == HK_VERTEX) { ui->drag = 1; ui->dragx = ui->hvx; ui->dragy = ui->hvy; }
             else if (ui->hover == HK_SPRITE) { ui->drag = 2; ui->drag_sprite = ui->hover_index; }
+            else if (ui->hover == HK_WALL) { ui->drag = 3; ui->drag_index = ui->hover_index; ui->dragx = ui->cx; ui->dragy = ui->cy; }
+            else if (ui->hover == HK_SECTOR) { ui->drag = 4; ui->drag_index = ui->hover_index; ui->dragx = ui->cx; ui->dragy = ui->cy; }
         } else if (ui->drag == 1) {
             ui->drag = 0;
             if (ui->cx != ui->dragx || ui->cy != ui->dragy) check(ui, bn_edit_move_point(ui->ed, ui->dragx, ui->dragy, ui->cx, ui->cy), "corner moved");
+        } else if (ui->drag == 3 || ui->drag == 4) {      /* M12.4: стена или сектор целиком */
+            const int wall = ui->drag == 3;
+            ui->drag = 0;
+            const bn_coord dx = (bn_coord)((int64_t)ui->cx - ui->dragx), dy = (bn_coord)((int64_t)ui->cy - ui->dragy);
+            if (dx || dy) {
+                if (wall) check(ui, bn_edit_move_wall(ui->ed, ui->drag_index, dx, dy), "wall moved");
+                else check(ui, bn_edit_move_sector(ui->ed, ui->drag_index, dx, dy), "sector moved");
+            }
         } else if (ui->drag == 2) {
             ui->drag = 0;
             const bn_sprite *sp = &ui->w->sprites[ui->drag_sprite];
@@ -1532,6 +1593,7 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
         "PGUP PGDN  one floor (others dim; rooms above rooms)   L  all floors",
         "K K  wall portal: two solid walls of equal length (CTRL - window)   SHIFT+K  remove",
         "X  new floor above, open to this room (SHIFT+X below)",
+        "drag a wall or a sector (inside it) with the left button   CTRL+C/V  copy/paste a sector",
         "CTRL+S  save   CTRL+E  export BNMAP   CTRL+Q  quit", NULL
     };
     static const char *const k3d[] = {
@@ -1628,6 +1690,18 @@ void bn_edui_draw(bn_edui *ui, bn_frame8 *f, bn_sw8_renderer *r, const bn_paldat
             w2s(ui, w->sprites[ui->hover_index].x, w->sprites[ui->hover_index].y, &sx, &sy);
             bn_sw8_line(f, sx - 5, sy - 5, sx + 5, sy - 5, C_ACCENT); bn_sw8_line(f, sx - 5, sy + 5, sx + 5, sy + 5, C_ACCENT);
             bn_sw8_line(f, sx - 5, sy - 5, sx - 5, sy + 5, C_ACCENT); bn_sw8_line(f, sx + 5, sy - 5, sx + 5, sy + 5, C_ACCENT);
+        }
+        if ((ui->drag == 3 || ui->drag == 4) && (ui->cx != ui->dragx || ui->cy != ui->dragy)) {   /* M12.4: куда переедет */
+            const int64_t ddx = (int64_t)ui->cx - ui->dragx, ddy = (int64_t)ui->cy - ui->dragy;
+            int32_t first = ui->drag_index, last = ui->drag_index + 1;
+            if (ui->drag == 4 && ui->drag_index < w->numsectors) { first = w->sectors[ui->drag_index].wallptr; last = first + w->sectors[ui->drag_index].wallnum; }
+            for (int32_t i = first; i < last && i < w->numwalls; ++i) {
+                const bn_wall *a = &w->walls[i], *b = &w->walls[a->point2];
+                int64_t ax, ay, bx, by;
+                w2s(ui, a->x + ddx, a->y + ddy, &ax, &ay);
+                w2s(ui, b->x + ddx, b->y + ddy, &bx, &by);
+                bn_sw8_line(f, ax, ay, bx, by, C_DRAW);
+            }
         }
         for (int32_t i = 0; i < ui->ndraw; ++i) {
             int64_t ax, ay, bx, by;

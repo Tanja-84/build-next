@@ -1178,28 +1178,46 @@ static int sector_has_vertex(const bn_world *w, int32_t s, bn_coord x, bn_coord 
     return 0;
 }
 
-int bn_edit_move_point(bn_edit *ed, bn_coord x, bn_coord y, bn_coord nx, bn_coord ny)
+/* Перенос точек pts на (dx, dy) в секторах этажа. moved_sector < 0 — точки тянут вершины по ту сторону
+ * порталов; ≥ 0 — переносится этот сектор целиком: его спрайты едут с ним, преобразования его порталов
+ * пересчитываются (дальний конец портала остаётся на месте). */
+static int move_points(bn_edit *ed, const bn_point *pts, int32_t npts, bn_coord dx, bn_coord dy, int32_t moved_sector)
 {
     bn_world *w = ed->w;
-    if (x == nx && y == ny) return 0;
-    if (nx <= -BN_COORD_HARD_LIMIT || nx >= BN_COORD_HARD_LIMIT || ny <= -BN_COORD_HARD_LIMIT || ny >= BN_COORD_HARD_LIMIT)
-        return fail(ed, "outside the map limits");
+    if (dx == 0 && dy == 0) return 0;
+    if (npts <= 0 || npts > MAX_LOOP) return fail(ed, "nothing to move");
     if (!w->derived_ok) bn_world_rebuild_derived(w);
+    for (int32_t k = 0; k < npts; ++k) {
+        const int64_t nx = (int64_t)pts[k].x + dx, ny = (int64_t)pts[k].y + dy;
+        if (nx <= -BN_COORD_HARD_LIMIT || nx >= BN_COORD_HARD_LIMIT || ny <= -BN_COORD_HARD_LIMIT || ny >= BN_COORD_HARD_LIMIT)
+            return fail(ed, "outside the map limits");
+    }
     uint8_t *m0 = level_mask(ed);
     if (ed->lvl_on && !m0) return fail(ed, "out of memory");
-    int has = 0, taken = 0;
-    for (int32_t i = 0; i < w->numwalls; ++i) {
-        if (!wall_act(w, m0, i)) continue;
-        has |= w->walls[i].x == x && w->walls[i].y == y;
-        taken |= w->walls[i].x == nx && w->walls[i].y == ny;
+    for (int32_t k = 0; k < npts; ++k) {
+        int has = 0, taken = 0;
+        const bn_coord nx = pts[k].x + dx, ny = pts[k].y + dy;
+        int self = 0;                                   /* место занято точкой, которая тоже уезжает */
+        for (int32_t q = 0; q < npts; ++q) self |= pts[q].x == nx && pts[q].y == ny;
+        for (int32_t i = 0; i < w->numwalls; ++i) {
+            if (!wall_act(w, m0, i)) continue;
+            has |= w->walls[i].x == pts[k].x && w->walls[i].y == pts[k].y;
+            taken |= !self && w->walls[i].x == nx && w->walls[i].y == ny;
+        }
+        if (!has) { free(m0); return fail(ed, "no corner at this point"); }
+        if (taken) { free(m0); return fail(ed, "another corner is already there"); }
     }
-    if (!has) { free(m0); return fail(ed, "no corner at this point"); }
-    if (taken) { free(m0); return fail(ed, "another corner is already there"); }
     pmove mv[MAX_PMOVES];
     int32_t n = 0;
-    pmove_add(mv, &n, x, y, nx, ny, m0, w->numsectors);
-    bn_coord *zr = zranges(w);
+    for (int32_t k = 0; k < npts && n < MAX_PMOVES; ++k) {
+        uint8_t *mk = NULL;
+        if (m0) { mk = (uint8_t *)malloc((size_t)(w->numsectors ? w->numsectors : 1)); if (mk) memcpy(mk, m0, (size_t)w->numsectors); }
+        if (m0 && !mk) { free(m0); for (int32_t q = 0; q < n; ++q) free(mv[q].mask); return fail(ed, "out of memory"); }
+        pmove_add(mv, &n, pts[k].x, pts[k].y, (bn_coord)(pts[k].x + dx), (bn_coord)(pts[k].y + dy), mk, w->numsectors);
+    }
+    free(m0);
     /* порталы: вершина края стены-портала и вершина внешнего контура с порталом плоскости — по ту сторону */
+    bn_coord *zr = moved_sector < 0 ? zranges(w) : NULL;
     for (int32_t k = 0; k < n && zr; ++k)
         for (int32_t s = 0; s < w->numsectors; ++s) {
             if (mv[k].mask && !mv[k].mask[s]) continue;
@@ -1231,6 +1249,34 @@ int bn_edit_move_point(bn_edit *ed, bn_coord x, bn_coord y, bn_coord nx, bn_coor
         }
     free(zr);
     if (op_begin(ed)) { for (int32_t k = 0; k < n; ++k) free(mv[k].mask); return -1; }
+    if (moved_sector >= 0 && moved_sector < w->numsectors) {
+        /* порталы сектора: S→T при сдвиге S на m — перенос −R·m; обратная запись T→S — +m */
+        const bn_sector *sec = &w->sectors[moved_sector];
+        int32_t refs[2 + 1024];
+        int32_t nr = 0;
+        refs[nr++] = sec->floor.portal;
+        refs[nr++] = sec->ceiling.portal;
+        for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum && nr < 2 + 1024; ++i) refs[nr++] = w->walls[i].portal;
+        for (int32_t k = 0; k < nr; ++k) {
+            const int32_t p = refs[k];
+            if (p < 0 || p >= w->numportals) continue;
+            bn_portal *pr = &w->portals[p];
+            if (pr->dst_sector == moved_sector || pr->dst_sector < 0 || pr->dst_sector >= w->numsectors) continue;
+            int32_t r = -1;
+            if (pr->dst_wall >= 0 && pr->dst_wall < w->numwalls) r = w->walls[pr->dst_wall].portal;
+            else if (k == 0) r = w->sectors[pr->dst_sector].ceiling.portal;
+            else if (k == 1) r = w->sectors[pr->dst_sector].floor.portal;
+            int64_t rx, ry;
+            bn_xform_rotate((int32_t)((uint32_t)pr->rot >> 30), dx, dy, &rx, &ry);
+            pr->dx = (bn_coord)(pr->dx - rx);
+            pr->dy = (bn_coord)(pr->dy - ry);
+            if (r >= 0 && r < w->numportals) { w->portals[r].dx += dx; w->portals[r].dy += dy; }
+        }
+        for (int32_t j = w->head_sect[moved_sector]; j >= 0; j = w->next_sect[j]) {
+            w->sprites[j].x += dx;
+            w->sprites[j].y += dy;
+        }
+    }
     model m;
     if (model_load(&m, w)) { for (int32_t k = 0; k < n; ++k) free(mv[k].mask); model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
     for (int32_t s = 0; s < m.n; ++s)
@@ -1249,6 +1295,84 @@ int bn_edit_move_point(bn_edit *ed, bn_coord x, bn_coord y, bn_coord nx, bn_coor
         }
     for (int32_t k = 0; k < n; ++k) free(mv[k].mask);
     return rebuild(ed, &m);
+}
+
+int bn_edit_move_point(bn_edit *ed, bn_coord x, bn_coord y, bn_coord nx, bn_coord ny)
+{
+    if (nx <= -BN_COORD_HARD_LIMIT || nx >= BN_COORD_HARD_LIMIT || ny <= -BN_COORD_HARD_LIMIT || ny >= BN_COORD_HARD_LIMIT)
+        return fail(ed, "outside the map limits");
+    const bn_point p = { x, y };
+    return move_points(ed, &p, 1, (bn_coord)((int64_t)nx - x), (bn_coord)((int64_t)ny - y), -1);
+}
+
+int bn_edit_move_wall(bn_edit *ed, int32_t wall, bn_coord dx, bn_coord dy)
+{
+    bn_world *w = ed->w;
+    if (wall < 0 || wall >= w->numwalls) return fail(ed, "no such wall");
+    const bn_point p[2] = { { w->walls[wall].x, w->walls[wall].y }, { w->walls[w->walls[wall].point2].x, w->walls[w->walls[wall].point2].y } };
+    return move_points(ed, p, 2, dx, dy, -1);
+}
+
+int bn_edit_move_sector(bn_edit *ed, int32_t sector, bn_coord dx, bn_coord dy)
+{
+    bn_world *w = ed->w;
+    if (sector < 0 || sector >= w->numsectors) return fail(ed, "no such sector");
+    const bn_sector *sec = &w->sectors[sector];
+    if (sec->wallnum > MAX_LOOP) return fail(ed, "the sector is too big to move");
+    bn_point *p = (bn_point *)malloc((size_t)(sec->wallnum ? sec->wallnum : 1) * sizeof *p);
+    if (!p) return fail(ed, "out of memory");
+    int32_t n = 0;
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) { p[n].x = w->walls[i].x; p[n].y = w->walls[i].y; ++n; }
+    const int rc = move_points(ed, p, n, dx, dy, sector);
+    free(p);
+    return rc;
+}
+
+int bn_edit_paste_sector(bn_edit *ed, const bn_point *pts, int32_t n, const bn_sector *look, const bn_wall *walls, int32_t *out_sector)
+{
+    bn_world *w = ed->w;
+    int32_t s = -1;
+    bn_edit_group_begin(ed);
+    int rc = bn_edit_add_sector(ed, pts, n, &s);
+    if (!rc && look && s >= 0) {
+        rc = op_begin(ed);
+        if (!rc) {
+            bn_sector *sec = &w->sectors[s];
+            const int32_t fp = sec->floor.portal, cp = sec->ceiling.portal;
+            const bn_coord shift = ed->lvl_on ? ed->lvl_z - look->floor.z : 0;   /* на другом этаже — тот же вид, пол этажа */
+            sec->ceiling = look->ceiling;
+            sec->floor = look->floor;
+            sec->ceiling.z += shift;
+            sec->floor.z += shift;
+            sec->ceiling.portal = cp;
+            sec->floor.portal = fp;
+            sec->visibility = look->visibility;
+            sec->lotag = look->lotag;
+            sec->hitag = look->hitag;
+            for (int32_t i = sec->wallptr; walls && i < sec->wallptr + sec->wallnum; ++i) {
+                bn_wall *wl = &w->walls[i];
+                const bn_wall *e = &w->walls[wl->point2];
+                for (int32_t k = 0; k < n; ++k) {
+                    if (pts[k].x != wl->x || pts[k].y != wl->y) continue;
+                    const int32_t kn = (k + 1) % n, kp = (k + n - 1) % n;
+                    const bn_wall *src = (pts[kn].x == e->x && pts[kn].y == e->y) ? &walls[k]
+                                       : (pts[kp].x == e->x && pts[kp].y == e->y) ? &walls[kp] : NULL;
+                    if (!src) break;
+                    wl->picnum = src->picnum; wl->overpicnum = src->overpicnum;
+                    wl->shade = src->shade; wl->pal = src->pal;
+                    wl->xrepeat = src->xrepeat; wl->yrepeat = src->yrepeat;
+                    wl->xpan = src->xpan; wl->ypan = src->ypan;
+                    wl->cstat = (uint16_t)(src->cstat & ~(wl->nextwall < 0 ? (BN_WALL_MASKED | BN_WALL_ONEWAY) : 0));
+                    wl->lotag = src->lotag; wl->hitag = src->hitag;
+                    break;
+                }
+            }
+            rc = op_finish(ed, NULL);
+        }
+    }
+    bn_edit_group_end(ed);
+    if (!rc && out_sector) *out_sector = s;
+    return rc;
 }
 
 /* ---- M12.3 (ADR-0020): порталы ---- */

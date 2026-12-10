@@ -570,6 +570,47 @@ static void test_portals_ui(void)
     bn_edui_destroy(ui);
 }
 
+/* M12.4 (ADR-0020): перетаскивание стены и сектора, копия сектора (Ctrl+C / Ctrl+V); журнал → та же карта. */
+static void test_move_ui(void)
+{
+    bn_world_clear(g_w);
+    bn_edui *ui = bn_edui_create(g_w, 640, 400);
+    BN_CHECK(ui != NULL);
+    if (!ui) return;
+    BN_CHECK(play(ui, k_two_rooms) == 0);
+    bn_world *start = bn_world_create();
+    BN_CHECK(start && bn_world_copy(start, g_w) == 0);
+    bn_edui_record(ui, 1);
+    /* общая стена x = 1024 → 1280 */
+    BN_CHECK(play(ui, "view 1024 512 65536\nptr 1024 512\nbtn 1 1\nptr 1280 512\nbtn 1 0\n") == 0);
+    BN_CHECK(bn_edit_walls_at(g_w, 1280, 0, NULL, 0) == 2 && bn_edit_walls_at(g_w, 1024, 0, NULL, 0) == 0 && links() == 2 && errors() == 0);
+    /* вторая комната целиком на 256 вниз (за точку внутри) */
+    BN_CHECK(play(ui, "ptr 1664 512\nbtn 1 1\nptr 1664 768\nbtn 1 0\n") == 0);
+    BN_CHECK(bn_edit_walls_at(g_w, 2048, 256, NULL, 0) == 1 && bn_edit_walls_at(g_w, 2048, 0, NULL, 0) == 0 && errors() == 0);
+    /* копия первой комнаты: первый угол — в курсоре */
+    BN_CHECK(play(ui, "ptr 512 512\nkey C ctrl\nview 1024 4096 65536\nptr 0 4096\nkey V ctrl\n") == 0);
+    BN_CHECK(g_w->numsectors == 3 && errors() == 0);
+    const uint64_t h = whash(g_w);
+    size_t len = 0;
+    const char *j = bn_edui_journal(ui, &len);
+    char *copy = (char *)malloc(len + 1);
+    if (copy && start) {
+        memcpy(copy, j, len + 1);
+        bn_edui *u2 = bn_edui_create(start, 640, 400);
+        BN_CHECK(u2 != NULL);
+        if (u2) {
+            BN_CHECK(bn_edui_play(u2, copy, len) == 0);
+            BN_CHECK(whash(start) == h);
+            bn_edui_destroy(u2);
+        }
+    }
+    free(copy);
+    printf("move and copy by mouse: %d sectors, refusals %u\n", (int)g_w->numsectors, (unsigned)bn_edui_refusals(ui));
+    BN_CHECK(bn_edui_refusals(ui) == 0);
+    bn_world_destroy(start);
+    bn_edui_destroy(ui);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -580,6 +621,7 @@ int main(void)
     BN_RUN(test_3d);
     BN_RUN(test_tiles);
     BN_RUN(test_portals_ui);
+    BN_RUN(test_move_ui);
     BN_RUN(test_journal);
     BN_RUN(test_frames);
     BN_RUN(test_levels_ui);

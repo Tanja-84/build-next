@@ -5,6 +5,7 @@
  * свойства, спрайты), совпадает с оригиналом и проходится ботом.
  */
 #include "bn_test.h"
+#include "world/bn_pics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -547,6 +548,64 @@ static void test_portal_ops(void)
     bn_edit_destroy(ed);
 }
 
+/* M12.4 (ADR-0020): перенос стены и сектора, порталы при переносе, вставка копии сектора. */
+static void test_move_ops(void)
+{
+    bn_world_clear(g_w);
+    bn_edit *ed = bn_edit_create(g_w);
+    BN_CHECK(add_rect(ed, 0, 0, 1024, 1024) == 0 && add_rect(ed, 1024, 0, 2048, 1024) == 0);
+    const uint64_t h0 = whash();
+    /* общая стена: оба конца на 256 вправо — обе комнаты меняются, проём остаётся */
+    const int32_t sw = wall_any(0, 1024, 0, 1024, 1024);
+    BN_CHECK(sw >= 0 && bn_edit_move_wall(ed, sw, 256, 0) == 0);
+    BN_CHECK(links() == 2 && errors() == 0 && bn_edit_walls_at(g_w, 1280, 0, NULL, 0) == 2 && bn_edit_walls_at(g_w, 1024, 0, NULL, 0) == 0);
+    BN_CHECK(bn_edit_undo(ed) == 0 && whash() == h0);
+    /* сектор целиком: дальняя комната со спрайтом, соседи растягиваются */
+    int32_t sp = -1;
+    BN_CHECK(bn_edit_add_sprite(ed, 1536, 512, BN_PIC_BARREL, &sp) == 0 && sp >= 0);
+    BN_CHECK(bn_edit_move_sector(ed, 1, 0, 256) == 0 && errors() == 0);
+    BN_CHECK(g_w->sprites[sp].x == 1536 && g_w->sprites[sp].y == 768 && g_w->sprites[sp].sectnum == 1);
+    BN_CHECK(bn_edit_undo(ed) == 0 && bn_edit_undo(ed) == 0 && whash() == h0);
+    /* портал: дальняя комната B, стена A ↔ стена B; переносим B — связь та же, A на месте */
+    bn_world_clear(g_w);
+    bn_edit_destroy(ed);
+    ed = bn_edit_create(g_w);
+    BN_CHECK(add_rect(ed, 0, 0, 1024, 1024) == 0 && add_rect(ed, 4096, 0, 5120, 1024) == 0);
+    const int32_t a = wall_any(0, 1024, 0, 1024, 1024), b = wall_any(1, 4096, 0, 4096, 1024);
+    BN_CHECK(bn_edit_link_walls(ed, a, b, 0) == 0);
+    BN_CHECK(bn_edit_move_sector(ed, 1, 1024, 2048) == 0);
+    printf("move the far end of a portal: %s %d error(s)\n", bn_edit_error(ed), (int)errors());
+    BN_CHECK(errors() == 0 && g_w->numportals == 2 && bn_edit_walls_at(g_w, 1024, 0, NULL, 0) == 1);   /* A на месте */
+    BN_CHECK(bn_edit_walls_at(g_w, 5120, 2048, NULL, 0) == 1);
+    /* этаж выше над A и его сдвиг вбок — проём остаётся (контуры совпадают после переноса) */
+    int32_t up = -1;
+    BN_CHECK(bn_edit_extend_sector(ed, 0, 1, &up) == 0 && up >= 0);
+    bn_edit_set_level(ed, 1, g_w->sectors[up].floor.z);
+    BN_CHECK(bn_edit_move_sector(ed, up, -8192, 0) == 0);
+    printf("shift the upper floor sideways: %s %d error(s), %d portal records\n", bn_edit_error(ed), (int)errors(), (int)g_w->numportals);
+    BN_CHECK(errors() == 0 && g_w->numportals == 4);
+    bn_edit_set_level(ed, 0, 0);
+    /* копия комнаты A ниже — вид пола и стены тот же, одна операция отмены */
+    BN_CHECK(bn_edit_set(ed, BN_EK_SECTOR, 0, BN_EF_S_FLOORPIC, BN_PIC_PLANKS) == 0);
+    bn_wall looks[4];
+    bn_point pts[4];
+    for (int32_t k = 0; k < 4; ++k) {
+        const int32_t i = g_w->sectors[0].wallptr + k;
+        looks[k] = g_w->walls[i];
+        pts[k].x = g_w->walls[i].x;
+        pts[k].y = g_w->walls[i].y + 8192;
+    }
+    looks[0].picnum = BN_PIC_METAL;
+    const int32_t u0 = bn_edit_undo_count(ed);
+    int32_t cp = -1;
+    BN_CHECK(bn_edit_paste_sector(ed, pts, 4, &g_w->sectors[0], looks, &cp) == 0 && cp >= 0);
+    BN_CHECK(bn_edit_undo_count(ed) == u0 + 1 && errors() == 0 && g_w->sectors[cp].floor.picnum == BN_PIC_PLANKS);
+    int32_t metal = 0;
+    for (int32_t i = g_w->sectors[cp].wallptr; i < g_w->sectors[cp].wallptr + g_w->sectors[cp].wallnum; ++i) metal += g_w->walls[i].picnum == BN_PIC_METAL;
+    BN_CHECK(metal == 1);
+    bn_edit_destroy(ed);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -558,6 +617,7 @@ int main(void)
     BN_RUN(test_portals);
     BN_RUN(test_levels);
     BN_RUN(test_portal_ops);
+    BN_RUN(test_move_ops);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }

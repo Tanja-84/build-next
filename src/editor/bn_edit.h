@@ -58,6 +58,13 @@ int bn_edit_delete_sector(bn_edit *ed, int32_t sector);
 int bn_edit_move_point(bn_edit *ed, bn_coord x, bn_coord y, bn_coord nx, bn_coord ny);
 int bn_edit_insert_point(bn_edit *ed, int32_t wall, bn_coord x, bn_coord y);
 int bn_edit_delete_point(bn_edit *ed, bn_coord x, bn_coord y);
+/* M12.4 (ADR-0020): перенос стены (оба конца; порталы на ней тянут парные края) и сектора целиком (вершины,
+ * спрайты; общие вершины с соседями едут — соседи растягиваются; преобразования его порталов
+ * пересчитываются — дальний конец остаётся на месте). Вставка копии сектора: контур pts, вид сектора look
+ * (на включённом этаже — с полом этажа) и стен walls[i] (ребро pts[i] → pts[i+1]); одна операция отмены. */
+int bn_edit_move_wall(bn_edit *ed, int32_t wall, bn_coord dx, bn_coord dy);
+int bn_edit_move_sector(bn_edit *ed, int32_t sector, bn_coord dx, bn_coord dy);
+int bn_edit_paste_sector(bn_edit *ed, const bn_point *pts, int32_t n, const bn_sector *look, const bn_wall *walls, int32_t *out_sector);
 
 /* ---- M12.3 (ADR-0020): порталы ADR-0009 ----
  * Стена ↔ стена: обе глухие (без проёма и портала), одной длины; поворот на 90°·k и перенос находятся
