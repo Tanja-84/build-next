@@ -59,16 +59,15 @@ IMA ADPCM. Какой тайл и звук из какого файла — `gam
 | дерево | Decorations: torches, trees, some corpses | nmn | https://opengameart.org/content/decorations-torches-trees-some-corpses |
 | взрыв, искры | Explosion Animation | den_yes | https://opengameart.org/content/explosion-animation-1 |
 | прицел | 64 crosshairs pack | para | https://opengameart.org/content/64-crosshairs-pack |
-| выстрелы | Gunshots | kurt | https://opengameart.org/content/gunshots |
 | ракета, телепорт, взрывы, гул машин, сигнал дроида | 50 CC0 Sci-Fi SFX | rubberduck | https://opengameart.org/content/50-cc0-sci-fi-sfx |
 | взрыв гранаты | 25 CC0 bang / firework SFX | rubberduck | https://opengameart.org/content/25-cc0-bang-firework-sfx |
 | выключатель, всплеск, стекло | 100 CC0 SFX | rubberduck | https://opengameart.org/content/100-cc0-sfx |
 | бросок, фоновый гул, шаги по дереву и воде | 100 CC0 SFX #2 | rubberduck | https://opengameart.org/content/100-cc0-sfx-2 |
 | отскок, ключи | 100 CC0 metal and wood SFX | rubberduck | https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
-| двери, рикошет, землетрясение, поезд, лампа, лазер дрона | Sci-Fi Sounds | Kenney | https://opengameart.org/content/sci-fi-sounds |
+| двери, землетрясение, поезд, лампа, лазер дрона | Sci-Fi Sounds | Kenney | https://opengameart.org/content/sci-fi-sounds |
 | «заперто», стартер лампы | Interface Sounds | Kenney | https://opengameart.org/content/interface-sounds |
 | секрет, попадание плазмы | 63 Digital sound effects | Kenney | https://opengameart.org/content/63-digital-sound-effects-lasers-phasers-space-etc |
-| подбор, пустая обойма | Residue-sfx | facadegaikan | https://opengameart.org/content/residue-sfx |
+| подбор | Residue-sfx | facadegaikan | https://opengameart.org/content/residue-sfx |
 | подбор оружия | Gun reload sounds | SpringySpringo | https://opengameart.org/content/gun-reload-sounds |
 | крики и боль | Male Grunt/Yelling sounds | haeldb | https://opengameart.org/content/male-gruntyelling-sounds |
 | смерть | Death sounds | Exewin | https://opengameart.org/content/death-sounds-0 |
@@ -81,6 +80,10 @@ IMA ADPCM. Какой тайл и звук из какого файла — `gam
 | музыка порталов и прочих тестовых карт | Dark Sci-Fi Audio Pack (transmission, airy) | srg774 | https://opengameart.org/content/dark-sci-fi-audio-pack |
 | музыка «Зоопарка» | rocky musicloop | johndekale | https://opengameart.org/content/rocky-musicloop |
 | музыка ловушек | Psycho Punch / Loop / FPS / Shoot 'em up | Kilua Boy | https://opengameart.org/content/psycho-punch-loop-fps-shoot-em-up |
+
+Звуки оружия (выстрелы пистолета и винтовки, эхо, гильзы, попадания, рикошеты, свист пули, сухой щелчок; DEVLOG #050) —
+не сторонние: это собственные звуки автора Build-Next из его проекта Saltline / Trinity Arena
+(`assets/library/sounds/author-saltline-weapons/SOURCE.txt`).
 
 ## Тексты уведомлений
 

@@ -31,7 +31,7 @@
 
 #define BN_AUDIO_RATE     44100     /* выход: стерео int16 */
 #define BN_SFX_RATE       22050     /* звуки в банке: моно int16 */
-#define BN_AUDIO_VOICES   32
+#define BN_AUDIO_VOICES   48        /* DEVLOG #050: было 32 — выстрел теперь из нескольких слоёв */
 #define BN_MUSIC_TRACKS   16        /* ADR-0019, BNSOUNDS v2: дорожки музыки 0..15 */
 #define BN_SOUND_PACKS_MAX 16       /* пакетов BNSOUNDS поверх банка одновременно */
 
@@ -115,6 +115,8 @@ typedef struct {
     int32_t  positional;
     int32_t  occluded;
     uint32_t age;
+    int32_t  gain;                   /* 0..256: громкость этого голоса (слой выстрела, свои шаги) */
+    int32_t  delay;                  /* кадров вывода до начала звука (гильза падает позже выстрела) */
 } bn_voice;
 
 typedef struct {
@@ -139,6 +141,9 @@ void    bn_mixer_set_track(bn_mixer *m, int32_t track);
 void    bn_mixer_listener(bn_mixer *m, int32_t x, int32_t y, int32_t z, bn_angle ang, int32_t underwater);
 /* Звук в точке мира (sprite ≥ 0 — следовать за спрайтом). Возвращает номер голоса или −1. */
 int32_t bn_mixer_play3d(bn_mixer *m, int32_t snd, int32_t x, int32_t y, int32_t z, int32_t sprite, int32_t occluded);
+/* То же со своей громкостью (0..256) и задержкой (мс): слои выстрела — «хвост», гильза (DEVLOG #050). */
+int32_t bn_mixer_play3d_ex(bn_mixer *m, int32_t snd, int32_t x, int32_t y, int32_t z, int32_t sprite, int32_t occluded,
+                           int32_t volume, int32_t delay_ms);
 /* Звук «в голове» (интерфейс, свои шаги). */
 int32_t bn_mixer_play2d(bn_mixer *m, int32_t snd, int32_t volume);
 /* Сдвинуть источник (за спрайтом) и пересчитать громкость и панораму. */

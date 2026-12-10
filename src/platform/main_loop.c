@@ -1722,8 +1722,10 @@ static void finish(void)
                (int)g.sim.game.pl[g.me].kills, (int)g.sim.game.kills_total, (int)g.sim.game.pl[g.me].health);
         if (!ok) g.exit_code = 1;
     }
-    if (g.args.walkthrough) printf("[bn] footsteps: own %d, others %d, landings %d; music track %d\n", (int)g.ui.steps_own,
-                                   (int)g.ui.steps_world, (int)g.ui.landings, (int)g.ui.mixer.music.track_next);
+    if (g.args.walkthrough) printf("[bn] footsteps: own %d, others %d, landings %d; gunfire: shots %d (tails %d, shells %d), "
+                                   "impacts %d, whiz %d; music track %d\n", (int)g.ui.steps_own, (int)g.ui.steps_world,
+                                   (int)g.ui.landings, (int)g.ui.shots, (int)g.ui.tails, (int)g.ui.shells, (int)g.ui.impacts,
+                                   (int)g.ui.whizzes, (int)g.ui.mixer.music.track_next);
     if (g.args.play) printf("[bn] demo played: %u of %u ticks, sim hash 0x%016llx\n", g.play_pos < g.demo.ticks ? g.play_pos : g.demo.ticks,
                             g.demo.ticks, (unsigned long long)bn_sim_hash(&g.sim));
     if (g.args.edit) {

@@ -424,16 +424,83 @@ static void spawn_puff(bn_sim_state *s, const bn_rayhit *h, int32_t vx, int32_t 
     spawn_fx(s, BN_ACT_PUFF, BN_PIC_PUFF, x, y, z, sect, 10, 10);
 }
 
+/* DEVLOG #050: звук попадания пули по материалу (вариант звука выбирает приложение). */
+static uint16_t impact_sound(const bn_sim_state *s, const bn_rayhit *h)
+{
+    const bn_world *w = s->world;
+    int32_t pic = -1;
+    if (h->type == BN_HIT_SPRITE) {
+        const int32_t ai = G(s)->actor_of[h->sprite];
+        const uint8_t k = ai >= 0 ? G(s)->actors[ai].kind : 0;
+        if (ai >= 0 && bn_act_is_body(k)) return BN_SND_IMPACT_FLESH;
+        if (ai >= 0 && (k == BN_ACT_BARREL || k == BN_ACT_LAMP)) return BN_SND_IMPACT_METAL;
+        pic = w->sprites[h->sprite].picnum;
+    } else if (h->type == BN_HIT_WALL && h->wall >= 0) {
+        const bn_wall *wl = &w->walls[h->wall];
+        pic = (wl->cstat & BN_WALL_MASKED) ? wl->overpicnum : wl->picnum;
+    } else if (h->sector >= 0) {
+        const bn_sector *sc = &w->sectors[h->sector];
+        if (h->plane == BN_PLANE_FLOOR && sc->lotag == BN_ST_WATER_SURFACE) return BN_SND_IMPACT_WATER;
+        pic = h->plane == BN_PLANE_CEIL ? sc->ceiling.picnum : sc->floor.picnum;
+    }
+    switch (pic) {
+    case BN_PIC_WATER: return BN_SND_IMPACT_WATER;
+    case BN_PIC_GLASS: case BN_PIC_MIRROR: return BN_SND_IMPACT_GLASS;
+    case BN_PIC_PLANKS: return BN_SND_IMPACT_WOOD;
+    case BN_PIC_METAL: case BN_PIC_HAZARD: case BN_PIC_GRATE: case BN_PIC_CONVEYOR: case BN_PIC_TELEPAD:
+    case BN_PIC_DOOR: case BN_PIC_DOOR_RED: case BN_PIC_DOOR_BLUE: case BN_PIC_SWITCH_OFF: case BN_PIC_SWITCH_ON:
+    case BN_PIC_BARREL: case BN_PIC_LAMP:
+        return BN_SND_IMPACT_METAL;
+    default: return BN_SND_IMPACT;
+    }
+}
+
+#define WHIZ_RADIUS 400                /* пуля прошла ближе — свист у игрока (единицы XY) */
+#define WHIZ_FROM   384                /* и пролетела хотя бы столько: в упор свиста нет */
+
+/* DEVLOG #050: свист пули, пролетевшей мимо живого игрока (только событие, симуляцию не меняет). Отрезок —
+ * от стрелка до попадания (или до предела луча), Z делится на 16, как у расстояний звука. */
+static void whiz_by(bn_sim_state *s, int32_t shooter, int32_t x, int32_t y, int32_t z, const bn_rayhit *h,
+                    int32_t vx, int32_t vy, int32_t vz)
+{
+    const int64_t bx = h->type != BN_HIT_NONE ? h->x : (int64_t)x + vx, by = h->type != BN_HIT_NONE ? h->y : (int64_t)y + vy;
+    const int64_t bz = h->type != BN_HIT_NONE ? h->z : (int64_t)z + vz;
+    const int64_t dx = bx - x, dy = by - y, dz = (bz - z) / 16, dd = dx * dx + dy * dy + dz * dz;
+    if (dd <= 0) return;
+    for (uint32_t p = 0; p < s->nplayers; ++p) {
+        const bn_player *pl = &s->players[p];
+        if (G(s)->pl[p].dead || pl->body == shooter || (h->type == BN_HIT_SPRITE && h->sprite == pl->body)) continue;
+        const int64_t fx = (pl->x_q8 >> 8) - x, fy = (pl->y_q8 >> 8) - y;
+        const int64_t fz = ((pl->z_q8 >> 8) - (int64_t)pl->eye * 3 / 4 - z) / 16;
+        const int64_t t = fx * dx + fy * dy + fz * dz;                 /* проекция, ×dd */
+        if (t <= 0 || t > dd || t * t < (int64_t)WHIZ_FROM * WHIZ_FROM * dd) continue;
+        const int64_t cx = dx * t / dd, cy = dy * t / dd, cz = dz * t / dd;
+        const int64_t ex = fx - cx, ey = fy - cy, ez = fz - cz;
+        if (ex * ex + ey * ey + ez * ez >= (int64_t)WHIZ_RADIUS * WHIZ_RADIUS) continue;
+        bn_g_sound_at(G(s), BN_SND_WHIZ, (int32_t)(x + cx), (int32_t)(y + cy), (int32_t)(z + cz * 16));
+    }
+}
+
 int32_t bn_g_shoot_hitscan(bn_sim_state *s, int32_t shooter, int32_t x, int32_t y, int32_t z, int32_t sect,
                            bn_angle ang, int32_t vz, int32_t damage)
 {
     const int32_t vx = bn_cos_lerp(ang) >> 16, vy = bn_sin_lerp(ang) >> 16;   /* длина 16384 */
     bn_rayhit h;
     bn_hitscan_ex(s->world, x, y, z, sect, vx, vy, vz, BN_RAY_SPRITES | BN_RAY_MASKED, 16384, shooter, &h);
-    if (h.type == BN_HIT_SPRITE) { bn_g_damage_sprite(s, h.sprite, damage, shooter); spawn_puff(s, &h, vx, vy, vz); return h.sprite; }
+    whiz_by(s, shooter, x, y, z, &h, vx, vy, vz);
+    if (h.type == BN_HIT_SPRITE) {
+        bn_g_sound_at(G(s), impact_sound(s, &h), h.x, h.y, h.z);
+        bn_g_damage_sprite(s, h.sprite, damage, shooter);
+        spawn_puff(s, &h, vx, vy, vz);
+        return h.sprite;
+    }
     if (h.type != BN_HIT_NONE && !h.sky) {
         spawn_puff(s, &h, vx, vy, vz);
-        if (bn_g_rand(s, 0, 2) == 0) bn_g_sound_at(G(s), BN_SND_RICOCHET, h.x, h.y, h.z);
+        const uint16_t snd = impact_sound(s, &h);
+        bn_g_sound_at(G(s), snd, h.x, h.y, h.z);
+        /* рикошет — только от твёрдого (жребий тянется всегда: поток случайных чисел симуляции прежний) */
+        if (bn_g_rand(s, 0, 2) == 0 && (snd == BN_SND_IMPACT || snd == BN_SND_IMPACT_METAL))
+            bn_g_sound_at(G(s), BN_SND_RICOCHET, h.x, h.y, h.z);
     }
     return -1;
 }

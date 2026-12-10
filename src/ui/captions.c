@@ -20,6 +20,22 @@ static const char *const k_name[BN_SND_COUNT] = {
     [BN_SND_PLASMA_HIT] = "PLASMA HIT", [BN_SND_GLASS] = "GLASS BREAKS", [BN_SND_QUAKE] = "RUMBLING",
     [BN_SND_DEMOLISH] = "WALL COLLAPSES", [BN_SND_TRAIN] = "TRAIN MOVING", [BN_SND_EMPTY] = "CLICK - NO AMMO",
     [BN_SND_STARTER] = "LAMP CLICKS", [BN_SND_TUBE_ON] = "LAMP FLICKERS ON",
+    /* оружие (DEVLOG #050): симуляция шлёт только основные номера, варианты и слои добавляет приложение */
+    [BN_SND_PISTOL2] = "PISTOL SHOT", [BN_SND_PISTOL3] = "PISTOL SHOT", [BN_SND_PISTOL4] = "PISTOL SHOT",
+    [BN_SND_PISTOL_TAIL_IN] = "GUNSHOT ECHO", [BN_SND_PISTOL_TAIL_OUT] = "GUNSHOT ECHO",
+    [BN_SND_RIFLE2] = "TROOPER FIRES", [BN_SND_RIFLE3] = "TROOPER FIRES", [BN_SND_RIFLE4] = "TROOPER FIRES",
+    [BN_SND_RIFLE5] = "TROOPER FIRES", [BN_SND_RIFLE_TAIL_IN] = "GUNSHOT ECHO", [BN_SND_RIFLE_TAIL_IN2] = "GUNSHOT ECHO",
+    [BN_SND_RIFLE_TAIL_OUT] = "GUNSHOT ECHO", [BN_SND_RIFLE_TAIL_OUT2] = "GUNSHOT ECHO",
+    [BN_SND_SHELL] = "SHELL CASING", [BN_SND_SHELL2] = "SHELL CASING", [BN_SND_SHELL3] = "SHELL CASING",
+    [BN_SND_SHELL4] = "SHELL CASING", [BN_SND_SHELL_METAL] = "SHELL CASING", [BN_SND_SHELL_METAL2] = "SHELL CASING",
+    [BN_SND_SHELL_METAL3] = "SHELL CASING",
+    [BN_SND_IMPACT] = "BULLET HITS", [BN_SND_IMPACT2] = "BULLET HITS", [BN_SND_IMPACT3] = "BULLET HITS",
+    [BN_SND_IMPACT_METAL] = "BULLET HITS", [BN_SND_IMPACT_METAL2] = "BULLET HITS", [BN_SND_IMPACT_METAL3] = "BULLET HITS",
+    [BN_SND_IMPACT_WOOD] = "BULLET HITS", [BN_SND_IMPACT_WOOD2] = "BULLET HITS", [BN_SND_IMPACT_WATER] = "BULLET HITS",
+    [BN_SND_IMPACT_WATER2] = "BULLET HITS", [BN_SND_IMPACT_FLESH] = "BULLET HITS", [BN_SND_IMPACT_FLESH2] = "BULLET HITS",
+    [BN_SND_IMPACT_FLESH3] = "BULLET HITS", [BN_SND_IMPACT_GLASS] = "BULLET HITS",
+    [BN_SND_RICOCHET2] = "RICOCHET", [BN_SND_RICOCHET3] = "RICOCHET",
+    [BN_SND_WHIZ] = "BULLET WHIZZES BY", [BN_SND_WHIZ2] = "BULLET WHIZZES BY", [BN_SND_WHIZ3] = "BULLET WHIZZES BY",
     /* BN_SND_HUM — фоновый гул лампы, BN_SND_STEP… и BN_SND_LAND — шаги: без подписи */
 };
 
@@ -41,6 +57,7 @@ void bn_captions_sound(bn_captions *c, int32_t snd, int32_t x, int32_t y, int32_
     if (d2 > (int64_t)BN_CAPTION_RANGE * BN_CAPTION_RANGE) return;
     const int near = d2 < (int64_t)384 * 384;
     if (near && (snd == BN_SND_PISTOL || snd == BN_SND_LAUNCHER || snd == BN_SND_THROW)) return;   /* свой выстрел */
+    if (near && snd >= BN_SND_IMPACT && snd <= BN_SND_IMPACT_GLASS) return;                       /* своя пуля в упор */
     char text[48];
     if (near) {
         snprintf(text, sizeof text, "%s", name);

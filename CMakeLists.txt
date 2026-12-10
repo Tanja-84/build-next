@@ -474,7 +474,7 @@ if(BN_BUILD_TESTS)
     # музыки — по карте (срез — 0, «Зоопарк» — 3)
     add_test(NAME app_footsteps COMMAND build_next --headless --walkthrough --seconds 40 --content "${BN_CONTENT_OUT}")
     set_tests_properties(app_footsteps PROPERTIES
-      PASS_REGULAR_EXPRESSION "footsteps: own [1-9][0-9]*, others [1-9][0-9]*, landings [1-9][0-9]*; music track 0")
+      PASS_REGULAR_EXPRESSION "footsteps: own [1-9][0-9]*, others [1-9][0-9]*, landings [1-9][0-9]*; gunfire: shots [1-9][0-9]* \\(tails [1-9][0-9]*, shells [1-9][0-9]*\\), impacts [1-9][0-9]*, whiz [0-9]+; music track 0")
     add_test(NAME app_music_zoo COMMAND build_next --headless --seconds 1 --testmap zoo --content "${BN_CONTENT_OUT}")
     set_tests_properties(app_music_zoo PROPERTIES
       PASS_REGULAR_EXPRESSION "map ZOO: music track 3.*content: music3.bnsounds: sounds [0-9]+, music tracks 4")

@@ -14,10 +14,10 @@
 | Спрайты | 11 | 598 | 4.6 МБ |
 | 3D-модели (OBJ/MTL) | 6 | 273 | 6.1 МБ |
 | Воксели (MagicaVoxel .vox) | 2 | 369 | 5.7 МБ |
-| Звуки | 19 | 806 | 23.9 МБ |
+| Звуки | 20 | 864 | 25.1 МБ |
 | Музыка | 3 | 49 | 35.5 МБ |
 | Превью (`_previews/`) | — | 23 | 5.1 МБ |
-| **Всего** | **49** | **2645** | **96.3 МБ** |
+| **Всего** | **50** | **2703** | **97.5 МБ** |
 
 Посмотреть картинки быстро: в [`_previews/`](_previews/) лежит по листу на каждый пак текстур и спрайтов.
 - `models_spritebake_front_and_side.png` — модели Quaternius, запечённые штатным `spritebake` (вид спереди и сбоку).
@@ -57,7 +57,7 @@
 
 | Звук движка | Кандидаты |
 |---|---|
-| `PISTOL`, `TROOPER_SHOT` | `kurt-gunshots/22 Pistol.ogg`, `22 Magnum.ogg`; `rubberduck-100-sfx/shot_01.ogg`; `rubberduck-bang-25/shot_*.ogg` |
+| `PISTOL`, `TROOPER_SHOT` | **в игре (DEVLOG #050):** `author-saltline-weapons/pistol/shot*.wav`, `rifle/shot*.wav`; раньше — `kurt-gunshots/22 Pistol.ogg`, `22 Magnum.ogg`; `rubberduck-100-sfx/shot_01.ogg`; `rubberduck-bang-25/shot_*.ogg` |
 | `LAUNCHER` | `rubberduck-scifi-50/rocket_01.ogg` |
 | `THROW` | `rubberduck-100-sfx-2/sfx100v2_air_*.ogg` (свист) |
 | `EXPLOSION`, `QUAKE`, `DEMOLISH` | `rubberduck-bang-25/bang_*.ogg`, `cannon_*.ogg`; `kenney-scifi-sounds/explosionCrunch_*.ogg`, `lowFrequency_explosion_*.ogg`; `rubberduck-metal-wood/wood_breaking_*.ogg` |
@@ -178,6 +178,7 @@
 | [`rubberduck-scifi-50`](sounds/rubberduck-scifi-50/) | **50 CC0 Sci-Fi SFX** — выстрелы, ракета (BN_SND_LAUNCHER), телепорт, терминалы, взрывы, фоновые петли | rubberduck | CC0 | 50 | 2.4 МБ | [OpenGameArt](https://opengameart.org/content/50-cc0-sci-fi-sfx) |
 | [`rubberduck-bang-25`](sounds/rubberduck-bang-25/) | **25 CC0 bang / firework SFX** — хлопки, пушки, выстрелы — взрывы гранат и ракет (BN_SND_EXPLOSION) | rubberduck | CC0 | 25 | 1.4 МБ | [OpenGameArt](https://opengameart.org/content/25-cc0-bang-firework-sfx) |
 | [`kurt-gunshots`](sounds/kurt-gunshots/) | **Gunshots** — настоящие выстрелы: .22 пистолет и магнум (BN_SND_PISTOL) | kurt | CC0 | 2 | 108 КБ | [OpenGameArt](https://opengameart.org/content/gunshots) |
+| [`author-saltline-weapons`](sounds/author-saltline-weapons/) | **Saltline weapons** — звуки оружия из другого проекта автора: выстрелы пистолета и винтовки, «хвосты» (помещение/улица), гильзы, попадания по материалу, рикошеты, свист пули, перезарядка (BN_SND_PISTOL…, TROOPER_SHOT, RIFLE*, SHELL*, IMPACT*, RICOCHET*, WHIZ*, EMPTY; DEVLOG #050) | автор Build-Next | свои (см. SOURCE.txt) | 58 | 1.2 МБ | архив автора |
 | [`reload-sounds`](sounds/reload-sounds/) | **Gun reload sounds; Gun Reload Sound Effects** — перезарядка пистолета и автомата, затвор дробовика, патрон в обойму; пустой щелчок (BN_SND_EMPTY) | SpringySpringo; Brian MacIntosh (BMacZero) | CC0 | 6 | 688 КБ | [1](https://opengameart.org/content/gun-reload-sounds), [2](https://opengameart.org/content/gun-reload-sound-effects) |
 | [`facadegaikan-residue-sfx`](sounds/facadegaikan-residue-sfx/) | **Residue-sfx** — подбор патронов и аптечки (BN_SND_PICKUP), пустая обойма, шаги, вентилятор, плевок, «пила» | facadegaikan | CC0 | 19 | 253 КБ | [OpenGameArt](https://opengameart.org/content/residue-sfx) |
 | [`thimras-metal-footsteps`](sounds/thimras-metal-footsteps/) | **Metal footsteps on concrete** — 25 шагов (металл по бетону) — шаги игрока и врагов | thimras | CC0 | 25 | 179 КБ | [OpenGameArt](https://opengameart.org/content/metal-footsteps-on-concrete) |

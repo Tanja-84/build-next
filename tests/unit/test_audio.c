@@ -11,7 +11,7 @@
 #include "core/bn_fixed.h"
 
 /* Эталоны: при намеренном изменении звука — обновить отдельным коммитом с записью в DEVLOG. */
-#define BN_SOUNDBANK_FNV UINT64_C(0x9e5d57862864da29)
+#define BN_SOUNDBANK_FNV UINT64_C(0x53cfc315b2856f92)
 #define BN_MIX_FNV       UINT64_C(0x7fd56c3b019aeacb)
 /* ADR-0019: кодер IMA ADPCM на синтетическом свипе, музыка из пакета в микшере и смена дорожки (native = wasm) */
 #define BN_ADPCM_FNV     UINT64_C(0x5db4caabd198c4d9)
@@ -64,8 +64,8 @@ static void test_spatial(void)
     /* за спрайтом: подвинули — громкость пересчитана */
     bn_mixer_move(&g_mix, front, 8000, 0, 0, 0);
     BN_CHECK(g_mix.v[front].vol_l < v[back].vol_l);
-    /* голосов не больше 32: старые вытесняются */
-    for (int i = 0; i < 40; ++i) bn_mixer_play3d(&g_mix, BN_SND_SWITCH, 100, 0, 0, -1, 0);
+    /* голосов не больше BN_AUDIO_VOICES: старые вытесняются */
+    for (int i = 0; i < BN_AUDIO_VOICES + 8; ++i) bn_mixer_play3d(&g_mix, BN_SND_SWITCH, 100, 0, 0, -1, 0);
     int active = 0;
     for (int i = 0; i < BN_AUDIO_VOICES; ++i) active += g_mix.v[i].active;
     BN_CHECK_EQ_I64(active, BN_AUDIO_VOICES);

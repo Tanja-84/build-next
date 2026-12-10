@@ -160,8 +160,10 @@ static void test_pistol_and_wake(void)
     /* выстрелы: автоприцел по высоте, враг гибнет, труп, счётчик */
     int shots = 0;
     while (actor_of(t) && actor_of(t)->state != 4 && shots < 20) { face_point(g_w->sprites[t].x, g_w->sprites[t].y); shoot(18); shots++; }
-    printf("pistol: trooper died after %d shots, player health %d\n", shots, (int)pg()->health);
+    printf("pistol: trooper died after %d shots, player health %d, flesh hits %d\n", shots, (int)pg()->health,
+           (int)g_snd[BN_SND_IMPACT_FLESH]);
     BN_CHECK(shots >= 2 && shots <= 6);
+    BN_CHECK(g_snd[BN_SND_IMPACT_FLESH] >= 2);                    /* DEVLOG #050: попадание по телу — свой звук */
     idle(40);
     BN_CHECK(actor_of(t) && actor_of(t)->kind == 12);           /* труп */
     BN_CHECK_EQ_I64(g_w->sprites[t].cstat & (BN_SPR_BLOCK | BN_SPR_HITSCAN), 0);
@@ -189,9 +191,15 @@ static void test_enemy_attacks(void)
         g_snd[BN_SND_DRONE_SHOT] = 0;
         if (!enemies_ok()) worst_wall = 0;
     }
-    printf("attacks: player health %d after 10 s, trooper shots %d, drone shots %d\n", (int)pg()->health,
-           (int)g_snd[BN_SND_TROOPER_SHOT], (int)plasma);
+    int32_t impacts = 0;
+    for (int32_t k = BN_SND_IMPACT; k <= BN_SND_IMPACT_GLASS; ++k) impacts += g_snd[k];
+    printf("attacks: player health %d after 10 s, trooper shots %d, drone shots %d; bullet impacts %d (flesh %d), "
+           "whiz %d\n", (int)pg()->health, (int)g_snd[BN_SND_TROOPER_SHOT], (int)plasma, (int)impacts,
+           (int)g_snd[BN_SND_IMPACT_FLESH], (int)g_snd[BN_SND_WHIZ]);
     BN_CHECK(g_snd[BN_SND_TROOPER_SHOT] >= 3);
+    BN_CHECK(impacts >= g_snd[BN_SND_TROOPER_SHOT] - 1);          /* DEVLOG #050: каждая пуля куда-то попала */
+    BN_CHECK(g_snd[BN_SND_IMPACT_FLESH] >= 1 && g_snd[BN_SND_IMPACT_FLESH] < g_snd[BN_SND_TROOPER_SHOT] + 1);
+    BN_CHECK(g_snd[BN_SND_WHIZ] <= g_snd[BN_SND_TROOPER_SHOT] - g_snd[BN_SND_IMPACT_FLESH]);   /* свист — только мимо */
     BN_CHECK(plasma >= 2);
     BN_CHECK(pg()->health < 100);
     BN_CHECK(worst_wall);

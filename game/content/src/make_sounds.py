@@ -21,11 +21,11 @@ RATE = 22050
 
 # номер звука (sim/bn_sounds.h, без BN_SND_) → (файл склада, макс. длительность, громкость 0..256)
 SOUNDS = [
-    ('PISTOL',        'sounds/kurt-gunshots/22 Pistol.ogg', 0.7, 230),
+    ('PISTOL',        'sounds/author-saltline-weapons/pistol/shot1.wav', 0.5, 256),   # DEVLOG #050: звуки автора (Saltline)
     ('LAUNCHER',      'sounds/rubberduck-scifi-50/rocket_01.ogg', 1.0, 230),
     ('THROW',         'sounds/rubberduck-100-sfx-2/sfx100v2_air_01.ogg', 0.45, 180),
     ('EXPLOSION',     'sounds/rubberduck-bang-25/cannon_01.ogg', 1.6, 256),
-    ('RICOCHET',      'sounds/kenney-scifi-sounds/impactMetal_000.ogg', 0.45, 150),
+    ('RICOCHET',      'sounds/author-saltline-weapons/sl/ricochet1.wav', 0.8, 130),
     ('BOUNCE',        'sounds/rubberduck-metal-wood/metal_hit_01.ogg', 0.3, 160),
     ('DOOR_MOVE',     'sounds/kenney-scifi-sounds/doorOpen_000.ogg', 0.9, 180),
     ('DOOR_STOP',     'sounds/kenney-scifi-sounds/doorClose_000.ogg', 0.6, 200),
@@ -44,7 +44,7 @@ SOUNDS = [
     ('TROOPER_ALERT', 'sounds/haeldb-male-yelling/yell1.ogg', 0.9, 220),
     ('TROOPER_PAIN',  'sounds/haeldb-male-yelling/1yell3.ogg', 0.6, 220),
     ('TROOPER_DIE',   'sounds/exewin-death-sounds/5.ogg', 1.3, 230),
-    ('TROOPER_SHOT',  'sounds/kurt-gunshots/22 Magnum.ogg', 0.7, 210),
+    ('TROOPER_SHOT',  'sounds/author-saltline-weapons/rifle/shot1.wav', 0.7, 240),
     ('DRONE_ALERT',   'sounds/rubberduck-scifi-50/retro_beep_01.ogg', 0.5, 200),
     ('DRONE_DIE',     'sounds/rubberduck-scifi-50/retro_explosion.ogg', 1.1, 230),
     ('DRONE_SHOT',    'sounds/kenney-scifi-sounds/laserSmall_000.ogg', 0.5, 200),
@@ -53,7 +53,7 @@ SOUNDS = [
     ('QUAKE',         'sounds/kenney-scifi-sounds/lowFrequency_explosion_001.ogg', 2.0, 240),
     ('DEMOLISH',      'sounds/rubberduck-scifi-50/explosion_02.ogg', 1.6, 256),
     ('TRAIN',         'sounds/kenney-scifi-sounds/spaceEngineLow_000.ogg', 1.05, 180),
-    ('EMPTY',         'sounds/facadegaikan-residue-sfx/emptyclip.ogg', 0.4, 180),
+    ('EMPTY',         'sounds/author-saltline-weapons/pistol/dry.wav', 0.3, 170),
     ('HUM',           'sounds/rubberduck-100-sfx-2/sfx100v2_loop_machine_01.ogg', 1.6, 150),
     ('STARTER',       'sounds/kenney-interface-sounds/click_003.ogg', 0.12, 190),
     ('TUBE_ON',       'sounds/kenney-scifi-sounds/forceField_001.ogg', 0.45, 170),
@@ -67,6 +67,47 @@ SOUNDS = [
     ('STEP_WATER',    'sounds/rubberduck-100-sfx-2/sfx100v2_footstep_wet_01.ogg', 0.4, 150),
     ('STEP_WATER2',   'sounds/rubberduck-100-sfx-2/sfx100v2_footstep_wet_02.ogg', 0.4, 150),
     ('LAND',          'sounds/yd-platformer-sounds/landing.ogg', 0.4, 170),
+    # оружие (DEVLOG #050): звуки автора из его проекта Saltline / Trinity Arena — варианты выстрела, «хвост» эха
+    # (помещение / под небом), гильзы, попадания по материалу, рикошеты, свист пули; слои собирает game_ui
+    ('PISTOL2',        'sounds/author-saltline-weapons/pistol/shot2.wav', 0.5, 256),
+    ('PISTOL3',        'sounds/author-saltline-weapons/pistol/shot3.wav', 0.5, 256),
+    ('PISTOL4',        'sounds/author-saltline-weapons/pistol/shot4.wav', 0.5, 256),
+    ('PISTOL_TAIL_IN', 'sounds/author-saltline-weapons/pistol/tail_in1.wav', 1.0, 160),
+    ('PISTOL_TAIL_OUT', 'sounds/author-saltline-weapons/pistol/tail_out1.wav', 1.6, 110),
+    ('RIFLE2',         'sounds/author-saltline-weapons/rifle/shot2.wav', 0.7, 240),
+    ('RIFLE3',         'sounds/author-saltline-weapons/rifle/shot3.wav', 0.7, 240),
+    ('RIFLE4',         'sounds/author-saltline-weapons/rifle/shot4.wav', 0.7, 240),
+    ('RIFLE5',         'sounds/author-saltline-weapons/rifle/shot5.wav', 0.7, 240),
+    ('RIFLE_TAIL_IN',  'sounds/author-saltline-weapons/rifle/tail_in1.wav', 1.4, 190),
+    ('RIFLE_TAIL_IN2', 'sounds/author-saltline-weapons/rifle/tail_in2.wav', 1.4, 190),
+    ('RIFLE_TAIL_OUT', 'sounds/author-saltline-weapons/rifle/tail_out1.wav', 2.2, 125),
+    ('RIFLE_TAIL_OUT2', 'sounds/author-saltline-weapons/rifle/tail_out2.wav', 2.2, 125),
+    ('SHELL',          'sounds/author-saltline-weapons/sl/shell1.wav', 0.4, 85),
+    ('SHELL2',         'sounds/author-saltline-weapons/sl/shell2.wav', 0.4, 85),
+    ('SHELL3',         'sounds/author-saltline-weapons/sl/shell3.wav', 0.4, 85),
+    ('SHELL4',         'sounds/author-saltline-weapons/sl/shell4.wav', 0.4, 85),
+    ('SHELL_METAL',    'sounds/author-saltline-weapons/sl/shell_metal1.wav', 0.6, 90),
+    ('SHELL_METAL2',   'sounds/author-saltline-weapons/sl/shell_metal2.wav', 0.6, 90),
+    ('SHELL_METAL3',   'sounds/author-saltline-weapons/sl/shell_metal3.wav', 0.6, 90),
+    ('IMPACT',         'sounds/author-saltline-weapons/sl/impact_concrete1.wav', 0.35, 175),
+    ('IMPACT2',        'sounds/author-saltline-weapons/sl/impact_concrete2.wav', 0.35, 175),
+    ('IMPACT3',        'sounds/author-saltline-weapons/sl/impact_concrete3.wav', 0.35, 175),
+    ('IMPACT_METAL',   'sounds/author-saltline-weapons/sl/impact_metal1.wav', 0.5, 165),
+    ('IMPACT_METAL2',  'sounds/author-saltline-weapons/sl/impact_metal2.wav', 0.5, 165),
+    ('IMPACT_METAL3',  'sounds/author-saltline-weapons/sl/impact_metal3.wav', 0.5, 165),
+    ('IMPACT_WOOD',    'sounds/author-saltline-weapons/sl/impact_wood1.wav', 0.25, 170),
+    ('IMPACT_WOOD2',   'sounds/author-saltline-weapons/sl/impact_wood2.wav', 0.25, 170),
+    ('IMPACT_WATER',   'sounds/author-saltline-weapons/sl/impact_water1.wav', 0.5, 150),
+    ('IMPACT_WATER2',  'sounds/author-saltline-weapons/sl/impact_water2.wav', 0.5, 150),
+    ('IMPACT_FLESH',   'sounds/author-saltline-weapons/sl/impact_flesh1.wav', 0.3, 170),
+    ('IMPACT_FLESH2',  'sounds/author-saltline-weapons/sl/impact_flesh2.wav', 0.3, 170),
+    ('IMPACT_FLESH3',  'sounds/author-saltline-weapons/sl/impact_flesh3.wav', 0.3, 170),
+    ('IMPACT_GLASS',   'sounds/author-saltline-weapons/sl/impact_glass1.wav', 0.4, 140),
+    ('RICOCHET2',      'sounds/author-saltline-weapons/sl/ricochet2.wav', 0.8, 130),
+    ('RICOCHET3',      'sounds/author-saltline-weapons/sl/ricochet3.wav', 0.8, 130),
+    ('WHIZ',           'sounds/author-saltline-weapons/sl/whiz1.wav', 0.25, 170),
+    ('WHIZ2',          'sounds/author-saltline-weapons/sl/whiz2.wav', 0.25, 170),
+    ('WHIZ3',          'sounds/author-saltline-weapons/sl/whiz3.wav', 0.25, 170),
 ]
 
 # Дорожки музыки (src/platform/main_loop.c, MUSIC_*): номер, файл склада, громкость 0..256,
@@ -117,6 +158,8 @@ _STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41
          22385, 24623, 27086, 29794, 32767]
 _IDX = [-1, -1, -1, -1, 2, 4, 6, 8]
 PCM_BELOW_DB = 20.0     # ADPCM хуже этого (выстрелы: шум на полной громкости) — звук хранится без сжатия
+# главные выстрелы (DEVLOG #050) — всегда без сжатия: их слышно громче всего и чаще всего
+PCM_ALWAYS = {'PISTOL', 'PISTOL2', 'PISTOL3', 'PISTOL4', 'TROOPER_SHOT', 'RIFLE2', 'RIFLE3', 'RIFLE4', 'RIFLE5'}
 
 
 def adpcm_snr(a):
@@ -235,7 +278,7 @@ def write_sounds(lib, out):
         write_wav(os.path.join(sd, fn), a)
         total += len(a)
         snr = adpcm_snr(a)
-        lines.append(('sfx %-14s sounds/%-20s volume=%d%s' % (name, fn, vol, ' pcm' if snr < PCM_BELOW_DB else '')).rstrip()
+        lines.append(('sfx %-14s sounds/%-20s volume=%d%s' % (name, fn, vol, ' pcm' if snr < PCM_BELOW_DB or name in PCM_ALWAYS else '')).rstrip()
                      + '   # ADPCM %.0f dB' % snr)
     with open(os.path.join(out, 'base.sounds'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')

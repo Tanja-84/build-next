@@ -25,6 +25,7 @@ static const char *const k_msg[BN_MSG_COUNT] = {
 int bn_ui_init(bn_ui *ui, int audio)
 {
     memset(ui, 0, sizeof *ui);
+    ui->rng = 0x5A171Eu;
     ui->flashes = 1;                                 /* M11.4: по умолчанию вспышки есть */
     for (int32_t i = 0; i < BN_GAME_MAX_ACTORS; ++i) ui->astep_sprite[i] = -1;
     if (bn_soundbank_make(&ui->bank) == 0) ui->bank_ok = 1;
@@ -75,6 +76,67 @@ static int occluded(const bn_world *w, const bn_camera *l, int32_t x, int32_t y,
     return !bn_cansee(w, l->x, l->y, l->z, l->sector, x, y, z, src);
 }
 
+/* ---- оружие (DEVLOG #050): слои выстрела и варианты звуков, как в Saltline ---- */
+
+/* Семейство: основной номер (его шлёт симуляция) и ещё n вариантов подряд с номера more. */
+typedef struct { int16_t base, more, n; } snd_family;
+static const snd_family k_family[] = {
+    { BN_SND_PISTOL, BN_SND_PISTOL2, 3 },             { BN_SND_TROOPER_SHOT, BN_SND_RIFLE2, 4 },
+    { BN_SND_RIFLE_TAIL_IN, BN_SND_RIFLE_TAIL_IN2, 1 }, { BN_SND_RIFLE_TAIL_OUT, BN_SND_RIFLE_TAIL_OUT2, 1 },
+    { BN_SND_SHELL, BN_SND_SHELL2, 3 },               { BN_SND_SHELL_METAL, BN_SND_SHELL_METAL2, 2 },
+    { BN_SND_IMPACT, BN_SND_IMPACT2, 2 },             { BN_SND_IMPACT_METAL, BN_SND_IMPACT_METAL2, 2 },
+    { BN_SND_IMPACT_WOOD, BN_SND_IMPACT_WOOD2, 1 },   { BN_SND_IMPACT_WATER, BN_SND_IMPACT_WATER2, 1 },
+    { BN_SND_IMPACT_FLESH, BN_SND_IMPACT_FLESH2, 2 }, { BN_SND_RICOCHET, BN_SND_RICOCHET2, 2 },
+    { BN_SND_WHIZ, BN_SND_WHIZ2, 2 },
+};
+
+static uint32_t ui_rand(bn_ui *ui, uint32_t n)
+{
+    ui->rng = ui->rng * 1103515245u + 12345u;
+    return n ? (ui->rng >> 16) % n : 0;
+}
+
+/* Случайный вариант звука snd (не тот же, что в прошлый раз); звук без вариантов — он сам. */
+static int32_t variant(bn_ui *ui, int32_t snd)
+{
+    for (size_t f = 0; f < sizeof k_family / sizeof k_family[0]; ++f) {
+        const snd_family *fam = &k_family[f];
+        if (fam->base != snd) continue;
+        const uint32_t n = (uint32_t)fam->n + 1u;
+        uint32_t k = ui_rand(ui, n);
+        if (k + 1u == ui->last_variant[snd]) k = (k + 1u) % n;
+        ui->last_variant[snd] = (uint8_t)(k + 1u);
+        return k == 0 ? snd : fam->more + (int32_t)k - 1;
+    }
+    return snd;
+}
+
+static int metal_pic(int32_t pic)
+{
+    return pic == BN_PIC_METAL || pic == BN_PIC_HAZARD || pic == BN_PIC_CONVEYOR || pic == BN_PIC_GRATE ||
+           pic == BN_PIC_TELEPAD;
+}
+
+/* Выстрел слоями: сам выстрел (за стрелком), «хвост» эха и гильза (остаются на месте). */
+static void play_shot(bn_ui *ui, const bn_world *w, int32_t snd, int32_t x, int32_t y, int32_t z, int32_t sprite,
+                      int32_t src, int32_t occ)
+{
+    bn_mixer_play3d(&ui->mixer, variant(ui, snd), x, y, z, sprite, occ);
+    ui->shots++;
+    if (src < 0 || src >= w->numsectors) return;
+    const bn_sector *sc = &w->sectors[src];
+    if (sc->lotag == BN_LOTAG_WATER) return;                                  /* под водой: ни эха, ни гильзы */
+    const int outdoor = (sc->ceiling.stat & BN_PLANE_PARALLAX) != 0;
+    const int32_t tail = snd == BN_SND_PISTOL ? (outdoor ? BN_SND_PISTOL_TAIL_OUT : BN_SND_PISTOL_TAIL_IN)
+                                              : variant(ui, outdoor ? BN_SND_RIFLE_TAIL_OUT : BN_SND_RIFLE_TAIL_IN);
+    bn_mixer_play3d(&ui->mixer, tail, x, y, z, -1, occ);
+    ui->tails++;
+    if (sc->floor.picnum == BN_PIC_WATER || sc->lotag == BN_ST_WATER_SURFACE) return;   /* гильза — в воду: не слышно */
+    const int32_t shell = variant(ui, metal_pic(sc->floor.picnum) ? BN_SND_SHELL_METAL : BN_SND_SHELL);
+    bn_mixer_play3d_ex(&ui->mixer, shell, x, y, z, -1, occ, 256, 350 + (int32_t)ui_rand(ui, 200));
+    ui->shells++;
+}
+
 void bn_ui_tick_events(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_camera *listener)
 {
     const bn_game *g = &s->game;
@@ -89,7 +151,13 @@ void bn_ui_tick_events(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_ca
             const int32_t src = bn_updatesector_z(w, x, y, z, hint) >= 0 ? bn_updatesector_z(w, x, y, z, hint) : bn_updatesector(w, x, y, hint);
             apparent(w, src, listener->sector, &x, &y, &z);
             if (ui->subtitles) bn_captions_sound(&ui->caps, e->id, x, y, listener->x, listener->y, listener->ang);   /* M11.4 */
-            if (ui->bank_ok) bn_mixer_play3d(&ui->mixer, e->id, x, y, z, e->sprite, occluded(w, listener, x, y, z, src));
+            if (ui->bank_ok) {
+                const int32_t occ = occluded(w, listener, x, y, z, src);
+                if (e->id == BN_SND_PISTOL || e->id == BN_SND_TROOPER_SHOT) play_shot(ui, w, e->id, x, y, z, e->sprite, src, occ);
+                else bn_mixer_play3d(&ui->mixer, variant(ui, e->id), x, y, z, e->sprite, occ);
+                if (e->id >= BN_SND_IMPACT && e->id <= BN_SND_IMPACT_GLASS) ui->impacts++;
+                else if (e->id == BN_SND_WHIZ) ui->whizzes++;
+            }
         } else if (e->type == BN_EV_MESSAGE && (e->player < 0 || e->player == me) && e->id < BN_MSG_COUNT) {
             snprintf(ui->msg, sizeof ui->msg, "%s", k_msg[e->id]);
             ui->msg_ticks = 150;

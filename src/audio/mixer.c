@@ -167,7 +167,7 @@ void bn_mixer_listener(bn_mixer *m, int32_t x, int32_t y, int32_t z, bn_angle an
 static void spatialize(bn_mixer *m, bn_voice *v)
 {
     const int32_t base = m->bank->sfx[v->snd].volume;
-    if (!v->positional) { v->vol_l = v->vol_r = base; v->lp_k = 0; return; }
+    if (!v->positional) { v->vol_l = v->vol_r = base * v->gain / 256; v->lp_k = 0; return; }
     const int64_t dx = (int64_t)v->x - m->lx, dy = (int64_t)v->y - m->ly, dz = ((int64_t)v->z - m->lz) / 16;
     int64_t d = (int64_t)bn_isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
     if (v->occluded) d += MAX_DIST / 8;
@@ -182,8 +182,8 @@ static void spatialize(bn_mixer *m, bn_voice *v)
         if (sn > 0) pl -= sn * 160 / 256; else pr += sn * 160 / 256;              /* справа (+) — тише слева */
         if (cs < 0) { pl += cs / 5; pr += cs / 5; }                               /* за спиной — тише */
     }
-    v->vol_l = (int32_t)(g * pl / 256 * base / 256);
-    v->vol_r = (int32_t)(g * pr / 256 * base / 256);
+    v->vol_l = (int32_t)(g * pl / 256 * base / 256 * v->gain / 256);
+    v->vol_r = (int32_t)(g * pr / 256 * base / 256 * v->gain / 256);
     v->lp_k = v->occluded ? 7000 : 0;
 }
 
@@ -199,7 +199,8 @@ static int32_t alloc_voice(bn_mixer *m)
     return best;
 }
 
-static int32_t start_voice(bn_mixer *m, int32_t snd, int32_t positional, int32_t x, int32_t y, int32_t z, int32_t sprite, int32_t occluded)
+static int32_t start_voice(bn_mixer *m, int32_t snd, int32_t positional, int32_t x, int32_t y, int32_t z, int32_t sprite,
+                           int32_t occluded, int32_t gain, int32_t delay_ms)
 {
     if (!m->bank || snd <= 0 || snd >= BN_SND_COUNT || !m->bank->sfx[snd].len) return -1;
     const int32_t i = alloc_voice(m);
@@ -212,6 +213,8 @@ static int32_t start_voice(bn_mixer *m, int32_t snd, int32_t positional, int32_t
     v->sprite = sprite;
     v->occluded = occluded;
     v->age = m->clock;
+    v->gain = gain < 0 ? 0 : (gain > 256 ? 256 : gain);
+    v->delay = delay_ms > 0 ? delay_ms * (BN_AUDIO_RATE / 1000) : 0;
     /* тон: случайный разброс ±4 %, под водой ниже */
     m->rng = m->rng * 1103515245u + 12345u;
     int64_t pitch = 65536 + (int32_t)((m->rng >> 16) % 5243) - 2621;
@@ -223,14 +226,18 @@ static int32_t start_voice(bn_mixer *m, int32_t snd, int32_t positional, int32_t
 
 int32_t bn_mixer_play3d(bn_mixer *m, int32_t snd, int32_t x, int32_t y, int32_t z, int32_t sprite, int32_t occluded)
 {
-    return start_voice(m, snd, 1, x, y, z, sprite, occluded);
+    return start_voice(m, snd, 1, x, y, z, sprite, occluded, 256, 0);
+}
+
+int32_t bn_mixer_play3d_ex(bn_mixer *m, int32_t snd, int32_t x, int32_t y, int32_t z, int32_t sprite, int32_t occluded,
+                           int32_t volume, int32_t delay_ms)
+{
+    return start_voice(m, snd, 1, x, y, z, sprite, occluded, volume, delay_ms);
 }
 
 int32_t bn_mixer_play2d(bn_mixer *m, int32_t snd, int32_t volume)
 {
-    const int32_t i = start_voice(m, snd, 0, 0, 0, 0, -1, 0);
-    if (i >= 0) { m->v[i].vol_l = m->v[i].vol_l * volume / 256; m->v[i].vol_r = m->v[i].vol_r * volume / 256; }
-    return i;
+    return start_voice(m, snd, 0, 0, 0, 0, -1, 0, volume, 0);
 }
 
 void bn_mixer_move(bn_mixer *m, int32_t voice, int32_t x, int32_t y, int32_t z, int32_t occluded)
@@ -263,6 +270,7 @@ void bn_mixer_mix(bn_mixer *m, int16_t *out, int32_t frames)
         for (int32_t i = 0; i < BN_AUDIO_VOICES; ++i) {
             bn_voice *v = &m->v[i];
             if (!v->active) continue;
+            if (v->delay > 0) { v->delay--; continue; }
             const bn_sample *smp = &m->bank->sfx[v->snd];
             const uint32_t idx = v->pos_q16 >> 16;
             if ((int32_t)idx + 1 >= smp->len) { v->active = 0; continue; }
