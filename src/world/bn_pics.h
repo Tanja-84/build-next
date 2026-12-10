@@ -85,7 +85,13 @@ enum {
     BN_PIC_VIEW_GRENADE = 96,
     BN_PIC_VIEW_GRENADE_THROW = 97,
 
-    BN_PIC_COUNT = 98
+    /* DEVLOG #054: портал над площадкой телепорта — спрайт-пол, полупрозрачный, кадры 98..101
+     * (сходящиеся к центру разряды); кадр меняет игра (effects.c) */
+    BN_PIC_PORTAL = 98,
+
+    BN_PIC_COUNT = 102
 };
+
+#define BN_PORTAL_FRAMES 4
 
 #endif /* BN_PICS_H */

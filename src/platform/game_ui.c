@@ -20,6 +20,7 @@ static const char *const k_msg[BN_MSG_COUNT] = {
     "", "YOU NEED THE RED KEY", "YOU NEED THE BLUE KEY", "GOT THE RED KEY", "GOT THE BLUE KEY",
     "HEALTH +25", "MEDKIT +50", "ARMOR +50", "BULLETS +20", "ROCKETS +5", "GRENADES +3",
     "GOT THE LAUNCHER!", "GOT GRENADES!", "SECRET FOUND!", "LEVEL COMPLETE!", "YOU DIED", "NO AMMO",
+    "TELEPORT ONLINE",
 };
 
 int bn_ui_init(bn_ui *ui, int audio)
@@ -334,11 +335,17 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
             int32_t by = (int32_t)(((int64_t)bn_cos_lerp(ph * 2) * amp) >> 31);
             if (by < 0) by = -by;
             /* тайл до 64 px высотой (процедурный набор) — ×1,5; выше (пиксель-арт базового контента,
-             * ADR-0018, нарисован под 320×200) — 1:1; низ тайла в обоих случаях на строке 206 */
+             * ADR-0018, нарисован под 320×200) — 1:1. DEVLOG #054: низ тайла — на нижнем краю кадра
+             * (с запасом в 1 строку на округление). Тексель по вертикали — 1/1,2 виртуальной строки
+             * (пиксель 4:3 у 320×200 выше квадратного; у широкого кадра виртуальная строка — 1,2 px),
+             * поэтому половина высоты — h·s/2·5/6; раньше бралось h·s/2 и рука висела на 6 px выше
+             * края, а при покачивании (только вниз) — ещё ниже не доставала */
             const bn_tile *vt = bn_tileset_get(ts, pic);
             const int32_t vh = 1 << vt->hlog, vs = vh > 64 ? 65536 : 98304;
             const bn_sw8_src src = bn_sw8_src_tile(vt);
-            bn_sw8_rotatesprite(f, &src, pd, (160 + bx) << 16, (206 - ((vh * vs) >> 17) + by) << 16, vs, 0, 0, 0, 0, NULL);
+            const int32_t half_q16 = (int32_t)((int64_t)vh * vs * 5 / 12);
+            const int32_t vy_q16 = ((201 + by) << 16) - half_q16;
+            bn_sw8_rotatesprite(f, &src, pd, (160 + bx) << 16, vy_q16, vs, 0, 0, 0, 0, NULL);
         }
         const bn_sw8_src cross = bn_sw8_src_tile(bn_tileset_get(ts, BN_PIC_CROSSHAIR));
         bn_sw8_rotatesprite(f, &cross, pd, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);

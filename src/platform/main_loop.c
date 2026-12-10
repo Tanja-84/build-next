@@ -116,6 +116,7 @@
 #include "render/bn_gl.h"
 #include "render/sw8/sw8_map2d.h"
 #include "render/sw8/sw8_render.h"
+#include "render/sw8/sw8_water.h"
 #include "render/sw8/sw8_tiles.h"
 #include "render/sw8/sw8_pal.h"
 #include "render/sw8/sw8_hud.h"
@@ -238,6 +239,7 @@ static struct {
     int32_t       view;             /* VIEW_* (F3) */
     /* 3D (M2) */
     bn_tileset    tiles;
+    bn_sw8_water  water;            /* DEVLOG #054: волна на тайле воды (кадр — свой буфер) */
     bn_voxset     voxels;           /* M9.6 (ADR-0014): модели вокселей тайлов (встроенные + мода) */
     bn_paldata   *paldata;          /* базовая палитра и таблицы 3D-вида (M3) */
     int32_t       shown_pal;        /* какая палитра сейчас загружена в present: 0 — тестовая, 1 — базовая */
@@ -1585,6 +1587,10 @@ static void render_3d_view(void)
     uint64_t t0 = bn_plat_time_ns();
     /* M5: мир между тиками (двери, лифты, враги) */
     bn_game_lerp_apply(&g.sim.game, g.world, bn_clock_alpha_q16(&g.clock));
+    /* DEVLOG #054: вода в движении — тайл воды к времени кадра (тики с долей, как у HUD); GPU заливает его заново */
+    if (g.sim.world && bn_sw8_water_animate(&g.water, &g.tiles, BN_PIC_WATER,
+                                            ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock)) > 0 && g.use_gpu && g.gpu)
+        bn_gpu_tile_updated(g.gpu, BN_PIC_WATER);
     /* «камера в тайл» рисует SW8 (своё тело на экране камеры видно); GPU заливает обновлённые тайлы-экраны в атлас */
     if (bn_sw8_update_viewscreens(g.renderer, &g.tiles, g.world) > 0 && g.use_gpu && g.gpu)
         for (int32_t i = 0; i < BN_MAXSPRITES; ++i)
@@ -2284,6 +2290,7 @@ static void reload_content(void)
     bn_scripts *sc = bn_mod_load_scripts(g.have_mod ? &g.mod : NULL, g.args.scripts, err, sizeof err);
     if (!sc) { printf("[bn] F5: %s (old scripts stay)\n", err); return; }
     if (g.have_mod || g.content_dir[0]) {
+        bn_sw8_water_free(&g.water, &g.tiles);
         bn_tileset_free(&g.tiles);
         if (bn_tileset_make_test(&g.tiles) || load_content_tiles() || bn_mod_load_tiles(&g.mod, &g.tiles, err, sizeof err))
             printf("[bn] F5: tiles: %s\n", err);
@@ -3648,6 +3655,7 @@ static void session_free(void)
     g.present = NULL;
     bn_demo_free(&g.demo);
     bn_sw8_renderer_destroy(g.renderer);
+    bn_sw8_water_free(&g.water, &g.tiles);
     bn_tileset_free(&g.tiles);
     bn_voxset_free(&g.voxels);
     free(g.paldata);

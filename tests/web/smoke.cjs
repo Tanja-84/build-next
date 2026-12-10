@@ -85,9 +85,9 @@ function serve() {
 /* Эталон replay M4 — тот же, что BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c. */
 const REPLAY_TRAPS_FNV = '0x553d8a1b24a4db70';
 /* Эталон приёмки M5 — тот же, что BN_SLICE_FNV в tests/unit/test_slice.c. */
-const SLICE_FNV = '0xd5b62f32809a5f85';
+const SLICE_FNV = '0x02cdc36fd273189c';
 /* Эталон приёмки M7 — тот же, что BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c. */
-const EDMACRO_WORLD_FNV = '0x256c9077bcb75b71';
+const EDMACRO_WORLD_FNV = '0xb57c058e5b3db36d';
 /* Эталон приёмки M8 — тот же, что BN_TOUR_PORTALS_FNV в tests/unit/test_portal.c. */
 const TOUR_PORTALS_FNV = '0x24aa03dff5dd791d';
 /* M9.2: GPU «Millennium» против SW8 — порог проверяет сам движок (BN_GPU_PSNR_MIN, BN_GPU_SAME_MIN в

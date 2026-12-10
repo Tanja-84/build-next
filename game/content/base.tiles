@@ -93,3 +93,7 @@
 95 art/095_view_launcher_fire.tga sprite
 96 art/096_view_grenade.tga sprite
 97 art/097_view_grenade_throw.tga sprite
+98 art/098_portal0.tga sprite fullbright
+99 art/099_portal1.tga sprite fullbright
+100 art/100_portal2.tga sprite fullbright
+101 art/101_portal3.tga sprite fullbright

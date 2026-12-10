@@ -90,3 +90,7 @@ tile	94	view_launcher	sprites/mutantleg-lab-sprites/gun1a.png
 tile	95	view_launcher_fire	sprites/mutantleg-lab-sprites/gun1b.png
 tile	96	view_grenade	sprites/mutantleg-lab-sprites/gun3.png
 tile	97	view_grenade_throw	sprites/mutantleg-lab-sprites/gun3c.png
+tile	98	portal0	(своя графика: make_content.py, portal_frame)
+tile	99	portal1	(своя графика: make_content.py, portal_frame)
+tile	100	portal2	(своя графика: make_content.py, portal_frame)
+tile	101	portal3	(своя графика: make_content.py, portal_frame)

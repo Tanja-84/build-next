@@ -1,5 +1,5 @@
 /*
- * sw8_tiles_m5.c — процедурные тайлы боя M5 (номера 40…97, world/bn_pics.h): пехотинец и
+ * sw8_tiles_m5.c — процедурные тайлы боя M5 (номера 40…101, world/bn_pics.h): пехотинец и
  * дрон (8 направлений через ROT5: шаг, выстрел; боль, смерть), снаряды, взрыв, обломок,
  * предметы, оружие в руках для HUD. До своего художественного набора (M6) — простые формы
  * в цветах базовой палитры; всё детерминированно (одинаково на native и wasm).
@@ -356,7 +356,65 @@ static uint8_t t_view_grenade_throw(int32_t u, int32_t v)
     return T;
 }
 
-/* ---- таблица: номера 40…97 по порядку ---- */
+/* ---- портал над площадкой телепорта (DEVLOG #054), 64×64, 4 кадра: восемь ломаных разрядов
+ * сходятся от кольца к центру, вокруг — редкая дымка и пунктир кольца. Спрайт-пол, рисуется
+ * полупрозрачным; кадры меняет игра ---- */
+
+/* Смещение разряда k поперёк его оси на расстоянии a от центра: ломаная по узлам через 5 px,
+ * у центра и у кольца — к нулю (разряды сходятся в точку и упираются в кольцо). */
+static int32_t arc_off(int32_t k, int32_t frame, int32_t a, int32_t len)
+{
+    const int32_t seg = a / 5, t = a % 5;
+    const int32_t o0 = (int32_t)(hash2((uint32_t)(k * 16 + seg), (uint32_t)frame, 0x7E1E) % 7) - 3;
+    const int32_t o1 = (int32_t)(hash2((uint32_t)(k * 16 + seg + 1), (uint32_t)frame, 0x7E1E) % 7) - 3;
+    int32_t o = o0 + (o1 - o0) * t / 5;
+    if (a < 6) o = o * a / 6;
+    if (a > len - 4) o = o * (len - a) / 4;
+    return o;
+}
+
+static uint8_t portal(int32_t frame, int32_t u, int32_t v)
+{
+    const int32_t du = u - 32, dv = v - 32, r2 = sq(du) + sq(dv);
+    if (r2 <= 4) return FB(0);                                   /* точка схождения */
+    if (r2 <= 12) return FB(12);
+    int32_t best = 99;                                            /* до ближайшего разряда, поперёк */
+    for (int32_t k = 0; k < 8; ++k) {
+        if ((k + frame) % 4 == 3 && k >= 4) continue;            /* часть разрядов гаснет на кадр */
+        int32_t a, b, len;
+        switch (k) {
+        case 0: a = du;  b = dv;  len = 29; break;
+        case 1: a = -du; b = -dv; len = 29; break;
+        case 2: a = dv;  b = -du; len = 29; break;
+        case 3: a = -dv; b = du;  len = 29; break;
+        case 4: a = du + dv;   b = du - dv;   len = 40; break;   /* диагонали: a, b — в «ромбе» */
+        case 5: a = -du - dv;  b = dv - du;   len = 40; break;
+        case 6: a = du - dv;   b = -du - dv;  len = 40; break;
+        default: a = dv - du;  b = du + dv;   len = 40; break;
+        }
+        if (a < 2 || a > len) continue;
+        int32_t d = b - arc_off(k, frame, a, len) * (k >= 4 ? 2 : 1);
+        if (d < 0) d = -d;
+        if (k >= 4) d /= 2;
+        if (d < best) best = d;
+    }
+    if (best == 0) return (r2 < 120 || ((u ^ v ^ frame) & 1)) ? FB(12) : FB(0);
+    if (best == 1) return FB(5);
+    /* кольцо: пунктир, бегущий по кадрам */
+    if (r2 >= 27 * 27 && r2 <= 29 * 29) {
+        const int32_t sector = ((du >= 0) * 2 + (dv >= 0)) * 4 + (du * du > dv * dv) * 2 + frame;
+        return (sector & 1) ? FB(6) : FB(5);
+    }
+    /* дымка: редкие искры, гуще к центру */
+    if (r2 < 26 * 26 && (int32_t)(hash2((uint32_t)u, (uint32_t)v, (uint32_t)(frame * 977 + 13)) % 700) > r2) return FB(6);
+    return T;
+}
+static uint8_t t_portal0(int32_t u, int32_t v) { return portal(0, u, v); }
+static uint8_t t_portal1(int32_t u, int32_t v) { return portal(1, u, v); }
+static uint8_t t_portal2(int32_t u, int32_t v) { return portal(2, u, v); }
+static uint8_t t_portal3(int32_t u, int32_t v) { return portal(3, u, v); }
+
+/* ---- таблица: номера 40…101 по порядку ---- */
 
 #define M BN_TILE_MASKED
 #define R5 (BN_TILE_MASKED | BN_TILE_ROT5)
@@ -382,6 +440,7 @@ const bn_tile_def bn_sw8_tiles_m5[] = {
     { t_view_pistol, 7, 6, M, 0, 0 }, { t_view_pistol_fire, 7, 6, M, 0, 0 },
     { t_view_launcher, 7, 6, M, 0, 0 }, { t_view_launcher_fire, 7, 6, M, 0, 0 },
     { t_view_grenade, 7, 6, M, 0, 0 }, { t_view_grenade_throw, 7, 6, M, 0, 0 },
+    { t_portal0, 6, 6, M, 0, 0 }, { t_portal1, 6, 6, M, 0, 0 }, { t_portal2, 6, 6, M, 0, 0 }, { t_portal3, 6, 6, M, 0, 0 },
 };
 _Static_assert(sizeof bn_sw8_tiles_m5 / sizeof bn_sw8_tiles_m5[0] == BN_PIC_COUNT - BN_TILES_M5_FIRST,
                "bn_sw8_tiles_m5 и BN_PIC_* расходятся");

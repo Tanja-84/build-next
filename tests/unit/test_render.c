@@ -19,6 +19,7 @@
 #include "render/sw8/sw8_tiles.h"
 #include "render/sw8/sw8_hud.h"
 #include "render/sw8/sw8_vox.h"
+#include "render/sw8/sw8_water.h"
 #include "render/vis/bn_vis.h"
 #include "world/bn_geom.h"
 #include "world/bn_map_builder.h"
@@ -27,7 +28,8 @@
 
 #define BN_HUD_FNV      UINT64_C(0x0b00a40459e9dea7)
 #define BN_TILT_FNV     UINT64_C(0x38fb9a608e82a58b)
-#define BN_TILES_FNV    UINT64_C(0x2de2c7d8eec7d0db)
+#define BN_TILES_FNV    UINT64_C(0xad6d0a69ef4d111f)
+#define BN_WATER_FNV    UINT64_C(0x8e3491c23f10d023)   /* DEVLOG #054: кадр волны на тайле воды ко времени 100,5 тика */
 /* ADR-0012: широкий кадр 426×240 (квадратный пиксель, Hor+) — свои эталоны */
 #define BN_WIDE_FNV     UINT64_C(0x172d6f0fbcdc103a)
 #define BN_VISMAP_FNV   UINT64_C(0x84ca65d400a7cdcd)   /* M9.4: карты владельцев и виды (ADR-0011) */
@@ -207,6 +209,38 @@ static void test_tiles(void)
     printf("tiles FNV-1a64 = 0x%016llx\n", (unsigned long long)h);
     BN_CHECK_EQ_U64(h, BN_TILES_FNV);
     BN_CHECK(!has255);    /* 255 — только в тайлах с BN_TILE_MASKED (маркер дыр в test_no_holes) */
+}
+
+/* DEVLOG #054: вода в движении — кадр волны детерминирован (эталон native = wasm), меняется со
+ * временем, берёт тексели только из исходной картинки; освобождение возвращает исходник. */
+static void test_water(void)
+{
+    bn_tile *t = &g_ts.tiles[BN_PIC_WATER];
+    const size_t n = (size_t)1 << (t->wlog + t->hlog);
+    const uint8_t *orig = t->data;
+    const uint64_t h0 = bn_hash_bytes(BN_HASH_INIT, orig, n);
+    uint8_t has[256] = { 0 };
+    for (size_t k = 0; k < n; ++k) has[orig[k]] = 1;
+    bn_sw8_water w;
+    memset(&w, 0, sizeof w);
+    BN_CHECK_EQ_I64(bn_sw8_water_animate(&w, &g_ts, BN_PIC_WATER, 0), 1);
+    BN_CHECK(t->data != orig);
+    BN_CHECK_EQ_I64(bn_sw8_water_animate(&w, &g_ts, BN_PIC_WATER, 0), 0);     /* то же время — не трогает */
+    const uint64_t ha = bn_hash_bytes(BN_HASH_INIT, t->data, n);
+    BN_CHECK_EQ_I64(bn_sw8_water_animate(&w, &g_ts, BN_PIC_WATER, ((int64_t)100 << 16) + 0x8000), 1);
+    const uint64_t hb = bn_hash_bytes(BN_HASH_INIT, t->data, n);
+    BN_CHECK(ha != hb && ha != h0 && hb != h0);
+    int foreign = 0;
+    for (size_t k = 0; k < n; ++k) foreign |= !has[t->data[k]];
+    BN_CHECK(!foreign);
+    BN_CHECK_EQ_I64(bn_sw8_water_animate(&w, &g_ts, BN_PIC_WATER, 0), 1);
+    BN_CHECK_EQ_U64(bn_hash_bytes(BN_HASH_INIT, t->data, n), ha);               /* к тому же времени — тот же кадр */
+    BN_CHECK_EQ_I64(bn_sw8_water_animate(&w, &g_ts, BN_PIC_WATER, ((int64_t)100 << 16) + 0x8000), 1);
+    printf("water: wave frame FNV=0x%016llx\n", (unsigned long long)hb);
+    BN_CHECK_EQ_U64(hb, BN_WATER_FNV);
+    bn_sw8_water_free(&w, &g_ts);
+    BN_CHECK(t->data == orig);
+    BN_CHECK_EQ_U64(bn_hash_bytes(BN_HASH_INIT, t->data, n), h0);
 }
 
 /* ---- golden-кадры ---- */
@@ -730,6 +764,7 @@ int main(void)
     no_holes_on(r, &f, BN_TESTMAP_PORTALS, 0, 300, 5);     /* M8: вложенные виды порталов и TROR */
     no_holes_on(r, &f, BN_TESTMAP_SPIRAL, 0, 200, 6);      /* M9.4: перекрывающиеся секторы на одной высоте */
     no_holes_on(r, &f, BN_TESTMAP_VOXELS, 0, 200, 7);      /* M9.6: воксели */
+    BN_RUN(test_water);
 
     bn_sw8_renderer_destroy(r);
     bn_tileset_free(&g_ts);

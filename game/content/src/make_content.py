@@ -325,7 +325,59 @@ def build_art():
     view(95, 'view_launcher_fire', 'gun1b.png')
     view(96, 'view_grenade', 'gun3.png')
     view(97, 'view_grenade_throw', 'gun3c.png')
+
+    # DEVLOG #054: портал над площадкой телепорта — 4 кадра, рисует этот скрипт (своя графика)
+    for k in range(4):
+        _USED.append('(своя графика: make_content.py, portal_frame)')
+        T.append((98 + k, 'portal%d' % k, portal_frame(k), 'sprite fullbright'))
     return T
+
+
+def portal_frame(k):
+    """Портал 64×64, кадр k: восемь ломаных разрядов сходятся от кольца к яркой точке в центре,
+    вокруг — голубая дымка и пунктир кольца. Игра рисует его спрайтом-полом, полупрозрачным."""
+    import math
+    import random
+    from PIL import ImageDraw
+    rnd = random.Random(5400 + k)
+    S = 4                                          # рисуем ×4 и уменьшаем: ровные линии без «лесенки»
+    big = Image.new('RGBA', (64 * S, 64 * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    c = 32 * S
+    # дымка: редкие искры, гуще к центру
+    for y in range(64):
+        for x in range(64):
+            r2 = (x - 31.5) ** 2 + (y - 31.5) ** 2
+            if r2 < 26 * 26 and rnd.random() * 760 > r2:
+                d.rectangle((x * S, y * S, x * S + S - 1, y * S + S - 1), fill=(70, 120, 235, 255))
+    # кольцо: пунктир, сдвинутый на кадр
+    for i in range(24):
+        a0 = (i * 15 + k * 4) * math.pi / 180
+        a1 = a0 + 9 * math.pi / 180
+        d.arc((c - 28 * S, c - 28 * S, c + 28 * S, c + 28 * S), math.degrees(a0), math.degrees(a1),
+              fill=(90, 200, 255, 255) if i % 2 else (60, 120, 240, 255), width=S + S // 2)
+    # разряды: от кольца к центру ломаной, смещение поперёк гаснет к концам
+    arcs = []
+    for i in range(8):
+        if i >= 4 and (i + k) % 4 == 3:
+            continue
+        ang = (i * 45 + rnd.uniform(-12, 12) + k * 5) * math.pi / 180
+        ca, sa = math.cos(ang), math.sin(ang)
+        pts = []
+        n = 8
+        for j in range(n + 1):
+            t = j / n
+            r = 27 * (1 - t)
+            off = 0 if j in (0, n) else rnd.uniform(-3.2, 3.2) * math.sin(math.pi * t)
+            pts.append((c + (ca * r - sa * off) * S, c + (sa * r + ca * off) * S))
+        arcs.append(pts)
+    for pts in arcs:
+        d.line(pts, fill=(80, 220, 255, 255), width=3 * S, joint='curve')
+    for pts in arcs:
+        d.line(pts, fill=(225, 250, 255, 255), width=S + S // 2, joint='curve')
+    d.ellipse((c - 5 * S, c - 5 * S, c + 5 * S, c + 5 * S), fill=(150, 235, 255, 255))
+    d.ellipse((c - 3 * S, c - 3 * S, c + 3 * S, c + 3 * S), fill=(255, 255, 245, 255))
+    return big.resize((64, 64), Image.BOX)
 
 
 def write_art():

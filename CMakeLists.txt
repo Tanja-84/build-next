@@ -159,7 +159,8 @@ add_library(bn_sw8 STATIC
   src/render/sw8/sw8_vox.c
   src/render/sw8/sw8_voxgen.c
   src/render/sw8/sw8_voxdraw.c
-  src/render/sw8/sw8_hud.c)
+  src/render/sw8/sw8_hud.c
+  src/render/sw8/sw8_water.c)
 target_link_libraries(bn_sw8 PUBLIC bn_vis bn_world bn_core)
 bn_apply_flags(bn_sw8)
 bn_apply_sanitizers(bn_sw8)
@@ -514,7 +515,7 @@ if(BN_BUILD_TESTS)
     add_test(NAME app_edit_slice COMMAND build_next --headless --seconds 1 --edit --new-map
              --edit-macro "${CMAKE_BINARY_DIR}/slice.journal" --save "${CMAKE_BINARY_DIR}/edit_slice.bnmap")
     set_tests_properties(app_edit_slice PROPERTIES
-      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 45 sprites, check 0, world hash 0x256c9077bcb75b71"
+      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 47 sprites, check 0, world hash 0xb57c058e5b3db36d"
       FAIL_REGULAR_EXPRESSION "cannot|refusal\\(s\\) [1-9]|NOT DONE")
     # M14 (ADR-0022): «Мастерская» в приложении — журнал проходит два шага урока 2 (клавиши обучения — из журнала),
     # открывает и закрывает список уроков, F3 — показ шага 3 играется и откатывается.

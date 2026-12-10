@@ -412,6 +412,60 @@ static void test_water_teleport(void)
     BN_CHECK(walk_until_sector(224, 384, p9, 200));         /* снова на площадке комнаты 9 */
 }
 
+/* DEVLOG #054: телепорт под ключ на «срезе» (P3 хаба ↔ P7 хранилища): до красного ключа площадка
+ * спрятана (пол вровень с соседним, тайл соседа), портал невидим, телепорт не переносит; ключ
+ * взят — площадка поднимается, тайл и портал на месте, кадры портала меняются, переносит. */
+static void test_key_teleport(void)
+{
+    bn_world *slice = bn_world_create();
+    BN_CHECK(slice && bn_testmap_build(slice, BN_TESTMAP_SLICE, 0) == 0);
+    if (!slice) return;
+    BN_CHECK(bn_world_copy(g_w, slice) == 0);
+    bn_sim_init(&g_sim, 7, 1);
+    bn_sim_attach_world(&g_sim, g_w, NULL);
+    const int32_t p3 = sect_at(2688, -3712), p7 = sect_at(-1536, -7424), hub = sect_at(2400, -3712);
+    BN_CHECK(p3 >= 0 && p7 >= 0 && hub >= 0 && p3 != hub);
+    BN_CHECK_EQ_I64(slice->sectors[p3].floor.z, -Z16(16));
+    BN_CHECK_EQ_I64(slice->sectors[p3].floor.picnum, BN_PIC_TELEPAD);
+    BN_CHECK_EQ_I64(g_w->sectors[p3].floor.z, g_w->sectors[hub].floor.z);      /* спрятана */
+    BN_CHECK_EQ_I64(g_w->sectors[p3].floor.picnum, g_w->sectors[hub].floor.picnum);
+    int32_t portal = -1;
+    for (int32_t i = g_w->head_sect[p3]; i >= 0; i = g_w->next_sect[i])
+        if (g_w->sprites[i].picnum >= BN_PIC_PORTAL && g_w->sprites[i].picnum < BN_PIC_PORTAL + BN_PORTAL_FRAMES) portal = i;
+    BN_CHECK(portal >= 0);
+    if (portal < 0) { bn_world_destroy(slice); return; }
+    BN_CHECK(g_w->sprites[portal].cstat & BN_SPR_INVISIBLE);
+    /* без ключа: через площадку — не переносит */
+    bn_player_spawn(pl(), g_w, &g_sim.tuning, 2300, -3712, -1, bn_angle_from_build(EAST));
+    memset(g_events, 0, sizeof g_events);
+    const uint32_t tp0 = pl()->teleports;
+    BN_CHECK(walk_to(2688, -3712, 200));
+    idle(30);
+    BN_CHECK_EQ_I64(pl()->teleports, tp0);
+    BN_CHECK_EQ_I64(pl()->sector, p3);
+    BN_CHECK(g_w->sprites[portal].cstat & BN_SPR_INVISIBLE);
+    /* ключ: площадка поднимается (игрок едет вместе с ней) — и переносит */
+    BN_CHECK(walk_to(2300, -3712, 200));
+    g_sim.game.pl[0].keys |= BN_KEY_RED;
+    idle(2);
+    BN_CHECK_EQ_I64(g_events[BN_SND_COUNT + BN_MSG_TELEPORT_ON], 1);
+    BN_CHECK(g_events[BN_SND_TELEPORT] == 2);              /* обе площадки пары */
+    BN_CHECK_EQ_I64(g_w->sectors[p3].floor.picnum, BN_PIC_TELEPAD);
+    BN_CHECK(!(g_w->sprites[portal].cstat & BN_SPR_INVISIBLE));
+    const int32_t pic0 = g_w->sprites[portal].picnum;
+    idle(60);
+    BN_CHECK_EQ_I64(g_w->sectors[p3].floor.z, -Z16(16));
+    BN_CHECK_EQ_I64(g_w->sectors[p7].floor.z, slice->sectors[p7].floor.z);
+    BN_CHECK_EQ_I64(g_w->sprites[portal].z, -Z16(16) - Z16(3));
+    int changed = 0;
+    for (int i = 0; i < 8 && !changed; ++i) { tick(0, 0); changed = g_w->sprites[portal].picnum != pic0; }
+    BN_CHECK(changed);
+    BN_CHECK(walk_until_sector(2688, -3712, p7, 300));
+    BN_CHECK(pl()->teleports > tp0);
+    printf("key teleport: P3 → P7 at %lld,%lld\n", (long long)px(), (long long)py());
+    bn_world_destroy(slice);
+}
+
 static void test_conveyor(void)
 {
     const bn_coord x0 = BN_ZOO_X0(BN_ZOO_CONVEYOR);
@@ -537,6 +591,7 @@ int main(void)
     BN_RUN(test_lights);
     BN_RUN(test_quake_demolish);
     BN_RUN(test_water_teleport);
+    BN_RUN(test_key_teleport);
     BN_RUN(test_conveyor);
     BN_RUN(test_transport_exit);
     BN_RUN(test_determinism);

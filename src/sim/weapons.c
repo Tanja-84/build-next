@@ -121,7 +121,10 @@ static void pickups(bn_sim_state *s, int32_t p)
     bn_world *w = s->world;
     const bn_player *pl = &s->players[p];
     const int64_t px = pl->x_q8 >> 8, py = pl->y_q8 >> 8, feet = pl->z_q8 >> 8;
-    const int64_t r = s->tuning.radius + 32;
+    /* DEVLOG #054: радиус подбора — радиус игрока + 96 (было + 32): предмет берётся, когда игрок
+     * наступил на его картинку (спрайт 32×32 при xrepeat 32 — 128 единиц от центра), а не только
+     * точно в центр */
+    const int64_t r = s->tuning.radius + 96;
     for (int32_t j = w->head_stat[BN_STAT_ITEM]; j >= 0;) {
         const int32_t next = w->next_stat[j];
         const bn_sprite *sp = &w->sprites[j];

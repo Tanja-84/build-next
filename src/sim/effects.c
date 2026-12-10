@@ -620,6 +620,78 @@ static void demolish(bn_sim_state *s, int32_t fi)
 
 /* ---- разбор карты ---- */
 
+/* ---- телепорт под ключ и портал (DEVLOG #054) ----
+ * SE 7 с extra = BN_KEY_* выключен, пока ключ не возьмёт кто-нибудь из игроков. Площадка до того
+ * спрятана: пол вровень с соседним сектором и с его тайлом, спрайты портала (BN_PIC_PORTAL…) в её
+ * секторе невидимы. Ключ взят — площадка поднимается на место (аниматор), тайл возвращается, портал
+ * виден. Спрайт портала в секторе любого включённого телепорта мигает кадрами и держится над полом. */
+
+#define TELE_RISE_VEL   6                /* подъём площадки: Z16(16) за ~0,7 с */
+#define PORTAL_LIFT     Z16(3)           /* спрайт портала над полом площадки */
+
+static int is_portal_pic(int32_t pic) { return pic >= BN_PIC_PORTAL && pic < BN_PIC_PORTAL + BN_PORTAL_FRAMES; }
+
+static void portal_sprites(bn_world *w, int32_t sect, int shown, int32_t frame)
+{
+    for (int32_t i = w->head_sect[sect]; i >= 0; i = w->next_sect[i]) {
+        bn_sprite *sp = &w->sprites[i];
+        if (!is_portal_pic(sp->picnum)) continue;
+        if (shown) sp->cstat = (uint16_t)(sp->cstat & ~BN_SPR_INVISIBLE);
+        else sp->cstat = (uint16_t)(sp->cstat | BN_SPR_INVISIBLE);
+        if (frame >= 0) {
+            sp->picnum = BN_PIC_PORTAL + frame;
+            sp->z = w->sectors[sect].floor.z - PORTAL_LIFT;
+        }
+    }
+}
+
+static void teleport_lock(bn_sim_state *s, int32_t fi, int32_t key)
+{
+    bn_game *g = G(s);
+    bn_world *w = s->world;
+    bn_fx *f = &g->fx[fi];
+    bn_sector *sec = &w->sectors[f->sector];
+    f->key = (int16_t)key;
+    f->flags |= BN_FXF_OFF;
+    f->p0 = sec->floor.z;
+    f->p1 = sec->floor.picnum;
+    f->p2 = 0;
+    portal_sprites(w, f->sector, 0, -1);
+    if (sec->lotag == BN_ST_WATER_SURFACE || sec->lotag == BN_ST_UNDERWATER) return;   /* вода — только запрет */
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+        const int32_t ns = w->walls[i].nextsector;
+        if (ns < 0) continue;
+        sec->floor.z = w->sectors[ns].floor.z;
+        sec->floor.picnum = w->sectors[ns].floor.picnum;
+        f->p2 = 1;                                               /* площадка спрятана */
+        break;
+    }
+}
+
+static void teleport_tick(bn_sim_state *s, int32_t fi)
+{
+    bn_game *g = G(s);
+    bn_world *w = s->world;
+    bn_fx *f = &g->fx[fi];
+    if (f->flags & BN_FXF_OFF) {
+        if (!f->key) return;
+        uint32_t keys = 0;
+        for (uint32_t p = 0; p < s->nplayers && p < BN_MAX_PLAYERS; ++p) keys |= g->pl[p].keys;
+        if (!(keys & (uint32_t)f->key)) return;
+        f->flags &= (uint16_t)~BN_FXF_OFF;
+        bn_sector *sec = &w->sectors[f->sector];
+        if (f->p2) {
+            sec->floor.picnum = f->p1;
+            anim_set(g, f->sector, 1, sec->floor.z, f->p0, TELE_RISE_VEL, -1);
+            f->p2 = 0;
+        }
+        const bn_sprite *sp = &w->sprites[f->sprite];
+        bn_g_sound_at(g, BN_SND_TELEPORT, sp->x, sp->y, sec->floor.z);
+        if (f->link < fi) bn_g_message(g, BN_MSG_TELEPORT_ON, -1);    /* одно сообщение на пару */
+    }
+    portal_sprites(w, f->sector, 1, (int32_t)((g->tick >> 2) % BN_PORTAL_FRAMES));
+}
+
 static void se_init(bn_sim_state *s, int32_t j)
 {
     bn_game *g = G(s);
@@ -673,6 +745,8 @@ static void se_init(bn_sim_state *s, int32_t j)
     case BN_SE_TELE_EXIT:
         fi = fx_new(g, BN_FX_TELEPORT, sect, j, sp->hitag);
         if (fi >= 0 && sp->lotag == BN_SE_TELE_EXIT) g->fx[fi].flags |= BN_FXF_ONEWAY;
+        if (fi >= 0 && (sp->extra & (int32_t)(BN_KEY_RED | BN_KEY_BLUE)))
+            teleport_lock(s, fi, sp->extra & (int32_t)(BN_KEY_RED | BN_KEY_BLUE));
         break;
     case BN_SE_AUTOCLOSE: {
         for (int32_t k = 0; k < g->nfx; ++k) {
@@ -877,6 +951,7 @@ void bn_fx_tick(bn_sim_state *s)
         case BN_FX_QUAKE:     quake_tick(s, fi); break;
         case BN_FX_FLICKER:   flicker_tick(s, fi); break;
         case BN_FX_CONVEYOR:  conveyor_tick(s, fi); break;
+        case BN_FX_TELEPORT:  teleport_tick(s, fi); break;
         default: break;
         }
     }
@@ -1163,6 +1238,7 @@ void bn_fx_player_sectors(bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t
     if (pg->tp_lock == here && sec->lotag != BN_ST_WATER_SURFACE && sec->lotag != BN_ST_UNDERWATER) return;
     const bn_fx *src = &g->fx[tf], *dst = &g->fx[src->link];
     if (src->flags & BN_FXF_ONEWAY) return;
+    if ((src->flags | dst->flags) & BN_FXF_OFF) return;             /* под ключ и ещё не включён */
     const bn_sprite *ss = &w->sprites[src->sprite], *ds = &w->sprites[dst->sprite];
     const int32_t dsec = dst->sector;
     const int64_t ox = bn_shl64((int64_t)ds->x - ss->x, 8), oy = bn_shl64((int64_t)ds->y - ss->y, 8);
