@@ -1966,11 +1966,12 @@ static void find_content(void)
         if (base && base[0]) snprintf(cand[n++], sizeof cand[0], "%scontent", base);
     }
     for (int32_t i = 0; i < n; ++i) {
-        snprintf(path, sizeof path, "%s/content.txt", cand[i]);
+        /* «%.599s» — строка кандидата короче 600 (GCC -O3 иначе видит путь до конца всего массива cand) */
+        snprintf(path, sizeof path, "%.599s/content.txt", cand[i]);
         const int has_txt = file_exists(path);
-        snprintf(path, sizeof path, "%s/base.bntiles", cand[i]);
+        snprintf(path, sizeof path, "%.599s/base.bntiles", cand[i]);
         if (!has_txt && !file_exists(path)) continue;
-        snprintf(g.content_dir, sizeof g.content_dir, "%s", cand[i]);
+        snprintf(g.content_dir, sizeof g.content_dir, "%.599s", cand[i]);
         if (!read_content_txt(g.content_dir)) g.ncontent = 0;
         return;
     }
@@ -2724,26 +2725,29 @@ static int menu_frame(const bn_plat_events *ev)
         return 1;
     }
     bn_menu_layout(&g.menu, g.frame.width, g.frame.height, ui_scale());
-    if (bn_menu_capturing(&g.menu)) {
-        /* назначение клавиши: первая нажатая в этом кадре (по физическому положению, с мышью и колесом) */
+    /* Нажатия — по порядку очереди, и когда назначается клавиша (DEVLOG #052): на медленном кадре в одном кадре
+     * приходят и Enter («назначить»), и клавиша, и Esc — каждое делает своё. Клавиша назначается по месту на
+     * клавиатуре (phys, как held). */
+    const int capture0 = bn_menu_capturing(&g.menu);
+    const uint64_t now = bn_plat_time_ns();
+    for (int32_t i = 0; i < ev->nkeys && bn_menu_is_open(&g.menu); ++i) {
+        /* браузер: Esc снял захват и открыл меню, само нажатие может прийти кадром позже */
+        if (ev->keyq[i].key == BN_K_ESC && g.menu_auto_ns && now - g.menu_auto_ns < 500000000u) continue;
+        if (bn_menu_capturing(&g.menu) && ev->keyq[i].key != BN_K_ESC && ev->keyq[i].phys) {
+            menu_command(bn_menu_bind_key(&g.menu, ev->keyq[i].phys));
+            continue;
+        }
+        menu_command(bn_menu_key(&g.menu, ev->keyq[i].key));
+    }
+    if (capture0 && bn_menu_capturing(&g.menu)) {
+        /* назначение шло с начала кадра, а очередь его не закончила: кнопка мыши, колесо или клавиша без символа
+         * в раскладке (буквы на русской) — первая нажатая в этом кадре по месту (held) */
         for (int32_t k = 1; k < BN_K_COUNT; ++k)
             if (bn_keyset_has(ev->held, k) && !bn_keyset_has(g.menu_held_prev, k)) {
                 menu_command(bn_menu_bind_key(&g.menu, k));
                 break;
             }
-    } else {
-        const uint64_t now = bn_plat_time_ns();
-        for (int32_t i = 0; i < ev->nkeys && bn_menu_is_open(&g.menu); ++i) {
-            /* браузер: Esc снял захват и открыл меню, само нажатие может прийти кадром позже */
-            if (ev->keyq[i].key == BN_K_ESC && g.menu_auto_ns && now - g.menu_auto_ns < 500000000u) continue;
-            /* назначение клавиши началось в этом же кадре (Enter и следующая клавиша пришли вместе — медленный
-             * кадр): следующие нажатия — ему, по порядку и по месту клавиши, как у назначения по held */
-            if (bn_menu_capturing(&g.menu) && ev->keyq[i].key != BN_K_ESC && ev->keyq[i].phys) {
-                menu_command(bn_menu_bind_key(&g.menu, ev->keyq[i].phys));
-                continue;
-            }
-            menu_command(bn_menu_key(&g.menu, ev->keyq[i].key));
-        }
+    } else if (!capture0 && !bn_menu_capturing(&g.menu)) {
         if (bn_menu_is_open(&g.menu) && ev->wheel)
             menu_command(bn_menu_key(&g.menu, ev->wheel > 0 ? BN_K_UP : BN_K_DOWN));
         int32_t w = 0, h = 0, r[4];

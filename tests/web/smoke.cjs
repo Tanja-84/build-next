@@ -273,7 +273,12 @@ const GPU_PSNR_MIN = 35;
   await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight');  /* M11.4: обзор 100 */
   await press('ArrowDown', 'Enter', 'Escape');                                                /* субтитры */
   await press('ArrowDown', 'Enter', 'Enter', 'k', 'Escape');                                  /* клавиши: «вперёд» = K */
-  mn.cfg = await mnPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
+  /* settings.cfg — когда движок обработал последние нажатия (на медленном раннере кадр может прийти позже чтения) */
+  for (let t = 0; t < 5000; t += 100) {
+    mn.cfg = await mnPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
+    if (/bind forward += K /.test(mn.cfg) && /fov = 100 /.test(mn.cfg) && /subtitles = 1 /.test(mn.cfg)) break;
+    await mnPage.waitForTimeout(100);
+  }
   await press('Home', 'ArrowDown', 'ArrowDown', 'Enter', 'Enter');               /* сохранить в ячейку 1 (#052: 1-й — Main menu) */
   mn.saved = await waitLog(mnLogs, l => /\[bn\] save: tick \d+ -> \/save\/slot1\.bnsave/.test(l));
   mn.closedAfterSave = !(await mnPage.evaluate(() => Module._bn_web_menu_open()));

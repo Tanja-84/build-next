@@ -69,8 +69,8 @@ static int32_t items(const bn_menu *m, item *it)
         add(it, &n, IT_HOST, "Host a game", num, NULL);
         it[n - 1].desc = "others join with your address (shown in the console); enter starts without waiting";
         {
-            char a[56];
-            snprintf(a, sizeof a, "%s%s", m->addr, m->sel == n ? "_" : "");
+            char a[48];                                       /* как value пункта: адрес до 46 знаков и курсор */
+            snprintf(a, sizeof a, "%.46s%s", m->addr, m->sel == n ? "_" : "");
             add(it, &n, IT_JOIN, "Join a game", a, NULL);
             it[n - 1].desc = "type the host address (digits and dots), then enter";
         }
