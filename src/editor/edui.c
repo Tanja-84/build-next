@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "edui_help_ru.h"
 
 #define MAX_DRAW     1024
 #define JOURNAL_MAX  ((size_t)8 << 20)
@@ -64,6 +65,7 @@ struct bn_edui {
     int32_t   panel, pkind, pindex, pfield;
     char      ptext[16];
     int32_t   help;
+    int32_t   help_ru;                 /* DEVLOG #051: справка по-русски (Мастерская) */
     int32_t   clip_kind;
     int32_t   clip[16];
     char      msg[112];
@@ -322,6 +324,7 @@ void bn_edui_world_to_screen(const bn_edui *ui, bn_coord x, bn_coord y, int32_t 
 }
 
 int bn_edui_help_open(const bn_edui *ui) { return ui->help != 0; }
+void bn_edui_set_help_ru(bn_edui *ui, int32_t on) { ui->help_ru = on != 0; }
 int bn_edui_panel_open(const bn_edui *ui) { return ui->panel != 0; }
 int32_t bn_edui_draw_points(const bn_edui *ui) { return ui->ndraw; }
 
@@ -1783,6 +1786,7 @@ static void draw_browser(bn_edui *ui, bn_frame8 *f)
 
 static void draw_help(bn_edui *ui, bn_frame8 *f)
 {
+    if (ui->help_ru) { bn_edhelp_ru_draw(f, ui->mode != BN_UI_MODE_2D, 1); return; }
     static const char *const k2d[] = {
         "2D MODE", "SPACE  add corner / close on first / split from corner to corner",
         "BACKSPACE ESC  undo corner / cancel", "drag corner or sprite with the left button",

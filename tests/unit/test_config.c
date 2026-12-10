@@ -15,7 +15,7 @@
 #include "config/bn_settings.h"
 #include "core/bn_hash.h"
 
-#define BN_CONFIG_FNV UINT64_C(0x0448af8331f7a71b)
+#define BN_CONFIG_FNV UINT64_C(0x386262c8b1b8420f)
 
 static int32_t K(const char *name) { return bn_key_by_name(name); }
 
@@ -133,7 +133,7 @@ static void test_file(void)
         "voice_chat = 1\n"
         "this line has no equals sign\n"
         "bind crouch = C, NOSUCHKEY\n"
-        "vsync = 0\n"                               /* M11.4 */
+        "vsync = 0\n"                               /* M11.4; DEVLOG #051: старое имя fps_limit */
         "fov = 110\n"
         "subtitles = on\n"
         "screen_flashes = off\n"
@@ -146,7 +146,7 @@ static void test_file(void)
     BN_CHECK_EQ_I64(nw, 9);                     /* scanlines, esc, use (5 клавиш), dance, voice_chat, без «=», NOSUCHKEY,
                                                     * mouse_sensitivity вне пределов, screen_shake */
     BN_CHECK(strstr(warn, "mouse_sensitivity = 999 is out of 10-400, using 400") != NULL);
-    BN_CHECK(s.vsync == 0 && s.fov == 110 && s.subtitles == 1 && s.screen_flashes == 0 && s.mouse_sens == 400 &&
+    BN_CHECK(s.fps_limit == 0 && s.fov == 110 && s.subtitles == 1 && s.screen_flashes == 0 && s.mouse_sens == 400 &&
              s.invert_mouse == 1 && s.screen_shake == 1);
     BN_CHECK(strstr(warn, "line 6: scanlines = 'maybe'") != NULL);
     BN_CHECK(strstr(warn, "line 12: unknown action 'dance' (kept)") != NULL);
@@ -185,7 +185,7 @@ static void test_file(void)
     bn_settings_default(&s2);
     static const char old[] = "version = 1\nrenderer = gpu\n";
     BN_CHECK_EQ_I64(bn_settings_parse(&s2, old, sizeof old - 1, warn, sizeof warn), 0);
-    BN_CHECK(s2.renderer == BN_RENDER_GPU && s2.vsync == 1 && s2.fov == 90 && s2.mouse_sens == 100 &&
+    BN_CHECK(s2.renderer == BN_RENDER_GPU && s2.fps_limit == 1 && s2.fov == 90 && s2.mouse_sens == 100 &&
              s2.screen_flashes == 1 && s2.screen_shake == 1 && s2.subtitles == 0 && s2.invert_mouse == 0);
     static const char badfov[] = "fov = wide\nfov = 30\n";
     BN_CHECK_EQ_I64(bn_settings_parse(&s2, badfov, sizeof badfov - 1, warn, sizeof warn), 2);

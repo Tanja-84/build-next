@@ -79,12 +79,15 @@ int      bn_plat_init(const bn_plat_config *cfg);
 void     bn_plat_shutdown(void);
 uint64_t bn_plat_time_ns(void);           /* монотонные часы */
 void     bn_plat_sleep_ms(uint32_t ms);
+/* DEVLOG #051: точный сон (ограничитель кадров native): короткими снами, без нагрузки на процессор. */
+void     bn_plat_sleep_ns(uint64_t ns);
 void     bn_plat_poll(bn_plat_events *ev);
 void     bn_plat_drawable_size(int32_t *w, int32_t *h);
 void     bn_plat_swap(void);
 void     bn_plat_set_fullscreen(int32_t on);
 /* M11.4: вертикальная синхронизация на лету (1 — кадры по частоте монитора, 0 — сколько успеет).
- * В браузере частоту кадров задаёт браузер (requestAnimationFrame): ничего не делает. */
+ * В браузере частоту кадров задаёт браузер (requestAnimationFrame): ничего не делает. Не больше 60 кадров
+ * держит приложение своим таймером (DEVLOG #051, main_loop.c: frame_gate) — и в браузере тоже. */
 void     bn_plat_set_vsync(int32_t on);
 void    *bn_plat_gl_getproc(const char *name);
 int32_t  bn_plat_is_web(void);

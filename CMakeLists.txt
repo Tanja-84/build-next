@@ -171,7 +171,7 @@ bn_apply_flags(bn_menu)
 bn_apply_sanitizers(bn_menu)
 
 # Интерфейс редактора (M7): 2D/3D, ввод, оверлеи, панель свойств, журнал. Без SDL, целочисленный.
-add_library(bn_edui STATIC src/editor/edui.c src/editor/tutor.c src/editor/tutor_lessons.c)   # M14: «Мастерская» (ADR-0022)
+add_library(bn_edui STATIC src/editor/edui.c src/editor/edui_help_ru.c src/editor/tutor.c src/editor/tutor_lessons.c)   # M14: «Мастерская» (ADR-0022)
 target_link_libraries(bn_edui PUBLIC bn_editor bn_sw8 bn_vis bn_world bn_core)
 bn_apply_flags(bn_edui)
 bn_apply_sanitizers(bn_edui)

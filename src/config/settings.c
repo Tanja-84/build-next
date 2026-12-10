@@ -16,7 +16,7 @@ typedef struct { const char *name; size_t off; } flag_def;
 #define FLAG(n, f) { n, offsetof(bn_settings, f) }
 static const flag_def k_flags[] = {
     FLAG("fps_counter", fps_counter), FLAG("fullscreen", fullscreen), FLAG("scanlines", scanlines),
-    FLAG("vsync", vsync), FLAG("subtitles", subtitles), FLAG("screen_flashes", screen_flashes),
+    FLAG("fps_limit", fps_limit), FLAG("subtitles", subtitles), FLAG("screen_flashes", screen_flashes),
     FLAG("screen_shake", screen_shake), FLAG("invert_mouse", invert_mouse),
 };
 typedef struct { const char *name; size_t off; int32_t lo, hi; } int_def;
@@ -35,7 +35,7 @@ void bn_settings_default(bn_settings *s)
     memset(s, 0, sizeof *s);
     s->version = BN_SETTINGS_VERSION;
     s->renderer = BN_RENDER_CLASSIC;
-    s->vsync = 1;
+    s->fps_limit = 1;
     s->fov = 90;
     s->screen_flashes = 1;
     s->screen_shake = 1;
@@ -143,6 +143,7 @@ int32_t bn_settings_parse(bn_settings *s, const char *text, size_t len, char *wa
         }
         for (char *c = val; *c; ++c) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
         int f;
+        if (!strcmp(name, "vsync")) name = "fps_limit";          /* M11.4 → DEVLOG #051: то же, новое имя */
         if (!strcmp(name, "version")) {
             int v = 0;
             if (sscanf(val, "%d", &v) != 1 || v < 1) warnf(warn, warncap, &nw, "line %d: bad version '%s'", line, val);
@@ -217,7 +218,7 @@ void bn_settings_write(const bn_settings *s, bn_wbuf *o, int crlf)
     kv(o, crlf, "fps_counter", s->fps_counter ? "1" : "0", "frame counter on the screen (F8)");
     kv(o, crlf, "fullscreen", s->fullscreen ? "1" : "0", "F11 or Alt+Enter");
     kv(o, crlf, "scanlines", s->scanlines ? "1" : "0", "F2");
-    kv(o, crlf, "vsync", s->vsync ? "1" : "0", "1 - frames follow the monitor (no tearing); 0 - as many as the PC can");
+    kv(o, crlf, "fps_limit", s->fps_limit ? "1" : "0", "1 - at most 60 frames a second, vertical sync (quiet fans); 0 - as many as the PC can");
     snprintf(num, sizeof num, "%d", (int)s->fov);
     kv(o, crlf, "fov", num, "field of view, 60-120 degrees (4:3 horizontal; wide screens see more)");
     put(o, crlf, "");

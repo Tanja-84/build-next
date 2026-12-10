@@ -135,6 +135,8 @@ void        bn_edui_set_state(bn_edui *ui, const bn_edui_state *s);
 void        bn_edui_world_to_screen(const bn_edui *ui, bn_coord x, bn_coord y, int32_t *sx, int32_t *sy);
 /* Открыта подсказка F1 / панель свойств. */
 int         bn_edui_help_open(const bn_edui *ui);
+/* DEVLOG #051: справка F1 по-русски (Мастерская): 1 — русская, на весь кадр, с клавишами уроков; 0 — английская. */
+void        bn_edui_set_help_ru(bn_edui *ui, int32_t on);
 int         bn_edui_panel_open(const bn_edui *ui);
 int32_t     bn_edui_draw_points(const bn_edui *ui);     /* углов в начатом контуре (2D) */
 /* Новая карта в том же мире (урок): сброс начатого (контур, панель, браузер, порталы, перетаскивание), 2D,

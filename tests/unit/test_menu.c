@@ -21,7 +21,7 @@
 #include "ui/bn_captions.h"
 #include "sim/bn_sounds.h"
 
-#define BN_MENU_FNV UINT64_C(0xa6e0587ca653bdcd)
+#define BN_MENU_FNV UINT64_C(0xa493d02bb03ee91c)
 
 static bn_settings g_cfg;
 static bn_menu g_m;
@@ -187,15 +187,15 @@ static void test_settings(void)
     select_item("Fullscreen");
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);              /* полный экран в браузере — у браузера */
     BN_CHECK_EQ_I64(g_cfg.fullscreen, 0);
-    select_item("Vertical sync");                                    /* M11.4: в браузере кадры задаёт браузер */
-    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
-    BN_CHECK(strstr(g_m.note, "BROWSER SETS THE FRAME RATE") != NULL);
-    BN_CHECK_EQ_I64(g_cfg.vsync, 1);
-    g_m.env.web = 0;
+    select_item("Limit FPS to 60");                                  /* DEVLOG #051: и в браузере тоже */
+    BN_CHECK_EQ_I64(g_cfg.fps_limit, 1);
+    text_of(g_m.sel, t, v);
+    BN_CHECK(strcmp(v, "on") == 0);
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SETTINGS);
-    BN_CHECK_EQ_I64(g_cfg.vsync, 0);
+    BN_CHECK_EQ_I64(g_cfg.fps_limit, 0);
     text_of(g_m.sel, t, v);
     BN_CHECK(strcmp(v, "off - unlimited") == 0);
+    g_m.env.web = 0;
     select_item("Fullscreen");
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SETTINGS);
     BN_CHECK_EQ_I64(g_cfg.fullscreen, 1);

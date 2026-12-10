@@ -100,6 +100,7 @@ void bn_plat_shutdown(void)
 
 uint64_t bn_plat_time_ns(void) { return SDL_GetTicksNS(); }
 void     bn_plat_sleep_ms(uint32_t ms) { SDL_Delay(ms); }
+void     bn_plat_sleep_ns(uint64_t ns) { SDL_DelayPrecise(ns); }
 
 /* Указатель захвачен? Native — относительный режим SDL; web — pointer lock браузера
  * (его включает оболочка по клику: requestPointerLock должен идти из обработчика клика). */

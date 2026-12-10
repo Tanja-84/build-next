@@ -13,12 +13,16 @@
 #include "core/bn_keys.h"
 #include "editor/bn_edui.h"
 #include "editor/tutor_internal.h"
+#include "editor/edui_help_ru.h"
 #include "render/sw8/sw8.h"
 #include "render/sw8/sw8_pal.h"
 #include "render/sw8/sw8_tiles.h"
 
 #define BN_TUTOR_LIST_FNV  UINT64_C(0x4fb0d9d589e17f71)
 #define BN_TUTOR_PANEL_FNV UINT64_C(0xfd0092cc2bae0f49)
+/* DEVLOG #051: справка F1 по-русски — план (2D) и вид изнутри (3D) */
+#define BN_HELP_RU_2D_FNV  UINT64_C(0x8f3faf71881ad8f9)
+#define BN_HELP_RU_3D_FNV  UINT64_C(0x1fb725aa85285957)
 
 #define OK_WAIT 60                        /* кадров с запасом: «✓ Готово» держится 50 */
 
@@ -249,6 +253,30 @@ static void test_frames(void)
         bn_edui_draw(ui, &f, r, &pd);
         bn_tutor_draw(t, &f);
         BN_CHECK(frame_hash(&f) != hp);
+        /* DEVLOG #051: F1 — справка по-русски на весь кадр, панель урока её не закрывает; всё помещается */
+        bn_tutor_key(t, BN_K_F4, 0);
+        bn_ui_event e;
+        memset(&e, 0, sizeof e);
+        e.type = BN_UI_KEY;
+        e.key = BN_K_F1;
+        bn_edui_event(ui, &e);
+        BN_CHECK(bn_edui_help_open(ui));
+        bn_edui_draw(ui, &f, r, &pd);
+        bn_tutor_draw(t, &f);
+        const uint64_t h2 = frame_hash(&f);
+        BN_CHECK_EQ_I64(bn_edhelp_ru_draw(&f, 0, 1), 0);
+        BN_CHECK_EQ_I64(bn_edhelp_ru_draw(&f, 1, 1), 0);
+        const uint64_t h3 = frame_hash(&f);
+        int32_t unknown = 0, long_keys = 0;
+        const int32_t rows = bn_edhelp_ru_check(&unknown, &long_keys);
+        printf("help (ru): %d rows, unknown glyphs %d, keys wider than the column %d; 2D FNV=0x%016llx, 3D FNV=0x%016llx\n",
+               (int)rows, (int)unknown, (int)long_keys, (unsigned long long)h2, (unsigned long long)h3);
+        BN_CHECK(rows > 50 && unknown == 0 && long_keys == 0);
+        BN_CHECK(h2 != h3 && h2 != hp);
+        BN_CHECK_EQ_U64(h2, BN_HELP_RU_2D_FNV);
+        BN_CHECK_EQ_U64(h3, BN_HELP_RU_3D_FNV);
+        bn_edui_event(ui, &e);
+        BN_CHECK(!bn_edui_help_open(ui));
     }
     bn_tutor_destroy(t);
     bn_edui_destroy(ui);

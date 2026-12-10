@@ -12,7 +12,7 @@
 enum {
     IT_CONTINUE = 1, IT_SAVE, IT_LOAD, IT_SETTINGS, IT_CONTROLS, IT_INTERNET, IT_RESTART, IT_QUIT,
     IT_BACK, IT_RES, IT_FPS, IT_FULL, IT_SCAN, IT_RESET,
-    IT_VSYNC, IT_FOV, IT_SUBS, IT_FLASH, IT_SHAKE, IT_SENS, IT_INVERT,     /* M11.4 */
+    IT_FPS_LIMIT, IT_FOV, IT_SUBS, IT_FLASH, IT_SHAKE, IT_SENS, IT_INVERT,     /* M11.4 */
     IT_MAINMENU,                      /* DEVLOG #048 */
     IT_SLOT0 = 60,                    /* + номер ячейки (0 — быстрое сохранение); выше всех пунктов настроек */
     IT_CTL0 = 100                     /* + действие BN_CTL_* */
@@ -67,8 +67,7 @@ static int32_t items(const bn_menu *m, item *it)
     case BN_MENU_SETTINGS:
         add(it, &n, IT_RES, "Resolution", m->env.res_name[c->renderer >= 0 && c->renderer < 3 ? c->renderer : 0],
             m->env.gpu ? NULL : "NO GPU: ONLY THE CLASSIC RESOLUTION");
-        add(it, &n, IT_VSYNC, "Vertical sync", c->vsync ? "on - monitor rate" : "off - unlimited",
-            m->env.web ? "IN A BROWSER THE BROWSER SETS THE FRAME RATE" : NULL);
+        add(it, &n, IT_FPS_LIMIT, "Limit FPS to 60", c->fps_limit ? "on" : "off - unlimited", NULL);
         add(it, &n, IT_FPS, "Frame counter", c->fps_counter ? "on" : "off", NULL);
         add(it, &n, IT_FULL, "Fullscreen", c->fullscreen ? "on" : "off",
             m->env.web ? "IN A BROWSER: ITS OWN FULLSCREEN (F11)" : NULL);
@@ -187,7 +186,7 @@ static bn_menu_cmd change(bn_menu *m, int32_t id, int32_t dir, int wrap)
     case IT_FPS:  c->fps_counter = !c->fps_counter; break;
     case IT_FULL: c->fullscreen = !c->fullscreen; break;
     case IT_SCAN: c->scanlines = !c->scanlines; break;
-    case IT_VSYNC:  c->vsync = !c->vsync; break;
+    case IT_FPS_LIMIT: c->fps_limit = !c->fps_limit; break;
     case IT_SUBS:   c->subtitles = !c->subtitles; break;
     case IT_FLASH:  c->screen_flashes = !c->screen_flashes; break;
     case IT_SHAKE:  c->screen_shake = !c->screen_shake; break;
@@ -220,7 +219,7 @@ static bn_menu_cmd activate(bn_menu *m)
         bn_bind_default(&m->cfg->bind);
         bn_menu_note(m, "ALL KEYS ARE BACK TO THE DEFAULTS");
         return cmd(BN_MCMD_SETTINGS, 0);
-    case IT_RES: case IT_FPS: case IT_FULL: case IT_SCAN: case IT_VSYNC: case IT_FOV: case IT_SUBS:
+    case IT_RES: case IT_FPS: case IT_FULL: case IT_SCAN: case IT_FPS_LIMIT: case IT_FOV: case IT_SUBS:
     case IT_FLASH: case IT_SHAKE: case IT_SENS: case IT_INVERT:
         return change(m, t->id, 1, 1);
     default:

@@ -151,6 +151,7 @@ bn_tutor *bn_tutor_create(bn_edui *ui, bn_world *w)
     bn_tutor *t = (bn_tutor *)calloc(1, sizeof *t);
     if (!t) return NULL;
     t->ui = ui;
+    bn_edui_set_help_ru(ui, 1);                             /* DEVLOG #051: F1 — справка по-русски */
     t->ed = bn_edui_edit(ui);
     t->w = w;
     t->base = bn_world_create();
@@ -509,6 +510,7 @@ void bn_tutor_draw(bn_tutor *t, bn_frame8 *f)
     t->fw = f->width;
     t->fh = f->height;
     if (t->screen == BN_TUTOR_LIST) { draw_list(t, f); return; }
+    if (bn_edui_help_open(t->ui) && !t->demo_state) return;   /* справка F1 — на весь кадр, панель урока её не закрывает */
     const tut_lesson *l = cur_lesson(t);
     const tut_step *st = cur_step(t);
     if (!l) return;

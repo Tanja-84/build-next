@@ -12,7 +12,7 @@
  *   --dump-frame F.ppm     записать последний SW8-кадр (палитра на CPU)
  *   --screenshot F.ppm     записать то, что реально вывел GL (проверка present)
  *   --size WxH             размер окна (по умолчанию 960x720)
- *   --no-vsync             без вертикальной синхронизации
+ *   --no-vsync             без ограничения кадров и вертикальной синхронизации (замеры; то же --no-fps-limit)
  *   --map F                карта: BNMAP или MAP v7/v8 (Build) — только native
  *   --testmap NAME         синтетическая карта: testbed (по умолчанию) | overlap | grid[:N]
  *   --view 3d|map|card     начальный вид: 3D (по умолчанию), карта сверху, тестовый кадр M0
@@ -151,7 +151,7 @@ typedef struct {
     const char *dump_frame;
     const char *screenshot;
     int32_t     win_w, win_h;
-    int32_t     vsync;
+    int32_t     fps_limit;      /* DEVLOG #051: не больше 60 кадров/с + вертикальная синхронизация */
     const char *map_path;
     const char *testmap;
     int32_t     view;           /* VIEW_* */
@@ -199,7 +199,7 @@ typedef struct {
     uint32_t    save_at;        /* --save-at T: быстрое сохранение после тика T (проверки) */
     const char *config;         /* --config ФАЙЛ (M11.2): настройки; по умолчанию settings.cfg, без окна — нет */
     int32_t     gpu_given;      /* --renderer задан: настройки его не меняют */
-    int32_t     vsync_given;    /* --no-vsync задан: настройка vsync на этот запуск не действует */
+    int32_t     fps_limit_given;/* --no-vsync задан: настройка fps_limit на этот запуск не действует */
     int32_t     fov;            /* --fov N (M11.4): угол обзора на этот запуск (0 — из настроек), в файл не пишется */
     int32_t     tunnel;         /* --tunnel (ADR-0016, шаг 1): пока заглушка — отвечает «пока нет» */
     const char *net_password;   /* --net-password (ADR-0016): пока заглушка */
@@ -319,6 +319,7 @@ static struct {
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
+    uint64_t      next_frame_ns;    /* DEVLOG #051: когда пора рисовать следующий кадр (ограничитель 60 кадров/с) */
     int64_t       last_sim_q16;     /* время симуляции на этом кадре: (tick << 16) + alpha */
     uint64_t      win_start_ns;     /* начало текущего секундного окна */
     int32_t       win_start_alpha;  /* доля тика на начале окна, Q16 */
@@ -2516,10 +2517,11 @@ static void menu_apply_settings(void)
                                           : (g.use_gpu ? "GPU (Millennium, palette mode)" : "SW8"), res);
     }
     g.fps_overlay = g.cfg.fps_counter;
-    if (!bn_plat_is_web() && !g.args.headless && g.cfg.vsync != g.args.vsync) {   /* M11.4 */
-        g.args.vsync = g.cfg.vsync;
-        bn_plat_set_vsync(g.args.vsync);
-        printf("[bn] vsync: %s\n", g.args.vsync ? "on" : "off");
+    if (!g.args.headless && g.cfg.fps_limit != g.args.fps_limit) {   /* M11.4, DEVLOG #051 */
+        g.args.fps_limit = g.cfg.fps_limit;
+        bn_plat_set_vsync(g.args.fps_limit);
+        g.next_frame_ns = 0;
+        printf("[bn] fps limit: %s\n", g.args.fps_limit ? "60 (and vertical sync)" : "off");
     }
     if (!bn_plat_is_web() && !g.args.headless && g.cfg.fullscreen != g.fullscreen) {
         g.fullscreen = g.cfg.fullscreen;
@@ -2710,8 +2712,35 @@ static void edit_resume(void)
     printf("[bn] editor: back to editing\n");
 }
 
+/* DEVLOG #051: ограничитель кадров — не больше 60 в секунду, как r_maxfps в EDuke32: свой таймер, а не только
+ * вертикальная синхронизация драйвера (её драйвер может не включить — ноутбук с двумя видеокартами, окно
+ * свёрнуто, — и тогда кадров тысячи, а вентиляторы на полную). Срок следующего кадра идёт ровно через 1/60 с
+ * (в среднем ровно 60, без накопления ошибки); отстали больше чем на кадр — отсчёт заново.
+ * Native ждёт до срока (SDL_DelayPrecise: сон по 1 мс, без нагрузки на процессор). Браузер ждать не может —
+ * темп задаёт requestAnimationFrame (на экране 120 или 144 Гц — столько же кадров): ранний кадр пропускается
+ * целиком, допуск 4 мс — на дрожание requestAnimationFrame (иначе на 60 Гц терялся бы каждый второй кадр).
+ * Возвращает 0 — этот кадр пропустить. Без окна (тесты, сервер) — не ограничивает. */
+#define FRAME_LIMIT_NS (NS_PER_SEC / 60)
+#define FRAME_EARLY_NS (4 * NS_PER_SEC / 1000)
+static int frame_gate(void)
+{
+    if (!g.args.fps_limit || g.args.headless) { g.next_frame_ns = 0; return 1; }
+    uint64_t now = bn_plat_time_ns();
+    if (!g.next_frame_ns || now > g.next_frame_ns + FRAME_LIMIT_NS) g.next_frame_ns = now;
+    if (now < g.next_frame_ns) {
+        if (bn_plat_is_web()) {
+            if (now + FRAME_EARLY_NS < g.next_frame_ns) return 0;
+        } else {
+            bn_plat_sleep_ns(g.next_frame_ns - now);
+        }
+    }
+    g.next_frame_ns += FRAME_LIMIT_NS;
+    return 1;
+}
+
 static void bn_frame(void)
 {
+    if (!frame_gate()) return;
     bn_plat_events ev;
     bn_plat_poll(&ev);
     if (ev.quit) g.running = 0;
@@ -3076,12 +3105,12 @@ static int parse_args(int argc, char **argv, bn_args *a)
     a->tc_fx = TC_FX_ALL;
     a->win_w = 0;                   /* 0 — по кадру: 1280×720 у широкого (ADR-0012), 960×720 у классического */
     a->win_h = 0;
-    a->vsync = 1;
+    a->fps_limit = 1;
     for (int i = 1; i < argc; ++i) {
         const char *s = argv[i];
         const char *v = i + 1 < argc ? argv[i + 1] : NULL;
         if      (!strcmp(s, "--headless"))            a->headless = 1;
-        else if (!strcmp(s, "--no-vsync"))          { a->vsync = 0; a->vsync_given = 1; }
+        else if (!strcmp(s, "--no-vsync") || !strcmp(s, "--no-fps-limit")) { a->fps_limit = 0; a->fps_limit_given = 1; }
         else if (!strcmp(s, "--seconds") && v)      { a->seconds = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--expect-tps") && v)   { a->expect_tps = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--dump-frame") && v)   { a->dump_frame = v; ++i; }
@@ -3177,14 +3206,14 @@ int main(int argc, char **argv)
         g.args.win_w = bn_frame_wide(fw, fh) ? 1280 : 960;
         g.args.win_h = 720;
     }
-    bn_plat_config cfg = { "Build-Next M9", g.args.win_w, g.args.win_h, g.args.headless, g.args.vsync };
+    bn_plat_config cfg = { "Build-Next M9", g.args.win_w, g.args.win_h, g.args.headless, g.args.fps_limit };
     if (!bn_plat_init(&cfg)) return 1;
     settings_load();                              /* M11.2: settings.cfg — клавиши, вид при запуске */
     bn_menu_init(&g.menu, &g.cfg);                /* M11.3: меню по Esc */
-    if (!g.args.vsync_given && !g.args.headless && g.cfg.vsync != g.args.vsync) {   /* M11.4 */
-        g.args.vsync = g.cfg.vsync;
-        bn_plat_set_vsync(g.args.vsync);
-        printf("[bn] vsync: %s (settings)\n", g.args.vsync ? "on" : "off");
+    if (!g.args.fps_limit_given && !g.args.headless && g.cfg.fps_limit != g.args.fps_limit) {   /* M11.4 */
+        g.args.fps_limit = g.cfg.fps_limit;
+        bn_plat_set_vsync(g.args.fps_limit);
+        printf("[bn] fps limit: %s (settings)\n", g.args.fps_limit ? "60 (and vertical sync)" : "off");
     }
     if (!g.args.gpu_given) g.args.gpu = g.cfg.renderer;
 
