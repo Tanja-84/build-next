@@ -13,6 +13,7 @@ typedef struct {
     int32_t     width, height;   /* размер окна в логических пикселях */
     int32_t     headless;        /* без окна и GL: только часы (тесты, CI) */
     int32_t     vsync;
+    int32_t     fullscreen;      /* DEVLOG #053: окно сразу во весь экран (не мелькает обычным; не ждёт оконного менеджера) */
 } bn_plat_config;
 
 /* Удерживаемые клавиши (bn_plat_events.keys). Раскладка — в plat_sdl.c. */

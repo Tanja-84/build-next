@@ -2,8 +2,9 @@
  * bn_settings.h — настройки игрока (M11.2): текстовый файл settings.cfg.
  *
  *   # комментарий
- *   version = 1
- *   renderer = classic            # classic | truecolor | gpu
+ *   version = 2
+ *   renderer = classic            # classic | truecolor | gpu (DEVLOG #053: программа с окном на компьютере —
+ *                                 # truecolor и fullscreen = 1 по умолчанию; это решает приложение, здесь — classic, 0)
  *   fps_counter = 0               # 0 | 1 (on/off, yes/no, true/false)
  *   fullscreen = 0
  *   scanlines = 0
@@ -31,7 +32,9 @@
 #include "bn_bind.h"
 #include "core/bn_buf.h"
 
-#define BN_SETTINGS_VERSION 1           /* M11.4 добавила строки, старые файлы читаются (умолчания) */
+/* 1 — M11.2–M11.4 (строки M11.4 добавлены, старые файлы читаются с умолчаниями); 2 — DEVLOG #053: на компьютере
+ * по умолчанию truecolor и во весь экран; файл версии 1 с прежними умолчаниями (classic, окно) приложение переводит */
+#define BN_SETTINGS_VERSION 2
 #define BN_SETTINGS_EXTRA   2048
 #define BN_SENS_MIN         10
 #define BN_SENS_MAX         400

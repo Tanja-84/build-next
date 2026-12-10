@@ -15,7 +15,7 @@
 #include "config/bn_settings.h"
 #include "core/bn_hash.h"
 
-#define BN_CONFIG_FNV UINT64_C(0x386262c8b1b8420f)
+#define BN_CONFIG_FNV UINT64_C(0xf6b7c0c35a1821df)
 
 static int32_t K(const char *name) { return bn_key_by_name(name); }
 

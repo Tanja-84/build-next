@@ -75,7 +75,8 @@ int bn_plat_init(const bn_plat_config *cfg)
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
 
     g_win = SDL_CreateWindow(cfg->title, cfg->width, cfg->height,
-                             SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+                             SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                             (cfg->fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     if (!g_win) { fprintf(stderr, "[bn] SDL_CreateWindow: %s\n", SDL_GetError()); return 0; }
     g_gl = SDL_GL_CreateContext(g_win);
     if (!g_gl) { fprintf(stderr, "[bn] SDL_GL_CreateContext: %s\n", SDL_GetError()); return 0; }

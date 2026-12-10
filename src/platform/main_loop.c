@@ -2507,6 +2507,13 @@ static void settings_save(void)
 static void settings_load(void)
 {
     bn_settings_default(&g.cfg);
+    /* DEVLOG #053: программа с окном на компьютере — по умолчанию true color 1278×720 (720p, видеокарта; нет её —
+     * сама классика) и во весь экран. Браузер и запуски без окна (проверки) — классика 426×240 в окне, как было. */
+    const int pc = !bn_plat_is_web() && !g.args.headless;
+    if (pc) {
+        g.cfg.renderer = BN_RENDER_TRUECOLOR;
+        g.cfg.fullscreen = 1;
+    }
     const char *path = g.args.config ? g.args.config : (g.args.headless || bn_plat_is_web() ? NULL : "settings.cfg");
     if (!path) return;
     snprintf(g.cfg_path, sizeof g.cfg_path, "%s", path);
@@ -2526,6 +2533,17 @@ static void settings_load(void)
         if (!e) break;
         *e = 0;
         printf("[bn] settings: %s\n", l);
+    }
+    if (pc && g.cfg.version < 2) {              /* файл прежней версии: classic и окно там — прежние умолчания */
+        if (g.cfg.renderer == BN_RENDER_CLASSIC) {
+            g.cfg.renderer = BN_RENDER_TRUECOLOR;
+            printf("[bn] settings: version 1 -> 2: the default view on a computer is true color 1278x720 now (F4 - classic)\n");
+        }
+        if (!g.cfg.fullscreen) {
+            g.cfg.fullscreen = 1;
+            printf("[bn] settings: version 1 -> 2: full screen by default on a computer now (F11 - a window)\n");
+        }
+        settings_save();                        /* version = 2: дальше выбор игрока (F4, F11, меню) не трогается */
     }
     int32_t key, a, b;
     if (bn_bind_conflict(&g.cfg.bind, &key, &a, &b))
@@ -3566,11 +3584,10 @@ static int session_start(void)
             g.scanlines = 60;
             bn_present_set_scanlines(g.present, g.scanlines);
         }
-        if (g.cfg.fullscreen && !bn_plat_is_web()) {   /* как F11: счётчик кадров в полном экране — сам */
-            g.fullscreen = 1;
+        if (g.cfg.fullscreen && !bn_plat_is_web()) {   /* DEVLOG #053: во весь экран по умолчанию — счётчик кадров по */
+            g.fullscreen = 1;                           /* своей настройке (F8); F11 по-прежнему включает его сам */
             bn_plat_set_fullscreen(1);
             g.fps_before_fs = g.fps_overlay;
-            g.fps_overlay = 1;
         }
         if (g.gpu) bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
         apply_tc_fx();
@@ -3688,9 +3705,10 @@ int main(int argc, char **argv)
         g.args.win_w = bn_frame_wide(fw, fh) ? 1280 : 960;
         g.args.win_h = 720;
     }
-    bn_plat_config cfg = { "Build-Next", g.args.win_w, g.args.win_h, g.args.headless, g.args.fps_limit };
+    settings_load();                              /* M11.2: settings.cfg — клавиши, вид при запуске (до окна: полный экран) */
+    const int fs = g.cfg.fullscreen && !bn_plat_is_web() && !g.args.headless;
+    bn_plat_config cfg = { "Build-Next", g.args.win_w, g.args.win_h, g.args.headless, g.args.fps_limit, fs };
     if (!bn_plat_init(&cfg)) return 1;
-    settings_load();                              /* M11.2: settings.cfg — клавиши, вид при запуске */
 #if defined(__EMSCRIPTEN__)
     const int rc = session_start();
     if (rc >= 0) {                                /* не началась: из меню — назад в главное меню страницы */
