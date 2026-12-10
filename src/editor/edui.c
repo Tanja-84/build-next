@@ -882,6 +882,17 @@ static void open_browser(bn_edui *ui, int over, int upper)
     say(ui, ui->bkind >= 0 ? "tiles: ENTER or click puts the tile on the surface" : "tiles: ENTER or click takes the tile into the brush");
 }
 
+/* Тайл с прозрачными пикселями (спрайт, решётка) на глухой стене: прозрачное рисуется розовым — подсказать. */
+static void hint_seethrough(bn_edui *ui, int kind, int32_t index, int field, int32_t pic)
+{
+    if (!ui->tiles || kind != BN_EK_WALL || field != BN_EF_W_PICNUM || pic < 0 || pic >= ui->tiles->count) return;
+    if (!(ui->tiles->tiles[pic].flags & (BN_TILE_MASKED | BN_TILE_ROT5 | BN_TILE_ROT8))) return;
+    if (ui->w->walls[index].nextwall >= 0 && (ui->w->walls[index].cstat & BN_WALL_MASKED)) return;
+    char m[112];
+    snprintf(m, sizeof m, "tile %d has see-through pixels: on a solid wall they show pink (it is a sprite or a grate tile)", (int)pic);
+    say(ui, m);
+}
+
 static void browse_apply(bn_edui *ui)
 {
     if (ui->bsel < 0 || ui->bsel >= ui->bcount) return;
@@ -892,7 +903,7 @@ static void browse_apply(bn_edui *ui)
     char m[64];
     if (ui->bkind < 0) { snprintf(m, sizeof m, "brush: tile %d", (int)pic); say(ui, m); return; }
     snprintf(m, sizeof m, "tile %d (and in the brush)", (int)pic);
-    check(ui, bn_edit_set(ui->ed, ui->bkind, ui->bindex, ui->bfield, pic), m);
+    if (!check(ui, bn_edit_set(ui->ed, ui->bkind, ui->bindex, ui->bfield, pic), m)) hint_seethrough(ui, ui->bkind, ui->bindex, ui->bfield, pic);
 }
 
 static void key_browse(bn_edui *ui, int32_t key)
@@ -938,7 +949,7 @@ static void paint(bn_edui *ui)
     if (tile_target(ui, 0, 0, &kind, &index, &field)) { say(ui, "! aim at a wall, floor, ceiling or sprite"); return; }
     char m[48];
     snprintf(m, sizeof m, "painted tile %d", (int)ui->brush);
-    check(ui, bn_edit_set(ui->ed, kind, index, field, ui->brush), m);
+    if (!check(ui, bn_edit_set(ui->ed, kind, index, field, ui->brush), m)) hint_seethrough(ui, kind, index, field, ui->brush);
 }
 
 /* Пипетка: тайл под прицелом — в кисть. */
