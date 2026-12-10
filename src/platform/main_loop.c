@@ -3394,7 +3394,9 @@ static int session_start(void)
         bn_plat_set_vsync(g.args.fps_limit);
         printf("[bn] fps limit: %s (settings)\n", g.args.fps_limit ? "60 (and vertical sync)" : "off");
     }
-    if (!g.args.gpu_given) g.args.gpu = g.cfg.renderer;
+    /* вид при запуске — из настроек; замер и сверка видеокарты (--gpu-bench, --gpu-check) начинают с палитры, как
+     * рассчитаны (DEVLOG #053: с true color по умолчанию на компьютере первый вид сверки снимался в true color) */
+    if (!g.args.gpu_given && !g.args.gpu_check && !g.args.gpu_bench) g.args.gpu = g.cfg.renderer;
 
     bn_clock_init(&g.clock, BN_SIM_HZ, BN_MAX_STEPS_PER_FRAME);
     bn_sim_init(&g.sim, UINT64_C(0xB0175EED), 1);
