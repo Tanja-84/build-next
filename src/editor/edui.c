@@ -64,6 +64,14 @@ struct bn_edui {
     bn_map2d_view rv;
     bn_camera rcam;
     int32_t   rlook;
+    /* M12 (ADR-0020): браузер тайлов и кисть */
+    const bn_tileset *tiles;
+    int32_t   browse;                  /* открыт */
+    int32_t  *blist;                   /* номера показанных тайлов */
+    int32_t   bcount, bsel, bscroll, bhover;
+    int32_t   bkind, bindex, bfield;   /* куда ставится тайл (−1 — только кисть) */
+    char      bnum[6];                 /* набранный номер */
+    int32_t   brush;
 };
 
 /* ---- клавиши ---- */
@@ -135,6 +143,11 @@ static void jevent(bn_edui *ui, const bn_ui_event *e)
         break;
     case BN_UI_TEXT:
         snprintf(line, sizeof line, "text %s\n", e->text);
+        jappend(ui, line);
+        break;
+    case BN_UI_PICK:
+        jpos(ui);
+        snprintf(line, sizeof line, "pick %d\n", (int)e->a);
         jappend(ui, line);
         break;
     default:
@@ -223,6 +236,7 @@ bn_edui *bn_edui_create(bn_world *w, int32_t frame_w, int32_t frame_h)
     ui->last_pic = 16;
     ui->drag_sprite = -1;
     ui->hover_sector = -1;
+    ui->brush = -1;
     bn_edui_fit(ui);
     ui->cam.x = w->start.x; ui->cam.y = w->start.y; ui->cam.z = w->start.z;
     ui->cam.ang = w->start.ang;
@@ -236,6 +250,7 @@ void bn_edui_destroy(bn_edui *ui)
     if (!ui) return;
     bn_edit_destroy(ui->ed);
     free(ui->jbuf);
+    free(ui->blist);
     free(ui);
 }
 
@@ -450,6 +465,8 @@ static void to_3d(bn_edui *ui)
     say(ui, "3D: arrows/WASD fly, E/Q up/down, ENTER - back to 2D");
 }
 
+static void open_browser(bn_edui *ui, int over, int upper);
+
 static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
 {
     bn_edit *ed = ui->ed;
@@ -507,6 +524,7 @@ static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
         else open_panel_hover(ui, 0);
         break;
     case BN_K_ENTER: to_3d(ui); break;
+    case BN_K_A + ('V' - 'A'): open_browser(ui, (mods & BN_UI_SHIFT) != 0, (mods & BN_UI_SHIFT) != 0); break;
     default: break;
     }
 }
@@ -615,6 +633,202 @@ static void copy_paste(bn_edui *ui, int paste)
     say(ui, "pasted");
 }
 
+/* ---- M12 (ADR-0020): браузер тайлов и кисть ---- */
+
+void    bn_edui_set_tiles(bn_edui *ui, const bn_tileset *ts) { ui->tiles = ts; }
+int     bn_edui_browsing(const bn_edui *ui) { return ui->browse; }
+int     bn_edui_base_palette(const bn_edui *ui) { return ui->mode == BN_UI_MODE_3D || ui->browse; }
+int32_t bn_edui_brush(const bn_edui *ui) { return ui->brush; }
+
+/* Поле тайла поверхности под прицелом (3D) или под курсором (2D): over — верхний тайл стены (маска),
+ * upper — потолок вместо пола (2D). 0 — поверхность есть. */
+static int tile_target(bn_edui *ui, int over, int upper, int *kind, int32_t *index, int *field)
+{
+    if (ui->mode == BN_UI_MODE_3D) {
+        update_aim(ui);
+        switch (ui->aim) {
+        case AK_WALL:   *kind = BN_EK_WALL; *index = ui->aim_index; *field = over ? BN_EF_W_OVERPIC : BN_EF_W_PICNUM; return 0;
+        case AK_PLANE:  *kind = BN_EK_SECTOR; *index = ui->aim_index; *field = plane_field(ui, BN_EF_S_CEILPIC, BN_EF_S_FLOORPIC); return 0;
+        case AK_SPRITE: *kind = BN_EK_SPRITE; *index = ui->aim_index; *field = BN_EF_P_PICNUM; return 0;
+        default: return -1;
+        }
+    }
+    switch (ui->hover) {
+    case HK_WALL: case HK_VERTEX: *kind = BN_EK_WALL; *index = ui->hover_index; *field = over ? BN_EF_W_OVERPIC : BN_EF_W_PICNUM; return 0;
+    case HK_SPRITE: *kind = BN_EK_SPRITE; *index = ui->hover_index; *field = BN_EF_P_PICNUM; return 0;
+    default:
+        if (ui->hover_sector < 0) return -1;
+        *kind = BN_EK_SECTOR; *index = ui->hover_sector; *field = upper ? BN_EF_S_CEILPIC : BN_EF_S_FLOORPIC;
+        return 0;
+    }
+}
+
+/* Показанные тайлы: все, кроме пропусков (пакет с номерами выше набора заполняет их тайлом «нет арта»). */
+static int build_blist(bn_edui *ui)
+{
+    const bn_tileset *ts = ui->tiles;
+    if (!ts || ts->count <= 0) return -1;
+    int32_t *l = (int32_t *)realloc(ui->blist, (size_t)ts->count * sizeof *l);
+    if (!l) return -1;
+    ui->blist = l;
+    const uint8_t *filler = ts->count > BN_PIC_TEST_F ? ts->tiles[BN_PIC_TEST_F].data : NULL;
+    int32_t n = 0;
+    for (int32_t i = 0; i < ts->count; ++i) {
+        if (!ts->tiles[i].data || (filler && i != BN_PIC_TEST_F && ts->tiles[i].data == filler)) continue;
+        l[n++] = i;
+    }
+    ui->bcount = n;
+    return n ? 0 : -1;
+}
+
+/* Первый показанный тайл с номером ≥ pic (номера растут). */
+static int32_t blist_find(const bn_edui *ui, int32_t pic)
+{
+    int32_t lo = 0, hi = ui->bcount;
+    while (lo < hi) {
+        const int32_t mid = (lo + hi) / 2;
+        if (ui->blist[mid] < pic) lo = mid + 1; else hi = mid;
+    }
+    return lo < ui->bcount ? lo : ui->bcount - 1;
+}
+
+typedef struct { int32_t cols, rows, cell, thumb, rowh, top, left; } blayout;
+
+static void browse_layout(const bn_edui *ui, blayout *L)
+{
+    L->cols = ui->fw / 64 > 4 ? ui->fw / 64 : 4;
+    L->cell = ui->fw / L->cols;
+    L->thumb = L->cell - 8;
+    L->rowh = L->thumb + 12;
+    L->top = 22;
+    L->left = (ui->fw - L->cols * L->cell) / 2;
+    L->rows = (ui->fh - L->top - 24) / L->rowh > 1 ? (ui->fh - L->top - 24) / L->rowh : 1;
+}
+
+static void browse_clamp_scroll(bn_edui *ui)
+{
+    blayout L;
+    browse_layout(ui, &L);
+    const int32_t last = (ui->bcount + L.cols - 1) / L.cols - L.rows;
+    if (ui->bscroll > last) ui->bscroll = last;
+    if (ui->bscroll < 0) ui->bscroll = 0;
+}
+
+static void browse_show_sel(bn_edui *ui)
+{
+    blayout L;
+    browse_layout(ui, &L);
+    const int32_t row = ui->bsel / L.cols;
+    if (row < ui->bscroll) ui->bscroll = row;
+    if (row >= ui->bscroll + L.rows) ui->bscroll = row - L.rows + 1;
+    browse_clamp_scroll(ui);
+}
+
+static int32_t browse_cell(const bn_edui *ui, int32_t sx, int32_t sy)
+{
+    blayout L;
+    browse_layout(ui, &L);
+    if (sy < L.top || sx < L.left) return -1;
+    const int32_t c = (sx - L.left) / L.cell, r = (sy - L.top) / L.rowh;
+    if (c >= L.cols || r >= L.rows) return -1;
+    const int32_t k = (ui->bscroll + r) * L.cols + c;
+    return k < ui->bcount ? k : -1;
+}
+
+static void open_browser(bn_edui *ui, int over, int upper)
+{
+    if (build_blist(ui)) { say(ui, "! no tiles"); return; }
+    int kind = 0, field = 0;
+    int32_t index = -1, cur = ui->brush >= 0 ? ui->brush : ui->last_pic;
+    ui->bkind = -1;
+    if (!tile_target(ui, over, upper, &kind, &index, &field)) {
+        ui->bkind = kind; ui->bindex = index; ui->bfield = field;
+        int32_t v;
+        if (!bn_edit_get(ui->w, kind, index, field, &v)) cur = v;
+    }
+    ui->bsel = blist_find(ui, cur);
+    ui->bnum[0] = '\0';
+    ui->bhover = -1;
+    ui->browse = 1;
+    browse_show_sel(ui);
+    say(ui, ui->bkind >= 0 ? "tiles: ENTER or click puts the tile on the surface" : "tiles: ENTER or click takes the tile into the brush");
+}
+
+static void browse_apply(bn_edui *ui)
+{
+    if (ui->bsel < 0 || ui->bsel >= ui->bcount) return;
+    const int32_t pic = ui->blist[ui->bsel];
+    ui->brush = pic;
+    ui->last_pic = pic;
+    ui->browse = 0;
+    char m[64];
+    if (ui->bkind < 0) { snprintf(m, sizeof m, "brush: tile %d", (int)pic); say(ui, m); return; }
+    snprintf(m, sizeof m, "tile %d (and in the brush)", (int)pic);
+    check(ui, bn_edit_set(ui->ed, ui->bkind, ui->bindex, ui->bfield, pic), m);
+}
+
+static void key_browse(bn_edui *ui, int32_t key)
+{
+    blayout L;
+    browse_layout(ui, &L);
+    const int32_t page = L.cols * L.rows;
+    int32_t sel = ui->bsel;
+    switch (key) {
+    case BN_K_ESC: case BN_K_A + ('V' - 'A'): ui->browse = 0; say(ui, "tiles closed"); return;
+    case BN_K_ENTER: browse_apply(ui); return;
+    case BN_K_LEFT:  sel -= 1; break;
+    case BN_K_RIGHT: sel += 1; break;
+    case BN_K_UP:    sel -= L.cols; break;
+    case BN_K_DOWN:  sel += L.cols; break;
+    case BN_K_PGUP:  sel -= page; break;
+    case BN_K_PGDN:  sel += page; break;
+    case BN_K_HOME:  sel = 0; break;
+    case BN_K_END:   sel = ui->bcount - 1; break;
+    case BN_K_BACKSPACE: { const size_t n = strlen(ui->bnum); if (n) ui->bnum[n - 1] = '\0'; return; }
+    default:
+        if (key >= BN_K_0 && key <= BN_K_9) {
+            size_t n = strlen(ui->bnum);
+            if (n >= 4) n = 0;                         /* пятая цифра — новый номер */
+            ui->bnum[n] = (char)('0' + key - BN_K_0);
+            ui->bnum[n + 1] = '\0';
+            ui->bsel = blist_find(ui, (int32_t)strtol(ui->bnum, NULL, 10));
+            browse_show_sel(ui);
+        }
+        return;
+    }
+    ui->bnum[0] = '\0';
+    ui->bsel = sel < 0 ? 0 : sel >= ui->bcount ? ui->bcount - 1 : sel;
+    browse_show_sel(ui);
+}
+
+/* Левая кнопка в 3D: тайл кисти — на поверхность под прицелом. */
+static void paint(bn_edui *ui)
+{
+    if (ui->brush < 0) { say(ui, "! no brush: V - choose a tile, G - take the tile under the crosshair"); return; }
+    int kind = 0, field = 0;
+    int32_t index = -1;
+    if (tile_target(ui, 0, 0, &kind, &index, &field)) { say(ui, "! aim at a wall, floor, ceiling or sprite"); return; }
+    char m[48];
+    snprintf(m, sizeof m, "painted tile %d", (int)ui->brush);
+    check(ui, bn_edit_set(ui->ed, kind, index, field, ui->brush), m);
+}
+
+/* Пипетка: тайл под прицелом — в кисть. */
+static void take_brush(bn_edui *ui, int over)
+{
+    int kind = 0, field = 0;
+    int32_t index = -1, v = 0;
+    if (tile_target(ui, over, 0, &kind, &index, &field) || bn_edit_get(ui->w, kind, index, field, &v)) {
+        say(ui, "! aim at a wall, floor, ceiling or sprite");
+        return;
+    }
+    ui->brush = v;
+    ui->last_pic = v;
+    char m[48];
+    snprintf(m, sizeof m, "brush: tile %d", (int)v);
+    say(ui, m);
+}
+
 static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
 {
     const int ctrl = (mods & BN_UI_CTRL) != 0, shift = (mods & BN_UI_SHIFT) != 0;
@@ -692,7 +906,11 @@ static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
         else say(ui, "! aim at a wall to align");
         return;
     case BN_K_A + ('C' - 'A'): if (ctrl) copy_paste(ui, 0); return;
-    case BN_K_A + ('V' - 'A'): if (ctrl) copy_paste(ui, 1); return;
+    case BN_K_A + ('V' - 'A'):
+        if (ctrl) copy_paste(ui, 1);
+        else open_browser(ui, shift, 0);           /* M12: браузер тайлов для поверхности под прицелом */
+        return;
+    case BN_K_A + ('G' - 'A'): take_brush(ui, shift); return;
     case BN_K_A + ('S' - 'A'): if (ctrl) ui->req |= BN_UI_REQ_SAVE; return;
     case BN_K_A + ('E' - 'A'): if (ctrl) ui->req |= BN_UI_REQ_EXPORT; return;
     case BN_K_TAB:
@@ -707,6 +925,7 @@ static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
 
 void bn_edui_hold(bn_edui *ui, uint32_t hold)
 {
+    if (ui->browse) return;
     if (ui->mode != BN_UI_MODE_3D || !hold || ui->panel) {
         if (ui->mode == BN_UI_MODE_2D && hold && !ui->panel) {
             const bn_coord step = (bn_coord)bn_muldiv64((hold & BN_UI_HOLD_FAST) ? 16 : 6, 65536, ui->view.scale_q16);
@@ -770,8 +989,28 @@ static void key_panel(bn_edui *ui, int32_t key)
 
 void bn_edui_event(bn_edui *ui, const bn_ui_event *e)
 {
+    /* M12: браузер тайлов забирает указатель, кнопку и колесо; щелчок по тайлу — событие «pick N» (журнал) */
+    if (ui->browse && (e->type == BN_UI_PTR || e->type == BN_UI_BUTTON || e->type == BN_UI_WHEEL)) {
+        if (e->type == BN_UI_PTR) ui->bhover = browse_cell(ui, e->x, e->y);
+        else if (e->type == BN_UI_WHEEL) { ui->bscroll += e->a > 0 ? -1 : 1; browse_clamp_scroll(ui); }
+        else if (e->a && e->key == 1 && ui->bhover >= 0 && ui->bhover < ui->bcount) {
+            bn_ui_event pk;
+            memset(&pk, 0, sizeof pk);
+            pk.type = BN_UI_PICK;
+            pk.a = ui->blist[ui->bhover];
+            bn_edui_event(ui, &pk);
+        }
+        return;
+    }
     jevent(ui, e);
     switch (e->type) {
+    case BN_UI_PICK:
+        if (ui->browse) {
+            const int32_t k = blist_find(ui, e->a);
+            if (k >= 0 && ui->blist[k] == e->a) { ui->bsel = k; browse_apply(ui); }
+            else say(ui, "! no such tile");
+        }
+        return;
     case BN_UI_PTR:
         if (ui->mode == BN_UI_MODE_2D) pointer_screen(ui, e->x, e->y);
         return;
@@ -800,7 +1039,11 @@ void bn_edui_event(bn_edui *ui, const bn_ui_event *e)
         }
         return;
     case BN_UI_BUTTON:
-        if (ui->mode != BN_UI_MODE_2D || e->key != 1) return;
+        if (ui->mode == BN_UI_MODE_3D) {                /* M12: левая кнопка — покрасить кистью */
+            if (e->key == 1 && e->a && !ui->panel) paint(ui);
+            return;
+        }
+        if (e->key != 1) return;
         if (e->a) {
             update_hover(ui);
             if (ui->hover == HK_VERTEX) { ui->drag = 1; ui->dragx = ui->hvx; ui->dragy = ui->hvy; }
@@ -833,6 +1076,7 @@ void bn_edui_event(bn_edui *ui, const bn_ui_event *e)
     const int32_t key = e->key;
     const int ctrl = (e->mods & BN_UI_CTRL) != 0;
     if (ui->panel) { key_panel(ui, key); return; }
+    if (ui->browse) { key_browse(ui, key); return; }
     /* общие клавиши */
     if (key == BN_K_F1) { ui->help = !ui->help; return; }
     if (key == BN_K_F9) { ui->req |= BN_UI_REQ_PLAY; return; }
@@ -877,6 +1121,9 @@ int bn_edui_play_line(bn_edui *ui, const char *line)
         e.x = (int32_t)strtol(a, NULL, 10);
         e.y = (int32_t)strtol(b, NULL, 10);
         e.a = (int32_t)strtol(c, NULL, 10);
+    } else if (strcmp(cmd, "pick") == 0 && n == 2) {
+        e.type = BN_UI_PICK;
+        e.a = (int32_t)strtol(a, NULL, 10);
     } else if (strcmp(cmd, "text") == 0 && n == 2) {
         e.type = BN_UI_TEXT;
         snprintf(e.text, sizeof e.text, "%.15s", a);
@@ -969,6 +1216,71 @@ static void draw_panel(bn_edui *ui, bn_frame8 *f)
     }
 }
 
+static void rect(bn_frame8 *f, int32_t x, int32_t y, int32_t w, int32_t h, uint8_t c)
+{
+    bn_sw8_line(f, x, y, x + w - 1, y, c);
+    bn_sw8_line(f, x, y + h - 1, x + w - 1, y + h - 1, c);
+    bn_sw8_line(f, x, y, x, y + h - 1, c);
+    bn_sw8_line(f, x + w - 1, y, x + w - 1, y + h - 1, c);
+}
+
+/* Миниатюра тайла в квадрате size×size: «ближайший пиксель», пропорции сохраняются, прозрачное — шашка. */
+static void draw_thumb(bn_frame8 *f, const bn_tile *t, int32_t x0, int32_t y0, int32_t size)
+{
+    const int32_t tw = 1 << t->wlog, th = 1 << t->hlog, m = tw > th ? tw : th;
+    int32_t dw = (int32_t)((int64_t)tw * size / m), dh = (int32_t)((int64_t)th * size / m);
+    if (dw < 1) dw = 1;
+    if (dh < 1) dh = 1;
+    const int32_t ox = x0 + (size - dw) / 2, oy = y0 + (size - dh) / 2;
+    for (int32_t dy = 0; dy < dh; ++dy) {
+        const int32_t py = oy + dy;
+        if (py < 0 || py >= f->height) continue;
+        const int32_t v = (int32_t)((int64_t)dy * m / size);
+        for (int32_t dx = 0; dx < dw; ++dx) {
+            const int32_t px = ox + dx;
+            if (px < 0 || px >= f->width) continue;
+            const int32_t u = (int32_t)((int64_t)dx * m / size);
+            const uint8_t c = t->data[((uint32_t)u << t->hlog) | (uint32_t)v];
+            f->pixels[(size_t)py * (size_t)f->pitch + (size_t)px] = c != 255 ? c : (((dx >> 2) ^ (dy >> 2)) & 1) ? C_GRID : C_PANEL;
+        }
+    }
+}
+
+static void draw_browser(bn_edui *ui, bn_frame8 *f)
+{
+    blayout L;
+    browse_layout(ui, &L);
+    memset(f->pixels, C_BG, (size_t)f->pitch * (size_t)f->height);
+    char line[160];
+    for (int32_t r = 0; r < L.rows; ++r)
+        for (int32_t c = 0; c < L.cols; ++c) {
+            const int32_t k = (ui->bscroll + r) * L.cols + c;
+            if (k >= ui->bcount) break;
+            const int32_t x = L.left + c * L.cell + 4, y = L.top + r * L.rowh;
+            draw_thumb(f, &ui->tiles->tiles[ui->blist[k]], x, y, L.thumb);
+            if (k == ui->bsel) { rect(f, x - 3, y - 3, L.thumb + 6, L.thumb + 6, C_ACCENT); rect(f, x - 2, y - 2, L.thumb + 4, L.thumb + 4, C_ACCENT); }
+            else if (k == ui->bhover) rect(f, x - 2, y - 2, L.thumb + 4, L.thumb + 4, C_TEXT);
+            snprintf(line, sizeof line, "%d", (int)ui->blist[k]);
+            text(f, x, y + L.thumb + 3, k == ui->bsel ? C_TEXT : C_DIM, line);
+        }
+    static const char *const kinds[BN_EK_COUNT] = { "SECTOR", "WALL", "SPRITE", "START" };
+    char target[48] = "BRUSH ONLY";
+    if (ui->bkind >= 0 && ui->bkind < BN_EK_COUNT) {
+        const char *part = ui->bfield == BN_EF_S_CEILPIC && ui->bkind == BN_EK_SECTOR ? " CEILING"
+                         : ui->bfield == BN_EF_S_FLOORPIC && ui->bkind == BN_EK_SECTOR ? " FLOOR"
+                         : ui->bfield == BN_EF_W_OVERPIC && ui->bkind == BN_EK_WALL ? " MASK" : "";
+        snprintf(target, sizeof target, "FOR %s %d%s", kinds[ui->bkind], (int)ui->bindex, part);
+    }
+    const bn_tile *t = ui->bsel >= 0 && ui->bsel < ui->bcount ? &ui->tiles->tiles[ui->blist[ui->bsel]] : NULL;
+    snprintf(line, sizeof line, "TILES %d/%d   TILE %d  %dX%d%s%s   %s%s%s", (int)(ui->bsel + 1), (int)ui->bcount,
+             t ? (int)ui->blist[ui->bsel] : -1, t ? 1 << t->wlog : 0, t ? 1 << t->hlog : 0,
+             t && (t->flags & BN_TILE_ROT5) ? "  8 DIR" : t && (t->flags & BN_TILE_ROT8) ? "  8 DIR" : "",
+             t && (t->flags & BN_TILE_MASKED) ? "  MASKED" : "", target, ui->bnum[0] ? "   NUMBER " : "", ui->bnum);
+    text(f, 6, 6, C_ACCENT, line);
+    bn_sw8_fill_rect(f, 0, f->height - 22, f->width, 22, C_PANEL);
+    text(f, 6, f->height - 19, C_TEXT, "ARROWS PGUP PGDN WHEEL  0-9 NUMBER  ENTER/CLICK PUT AND TAKE INTO BRUSH  V/ESC CLOSE");
+}
+
 static void draw_help(bn_edui *ui, bn_frame8 *f)
 {
     static const char *const k2d[] = {
@@ -977,12 +1289,15 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
         "INSERT  corner on wall    DELETE  corner, sprite    CTRL+DELETE  sector",
         "J  join two sectors       S  sprite    P  player start", "TAB/E  properties   SHIFT+TAB  sector   SHIFT+P  start   G  grid",
         "+ - wheel  zoom   arrows  pan   HOME  fit", "ENTER  3D mode   F9  play   CTRL+Z/Y  undo/redo",
+        "V  tiles for the wall/sprite/floor under the cursor (SHIFT: ceiling, mask)",
         "CTRL+S  save   CTRL+E  export BNMAP   CTRL+Q  quit", NULL
     };
     static const char *const k3d[] = {
         "3D MODE", "W S A D / arrows  fly   E Q  up/down   SHIFT  fast", "PGUP PGDN  floor/ceiling height (CTRL fine)",
         "+ -  shade   , .  tile   [ ]  pan (SHIFT vertical)   ; '  repeat", "F flip   B block   M masked   P parallax sky   R sprite type",
-        "/  align textures along the walls   CTRL+C/V  copy/paste look", "TAB  properties   ENTER  2D mode", NULL
+        "/  align textures along the walls   CTRL+C/V  copy/paste look",
+        "V  tiles for the surface under the crosshair (SHIFT: mask)   LEFT CLICK  paint with the brush",
+        "G  take the tile under the crosshair into the brush", "TAB  properties   ENTER  2D mode", NULL
     };
     const char *const *k = ui->mode == BN_UI_MODE_2D ? k2d : k3d;
     int32_t n = 0;
@@ -1024,6 +1339,10 @@ void bn_edui_draw(bn_edui *ui, bn_frame8 *f, bn_sw8_renderer *r, const bn_paldat
                      (int)w->sprites[ui->aim_index].shade, (int)v, (int)w->sprites[ui->aim_index].lotag, (int)w->sprites[ui->aim_index].hitag);
             break;
         default: snprintf(line, sizeof line, "-"); break;
+        }
+        if (ui->brush >= 0) {                                   /* M12: кисть */
+            const size_t n = strlen(line);
+            snprintf(line + n, sizeof line - n, "   BRUSH %d", (int)ui->brush);
         }
         bn_sw8_fill_rect(f, 0, f->height - 22, f->width, 22, C_PANEL);
         text(f, 6, f->height - 19, C_TEXT, line);
@@ -1068,5 +1387,6 @@ void bn_edui_draw(bn_edui *ui, bn_frame8 *f, bn_sw8_renderer *r, const bn_paldat
     }
     text(f, 6, f->height - 9, ui->msg[0] == '!' ? C_ACCENT : C_DIM, ui->msg);
     if (ui->panel) draw_panel(ui, f);
+    if (ui->browse && ui->tiles) draw_browser(ui, f);
     if (ui->help) draw_help(ui, f);
 }

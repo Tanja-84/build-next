@@ -226,6 +226,79 @@ static void test_3d(void)
     bn_edui_destroy(ui);
 }
 
+/* M12.1 (ADR-0020): браузер тайлов (V) — тайл на поверхность под прицелом, кисть (левая кнопка), пипетка (G),
+ * выбор мышью — строка журнала «pick N», воспроизведение даёт ту же карту. */
+static void test_tiles(void)
+{
+    static bn_tileset ts;
+    BN_CHECK(bn_tileset_make_test(&ts) == 0);
+    bn_world_clear(g_w);
+    bn_edui *ui = bn_edui_create(g_w, 640, 400);
+    BN_CHECK(ui != NULL);
+    if (!ui) return;
+    bn_edui_set_tiles(ui, &ts);
+    BN_CHECK(play(ui, k_two_rooms) == 0);
+    bn_world *start = bn_world_create();
+    BN_CHECK(start && bn_world_copy(start, g_w) == 0);
+    bn_edui_record(ui, 1);
+    BN_CHECK(play(ui, "ptr 512 512\nkey ENTER\nlook 512 512 -8192 0 0\n") == 0);
+    const int32_t far = find_wall(g_w, 2048, 0, 2048, 1024);
+    BN_CHECK(far >= 0);
+    const int32_t p0 = g_w->walls[far].picnum;
+    BN_CHECK(bn_edui_brush(ui) == -1 && bn_edui_base_palette(ui) == 1);
+    /* V: курсор на тайле стены; два вправо, Enter — следующий за следующим тайл, он же в кисти */
+    BN_CHECK(play(ui, "key V\n") == 0);
+    BN_CHECK(bn_edui_browsing(ui) && bn_edui_base_palette(ui));
+    BN_CHECK(play(ui, "key RIGHT\nkey RIGHT\nkey ENTER\n") == 0);
+    BN_CHECK(!bn_edui_browsing(ui) && g_w->walls[far].picnum == p0 + 2 && bn_edui_brush(ui) == p0 + 2);
+    /* Esc — ничего не меняет; номер с клавиатуры */
+    BN_CHECK(play(ui, "key V\nkey LEFT\nkey ESC\n") == 0);
+    BN_CHECK(g_w->walls[far].picnum == p0 + 2);
+    BN_CHECK(play(ui, "key V\nkey 1\nkey 2\nkey ENTER\n") == 0);
+    BN_CHECK(g_w->walls[far].picnum == 12 && bn_edui_brush(ui) == 12);
+    /* кисть: левая кнопка на полу; пипетка G на стене первой комнаты */
+    const int32_t s0 = bn_edit_sector_at(g_w, 512, 512);
+    BN_CHECK(play(ui, "look 100 512 -8192 0 -200\nbtn 1 1\nbtn 1 0\n") == 0);
+    BN_CHECK(g_w->sectors[s0].floor.picnum == 12);
+    const int32_t back = find_wall(g_w, 0, 1024, 0, 0);
+    BN_CHECK(back >= 0);
+    BN_CHECK(play(ui, "look 512 512 -8192 1024 0\nkey G\n") == 0);
+    BN_CHECK(bn_edui_brush(ui) == g_w->walls[back].picnum);
+    /* мышь в браузере: щелчок по клетке — событие «pick N» */
+    BN_CHECK(play(ui, "look 512 512 -8192 0 0\nkey V\n") == 0);
+    ev(ui, BN_UI_PTR, 0, 64 * 3 + 20, 22 + 68 + 20, 0);
+    ev(ui, BN_UI_BUTTON, 1, 0, 0, 1);
+    ev(ui, BN_UI_BUTTON, 1, 0, 0, 0);
+    BN_CHECK(!bn_edui_browsing(ui) && g_w->walls[far].picnum == bn_edui_brush(ui));
+    size_t len = 0;
+    const char *j = bn_edui_journal(ui, &len);
+    char want[32];
+    snprintf(want, sizeof want, "pick %d\n", (int)g_w->walls[far].picnum);
+    BN_CHECK(strstr(j, want) != NULL);
+    const uint64_t h = whash(g_w);
+    char *copy = (char *)malloc(len + 1);
+    BN_CHECK(copy != NULL);
+    if (copy && start) {
+        memcpy(copy, j, len + 1);
+        bn_edui *u2 = bn_edui_create(start, 426, 240);          /* другой кадр — та же карта */
+        BN_CHECK(u2 != NULL);
+        if (u2) {
+            bn_edui_set_tiles(u2, &ts);
+            BN_CHECK(bn_edui_play(u2, copy, len) == 0);
+            BN_CHECK(whash(start) == h && bn_edui_brush(u2) == bn_edui_brush(ui));
+            bn_edui_destroy(u2);
+        }
+    }
+    free(copy);
+    /* всё отменяется */
+    bn_edit *ed = bn_edui_edit(ui);
+    while (bn_edit_undo_count(ed) > 2) key(ui, BN_K_A + ('Z' - 'A'), BN_UI_CTRL);
+    BN_CHECK(g_w->walls[far].picnum == p0 && bn_edui_refusals(ui) == 0);
+    bn_world_destroy(start);
+    bn_edui_destroy(ui);
+    bn_tileset_free(&ts);
+}
+
 /* События «как от платформы» (экранный указатель, колесо, кнопки), запись журнала и его
  * воспроизведение на пустой карте дают тот же мир. */
 static void test_journal(void)
@@ -406,6 +479,7 @@ int main(void)
     BN_RUN(test_keys);
     BN_RUN(test_2d);
     BN_RUN(test_3d);
+    BN_RUN(test_tiles);
     BN_RUN(test_journal);
     BN_RUN(test_frames);
     BN_RUN(test_robot_slice);

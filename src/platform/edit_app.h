@@ -18,6 +18,7 @@ typedef struct {
     const bn_palette      *pal2d;      /* 2D-вид — тестовая палитра */
     const char            *save_path;  /* куда пишет Ctrl+S (web: /save/NAME.bnmap — IndexedDB) */
     const char            *export_name;/* имя файла экспорта (Ctrl+E) */
+    const bn_tileset      *tiles;      /* M12: набор тайлов игры — браузер тайлов (V); NULL — нет */
 } bn_edapp_cfg;
 
 /* w — редактируемая карта; принадлежит приложению и живёт дольше редактора. 0 — успех. */

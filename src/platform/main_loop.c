@@ -2967,6 +2967,7 @@ static int edit_setup(void)
     ec.pal2d = &g.pal;
     ec.save_path = g.save_path;
     ec.export_name = g.args.export_path ? g.args.export_path : "export.bnmap";
+    ec.tiles = &g.tiles;                                 /* M12: браузер тайлов — все тайлы игры (контент, мод) */
     if (bn_edapp_init(&ec, g.edworld)) { fprintf(stderr, "[bn] out of memory (editor)\n"); return 0; }
     if (g.args.edit_macro) {
         size_t size = 0;
