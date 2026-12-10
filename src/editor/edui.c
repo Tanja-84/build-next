@@ -25,6 +25,17 @@
 #define C_DRAW    ((uint8_t)(5 * 16 + 13))
 #define C_JOIN    ((uint8_t)(9 * 16 + 13))
 #define C_PANEL   ((uint8_t)(0 * 16 + 1))
+/* M12: 2D-карта с этажами и порталами (тестовая палитра; цвета стен — как у bn_sw8_map2d) */
+#define C_MWALL   ((uint8_t)(0 * 16 + 13))
+#define C_MPORTAL ((uint8_t)(1 * 16 + 11))
+#define C_MHILITE ((uint8_t)(3 * 16 + 15))
+#define C_MSPRITE ((uint8_t)(6 * 16 + 13))
+#define C_MSTART  ((uint8_t)(5 * 16 + 15))
+#define C_OFFLVL  ((uint8_t)(0 * 16 + 4))      /* стены других этажей */
+#define C_WPORTAL ((uint8_t)(10 * 16 + 14))    /* стена-портал M8 */
+#define C_WLINK   ((uint8_t)(10 * 16 + 9))     /* связь стены-портала с парной */
+#define C_TROR    ((uint8_t)(6 * 16 + 14))     /* портал пола или потолка */
+#define C_WATER   ((uint8_t)(7 * 16 + 14))
 
 enum { HK_NONE = BN_UI_HOVER_NONE, HK_VERTEX = BN_UI_HOVER_VERTEX, HK_WALL = BN_UI_HOVER_WALL,
        HK_SPRITE = BN_UI_HOVER_SPRITE, HK_SECTOR = BN_UI_HOVER_SECTOR };
@@ -72,6 +83,9 @@ struct bn_edui {
     int32_t   bkind, bindex, bfield;   /* куда ставится тайл (−1 — только кисть) */
     char      bnum[6];                 /* набранный номер */
     int32_t   brush;
+    /* M12: этаж 2D (по высоте) */
+    int32_t   lvl_on;
+    bn_coord  lvl_z;
 };
 
 /* ---- клавиши ---- */
@@ -241,6 +255,7 @@ bn_edui *bn_edui_create(bn_world *w, int32_t frame_w, int32_t frame_h)
     ui->cam.x = w->start.x; ui->cam.y = w->start.y; ui->cam.z = w->start.z;
     ui->cam.ang = w->start.ang;
     ui->cam.sector = w->start.sector;
+    if (w->start.sector >= 0 && w->start.sector < w->numsectors) ui->lvl_z = w->sectors[w->start.sector].floor.z;
     say(ui, "F1 - help");
     return ui;
 }
@@ -296,21 +311,30 @@ static int32_t wall_sector(const bn_world *w, int32_t wall)
     return -1;
 }
 
+/* M12: этаж 2D — секторы, промежуток которых заходит в полосу над полом этажа (выключен — все). */
+static int sector_on_lvl(const bn_edui *ui, int32_t s)
+{
+    return !ui->lvl_on || (s >= 0 && s < ui->w->numsectors && bn_edit_on_level(ui->w, s, ui->lvl_z));
+}
+
+static int wall_on_lvl(const bn_edui *ui, int32_t i) { return !ui->lvl_on || sector_on_lvl(ui, wall_sector(ui->w, i)); }
+
 static void update_hover(bn_edui *ui)
 {
     const bn_world *w = ui->w;
     const int64_t thr = hover_units(ui), thr2 = thr * thr;
     ui->hover = HK_NONE;
     ui->hover_index = -1;
-    ui->hover_sector = w->numsectors ? bn_edit_sector_at(w, ui->cx, ui->cy) : -1;
+    ui->hover_sector = w->numsectors ? bn_edit_sector_at_level(w, ui->cx, ui->cy, ui->lvl_on, ui->lvl_z) : -1;
     int64_t best = thr2 + 1;
     for (int32_t i = 0; i < w->numwalls; ++i) {
+        if (!wall_on_lvl(ui, i)) continue;
         const int64_t dx = (int64_t)w->walls[i].x - ui->cx, dy = (int64_t)w->walls[i].y - ui->cy, d = dx * dx + dy * dy;
         if (d < best) { best = d; ui->hover = HK_VERTEX; ui->hover_index = i; ui->hvx = w->walls[i].x; ui->hvy = w->walls[i].y; }
     }
     if (ui->hover) return;
     for (int32_t i = 0; i < w->sprite_hiwater; ++i) {
-        if (!bn_sprite_is_used(w, i)) continue;
+        if (!bn_sprite_is_used(w, i) || !sector_on_lvl(ui, w->sprites[i].sectnum)) continue;
         const int64_t dx = (int64_t)w->sprites[i].x - ui->cx, dy = (int64_t)w->sprites[i].y - ui->cy, d = dx * dx + dy * dy;
         /* спрайты в одной точке: берётся последний (обычно только что поставленный) */
         if (d < best || (d == best && ui->hover == HK_SPRITE)) { best = d; ui->hover = HK_SPRITE; ui->hover_index = i; }
@@ -319,6 +343,7 @@ static void update_hover(bn_edui *ui)
     /* стены рядом: сначала стены сектора под курсором (у портала две стены на одном отрезке), потом ближняя */
     int32_t bw = -1, bin = 0;
     for (int32_t i = 0; i < w->numwalls; ++i) {
+        if (!wall_on_lvl(ui, i)) continue;
         const int64_t d = dist2_wall(w, i, ui->cx, ui->cy);
         if (d > thr2) continue;
         const int in = ui->hover_sector >= 0 && wall_sector(w, i) == ui->hover_sector;
@@ -337,6 +362,7 @@ static void pointer_screen(bn_edui *ui, int32_t sx, int32_t sy)
     int64_t best = thr * thr + 1;
     int found = 0;
     for (int32_t i = 0; i < ui->w->numwalls; ++i) {
+        if (!wall_on_lvl(ui, i)) continue;
         const int64_t dx = ui->w->walls[i].x - x, dy = ui->w->walls[i].y - y, d = dx * dx + dy * dy;
         if (d < best) { best = d; ui->cx = ui->w->walls[i].x; ui->cy = ui->w->walls[i].y; found = 1; }
     }
@@ -367,8 +393,8 @@ static int32_t split_candidate(const bn_edui *ui, bn_coord ex, bn_coord ey)
     const bn_point *a = &ui->draw[0], *b = ui->ndraw > 1 ? &ui->draw[1] : NULL;
     const bn_coord bx = b ? b->x : ex, by = b ? b->y : ey;
     const bn_coord mx = (bn_coord)(((int64_t)a->x + bx) / 2), my = (bn_coord)(((int64_t)a->y + by) / 2);
-    for (int32_t i = 0; i < w->numwalls; ++i) if (dist2_wall(w, i, mx, my) == 0) return -1;
-    const int32_t s = bn_edit_sector_at(w, mx, my);
+    for (int32_t i = 0; i < w->numwalls; ++i) if (wall_on_lvl(ui, i) && dist2_wall(w, i, mx, my) == 0) return -1;
+    const int32_t s = bn_edit_sector_at_level(w, mx, my, ui->lvl_on, ui->lvl_z);
     if (s < 0) return -1;
     int fa = 0, fb = 0;
     for (int32_t i = w->sectors[s].wallptr; i < w->sectors[s].wallptr + w->sectors[s].wallnum; ++i) {
@@ -450,7 +476,7 @@ static void to_3d(bn_edui *ui)
 {
     bn_world *w = ui->w;
     if (!w->numsectors) { say(ui, "! draw a sector first"); return; }
-    int32_t s = bn_edit_sector_at(w, ui->cx, ui->cy);
+    int32_t s = bn_edit_sector_at_level(w, ui->cx, ui->cy, ui->lvl_on, ui->lvl_z);
     bn_camera c = ui->cam;
     if (s >= 0) { c.x = ui->cx; c.y = ui->cy; }
     else { c.x = w->start.x; c.y = w->start.y; s = bn_updatesector(w, c.x, c.y, -1); }
@@ -466,6 +492,42 @@ static void to_3d(bn_edui *ui)
 }
 
 static void open_browser(bn_edui *ui, int over, int upper);
+
+/* ---- M12 (ADR-0020): этажи 2D ---- */
+
+static void set_level(bn_edui *ui, int on, bn_coord z)
+{
+    ui->lvl_on = on != 0;
+    ui->lvl_z = z;
+    bn_edit_set_level(ui->ed, ui->lvl_on, z);
+}
+
+static void say_level(bn_edui *ui)
+{
+    int32_t n = 0;
+    for (int32_t s = 0; s < ui->w->numsectors; ++s) n += bn_edit_on_level(ui->w, s, ui->lvl_z);
+    char m[112];
+    snprintf(m, sizeof m, "floor at z %d: %d sector(s); PGUP/PGDN - floors above/below, L - all floors", (int)ui->lvl_z, (int)n);
+    say(ui, m);
+}
+
+/* PgUp / PgDn: первое нажатие включает этаж, дальше — к ближайшему полу не ближе полэтажа выше (ниже). */
+static void step_level(bn_edui *ui, int up)
+{
+    const bn_world *w = ui->w;
+    if (!ui->lvl_on) { set_level(ui, 1, ui->lvl_z); say_level(ui); return; }
+    int found = 0;
+    bn_coord best = 0;
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        if (w->sectors[s].floor.stat & BN_PLANE_SLOPED) continue;   /* пандусы — между этажами */
+        const bn_coord f = w->sectors[s].floor.z;
+        if (up ? (int64_t)f > (int64_t)ui->lvl_z - BN_EDIT_LEVEL_H / 2 : (int64_t)f < (int64_t)ui->lvl_z + BN_EDIT_LEVEL_H / 2) continue;
+        if (!found || (up ? f > best : f < best)) { best = f; found = 1; }
+    }
+    if (!found) { say(ui, up ? "! no floor above" : "! no floor below"); return; }
+    set_level(ui, 1, best);
+    say_level(ui);
+}
 
 static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
 {
@@ -525,6 +587,9 @@ static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
         break;
     case BN_K_ENTER: to_3d(ui); break;
     case BN_K_A + ('V' - 'A'): open_browser(ui, (mods & BN_UI_SHIFT) != 0, (mods & BN_UI_SHIFT) != 0); break;
+    case BN_K_PGUP: step_level(ui, 1); break;
+    case BN_K_PGDN: step_level(ui, 0); break;
+    case BN_K_A + ('L' - 'A'): set_level(ui, 0, ui->lvl_z); say(ui, "all floors (PGUP/PGDN - one floor)"); break;
     default: break;
     }
 }
@@ -837,6 +902,11 @@ static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
     switch (key) {
     case BN_K_ENTER:
         ui->mode = BN_UI_MODE_2D;
+        if (ui->cam.sector >= 0 && ui->cam.sector < ui->w->numsectors) {   /* M12: этаж — пол сектора камеры */
+            bn_coord cz, fz;
+            bn_getzsofslope(ui->w, ui->cam.sector, ui->cam.x, ui->cam.y, &cz, &fz);
+            set_level(ui, ui->lvl_on, fz);
+        }
         ui->cx = ui->cam.x; ui->cy = ui->cam.y;
         ui->view.world_cx = ui->cx; ui->view.world_cy = ui->cy;
         update_hover(ui);
@@ -1198,6 +1268,100 @@ static void wall_line(bn_edui *ui, bn_frame8 *f, int32_t i, uint8_t c)
     bn_sw8_line(f, x0 + 1, y0, x1 + 1, y1, c);
 }
 
+/* ---- M12 (ADR-0020): 2D-карта этажа и порталы ---- */
+
+static void dashed(bn_frame8 *f, int64_t x0, int64_t y0, int64_t x1, int64_t y1, uint8_t c)
+{
+    const int64_t dx = x1 - x0, dy = y1 - y0, adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+    const int64_t n = adx > ady ? adx : ady;
+    if (n > 4096) return;
+    for (int64_t k = 0; k <= n; ++k) {
+        if ((k >> 2) & 1) continue;
+        const int64_t x = x0 + (n ? dx * k / n : 0), y = y0 + (n ? dy * k / n : 0);
+        if (x >= 0 && x < f->width && y >= 0 && y < f->height) f->pixels[y * f->pitch + x] = c;
+    }
+}
+
+static void wall_mid(const bn_edui *ui, int32_t i, int64_t *sx, int64_t *sy)
+{
+    const bn_wall *a = &ui->w->walls[i], *b = &ui->w->walls[a->point2];
+    w2s(ui, ((int64_t)a->x + b->x) / 2, ((int64_t)a->y + b->y) / 2, sx, sy);
+}
+
+/* Этаж включён: чужие этажи — бледно, этаж — как bn_sw8_map2d (стены, проёмы, подсветка, спрайты, старт). */
+static void draw_map_level(bn_edui *ui, bn_frame8 *f)
+{
+    const bn_world *w = ui->w;
+    for (int pass = 0; pass < 4; ++pass)
+        for (int32_t s = 0; s < w->numsectors; ++s) {
+            const int on = sector_on_lvl(ui, s);
+            if ((pass == 0) == on || (pass == 3 && s != ui->hover_sector)) continue;
+            const bn_sector *sec = &w->sectors[s];
+            for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+                const bn_wall *a = &w->walls[i];
+                const int portal = a->nextwall >= 0;
+                if ((pass == 1 && portal) || (pass == 2 && !portal)) continue;
+                if (pass == 2 && a->nextwall < i && sector_on_lvl(ui, a->nextsector)) continue;
+                static const uint8_t col[4] = { C_OFFLVL, C_MWALL, C_MPORTAL, C_MHILITE };
+                const bn_wall *b = &w->walls[a->point2];
+                int64_t x0, y0, x1, y1;
+                w2s(ui, a->x, a->y, &x0, &y0);
+                w2s(ui, b->x, b->y, &x1, &y1);
+                bn_sw8_line(f, x0, y0, x1, y1, col[pass]);
+            }
+        }
+    for (int32_t i = 0; i < w->sprite_hiwater; ++i) {
+        const bn_sprite *sp = &w->sprites[i];
+        if (sp->statnum == BN_STAT_FREE || !sector_on_lvl(ui, sp->sectnum)) continue;
+        int64_t x, y;
+        w2s(ui, sp->x, sp->y, &x, &y);
+        bn_sw8_line(f, x - 2, y, x + 2, y, C_MSPRITE);
+        bn_sw8_line(f, x, y - 2, x, y + 2, C_MSPRITE);
+    }
+    if (w->start.sector >= 0 && sector_on_lvl(ui, w->start.sector)) {
+        int64_t x, y;
+        w2s(ui, w->start.x, w->start.y, &x, &y);
+        const int64_t dx = ((int64_t)bn_cos(w->start.ang) * 10) >> 30, dy = ((int64_t)bn_sin(w->start.ang) * 10) >> 30;
+        bn_sw8_line(f, x, y, x + dx, y + dy * 5 / 6, C_MSTART);
+        bn_sw8_fill_rect(f, (int32_t)x - 1, (int32_t)y - 1, 3, 3, C_MSTART);
+    }
+}
+
+/* Порталы M8: стены-порталы — розовые, у стены под курсором — связь с парной; плоскости — подписи. */
+static void draw_portals(bn_edui *ui, bn_frame8 *f)
+{
+    const bn_world *w = ui->w;
+    if (w->numportals <= 0) return;
+    for (int32_t i = 0; i < w->numwalls; ++i) {
+        const int32_t p = w->walls[i].portal;
+        if (p >= 0 && p < w->numportals && wall_on_lvl(ui, i)) wall_line(ui, f, i, C_WPORTAL);
+    }
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        const bn_sector *sec = &w->sectors[s];
+        const int32_t pf = sec->floor.portal, pc = sec->ceiling.portal;
+        if ((pf < 0 && pc < 0) || !sector_on_lvl(ui, s) || sec->wallnum <= 0) continue;
+        int64_t ax = 0, ay = 0;
+        int32_t n = 0, i = sec->wallptr;
+        do { ax += w->walls[i].x; ay += w->walls[i].y; ++n; i = w->walls[i].point2; } while (i != sec->wallptr && n < 4096);
+        int64_t sx, sy;
+        w2s(ui, ax / n, ay / n, &sx, &sy);
+        const int water = (pf >= 0 && pf < w->numportals && (w->portals[pf].flags & BN_PORTAL_WATER)) ||
+                          (pc >= 0 && pc < w->numportals && (w->portals[pc].flags & BN_PORTAL_WATER));
+        const char *lbl = water ? (pf >= 0 ? "WATER" : "SURFACE") : pf >= 0 && pc >= 0 ? "UP+DOWN" : pc >= 0 ? "UP" : "DOWN";
+        text(f, (int32_t)sx - 3 * (int32_t)strlen(lbl), (int32_t)sy - 3, water ? C_WATER : C_TROR, lbl);
+    }
+    if (ui->hover == HK_WALL && ui->hover_index >= 0) {
+        const int32_t p = w->walls[ui->hover_index].portal;
+        if (p >= 0 && p < w->numportals && w->portals[p].dst_wall >= 0 && w->portals[p].dst_wall < w->numwalls) {
+            int64_t x0, y0, x1, y1;
+            wall_mid(ui, ui->hover_index, &x0, &y0);
+            wall_mid(ui, w->portals[p].dst_wall, &x1, &y1);
+            dashed(f, x0, y0, x1, y1, C_WLINK);
+            wall_line(ui, f, w->portals[p].dst_wall, C_ACCENT);
+        }
+    }
+}
+
 static void draw_panel(bn_edui *ui, bn_frame8 *f)
 {
     const int32_t nf = bn_edit_field_count(ui->pkind);
@@ -1290,6 +1454,7 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
         "J  join two sectors       S  sprite    P  player start", "TAB/E  properties   SHIFT+TAB  sector   SHIFT+P  start   G  grid",
         "+ - wheel  zoom   arrows  pan   HOME  fit", "ENTER  3D mode   F9  play   CTRL+Z/Y  undo/redo",
         "V  tiles for the wall/sprite/floor under the cursor (SHIFT: ceiling, mask)",
+        "PGUP PGDN  one floor (others dim; rooms above rooms)   L  all floors",
         "CTRL+S  save   CTRL+E  export BNMAP   CTRL+Q  quit", NULL
     };
     static const char *const k3d[] = {
@@ -1350,7 +1515,9 @@ void bn_edui_draw(bn_edui *ui, bn_frame8 *f, bn_sw8_renderer *r, const bn_paldat
         memset(f->pixels, C_BG, (size_t)f->pitch * (size_t)f->height);
         draw_grid(ui, f);
         ui->view.highlight_sector = ui->hover_sector;
-        bn_sw8_map2d(f, w, &ui->view);
+        if (ui->lvl_on) draw_map_level(ui, f);
+        else bn_sw8_map2d(f, w, &ui->view);
+        draw_portals(ui, f);
         if (ui->join_first >= 0 && ui->join_first < w->numsectors)
             for (int32_t i = w->sectors[ui->join_first].wallptr; i < w->sectors[ui->join_first].wallptr + w->sectors[ui->join_first].wallnum; ++i)
                 wall_line(ui, f, i, C_JOIN);
@@ -1382,6 +1549,21 @@ void bn_edui_draw(bn_edui *ui, bn_frame8 *f, bn_sw8_renderer *r, const bn_paldat
         snprintf(line, sizeof line, "2D  x %d y %d  grid %d  %ssector %d   map: %d sectors %d walls %d sprites  undo %d",
                  (int)ui->cx, (int)ui->cy, (int)ui->grid, hov, (int)ui->hover_sector,
                  (int)w->numsectors, (int)w->numwalls, (int)w->sprites_used, (int)bn_edit_undo_count(ui->ed));
+        if (ui->lvl_on || (ui->hover == HK_WALL && w->walls[ui->hover_index].portal >= 0)) {   /* M12: этаж, портал */
+            char extra[96] = "";
+            if (ui->hover == HK_WALL && w->walls[ui->hover_index].portal >= 0 && w->walls[ui->hover_index].portal < w->numportals) {
+                const bn_portal *pr = &w->portals[w->walls[ui->hover_index].portal];
+                snprintf(extra, sizeof extra, "PORTAL TO WALL %d SECTOR %d  ROT %d  DZ %d", (int)pr->dst_wall, (int)pr->dst_sector,
+                         (int)(((uint32_t)pr->rot >> 30) * 90), (int)pr->dz);
+            }
+            snprintf(line, sizeof line, "2D  x %d y %d  %s  sector %d  %s", (int)ui->cx, (int)ui->cy,
+                     ui->lvl_on ? "" : "ALL FLOORS", (int)ui->hover_sector, extra);
+            if (ui->lvl_on) {
+                char lv[24];
+                snprintf(lv, sizeof lv, "FLOOR Z %d", (int)ui->lvl_z);
+                snprintf(line, sizeof line, "2D  x %d y %d  %s  sector %d  %s", (int)ui->cx, (int)ui->cy, lv, (int)ui->hover_sector, extra);
+            }
+        }
         bn_sw8_fill_rect(f, 0, f->height - 22, f->width, 22, C_PANEL);
         text(f, 6, f->height - 19, C_TEXT, line);
     }

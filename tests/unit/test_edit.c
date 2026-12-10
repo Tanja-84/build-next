@@ -436,6 +436,50 @@ static void test_portals(void)
     bn_edit_destroy(ed);
 }
 
+/* M12.2 (ADR-0020): этажи по высоте — комната над комнатой (раньше «контур внутри сектора»), соседняя комната
+ * наверху сцепляется только со своим этажом, проверка пересечений — только между перекрывающимися по высоте. */
+static void test_levels(void)
+{
+    bn_world_clear(g_w);
+    bn_edit *ed = bn_edit_create(g_w);
+    BN_CHECK(add_rect(ed, 0, 0, 1024, 1024) == 0 && add_rect(ed, 1024, 0, 2048, 1024) == 0);
+    BN_CHECK(links() == 2);
+    /* этаж выключен: тот же контур — внутренний сектор первой комнаты */
+    const uint64_t h0 = whash();
+    BN_CHECK(add_rect(ed, 128, 128, 896, 896) == 0 && g_w->numsectors == 3);
+    BN_CHECK(bn_edit_undo(ed) == 0 && whash() == h0);
+    /* этаж z = −16384: комната точно над первой — новый сектор, без проёмов к нижним */
+    bn_edit_set_level(ed, 1, BN_EDIT_DEFAULT_CEILZ);
+    bn_coord lz = 0;
+    BN_CHECK(bn_edit_level(ed, &lz) == 1 && lz == BN_EDIT_DEFAULT_CEILZ);
+    BN_CHECK(bn_edit_on_level(g_w, 0, BN_EDIT_DEFAULT_CEILZ) == 0 && bn_edit_on_level(g_w, 0, 0) == 1);
+    int32_t up = -1;
+    const bn_point a[4] = { { 0, 0 }, { 1024, 0 }, { 1024, 1024 }, { 0, 1024 } };
+    BN_CHECK(bn_edit_add_sector(ed, a, 4, &up) == 0);
+    printf("room above room: %s, %d sectors, %d links, %d error(s)\n", bn_edit_error(ed), (int)g_w->numsectors, (int)links(), (int)errors());
+    BN_CHECK(g_w->numsectors == 3 && links() == 2 && errors() == 0);
+    BN_CHECK(up >= 0 && g_w->sectors[up].floor.z == BN_EDIT_DEFAULT_CEILZ && g_w->sectors[up].ceiling.z == 2 * BN_EDIT_DEFAULT_CEILZ);
+    char msg[160];
+    BN_CHECK(bn_edit_check(g_w, msg, sizeof msg) == 0);
+    /* соседняя комната наверху — над второй нижней: проём только с верхней комнатой */
+    int32_t up2 = -1;
+    const bn_point b[4] = { { 1024, 0 }, { 2048, 0 }, { 2048, 1024 }, { 1024, 1024 } };
+    BN_CHECK(bn_edit_add_sector(ed, b, 4, &up2) == 0);
+    BN_CHECK(g_w->numsectors == 4 && links() == 4 && errors() == 0);
+    int32_t cross = 0;
+    for (int32_t i = g_w->sectors[up2].wallptr; i < g_w->sectors[up2].wallptr + g_w->sectors[up2].wallnum; ++i)
+        if (g_w->walls[i].nextsector >= 0 && g_w->sectors[g_w->walls[i].nextsector].floor.z != BN_EDIT_DEFAULT_CEILZ) ++cross;
+    BN_CHECK(cross == 0);
+    /* на этаже: сектор под точкой — верхний; без этажа — первый по порядку */
+    BN_CHECK(bn_edit_sector_at_level(g_w, 512, 512, 1, BN_EDIT_DEFAULT_CEILZ) == up);
+    BN_CHECK(bn_edit_sector_at_level(g_w, 512, 512, 1, 0) != up && bn_edit_sector_at_level(g_w, 512, 512, 1, 0) >= 0);
+    /* комната на этаже, которая пересекла бы верхнюю, — отказ; нижние ей не мешают */
+    const bn_point c[4] = { { 512, 512 }, { 1536, 512 }, { 1536, 1536 }, { 512, 1536 } };
+    BN_CHECK(bn_edit_add_sector(ed, c, 4, NULL) != 0);
+    bn_edit_set_level(ed, 0, 0);
+    bn_edit_destroy(ed);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -445,6 +489,7 @@ int main(void)
     BN_RUN(test_split_join_points);
     BN_RUN(test_rebuild_slice);
     BN_RUN(test_portals);
+    BN_RUN(test_levels);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }

@@ -22,6 +22,8 @@
 #define BN_EDMACRO_WORLD_FNV   UINT64_C(0x256c9077bcb75b71)
 #define BN_EDUI_2D_FNV UINT64_C(0xa6f8ab33b754fb5e)
 #define BN_EDUI_3D_FNV UINT64_C(0x062f73c1c1a3b38b)
+/* M12.2: карта portals в 2D — этаж 1, бледные этажи 2–3, стены-порталы и связь будки (наведение) */
+#define BN_EDUI_PORTALS_FNV UINT64_C(0x7c7d32f18aa1ab92)
 
 static bn_world *g_w;
 
@@ -471,6 +473,60 @@ static void test_robot_slice(void)
     bn_world_destroy(ref);
 }
 
+/* M12.2 (ADR-0020): этажи 2D на карте portals — PgUp/PgDn, наведение только на своём этаже, порталы видны. */
+static void test_levels_ui(void)
+{
+    static bn_paldata pd;
+    static bn_tileset ts;
+    bn_pal_make_base(&pd);
+    BN_CHECK(bn_tileset_make_test(&ts) == 0);
+    bn_sw8_renderer *r = bn_sw8_renderer_create(&ts, &pd);
+    bn_frame8 f;
+    f.width = BN_SW8_CLASSIC_W;
+    f.height = BN_SW8_CLASSIC_H;
+    f.pitch = BN_SW8_CLASSIC_W;
+    f.pixels = (uint8_t *)calloc((size_t)f.pitch * (size_t)f.height, 1);
+    BN_CHECK(r != NULL && f.pixels != NULL);
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    bn_edui *ui = bn_edui_create(g_w, f.width, f.height);
+    BN_CHECK(ui != NULL);
+    if (!ui || !r || !f.pixels) return;
+    int32_t idx = -1, sec = -1;
+    /* все этажи: в здании под точкой — какой-то сектор */
+    BN_CHECK(play(ui, "ptr 256 2560\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0);
+    /* PgUp — этаж старта (пол 0), ещё раз — второй (−16384), третий (−32768), выше — некуда */
+    BN_CHECK(play(ui, "key PGUP\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0 && g_w->sectors[sec].floor.z == 0);
+    const int32_t s1 = sec;
+    BN_CHECK(play(ui, "key PGUP\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0 && sec != s1 && g_w->sectors[sec].floor.z == -16384);
+    BN_CHECK(play(ui, "key PGUP\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0 && g_w->sectors[sec].floor.z == -32768);
+    const uint64_t hw = whash(g_w);
+    BN_CHECK(play(ui, "key PGUP\nkey PGDN\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0 && g_w->sectors[sec].floor.z == -16384 && whash(g_w) == hw);
+    /* этаж 1: наведение на лицевую стену будки — стена-портал, видна связь с парной */
+    BN_CHECK(play(ui, "key PGDN\nview -2560 2200 16384\nptr -2560 1792\n") == 0);
+    const int32_t hk = bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(hk == BN_UI_HOVER_WALL && idx >= 0 && g_w->walls[idx].portal >= 0);
+    bn_edui_draw(ui, &f, r, &pd);
+    const uint64_t h = frame_hash(&f);
+    printf("portals map 2D, floor 1 with the booth portal: FNV=0x%016llx (%d colors)\n", (unsigned long long)h, (int)colors(&f));
+    BN_CHECK_EQ_U64(h, BN_EDUI_PORTALS_FNV);
+    /* L — все этажи */
+    BN_CHECK(play(ui, "key L\n") == 0);
+    bn_edui_destroy(ui);
+    bn_sw8_renderer_destroy(r);
+    bn_tileset_free(&ts);
+    free(f.pixels);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -482,6 +538,7 @@ int main(void)
     BN_RUN(test_tiles);
     BN_RUN(test_journal);
     BN_RUN(test_frames);
+    BN_RUN(test_levels_ui);
     BN_RUN(test_robot_slice);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();

@@ -38,6 +38,8 @@ struct bn_edit {
     int32_t   pre_errors;
     uint32_t  revision;
     char      err[256];
+    int32_t   lvl_on;                    /* M12 (ADR-0020): этаж для операций */
+    bn_coord  lvl_z;
 };
 
 /* ---- геометрия ---- */
@@ -95,6 +97,89 @@ static int on_any_wall(const bn_world *w, int64_t x, int64_t y)
         if (on_seg(x, y, a->x, a->y, b->x, b->y)) return 1;
     }
     return 0;
+}
+
+/* ---- M12 (ADR-0020): этажи по высоте ---- */
+
+void bn_edit_sector_zrange(const bn_world *w, int32_t s, bn_coord *top, bn_coord *bot)
+{
+    const bn_sector *sec = &w->sectors[s];
+    bn_coord t = sec->ceiling.z, b = sec->floor.z;
+    if (((sec->ceiling.stat | sec->floor.stat) & BN_PLANE_SLOPED) && sec->wallnum > 0) {
+        for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+            bn_coord cz, fz;
+            bn_getzsofslope(w, s, w->walls[i].x, w->walls[i].y, &cz, &fz);
+            if (cz < t) t = cz;
+            if (fz > b) b = fz;
+        }
+    }
+    *top = t;
+    *bot = b;
+}
+
+int bn_edit_on_level(const bn_world *w, int32_t s, bn_coord z)
+{
+    bn_coord t, b;
+    bn_edit_sector_zrange(w, s, &t, &b);
+    return t < z && (int64_t)b > (int64_t)z - BN_EDIT_LEVEL_H;
+}
+
+/* Секторы перекрываются по высоте (общий открытый промежуток). */
+static int z_overlap(const bn_coord *zr, int32_t a, int32_t b)
+{
+    return zr[2 * a] < zr[2 * b + 1] && zr[2 * b] < zr[2 * a + 1];
+}
+
+/* Промежутки всех секторов: zr[2s] — верх, zr[2s+1] — низ. */
+static bn_coord *zranges(const bn_world *w)
+{
+    bn_coord *zr = (bn_coord *)malloc((size_t)(w->numsectors ? w->numsectors : 1) * 2 * sizeof *zr);
+    if (zr) for (int32_t s = 0; s < w->numsectors; ++s) bn_edit_sector_zrange(w, s, &zr[2 * s], &zr[2 * s + 1]);
+    return zr;
+}
+
+/* Сектор каждой стены (без производных данных мира). */
+static int32_t *wall_sectors(const bn_world *w)
+{
+    int32_t *ws = (int32_t *)malloc((size_t)(w->numwalls ? w->numwalls : 1) * sizeof *ws);
+    if (!ws) return NULL;
+    for (int32_t i = 0; i < w->numwalls; ++i) ws[i] = -1;
+    for (int32_t s = 0; s < w->numsectors; ++s)
+        for (int32_t i = w->sectors[s].wallptr; i < w->sectors[s].wallptr + w->sectors[s].wallnum && i < w->numwalls; ++i) ws[i] = s;
+    return ws;
+}
+
+void bn_edit_set_level(bn_edit *ed, int on, bn_coord z) { ed->lvl_on = on != 0; ed->lvl_z = z; }
+
+int bn_edit_level(const bn_edit *ed, bn_coord *z)
+{
+    if (z) *z = ed->lvl_z;
+    return ed->lvl_on;
+}
+
+int32_t bn_edit_sector_at_level(const bn_world *w, bn_coord x, bn_coord y, int on, bn_coord z)
+{
+    int32_t best = -1, best_in = 0;
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        if (!bn_inside(w, x, y, s)) continue;
+        if (!on) return s;
+        if (!bn_edit_on_level(w, s, z)) continue;
+        bn_coord t, b;
+        bn_edit_sector_zrange(w, s, &t, &b);
+        const int in = t < z && b >= z;                 /* стоишь на полу этажа — ты в этом секторе */
+        if (best < 0 || in > best_in) { best = s; best_in = in; }
+    }
+    return best;
+}
+
+/* Маска секторов этажа операции (NULL — этаж выключен: все секторы). */
+static uint8_t *level_mask(const bn_edit *ed)
+{
+    const bn_world *w = ed->w;
+    if (!ed->lvl_on) return NULL;
+    uint8_t *m = (uint8_t *)malloc((size_t)(w->numsectors ? w->numsectors : 1));
+    if (m) for (int32_t s = 0; s < w->numsectors; ++s) m[s] = (uint8_t)bn_edit_on_level(w, s, ed->lvl_z);
+    return m;
 }
 
 /* ---- модель ---- */
@@ -405,12 +490,14 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
         w->walls[i].nextwall = j; w->walls[i].nextsector = wsec[j];
         w->walls[j].nextwall = i; w->walls[j].nextsector = wsec[i];
     }
-    /* свежие стены — с совпадающими встречными несвязанными */
+    /* свежие стены — с совпадающими встречными несвязанными (M12: только у секторов, перекрывающихся по высоте) */
+    bn_coord *zr = zranges(w);
     for (int32_t i = 0; i < total; ++i) {
         if (!fresh[i] || w->walls[i].nextwall >= 0) continue;
         const bn_wall *a = &w->walls[i], *a2 = &w->walls[a->point2];
         for (int32_t j = 0; j < total; ++j) {
             if (j == i || wsec[j] == wsec[i] || w->walls[j].nextwall >= 0 || wport[j] >= 0) continue;
+            if (zr && !z_overlap(zr, wsec[i], wsec[j])) continue;
             const bn_wall *b = &w->walls[j], *b2 = &w->walls[b->point2];
             if (b->x != a2->x || b->y != a2->y || b2->x != a->x || b2->y != a->y) continue;
             w->walls[i].nextwall = j; w->walls[i].nextsector = wsec[j];
@@ -419,6 +506,7 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
             break;
         }
     }
+    free(zr);
     const int prc = keep_portals(w, old_nw, old_ns, old2new, map, wsec, wport, sport);
     free(wsec); free(wport); free(sport);
     if (prc) { free(old2new); free(saved); free(oldof); free(map); free(fresh); return -1; }
@@ -435,10 +523,13 @@ static int model_emit(model *m, bn_world *w, uint8_t **fresh_out)
     return 0;
 }
 
-/* Пересечения стен: свежих (fresh != NULL) или всех — со всеми. Первая пара — в *a, *b. */
+/* Пересечения стен: свежих (fresh != NULL) или всех — со всеми. Первая пара — в *a, *b.
+ * M12 (ADR-0020): только у секторов, перекрывающихся по высоте (этажи друг над другом — не пересечение). */
 static int32_t crossings(const bn_world *w, const uint8_t *fresh, int32_t *pa, int32_t *pb)
 {
     int32_t n = 0;
+    int32_t *ws = wall_sectors(w);
+    bn_coord *zr = zranges(w);
     for (int32_t i = 0; i < w->numwalls; ++i) {
         if (fresh && !fresh[i]) continue;
         const bn_wall *a = &w->walls[i], *a2 = &w->walls[a->point2];
@@ -448,12 +539,15 @@ static int32_t crossings(const bn_world *w, const uint8_t *fresh, int32_t *pa, i
             if (j == i) continue;
             const bn_wall *b = &w->walls[j], *b2 = &w->walls[b->point2];
             if ((b->x < ax0 && b2->x < ax0) || (b->x > ax1 && b2->x > ax1) || (b->y < ay0 && b2->y < ay0) || (b->y > ay1 && b2->y > ay1)) continue;
+            if (ws && zr && ws[i] >= 0 && ws[j] >= 0 && !z_overlap(zr, ws[i], ws[j])) continue;
             if (seg_cross(a->x, a->y, a2->x, a2->y, b->x, b->y, b2->x, b2->y)) {
                 if (!n && pa) { *pa = i; *pb = j; }
                 ++n;
             }
         }
     }
+    free(ws);
+    free(zr);
     return n;
 }
 
@@ -710,11 +804,31 @@ static int simple_poly(const bn_point *p, int32_t n)
     return 1;
 }
 
-static int poly_crosses_world(const bn_world *w, const bn_point *p, int32_t n, int closed)
+/* M12: стена на этаже операции (act — маска секторов этажа, NULL — все; производные данные мира готовы). */
+static int wall_act(const bn_world *w, const uint8_t *act, int32_t k) { return !act || act[w->wall_sect[k]]; }
+
+static int on_any_wall_a(const bn_world *w, const uint8_t *act, int64_t x, int64_t y)
+{
+    for (int32_t i = 0; i < w->numwalls; ++i) {
+        if (!wall_act(w, act, i)) continue;
+        const bn_wall *a = &w->walls[i], *b = &w->walls[a->point2];
+        if (on_seg(x, y, a->x, a->y, b->x, b->y)) return 1;
+    }
+    return 0;
+}
+
+static int32_t sector_at_a(const bn_world *w, const uint8_t *act, bn_coord x, bn_coord y)
+{
+    for (int32_t s = 0; s < w->numsectors; ++s) if ((!act || act[s]) && bn_inside(w, x, y, s)) return s;
+    return -1;
+}
+
+static int poly_crosses_world(const bn_world *w, const uint8_t *act, const bn_point *p, int32_t n, int closed)
 {
     for (int32_t i = 0; i < (closed ? n : n - 1); ++i) {
         const bn_point *a = &p[i], *b = &p[(i + 1) % n];
         for (int32_t k = 0; k < w->numwalls; ++k) {
+            if (!wall_act(w, act, k)) continue;
             const bn_wall *c = &w->walls[k], *d = &w->walls[c->point2];
             if (seg_cross(a->x, a->y, b->x, b->y, c->x, c->y, d->x, d->y)) return 1;
         }
@@ -722,10 +836,11 @@ static int poly_crosses_world(const bn_world *w, const bn_point *p, int32_t n, i
     return 0;
 }
 
-/* Стена мира, совпадающая с ребром (в любую сторону); −1 — нет. */
-static int32_t wall_on_edge(const bn_world *w, const bn_point *a, const bn_point *b)
+/* Стена мира (на этаже act), совпадающая с ребром (в любую сторону); −1 — нет. */
+static int32_t wall_on_edge(const bn_world *w, const uint8_t *act, const bn_point *a, const bn_point *b)
 {
     for (int32_t k = 0; k < w->numwalls; ++k) {
+        if (!wall_act(w, act, k)) continue;
         const bn_wall *c = &w->walls[k], *d = &w->walls[c->point2];
         if ((c->x == a->x && c->y == a->y && d->x == b->x && d->y == b->y) ||
             (c->x == b->x && c->y == b->y && d->x == a->x && d->y == a->y)) return k;
@@ -758,17 +873,19 @@ int bn_edit_add_sector(bn_edit *ed, const bn_point *in, int32_t n_in, int32_t *o
     if (!p) return fail(ed, "out of memory");
     const int32_t n = clean_pts(in, n_in, p);
     int rc = 0;
+    if (!w->derived_ok) bn_world_rebuild_derived(w);
+    uint8_t *act = level_mask(ed);                      /* M12 (ADR-0020): только секторы этажа (NULL — все) */
+    if (ed->lvl_on && !act) { free(p); return fail(ed, "out of memory"); }
     if (n < 3) rc = fail(ed, "a sector needs at least 3 different points");
     else if (!simple_poly(p, n)) rc = fail(ed, "the outline crosses itself");
     else if (area2_pts(p, n) == 0) rc = fail(ed, "the sector has zero area");
-    else if (poly_crosses_world(w, p, n, 1)) rc = fail(ed, "the outline crosses existing walls");
-    if (rc) { free(p); return rc; }
-    if (!w->derived_ok) bn_world_rebuild_derived(w);
+    else if (poly_crosses_world(w, act, p, n, 1)) rc = fail(ed, "the outline crosses existing walls");
+    if (rc) { free(p); free(act); return rc; }
     /* внутри одного сектора или снаружи всех */
     int32_t host = -1, inside = 0, other = 0;
     for (int32_t i = 0; i < n && !rc; ++i) {
-        if (on_any_wall(w, p[i].x, p[i].y)) { other++; continue; }
-        const int32_t s = bn_edit_sector_at(w, p[i].x, p[i].y);
+        if (on_any_wall_a(w, act, p[i].x, p[i].y)) { other++; continue; }
+        const int32_t s = sector_at_a(w, act, p[i].x, p[i].y);
         if (s < 0) { other++; continue; }
         if (host >= 0 && s != host) rc = fail(ed, "the outline spans several sectors");
         host = s;
@@ -780,31 +897,31 @@ int bn_edit_add_sector(bn_edit *ed, const bn_point *in, int32_t n_in, int32_t *o
         for (int32_t i = 0; i < n && !rc; ++i) {
             const bn_point *a = &p[i], *b = &p[(i + 1) % n];
             const bn_coord mx = (bn_coord)(((int64_t)a->x + b->x) / 2), my = (bn_coord)(((int64_t)a->y + b->y) / 2);
-            if (wall_on_edge(w, a, b) < 0 && !on_any_wall(w, mx, my) && bn_edit_sector_at(w, mx, my) >= 0)
+            if (wall_on_edge(w, act, a, b) < 0 && !on_any_wall_a(w, act, mx, my) && sector_at_a(w, act, mx, my) >= 0)
                 rc = fail(ed, "the outline passes through an existing sector (split it instead)");
         }
         for (int32_t k = 0; k < w->numwalls && !rc; ++k)
-            if (in_poly(w->walls[k].x, w->walls[k].y, p, n)) rc = fail(ed, "the outline would contain existing walls");
+            if (wall_act(w, act, k) && in_poly(w->walls[k].x, w->walls[k].y, p, n)) rc = fail(ed, "the outline would contain existing walls");
     }
-    if (rc) { free(p); return rc; }
-    if (op_begin(ed)) { free(p); return -1; }
+    if (rc) { free(p); free(act); return rc; }
+    if (op_begin(ed)) { free(p); free(act); return -1; }
     model m;
-    if (model_load(&m, w)) { free(p); model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+    if (model_load(&m, w)) { free(p); free(act); model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
     msec *ns = model_add(&m);
-    if (!ns) { free(p); model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+    if (!ns) { free(p); free(act); model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
     const bn_wall *like = NULL;
     if (host >= 0) {
         ns->s = m.secs[host].s;
         like = m.secs[host].nloops && m.secs[host].loops[0].n ? &m.secs[host].loops[0].v[0].w : NULL;
     } else {
         int32_t nb = -1, nw = -1;
-        for (int32_t i = 0; i < n && nw < 0; ++i) nw = wall_on_edge(w, &p[i], &p[(i + 1) % n]);
+        for (int32_t i = 0; i < n && nw < 0; ++i) nw = wall_on_edge(w, act, &p[i], &p[(i + 1) % n]);
         if (nw >= 0) nb = sector_of_wall(w, nw);
         if (nb >= 0) { ns->s = w->sectors[nb]; like = &w->walls[nw]; }
         else {
             memset(&ns->s, 0, sizeof ns->s);
-            ns->s.ceiling.z = BN_EDIT_DEFAULT_CEILZ;
-            ns->s.floor.z = BN_EDIT_DEFAULT_FLOORZ;
+            ns->s.ceiling.z = ed->lvl_on ? ed->lvl_z - (BN_EDIT_DEFAULT_FLOORZ - BN_EDIT_DEFAULT_CEILZ) : BN_EDIT_DEFAULT_CEILZ;
+            ns->s.floor.z = ed->lvl_on ? ed->lvl_z : BN_EDIT_DEFAULT_FLOORZ;
         }
     }
     fresh_sector_props(&ns->s);
@@ -812,7 +929,7 @@ int bn_edit_add_sector(bn_edit *ed, const bn_point *in, int32_t n_in, int32_t *o
     int ok = l != NULL;
     for (int32_t i = 0; ok && i < n; ++i) {
         mwall mw;
-        const int32_t ew = host < 0 ? wall_on_edge(w, &p[i], &p[(i + 1) % n]) : -1;
+        const int32_t ew = host < 0 ? wall_on_edge(w, act, &p[i], &p[(i + 1) % n]) : -1;
         wall_defaults(&mw, ew >= 0 ? &w->walls[ew] : like, p[i].x, p[i].y);
         ok = loop_insert(l, l->n, &mw) == 0;
     }
@@ -844,6 +961,7 @@ int bn_edit_add_sector(bn_edit *ed, const bn_point *in, int32_t n_in, int32_t *o
         if (ok) fix_repeats(isl);
     }
     free(p);
+    free(act);
     if (!ok) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
     const int32_t idx = m.n - 1;
     if (rebuild(ed, &m)) return -1;
@@ -874,7 +992,15 @@ int bn_edit_split_sector(bn_edit *ed, int32_t sector, const bn_point *path, int3
             if (seg_cross(path[i].x, path[i].y, path[i + 1].x, path[i + 1].y, path[j].x, path[j].y, path[j + 1].x, path[j + 1].y))
                 return fail(ed, "the split line crosses itself");
     }
-    if (poly_crosses_world(w, path, n, 0)) return fail(ed, "the split line crosses walls");
+    {                                                   /* M12: стены секторов, перекрывающихся по высоте */
+        bn_coord *zr = zranges(w);
+        uint8_t *act = (uint8_t *)malloc((size_t)(w->numsectors ? w->numsectors : 1));
+        if (zr && act) for (int32_t k = 0; k < w->numsectors; ++k) act[k] = (uint8_t)z_overlap(zr, k, sector);
+        const int bad = poly_crosses_world(w, zr && act ? act : NULL, path, n, 0);
+        free(zr);
+        free(act);
+        if (bad) return fail(ed, "the split line crosses walls");
+    }
     if (op_begin(ed)) return -1;
     model m;
     if (model_load(&m, w)) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }

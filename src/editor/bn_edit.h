@@ -97,7 +97,23 @@ int         bn_edit_set_start(bn_edit *ed, bn_coord x, bn_coord y, bn_coord z, i
 int32_t bn_edit_walls_at(const bn_world *w, bn_coord x, bn_coord y, int32_t *out, int32_t max);
 /* Сектор, внутри которого точка (−1 — нигде). */
 int32_t bn_edit_sector_at(const bn_world *w, bn_coord x, bn_coord y);
-/* Проверка, как перед сохранением: число ошибок валидатора и пересечений стен. */
+/* Проверка, как перед сохранением: число ошибок валидатора и пересечений стен (пересечения — только у
+ * секторов, перекрывающихся по высоте: этажи друг над другом — не пересечение, ADR-0020). */
 int32_t bn_edit_check(const bn_world *w, char *msg, size_t msglen);
+
+/* ---- M12 (ADR-0020): этажи по высоте ----
+ * Промежуток сектора — от высшей точки потолка до низшей точки пола. Этаж с полом z — полоса высоты
+ * BN_EDIT_LEVEL_H над z; сектор на этаже, если его промежуток заходит в полосу. Секторы друг над другом
+ * не мешают друг другу: проверки пересечений и сцепление стен — только у перекрывающихся по высоте.
+ * bn_edit_set_level(ed, 1, z) включает этаж для операций: новый сектор в пустоте — пол z, высота по
+ * умолчанию; «внутри какого сектора контур» и пересечения нового контура — только секторы этажа. */
+#define BN_EDIT_LEVEL_H 16384
+void     bn_edit_set_level(bn_edit *ed, int on, bn_coord z);
+int      bn_edit_level(const bn_edit *ed, bn_coord *z);            /* 1 — этаж включён */
+void     bn_edit_sector_zrange(const bn_world *w, int32_t s, bn_coord *top, bn_coord *bot);
+int      bn_edit_on_level(const bn_world *w, int32_t s, bn_coord z);
+/* Сектор под точкой на этаже z (on == 0 — любой, как bn_edit_sector_at). Из нескольких — тот, чей
+ * промежуток содержит высоту чуть выше пола этажа. */
+int32_t  bn_edit_sector_at_level(const bn_world *w, bn_coord x, bn_coord y, int on, bn_coord z);
 
 #endif /* BN_EDIT_H */
