@@ -1491,7 +1491,7 @@ int bn_edit_extend_sector(bn_edit *ed, int32_t sector, int up, int32_t *out_sect
     if (nc <= -(int64_t)BN_COORD_HARD_LIMIT * 16 || nf >= (int64_t)BN_COORD_HARD_LIMIT * 16) return fail(ed, "outside the map limits");
     bn_edit_group_begin(ed);
     int rc = op_begin(ed);
-    model m;
+    model m = { NULL, 0, 0 };                                /* MSVC C4701: загрузка — только при !rc */
     if (!rc && model_load(&m, w)) { model_free(&m); fail(ed, "out of memory"); op_abort(ed); rc = -1; }
     if (!rc) {
         const msec *hs = &m.secs[sector];
