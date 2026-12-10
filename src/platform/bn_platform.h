@@ -68,7 +68,8 @@ typedef struct {
      * и кнопки мыши в пикселях drawable (как bn_plat_drawable_size), движение мыши при
      * зажатой правой кнопке (обзор в 3D). Очередь заполняется всегда; смысл — у приложения. */
     int32_t  nkeys;
-    struct { int32_t key; uint32_t mods; } keyq[BN_PLAT_MAX_KEYQ];    /* key — BN_K_*, mods — BN_KM_* */
+    /* key — BN_K_* по символу клавиши, phys — по её месту на клавиатуре (как held: для назначения клавиш), mods — BN_KM_* */
+    struct { int32_t key, phys; uint32_t mods; } keyq[BN_PLAT_MAX_KEYQ];
     int32_t  ptr_x, ptr_y;      /* последнее положение указателя (−1 — вне окна) */
     int32_t  nbuttons;
     struct { int32_t button, down, x, y; } btnq[BN_PLAT_MAX_BTNQ];   /* button: 1 — левая, 2 — правая */

@@ -322,6 +322,7 @@ void bn_plat_poll(bn_plat_events *ev)
                 if (e.key.mod & SDL_KMOD_SHIFT) m |= BN_KM_SHIFT;
                 if (e.key.mod & SDL_KMOD_ALT) m |= BN_KM_ALT;
                 ev->keyq[ev->nkeys].key = key;
+                ev->keyq[ev->nkeys].phys = map_scancode(e.key.scancode);
                 ev->keyq[ev->nkeys].mods = m;
                 ev->nkeys++;
             }

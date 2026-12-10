@@ -2736,6 +2736,12 @@ static int menu_frame(const bn_plat_events *ev)
         for (int32_t i = 0; i < ev->nkeys && bn_menu_is_open(&g.menu); ++i) {
             /* браузер: Esc снял захват и открыл меню, само нажатие может прийти кадром позже */
             if (ev->keyq[i].key == BN_K_ESC && g.menu_auto_ns && now - g.menu_auto_ns < 500000000u) continue;
+            /* назначение клавиши началось в этом же кадре (Enter и следующая клавиша пришли вместе — медленный
+             * кадр): следующие нажатия — ему, по порядку и по месту клавиши, как у назначения по held */
+            if (bn_menu_capturing(&g.menu) && ev->keyq[i].key != BN_K_ESC && ev->keyq[i].phys) {
+                menu_command(bn_menu_bind_key(&g.menu, ev->keyq[i].phys));
+                continue;
+            }
             menu_command(bn_menu_key(&g.menu, ev->keyq[i].key));
         }
         if (bn_menu_is_open(&g.menu) && ev->wheel)
