@@ -48,6 +48,7 @@ void bn_sw8_text(bn_frame8 *f, int32_t x, int32_t y, int32_t scale, uint8_t c, c
 int32_t bn_sw8_text7(bn_frame8 *f, int32_t x, int32_t y, uint8_t c, const char *utf8);
 int32_t bn_sw8_text7n(bn_frame8 *f, int32_t x, int32_t y, uint8_t c, const char *utf8, int32_t nbytes);   /* первые nbytes байт */
 int32_t bn_sw8_text7_len(const char *utf8);
+int32_t bn_sw8_text7_unknown(const char *utf8);   /* символов без глифа (рисуются рамкой) — для тестов текстов */
 int32_t bn_sw8_wrap7(const char *utf8, int32_t cols, int32_t *start, int32_t *len, int32_t max_lines);
 /* Отрезок с отсечением по кадру (концы могут быть далеко за кадром). */
 void bn_sw8_line(bn_frame8 *f, int64_t x0, int64_t y0, int64_t x1, int64_t y1, uint8_t c);

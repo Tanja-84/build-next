@@ -139,9 +139,14 @@ static void test_course(void)
     BN_CHECK(bn_tutor_lessons() >= 9);
     for (int32_t i = 0; i < bn_tutor_lessons(); ++i) {
         BN_CHECK(bn_tutor_steps(i) >= 1 && bn_tutor_lesson_title(i)[0] != '\0');
+        BN_CHECK(bn_sw8_text7_unknown(bn_tut_course[i].title) == 0 && bn_sw8_text7_unknown(bn_tut_course[i].intro) == 0 &&
+                 bn_sw8_text7_unknown(bn_tut_course[i].learned) == 0);
         for (int32_t s = 0; s < bn_tut_course[i].nsteps; ++s) {
             const tut_step *st = &bn_tut_course[i].steps[s];
             BN_CHECK(st->title && st->text && st->check);
+            if (bn_sw8_text7_unknown(st->title) || bn_sw8_text7_unknown(st->text))   /* все символы — со своим глифом */
+                fprintf(stderr, "lesson %d step %d: a character without a glyph\n", (int)i + 1, (int)s + 1);
+            BN_CHECK(bn_sw8_text7_unknown(st->title) == 0 && bn_sw8_text7_unknown(st->text) == 0);
             BN_CHECK(st->nmark >= 0 && st->nmark <= 8);
         }
     }
@@ -262,6 +267,7 @@ static void test_font(void)
     BN_CHECK(n == 3);
     BN_CHECK(n == 3 && strncmp(s + st[0], "один два", (size_t)ln[0]) == 0 && strncmp(s + st[2], "четыре", (size_t)ln[2]) == 0);
     BN_CHECK(bn_sw8_wrap7("а\nб", 20, st, ln, 8) == 2);
+    BN_CHECK(bn_sw8_text7_unknown("Ёлка − «ёж» №5 ✓") == 0 && bn_sw8_text7_unknown("日") == 1);
 }
 
 int main(void)
