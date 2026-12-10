@@ -41,6 +41,9 @@ int32_t  bn_app_set_fps_overlay(int32_t on);
 uint32_t bn_app_net_tick(void);
 /* M11.3: открыто меню игры (браузер: щелчок тогда не захватывает мышь). */
 int32_t  bn_app_menu_open(void);
+/* DEVLOG #048: страница уходит в своё главное меню — остановить движок и освободить видеокарту, звук и
+ * обработчики событий (в браузере потом зовётся Module.onMainMenu). Native — ничего. */
+void     bn_app_main_menu(void);
 /* M7, редактор: −1 — не редактор; 0 — макрос ещё играет; 1 — готово. *hash — хэш
  * редактируемой карты, *bad — строк макроса с ошибками + проблем проверки карты. */
 int32_t  bn_app_edit_state(uint64_t *hash, int32_t *bad, uint32_t *refusals);

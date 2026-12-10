@@ -51,6 +51,8 @@
  *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
  *   --gpu-bench            замер SW8, GPU палитрой и true color на всех картах (мс, вызовы) и выйти (M9.7)
  *   --orbit                с --cam: свободная камера поворачивается на месте; клавиша или мышь — управление (показ)
+ *   --host-menu            у страницы своё главное меню (выбор режима и мода): в меню по Esc — «Main menu»;
+ *                          в браузере движок останавливается и зовёт Module.onMainMenu (DEVLOG #048)
  *   --fps                  счётчик кадров на экране с самого начала (F8 — вкл./выкл.; в полноэкранном режиме — сам)
  *   --net-local N          M10: игра на N игроков в этом процессе — остальные игроки боты, узлы связаны
  *                          имитатором сети (net_app.h); --net-view K — играть за игрока K (0 — хост)
@@ -126,6 +128,7 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
 #endif
 #if defined(_WIN32)
 #include <direct.h>
@@ -162,6 +165,7 @@ typedef struct {
     int32_t     gpu_check;      /* --gpu-check: сравнить GPU с SW8 на картах и выйти (M9) */
     int32_t     gpu_bench;      /* --gpu-bench: замер SW8 и GPU на всех картах и выйти (M9.7) */
     int32_t     orbit;          /* --orbit: свободная камера поворачивается на месте (показ, M9.7) */
+    int32_t     host_menu;      /* --host-menu: пункт «Main menu» — к меню страницы (DEVLOG #048) */
     int32_t     fps;            /* --fps: счётчик кадров на экране с самого начала (F8 — вкл./выкл.) */
     const char *mod;            /* --mod DIR (M6) */
     const char *content;        /* --content DIR|none (ADR-0018): базовый контент игры; по умолчанию content/ */
@@ -207,6 +211,7 @@ static struct {
     bn_frame8     frame;
     bn_present   *present;
     int32_t       running;
+    int32_t       to_host;        /* DEVLOG #048: остановиться и отдать страницу её главному меню */
     int32_t       scanlines;
     int32_t       fullscreen;
     /* мир (M1); M5: map — карта как загружена, world — рабочая копия (эффекты её меняют) */
@@ -2445,6 +2450,7 @@ static void menu_env(void)
     e->web = bn_plat_is_web();
     e->gpu = g.gpu != NULL;
     e->net = g.net.active != 0;
+    e->host_menu = g.args.host_menu;
     const int32_t fw = g.frame.width, fh = g.frame.height, k = g.args.gpu_scale;
     snprintf(e->res_name[BN_RENDER_CLASSIC], sizeof e->res_name[0], "classic %dx%d", (int)fw, (int)fh);
     snprintf(e->res_name[BN_RENDER_GPU], sizeof e->res_name[0], "gpu palette %dx%d", (int)fw, (int)fh);
@@ -2542,6 +2548,11 @@ static void menu_command(bn_menu_cmd c)
         printf("[bn] menu: quit\n");
         g.running = 0;
         break;
+    case BN_MCMD_MAIN_MENU:                      /* DEVLOG #048: к меню страницы (native — как выход) */
+        printf("[bn] menu: main menu\n");
+        g.to_host = 1;
+        g.running = 0;
+        break;
     default:
         break;
     }
@@ -2620,6 +2631,43 @@ static void draw_menu(void)
 }
 
 int32_t bn_app_menu_open(void) { return bn_menu_is_open(&g.menu); }
+
+#if defined(__EMSCRIPTEN__)
+EM_JS(void, bn_js_main_menu, (void), {
+    if (Module.onMainMenu) setTimeout(function () { Module.onMainMenu(); }, 0);
+})
+
+/* DEVLOG #048: страница возвращается в своё главное меню (выбор режима и мода) без перезагрузки. Движок
+ * освобождает видеокарту, звук и обработчики событий (SDL_Quit снимает их со страницы), чтобы новый
+ * экземпляр в той же вкладке начал с чистого листа; этот больше не работает. */
+static void web_leave(void)
+{
+    static int left;
+    if (left) return;
+    left = 1;
+    emscripten_exit_pointerlock();
+    bn_gpu_destroy(g.gpu);
+    g.gpu = NULL;
+    bn_present_destroy(g.present);
+    g.present = NULL;
+    bn_plat_shutdown();
+    printf("[bn] main menu: engine stopped\n");
+    bn_js_main_menu();
+}
+#endif
+
+void bn_app_main_menu(void)
+{
+#if defined(__EMSCRIPTEN__)
+    if (g.running) {                             /* остановится в конце кадра (bn_frame → web_leave) */
+        printf("[bn] main menu (page)\n");
+        g.to_host = 1;
+        g.running = 0;
+    } else {
+        web_leave();                             /* уже стоит (бот дошёл) — освободить сейчас */
+    }
+#endif
+}
 
 /* M7: F9 в редакторе — играть на редактируемой карте (после проверки); F9 в игре — назад. */
 static void edit_play(void)
@@ -2910,6 +2958,7 @@ static void bn_frame(void)
     if (!g.running) {
         finish();
         emscripten_cancel_main_loop();
+        if (g.to_host) web_leave();
     }
 #endif
 }
@@ -3042,6 +3091,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--gpu-check"))           a->gpu_check = 1;
         else if (!strcmp(s, "--gpu-bench"))           a->gpu_bench = 1;
         else if (!strcmp(s, "--orbit"))               a->orbit = 1;
+        else if (!strcmp(s, "--host-menu"))           a->host_menu = 1;
         else if (!strcmp(s, "--fps"))                 a->fps = 1;
         else if (!strcmp(s, "--net-local") && v)      { a->net_local = atoi(v); if (a->net_local < 1 || a->net_local > BN_MAX_PLAYERS) return 0; ++i; }
         else if (!strcmp(s, "--net-view") && v)       { a->net_view = atoi(v); ++i; }

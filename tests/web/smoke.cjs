@@ -34,6 +34,9 @@
  *   - (M11.5) офлайн: первый визит — service worker кэширует страницу, build_next.js и .wasm;
  *     сервер выключен совсем — страница открывается снова и игра идёт; мод, загруженный при первом
  *     визите, тоже есть без сети;
+ *   - (DEVLOG #048) главное меню страницы: --host-menu — в меню по Esc есть «Main menu»; движок останавливается,
+ *     освобождает WebGL, звук и обработчики и зовёт Module.onMainMenu; второй экземпляр (createBuildNext) в той
+ *     же вкладке, без перезагрузки, запускает другую карту и идёт ровно 60 тиков/с, меню по Esc работает;
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
  *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c; с M9.4 — и виды с зеркалами,
  *     порталами, «спиралью» (перекрывающиеся секторы), и маршрут бота через порталы (решает движок);
@@ -305,6 +308,36 @@ const GPU_PSNR_MIN = 35;
   await edPage.keyboard.press('F9');
   await edPage.waitForTimeout(1000);
   ed.playTicks = await edPage.evaluate(() => Module._bn_debug_tick());
+
+  /* DEVLOG #048: из игры — в главное меню страницы и в другой режим без перезагрузки */
+  const mm = {};
+  const mmPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
+  const mmLogs = [];
+  mmPage.on('pageerror', e => errors.push('main menu pageerror: ' + e.message));
+  mmPage.on('console', m => { mmLogs.push(m.text()); if (m.type() === 'error') errors.push('main menu console: ' + m.text()); });
+  await mmPage.goto(`http://127.0.0.1:${srv.address().port}/build_next.html?map=testbed`);
+  await mmPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
+  mm.called = await mmPage.evaluate(() => new Promise(r => {
+    Module.onMainMenu = () => r(true);
+    Module._bn_web_main_menu();
+    setTimeout(() => r(false), 5000);
+  }));
+  mm.stopped = await waitLog(mmLogs, l => l.startsWith('[bn] main menu: engine stopped'), 5000);
+  mm.frozen = await mmPage.evaluate(() => new Promise(r => { const t = Module._bn_debug_frames(); setTimeout(() => r(Module._bn_debug_frames() === t), 500); }));
+  await mmPage.evaluate(() => {
+    window.Module = { canvas: document.getElementById('canvas'), arguments: ['--testmap', 'portals', '--host-menu'],
+                      print: t => console.log(t), printErr: t => console.error(t) };
+    createBuildNext(window.Module);
+  }).catch(e => errors.push('main menu: second instance: ' + e.message));
+  await mmPage.waitForFunction(() => Module._bn_debug_tick && Module._bn_debug_tick() > 120, null, { timeout: 30000 }).catch(() => {});
+  mm.second = await mmPage.evaluate(() => (Module._bn_debug_tick ? Module._bn_debug_tick() : 0));
+  mm.secondTps = await mmPage.evaluate(() => (Module._bn_debug_tps ? Module._bn_debug_tps() : 0));
+  mm.map = mmLogs.find(l => l.startsWith('[bn] map portals:')) || null;
+  await mmPage.focus('#canvas');
+  await mmPage.keyboard.press('Escape');
+  await mmPage.waitForTimeout(300);
+  mm.menuOpen = await mmPage.evaluate(() => Module._bn_web_menu_open());
+  await mmPage.close();
   /* M11.5: офлайн — первый визит со своим сервером, потом сервер выключен совсем, страница заново */
   const off = {};
   const offSrv = await serve();
@@ -368,7 +401,12 @@ const GPU_PSNR_MIN = 35;
               `saved ${!!mn.saved}, closed after save ${mn.closedAfterSave}, game goes on ${mn.resumed}`);
   console.log(`offline: first visit ${off.ready}, badge ${off.badge}; server stopped: page from service worker ${off.fromSW}, ` +
               `ticks ${off.ticks}; mod without network ${!!off.mod}`);
+  console.log(`main menu: onMainMenu ${mm.called}, ${mm.stopped}, frames frozen ${mm.frozen}; second instance in the same tab: ` +
+              `tick ${mm.second}, tps ${mm.secondTps}, ${mm.map}, Esc menu ${mm.menuOpen}`);
   const fail = [];
+  if (mm.called !== true || !mm.stopped || mm.frozen !== true) fail.push(`main menu: the engine did not stop for the page menu (${mm.called}, ${mm.stopped}, ${mm.frozen})`);
+  if (!(mm.second > 120) || mm.secondTps !== 60 || !mm.map || mm.menuOpen !== 1)
+    fail.push(`main menu: a second engine in the same tab did not start another map (tick ${mm.second}, tps ${mm.secondTps}, ${mm.map}, menu ${mm.menuOpen})`);
   if (!off.ready || !off.badge) fail.push(`offline: the first visit did not cache the game (${off.ready}, ${off.badge})`);
   if (!off.fromSW || !(off.ticks > 120)) fail.push(`offline: no game without the server (${off.fromSW}, ${off.ticks})`);
   if (!off.mod) fail.push('offline: the mod loaded on the first visit is not available without the network');

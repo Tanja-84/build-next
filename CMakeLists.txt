@@ -390,9 +390,10 @@ if(BN_BUILD_APP)
       -sSTACK_SIZE=1MB                     # по умолчанию с 3.1.27 всего 64 КБ (ERRATA E-13)
       -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
       -sENVIRONMENT=web
-      -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=['FS','addRunDependency','removeRunDependency']"   # ?mod=: файлы мода (M6)
+      -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=['FS','IDBFS','addRunDependency','removeRunDependency']"   # ?mod=: файлы мода (M6)
       -lidbfs.js                           # IndexedDB: карта редактора (M7), сохранения игры (M11.1)
       -lwebsocket.js                       # M10.4: вход в игру native-хоста по WebSocket
+      -sMODULARIZE=1 -sEXPORT_NAME=createBuildNext   # DEVLOG #048: новый экземпляр в той же вкладке (главное меню страницы)
       "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")

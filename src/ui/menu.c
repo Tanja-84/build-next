@@ -13,11 +13,12 @@ enum {
     IT_CONTINUE = 1, IT_SAVE, IT_LOAD, IT_SETTINGS, IT_CONTROLS, IT_INTERNET, IT_RESTART, IT_QUIT,
     IT_BACK, IT_RES, IT_FPS, IT_FULL, IT_SCAN, IT_RESET,
     IT_VSYNC, IT_FOV, IT_SUBS, IT_FLASH, IT_SHAKE, IT_SENS, IT_INVERT,     /* M11.4 */
+    IT_MAINMENU,                      /* DEVLOG #048 */
     IT_SLOT0 = 60,                    /* + номер ячейки (0 — быстрое сохранение); выше всех пунктов настроек */
     IT_CTL0 = 100                     /* + действие BN_CTL_* */
 };
 
-_Static_assert(IT_INVERT < IT_SLOT0 && IT_SLOT0 + BN_MENU_SLOTS < IT_CTL0, "menu item ids overlap");
+_Static_assert(IT_MAINMENU < IT_SLOT0 && IT_SLOT0 + BN_MENU_SLOTS < IT_CTL0, "menu item ids overlap");
 
 #define MAX_ITEMS (BN_CTL_COUNT + 4)
 
@@ -48,6 +49,7 @@ static int32_t items(const bn_menu *m, item *it)
         add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
         add(it, &n, IT_INTERNET, "Internet game", "later", k_internet_why);   /* заглушка ADR-0016 */
         add(it, &n, IT_RESTART, "Restart level", NULL, m->env.no_restart);
+        if (m->env.host_menu) add(it, &n, IT_MAINMENU, "Main menu", NULL, NULL);     /* DEVLOG #048: к выбору режима и мода */
         if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
         break;
     case BN_MENU_SAVE:
@@ -212,6 +214,7 @@ static bn_menu_cmd activate(bn_menu *m)
     case IT_CONTROLS: go(m, BN_MENU_CONTROLS, 0); return cmd(BN_MCMD_NONE, 0);
     case IT_RESTART:  return cmd(BN_MCMD_RESTART, 0);
     case IT_QUIT:     return cmd(BN_MCMD_QUIT, 0);
+    case IT_MAINMENU: bn_menu_close(m); return cmd(BN_MCMD_MAIN_MENU, 0);
     case IT_BACK:     return back(m);
     case IT_RESET:
         bn_bind_default(&m->cfg->bind);

@@ -114,7 +114,7 @@
           a.push('--save-dir', '/save', '--config', '/save/settings.cfg');   /* M11.2: настройки и клавиши */
           Module.addRunDependency('save');
           FS.mkdir('/save');
-          FS.mount(IDBFS, {}, '/save');
+          FS.mount(Module.IDBFS, {}, '/save');
           FS.syncfs(true, function (err) {
             if (err) console.error('[shell] IndexedDB: ' + err);
             else if (FS.analyzePath('/save/quick.bnsave').exists) console.log('[shell] saved game in IndexedDB (F7 loads it)');
@@ -126,7 +126,7 @@
         if (Q.get('speed')) a.push('--macro-speed', String(parseInt(Q.get('speed'), 10) || 0));
         Module.addRunDependency('save');
         FS.mkdir('/save');
-        FS.mount(IDBFS, {}, '/save');
+        FS.mount(Module.IDBFS, {}, '/save');
         FS.syncfs(true, function (err) {
           if (err) console.error('[shell] IndexedDB: ' + err);
           var saved = !err && FS.analyzePath(EDIT_SAVE).exists;
@@ -263,5 +263,7 @@
   </script>
   <script src="offline.js"></script>   <!-- M11.5: офлайн (service worker), значок #offline -->
   {{{ SCRIPT }}}
+  <!-- DEVLOG #048: сборка — фабрика createBuildNext (MODULARIZE): Module — тот же объект, что получает фабрика -->
+  <script>createBuildNext(Module);</script>
 </body>
 </html>

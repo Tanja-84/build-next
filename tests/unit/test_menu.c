@@ -78,6 +78,15 @@ static void test_main(void)
     g_m.env.web = 1;
     BN_CHECK_EQ_I64(bn_menu_count(&g_m), 7);                        /* в браузере нет «Quit» */
     BN_CHECK_EQ_I64(find("Quit"), -1);
+    /* DEVLOG #048: у страницы своё главное меню — пункт «Main menu» закрывает меню и отдаёт команду */
+    BN_CHECK_EQ_I64(find("Main menu"), -1);
+    g_m.env.host_menu = 1;
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 8);
+    select_item("Main menu");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_MAIN_MENU);
+    BN_CHECK(!bn_menu_is_open(&g_m));
+    bn_menu_open(&g_m);
+    g_m.env.host_menu = 0;
     g_m.env.web = 0;
     snap(426, 240, 1);
     /* недоступное: причина внизу, ничего не происходит */
