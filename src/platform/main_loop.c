@@ -1455,16 +1455,33 @@ static void render_3d_view(void)
     }
 
     uint64_t t0 = bn_plat_time_ns();
-    /* M5: мир между тиками (двери, лифты, враги) и своё тело не видно */
-    const int32_t body = (!g.noclip && g.sim.world) ? g.sim.players[g.me].body : -1;
-    uint16_t body_cstat = 0;
-    if (body >= 0) { body_cstat = g.world->sprites[body].cstat; g.world->sprites[body].cstat |= BN_SPR_INVISIBLE; }
+    /* M5: мир между тиками (двери, лифты, враги) */
     bn_game_lerp_apply(&g.sim.game, g.world, bn_clock_alpha_q16(&g.clock));
-    /* «камера в тайл» рисует SW8; GPU заливает обновлённые тайлы-экраны в атлас */
+    /* «камера в тайл» рисует SW8 (своё тело на экране камеры видно); GPU заливает обновлённые тайлы-экраны в атлас */
     if (bn_sw8_update_viewscreens(g.renderer, &g.tiles, g.world) > 0 && g.use_gpu && g.gpu)
         for (int32_t i = 0; i < BN_MAXSPRITES; ++i)
             if (bn_sprite_is_used(g.world, i) && g.world->sprites[i].lotag == BN_LOTAG_VIEWCAM)
                 bn_gpu_tile_updated(g.gpu, g.world->sprites[i].hitag);
+    /* своё тело (DEVLOG #048): глаза внутри него — в основном виде не рисуется, в зеркалах и сквозь порталы видно,
+     * как в Duke3D. Показ со свободной камерой (--orbit, галерея) — тело у камеры: подмена только для рендера */
+    const int32_t body = g.sim.world ? g.sim.players[g.me].body : -1;
+    bn_sprite avatar;
+    const bn_sprite *avatar_at = NULL;
+    int32_t self = -1;
+    if (body >= 0 && !g.noclip) self = body;
+    else if (body >= 0 && g.args.orbit && c.sector >= 0 && c.sector < g.world->numsectors) {
+        avatar = g.world->sprites[body];
+        avatar.x = c.x;
+        avatar.y = c.y;
+        avatar.z = (bn_coord)(c.z + g.sim.players[g.me].eye);           /* ноги — на рост глаз ниже камеры */
+        avatar.sectnum = c.sector;
+        avatar.ang = c.ang;
+        avatar.cstat = (uint16_t)(avatar.cstat & ~BN_SPR_INVISIBLE);
+        avatar_at = &avatar;
+        self = body;
+    }
+    bn_sw8_set_self(g.renderer, self, avatar_at);
+    if (g.gpu) bn_gpu_set_self(g.gpu, self, avatar_at);
     if (g.tilt_on && g.tilt_pixels) {
         /* наклон: вид в отдельный кадр, затем поворот с запасом по масштабу (углы не видны) */
         bn_frame8 tf = { g.tilt_pixels, g.frame.width, g.frame.height, g.frame.width };
@@ -1487,7 +1504,8 @@ static void render_3d_view(void)
         render_world(&g.frame, &c);
     }
     bn_game_lerp_restore(&g.sim.game, g.world);
-    if (body >= 0) g.world->sprites[body].cstat = body_cstat;
+    bn_sw8_set_self(g.renderer, -1, NULL);
+    if (g.gpu) bn_gpu_set_self(g.gpu, -1, NULL);
     g.render_ns_win += bn_plat_time_ns() - t0;
     g.render_n_win++;
 

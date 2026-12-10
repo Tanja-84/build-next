@@ -44,6 +44,8 @@ typedef struct {
 bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd);
 /* M11.4: угол обзора (градусы, 0 — 90) — ставить тот же, что у рендерера SW8 (видимость от SW8, ADR-0011). */
 void    bn_gpu_set_fov(bn_gpu *g, int32_t fov);
+/* Своё тело (зеркала): как bn_sw8_set_self — в основном виде нет, в зеркалах и порталах видно; at — подмена положения. */
+void    bn_gpu_set_self(bn_gpu *g, int32_t sprite, const bn_sprite *at);
 void    bn_gpu_destroy(bn_gpu *g);
 /* Набор тайлов сменился (пакет мода, F5) — заново собрать атлас перед следующим кадром. */
 void    bn_gpu_tiles_changed(bn_gpu *g);

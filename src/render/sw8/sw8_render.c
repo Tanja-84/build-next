@@ -6,10 +6,18 @@
 
 void bn_sw8_renderer_set_fov(bn_sw8_renderer *r, int32_t fov) { r->fov = fov; }
 
+void bn_sw8_set_self(bn_sw8_renderer *r, int32_t sprite, const bn_sprite *at)
+{
+    r->self = sprite;
+    r->self_has_at = sprite >= 0 && at != NULL;
+    if (r->self_has_at) r->self_at = *at;
+}
+
 bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *pd)
 {
     bn_sw8_renderer *r = (bn_sw8_renderer *)calloc(1, sizeof(*r));
     if (!r) return NULL;
+    r->self = -1;
     r->ts = ts;
     r->pd = pd;
     return r;
@@ -623,6 +631,9 @@ static bn_sw8_viewinfo *child_view(bn_sw8_renderer *r, int32_t kind, int mirror)
     c->vout = vo;
     c->owner_only = r->owner_only;
     c->mirrored = r->mirrored ^ (mirror ? 1 : 0);
+    c->self = r->self;                                  /* своё тело — и в зеркале зеркала */
+    c->self_has_at = r->self_has_at;
+    c->self_at = r->self_at;
     c->vid = -1;
     if (!vo || r->vid < 0) return NULL;
     if (vo->nviews >= BN_SW8_VIS_MAXVIEWS) { vo->overflow = 1; return NULL; }

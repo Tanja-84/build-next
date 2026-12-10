@@ -60,6 +60,10 @@ bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *
 /* M11.4: угол обзора в градусах (60–120, 0 — по умолчанию 90); зеркала и порталы — тот же. */
 void bn_sw8_renderer_set_fov(bn_sw8_renderer *r, int32_t fov);
 void             bn_sw8_renderer_destroy(bn_sw8_renderer *r);
+/* Своё тело (зеркала, DEVLOG #048): спрайт sprite не рисуется в основном виде (глаза внутри него), а в зеркалах
+ * и сквозь порталы виден — как в Duke3D. at != NULL — рисовать его в этом положении и секторе (тело у
+ * свободной камеры; мир не меняется). sprite < 0 — выключить. Действует до следующего вызова. */
+void             bn_sw8_set_self(bn_sw8_renderer *r, int32_t sprite, const bn_sprite *at);
 
 /* Нарисовать вид из камеры. cam->sector — сектор камеры (−1: кадр только заливается).
  * Размер кадра — до BN_SW8_MAXW × BN_SW8_MAXH. opts и stats могут быть NULL. */

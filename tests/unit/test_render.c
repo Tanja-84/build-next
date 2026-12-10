@@ -32,6 +32,7 @@
 #define BN_WIDE_FNV     UINT64_C(0x172d6f0fbcdc103a)
 #define BN_VISMAP_FNV   UINT64_C(0x84ca65d400a7cdcd)   /* M9.4: карты владельцев и виды (ADR-0011) */
 #define BN_VOXMAP_FNV   UINT64_C(0x484c58664ed4dbaa)   /* M9.6: воксели (ADR-0014), 640×400 и 426×240 */
+#define BN_MIRROR_SELF_FNV UINT64_C(0x9d137895198f4b84)                 /* DEVLOG #048: своё тело в зеркале галереи */
 
 typedef struct {
     bn_testmap_id map;
@@ -646,6 +647,53 @@ static void test_voxels(bn_sw8_renderer *r, bn_frame8 *f)
     bn_world_destroy(w);
 }
 
+/* DEVLOG #048: своё тело — в основном виде нет (глаза внутри), в зеркале видно; подмена положения (тело у
+ * свободной камеры) даёт тот же кадр, что настоящее тело в этой точке, и сам спрайт в мире не рисуется. */
+static void test_mirror_self(bn_sw8_renderer *r, bn_frame8 *f)
+{
+    bn_world *w = bn_world_create();
+    BN_CHECK(w && bn_testmap_build(w, BN_TESTMAP_VOXELS, 0) == 0);
+    if (!w) return;
+    const bn_camera c = make_cam(w, 2048, 1000, -6000, 1536, 0);          /* лицом к зеркалу в северной стене */
+    BN_CHECK(c.sector >= 0);
+    const int32_t j = bn_sprite_insert(w, c.sector, 0);
+    BN_CHECK(j >= 0);
+    if (j < 0) { bn_world_destroy(w); return; }
+    bn_sprite *sp = &w->sprites[j];
+    sp->x = c.x; sp->y = c.y; sp->z = 0;
+    sp->picnum = BN_PIC_SENTRY;
+    sp->xrepeat = 32; sp->yrepeat = 40;
+    sp->ang = c.ang;
+    sp->cstat = 0;
+    bn_sw8_opts o = { 0, 0 };
+    /* без тела */
+    sp->cstat = BN_SPR_INVISIBLE;
+    bn_sw8_render_view(r, f, w, &c, &o, NULL);
+    const uint64_t none = frame_hash(f);
+    /* своё тело: в зеркале — да */
+    sp->cstat = 0;
+    bn_sw8_set_self(r, j, NULL);
+    bn_sw8_render_view(r, f, w, &c, &o, NULL);
+    const uint64_t self = frame_hash(f);
+    /* то же тело стоит в другом месте мира, а подмена — у камеры: кадр тот же */
+    bn_sprite at = *sp;
+    sp->x = 3500; sp->y = 2700;
+    bn_sw8_set_self(r, j, &at);
+    bn_sw8_render_view(r, f, w, &c, &o, NULL);
+    const uint64_t moved = frame_hash(f);
+    /* без «своего тела» спрайт в 3500,2700 виден в основном виде — кадр другой */
+    bn_sw8_set_self(r, -1, NULL);
+    bn_sw8_render_view(r, f, w, &c, &o, NULL);
+    const uint64_t plain = frame_hash(f);
+    printf("mirror self: none 0x%016llx, self 0x%016llx, moved %s, plain differs %s\n", (unsigned long long)none,
+           (unsigned long long)self, moved == self ? "same" : "DIFFERENT", plain != self ? "yes" : "no");
+    BN_CHECK(self != none);
+    BN_CHECK(moved == self);
+    BN_CHECK(plain != self);
+    BN_CHECK_EQ_U64(self, BN_MIRROR_SELF_FNV);
+    bn_world_destroy(w);
+}
+
 int main(void)
 {
     bn_pal_make_base(&g_pd);
@@ -672,6 +720,7 @@ int main(void)
     test_visibility(r, &f);
     test_wide(r);
     test_voxels(r, &f);
+    test_mirror_self(r, &f);
     test_rotatesprite(&f);
     test_hud_and_tilt(r, &f);
     no_holes_on(r, &f, BN_TESTMAP_TESTBED, 0, 300, 1);

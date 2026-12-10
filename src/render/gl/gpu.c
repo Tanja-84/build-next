@@ -119,6 +119,9 @@ struct bn_gpu {
     int32_t  tiles_dirty;
     /* M9.4: оракул видимости SW8 и виды кадра */
     bn_sw8_renderer   *oracle;
+    /* своё тело (зеркала): подмена положения у свободной камеры (DEVLOG #048) */
+    int32_t   self, self_has_at;
+    bn_sprite self_at;
     bn_sw8_visibility *vis;
     GLuint    prog_own, vao_e, fbo_o;
     GLint     uo_runs, uo_size;
@@ -461,6 +464,7 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->u_clip = glGetUniformLocation(g->prog, "u_clip");
     g->u_clip_cam = glGetUniformLocation(g->prog, "u_clip_cam");
     g->oracle = bn_sw8_renderer_create(ts, pd);
+    g->self = -1;
     g->vis = (bn_sw8_visibility *)calloc(1, sizeof *g->vis);
     if (!g->oracle || !g->vis) {
         bn_sw8_renderer_destroy(g->oracle);
@@ -925,10 +929,12 @@ static void sv_set(svert *v, float x, float y, float z, float u, float tv)
 
 /* Спрайт → квадрат (4 вершины: верх-лево, верх-право, низ-лево, низ-право) и строка таблицы.
  * 0 — не рисуется. *f — глубина центра (порядок полупрозрачных). */
+static const bn_sprite *gspr(const bn_gpu *g, const bn_world *w, int32_t j);
+
 static int build_sprite(bn_gpu *g, const bn_world *w, const bn_camera *cam, const camf *c, int32_t j, int32_t id,
                         float *depth)
 {
-    const bn_sprite *sp = &w->sprites[j];
+    const bn_sprite *sp = gspr(g, w, j);
     const bn_sector *sec = &w->sectors[sp->sectnum];
     int32_t type = sp->cstat & BN_SPR_TYPE_MASK;
     int32_t pic = sp->picnum;
@@ -1094,7 +1100,7 @@ static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int
         for (int32_t k = vi->spr0; k < vi->spr0 + vi->nspr; ++k) {
             const int32_t j = vs->sprites[k];
             if (!bn_sprite_is_used(w, j)) continue;
-            const bn_sprite *sp = &w->sprites[j];
+            const bn_sprite *sp = gspr(g, w, j);
             if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
             if (sp->sectnum < 0 || sp->sectnum >= w->numsectors) continue;
             sref *r = &g->sr[cnt++];
@@ -1994,6 +2000,21 @@ int32_t bn_gpu_owner_mismatch(bn_gpu *g)
 }
 
 uint32_t bn_gpu_color_texture(const bn_gpu *g) { return g ? (uint32_t)(g->tc ? g->tex_out : g->tex_color) : 0u; }
+
+void bn_gpu_set_self(bn_gpu *g, int32_t sprite, const bn_sprite *at)
+{
+    if (!g) return;
+    g->self = sprite;
+    g->self_has_at = sprite >= 0 && at != NULL;
+    if (g->self_has_at) g->self_at = *at;
+    bn_sw8_set_self(g->oracle, sprite, at);             /* списки спрайтов видов — от оракула */
+}
+
+/* Спрайт j для рисования: своё тело у свободной камеры — подмена, иначе спрайт мира. */
+static const bn_sprite *gspr(const bn_gpu *g, const bn_world *w, int32_t j)
+{
+    return (j == g->self && g->self_has_at) ? &g->self_at : &w->sprites[j];
+}
 
 void bn_gpu_set_fov(bn_gpu *g, int32_t fov)
 {

@@ -111,7 +111,7 @@ static void sprite_z(const bn_sprite *sp, const bn_tile *t, int64_t *zt, int64_t
 static void draw_face(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
 {
     const bn_world *w = r->w;
-    const bn_sprite *sp = &w->sprites[vs->sprite];
+    const bn_sprite *sp = bn_sw8i_sprite(r, vs->sprite);
     const bn_view *vw = &r->view;
     const bn_tile *t = bn_tileset_get(r->ts, sp->picnum);
     int flipx = (sp->cstat & BN_SPR_XFLIP) != 0;
@@ -184,7 +184,7 @@ static void to_cam_q8(const bn_sw8_renderer *r, int64_t x_q8, int64_t y_q8, int6
 static void draw_wallspr(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
 {
     const bn_world *w = r->w;
-    const bn_sprite *sp = &w->sprites[vs->sprite];
+    const bn_sprite *sp = bn_sw8i_sprite(r, vs->sprite);
     const bn_view *vw = &r->view;
     const bn_tile *t = bn_tileset_get(r->ts, sp->picnum);
     const int32_t tw = 1 << t->wlog, th = 1 << t->hlog;
@@ -278,7 +278,7 @@ static int32_t clip_near(const cam_pt *in, int32_t n, cam_pt *out)
 static void draw_floorspr(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
 {
     const bn_world *w = r->w;
-    const bn_sprite *sp = &w->sprites[vs->sprite];
+    const bn_sprite *sp = bn_sw8i_sprite(r, vs->sprite);
     const bn_view *vw = &r->view;
     const bn_tile *t = bn_tileset_get(r->ts, sp->picnum);
     const int32_t tw = 1 << t->wlog, th = 1 << t->hlog;
@@ -405,6 +405,8 @@ static void collect_sprites(bn_sw8_renderer *r)
     for (int32_t i = 0; i < r->vis.sectors_scanned; ++i) {
         const int32_t s = r->vis.scanned_list[i];
         for (int32_t j = w->head_sect[s]; j >= 0; j = w->next_sect[j]) {
+            /* своё тело: глаза внутри него — в основном виде не рисуется; у камеры (self_at) — ниже */
+            if (j == r->self && (r->depth == 0 || r->self_has_at)) continue;
             const bn_sprite *sp = &w->sprites[j];
             if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
             if (!bn_vis_beyond_clip(&r->vis, sp->x, sp->y)) continue;          /* M8: между камерой и порталом */
@@ -414,12 +416,24 @@ static void collect_sprites(bn_sw8_renderer *r)
             to_cam_q8(r, bn_shl64(sp->x, 8), bn_shl64(sp->y, 8), &v->f, &v->r);
         }
     }
+    /* своё тело у свободной камеры — только во вложенных видах (зеркало, портал), если его сектор в обходе */
+    if (r->self >= 0 && r->self_has_at && r->depth > 0) {
+        const bn_sprite *sp = &r->self_at;
+        int scanned = 0;
+        for (int32_t i = 0; i < r->vis.sectors_scanned && !scanned; ++i) scanned = r->vis.scanned_list[i] == sp->sectnum;
+        if (scanned && !(sp->cstat & BN_SPR_INVISIBLE) && sp->xrepeat && sp->yrepeat && bn_vis_beyond_clip(&r->vis, sp->x, sp->y) &&
+            r->nvspr < BN_SW8_MAXVSPR) {
+            bn_sw8_vspr *v = &r->vspr[r->nvspr++];
+            v->sprite = r->self;
+            to_cam_q8(r, bn_shl64(sp->x, 8), bn_shl64(sp->y, 8), &v->f, &v->r);
+        }
+    }
     qsort(r->vspr, (size_t)r->nvspr, sizeof r->vspr[0], cmp_vspr);
 }
 
 static void geom_of(const bn_sw8_renderer *r, const bn_sw8_vspr *vs, sprite_geom *g)
 {
-    const bn_sprite *sp = &r->w->sprites[vs->sprite];
+    const bn_sprite *sp = bn_sw8i_sprite(r, vs->sprite);
     memset(g, 0, sizeof *g);
     g->px = sp->x;
     g->py = sp->y;
@@ -436,7 +450,7 @@ static void geom_of(const bn_sw8_renderer *r, const bn_sw8_vspr *vs, sprite_geom
 
 static void draw_sprite(bn_sw8_renderer *r, const bn_sw8_vspr *vs)
 {
-    const bn_sprite *sp = &r->w->sprites[vs->sprite];
+    const bn_sprite *sp = bn_sw8i_sprite(r, vs->sprite);
     switch (sp->cstat & BN_SPR_TYPE_MASK) {
     case BN_SPR_TYPE_FACE:  draw_face(r, vs); break;
     case BN_SPR_TYPE_WALL:  draw_wallspr(r, vs); break;

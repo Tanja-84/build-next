@@ -97,6 +97,9 @@ struct bn_sw8_renderer {
     int32_t     owner_only;             /* только видимость: пиксели не пишутся */
     int32_t     vid;                    /* номер этого вида в vout (−1 — владельцы не выдаются) */
     int32_t     mirrored;               /* вид отражён по X относительно экрана */
+    /* своё тело (зеркала): в основном виде не рисуется, во вложенных — да; self_at — подмена положения */
+    int32_t     self, self_has_at;
+    bn_sprite   self_at;
     uint32_t    own_cur;                /* владелец, который сейчас выдаётся */
     int64_t     vox_row[4][BN_SW8_MAXH]; /* M9.6: воксели — по строкам: Z луча, шаг сетки, вход и выход по Z */
     bn_vis  vis;                     /* ~1 МБ: поэтому рендерер живёт в куче */
@@ -161,5 +164,11 @@ void bn_sw8i_clip_point(bn_sw8_renderer *r, int32_t x1, int32_t x2, int32_t top,
                         int64_t f);
 /* M9.6 (ADR-0014): воксельный спрайт — обход модели лучом пикселя (sw8_voxdraw.c). */
 void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxmodel *m);
+
+/* Спрайт j для рисования: своё тело с подменой положения (свободная камера) — self_at, иначе спрайт мира. */
+static inline const bn_sprite *bn_sw8i_sprite(const bn_sw8_renderer *r, int32_t j)
+{
+    return (j == r->self && r->self_has_at) ? &r->self_at : &r->w->sprites[j];
+}
 
 #endif /* BN_SW8_INTERNAL_H */
