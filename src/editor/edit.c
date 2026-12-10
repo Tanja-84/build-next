@@ -1851,3 +1851,491 @@ int bn_edit_set_start(bn_edit *ed, bn_coord x, bn_coord y, bn_coord z, int32_t a
     w->start.sector = s;
     return op_finish(ed, NULL);
 }
+
+/* ---- M13 (ADR-0021): наклоны, ступени, межэтажные пандусы ---- */
+
+/* Плоскость «в абсолютной форме»: высота z0 в точке (x0, y0) и уклон h относительно направления (dx, dy) длины
+ * len — та же формула, что у bn_plane_z_at. Не зависит от того, какая стена потом станет первой. */
+typedef struct { int64_t z0, h, x0, y0, dx, dy, len; } pform;
+
+static void pform_of(const bn_world *w, int32_t s, const bn_plane *pl, pform *f)
+{
+    memset(f, 0, sizeof *f);
+    f->z0 = pl->z;
+    f->dx = 1;
+    f->len = 1;
+    const bn_sector *sec = &w->sectors[s];
+    if (!(pl->stat & BN_PLANE_SLOPED) || pl->heinum == 0 || sec->wallnum < 2) return;
+    const bn_wall *a = &w->walls[sec->wallptr], *b = &w->walls[a->point2];
+    const int64_t dx = (int64_t)b->x - a->x, dy = (int64_t)b->y - a->y;
+    const int64_t len = (int64_t)bn_isqrt64((uint64_t)(dx * dx + dy * dy));
+    if (len == 0) return;
+    f->h = pl->heinum;
+    f->x0 = a->x; f->y0 = a->y;
+    f->dx = dx; f->dy = dy;
+    f->len = len;
+}
+
+static int64_t pform_z(const pform *f, int64_t x, int64_t y)
+{
+    if (!f->h) return f->z0;
+    const int64_t cross = f->dx * (y - f->y0) - f->dy * (x - f->x0);
+    return f->z0 + (f->h * cross) / (f->len * 256);
+}
+
+/* a·b/c с округлением к ближайшему (c > 0). */
+static int64_t muldiv_round(int64_t a, int64_t b, int64_t c)
+{
+    const int64_t q2 = bn_muldiv64(a, b * 2, c);
+    return q2 >= 0 ? (q2 + 1) / 2 : -((-q2 + 1) / 2);
+}
+
+static void set_heinum(bn_plane *pl, int64_t h)
+{
+    pl->heinum = (int16_t)(h < -32767 ? -32767 : (h > 32767 ? 32767 : h));
+    pl->stat = (uint16_t)(pl->heinum ? (pl->stat | BN_PLANE_SLOPED) : (pl->stat & ~BN_PLANE_SLOPED));
+}
+
+/* Записать поверхность f в плоскость pl с первой стеной (ax, ay) → (bx, by): высота у начала стены и проекция
+ * уклона на нормаль к ней (точно, если стена параллельна прежней оси). Ровная плоскость остаётся ровной. */
+static void plane_fit(const pform *f, int64_t ax, int64_t ay, int64_t bx, int64_t by, bn_plane *pl)
+{
+    pl->z = (bn_coord)pform_z(f, ax, ay);
+    if (!f->h) return;
+    const int64_t dx = bx - ax, dy = by - ay;
+    const int64_t len = (int64_t)bn_isqrt64((uint64_t)(dx * dx + dy * dy));
+    if (len == 0) return;
+    set_heinum(pl, muldiv_round(f->h, f->dx * dx + f->dy * dy, f->len * len));
+}
+
+/* Как сектор o подходит соседом сектору s за стеной a → b: перекрытие промежутков потолок–пол (сумма по концам
+ * и середине стены) и расстояние между полами там же. */
+typedef struct { int64_t ov, df; } wfit;
+
+static wfit wall_fit(const bn_world *w, int32_t s, int32_t o, const bn_wall *a, const bn_wall *b)
+{
+    wfit r = { 0, 0 };
+    const int64_t px[3] = { a->x, ((int64_t)a->x + b->x) / 2, b->x };
+    const int64_t py[3] = { a->y, ((int64_t)a->y + b->y) / 2, b->y };
+    for (int k = 0; k < 3; ++k) {
+        bn_coord cs, fs, co, fo;
+        bn_getzsofslope(w, s, (bn_coord)px[k], (bn_coord)py[k], &cs, &fs);
+        bn_getzsofslope(w, o, (bn_coord)px[k], (bn_coord)py[k], &co, &fo);
+        const int64_t ov = (int64_t)(fs < fo ? fs : fo) - (cs > co ? cs : co);
+        if (ov > 0) r.ov += ov;
+        r.df += fs > fo ? (int64_t)fs - fo : (int64_t)fo - fs;
+    }
+    return r;
+}
+
+/* x лучше y: с перекрытием; ближе пол; при равных — больше перекрытие. */
+static int wfit_better(wfit x, wfit y)
+{
+    if (x.ov <= 0) return 0;
+    if (y.ov <= 0) return 1;
+    if (x.df != y.df) return x.df < y.df;
+    return x.ov > y.ov;
+}
+
+static int same_edge_rev(const bn_world *w, int32_t i, int32_t j)
+{
+    const bn_wall *a = &w->walls[i], *a2 = &w->walls[a->point2], *b = &w->walls[j], *b2 = &w->walls[b->point2];
+    return b->x == a2->x && b->y == a2->y && b2->x == a->x && b2->y == a->y;
+}
+
+/* Проёмы (nextwall) стен сектора s — по высоте (ADR-0021): из совпадающих встречных стен без стенового портала —
+ * сосед, который подходит лучше всего (wfit_better). Связь меняется, только если новый сосед строго лучше
+ * нынешнего; занятую встречную стену перехватывает, только если для неё мы лучше её партнёра. Подходящего нет —
+ * как было (закрытая дверь с нулевой высотой остаётся связанной). */
+static void relink_best(bn_world *w, int32_t s)
+{
+    if (!w->derived_ok) bn_world_rebuild_derived(w);
+    const bn_sector *sec = &w->sectors[s];
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+        bn_wall *a = &w->walls[i];
+        if (a->portal >= 0) continue;
+        const bn_wall *a2 = &w->walls[a->point2];
+        const int32_t cur = a->nextwall;
+        int32_t best = cur;
+        wfit bf = { 0, 0 };
+        if (cur >= 0) bf = wall_fit(w, s, w->wall_sect[cur], a, a2);
+        for (int32_t j = 0; j < w->numwalls; ++j) {
+            const int32_t o = w->wall_sect[j];
+            if (o == s || j == cur || w->walls[j].portal >= 0 || !same_edge_rev(w, i, j)) continue;
+            const wfit f = wall_fit(w, s, o, a, a2);
+            if (best < 0 ? f.ov <= 0 : !wfit_better(f, bf)) continue;
+            const int32_t k = w->walls[j].nextwall;
+            if (k >= 0) {
+                const bn_wall *kw = &w->walls[k];
+                if (!wfit_better(f, wall_fit(w, w->wall_sect[k], o, kw, &w->walls[kw->point2]))) continue;
+            }
+            best = j;
+            bf = f;
+        }
+        if (best < 0 || best == cur) continue;
+        if (cur >= 0) w->walls[cur].nextwall = w->walls[cur].nextsector = -1;
+        const int32_t k = w->walls[best].nextwall;
+        if (k >= 0) w->walls[k].nextwall = w->walls[k].nextsector = -1;
+        a->nextwall = best;
+        a->nextsector = w->wall_sect[best];
+        w->walls[best].nextwall = i;
+        w->walls[best].nextsector = s;
+    }
+}
+
+/* Собрать мир из модели, затем выбрать проёмы стен секторов secs по высоте. */
+static int rebuild_relink(bn_edit *ed, model *m, const int32_t *secs, int32_t n)
+{
+    uint8_t *fresh = NULL;
+    const int rc = model_emit(m, ed->w, &fresh);
+    model_free(m);
+    if (rc) { fail(ed, "out of memory or limits"); return op_abort(ed); }
+    for (int32_t k = 0; k < n; ++k) if (secs[k] >= 0 && secs[k] < ed->w->numsectors) relink_best(ed->w, secs[k]);
+    ed->w->derived_ok = 0;
+    bn_world_rebuild_derived(ed->w);
+    return op_finish(ed, fresh);
+}
+
+/* Сосед сектора s за его стеной i: сектор за совпадающей встречной стеной (связанной или нет, без стенового
+ * портала), перекрывающийся с s по высоте. low — с самым нижним полом в середине стены (наибольшее z), иначе —
+ * с самым верхним. −1 — никого. */
+static int32_t end_neighbor(const bn_world *w, const bn_coord *zr, int32_t s, int32_t i, int low)
+{
+    const bn_wall *a = &w->walls[i], *a2 = &w->walls[a->point2];
+    const bn_coord mx = (bn_coord)(((int64_t)a->x + a2->x) / 2), my = (bn_coord)(((int64_t)a->y + a2->y) / 2);
+    int32_t best = -1;
+    bn_coord bz = 0;
+    for (int32_t j = 0; j < w->numwalls; ++j) {
+        const int32_t o = w->wall_sect[j];
+        if (o == s || w->walls[j].portal >= 0 || !same_edge_rev(w, i, j)) continue;
+        if (a->nextwall != j && !z_overlap(zr, s, o)) continue;
+        const bn_coord fz = bn_plane_z_at(w, o, &w->sectors[o].floor, mx, my);
+        if (best < 0 || (low ? fz > bz : fz < bz)) { best = o; bz = fz; }
+    }
+    return best;
+}
+
+/* Внешний контур сектора — от первой стены по point2 (ADR-0006: он первый). */
+static int32_t outer_walls(const bn_world *w, int32_t s, int32_t *out, int32_t max)
+{
+    const bn_sector *sec = &w->sectors[s];
+    int32_t n = 0, i = sec->wallptr;
+    do {
+        if (n == max) return -1;
+        out[n++] = i;
+        i = w->walls[i].point2;
+    } while (i != sec->wallptr && n <= sec->wallnum);
+    return n;
+}
+
+static bn_coord wall_mid_x(const bn_world *w, int32_t i) { return (bn_coord)(((int64_t)w->walls[i].x + w->walls[w->walls[i].point2].x) / 2); }
+static bn_coord wall_mid_y(const bn_world *w, int32_t i) { return (bn_coord)(((int64_t)w->walls[i].y + w->walls[w->walls[i].point2].y) / 2); }
+
+int bn_edit_set_hinge(bn_edit *ed, int32_t wall)
+{
+    bn_world *w = ed->w;
+    if (wall < 0 || wall >= w->numwalls) return fail(ed, "no such wall");
+    if (!w->derived_ok) bn_world_rebuild_derived(w);
+    const int32_t s = w->wall_sect[wall];
+    if (s < 0) return fail(ed, "no such wall");
+    if (w->sectors[s].wallptr == wall) return 0;
+    pform fc, ff;
+    pform_of(w, s, &w->sectors[s].ceiling, &fc);
+    pform_of(w, s, &w->sectors[s].floor, &ff);
+    if (op_begin(ed)) return -1;
+    model m;
+    if (model_load(&m, w)) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+    int32_t ms = -1, ml = -1;
+    const int32_t i = find_old(&m, wall, &ms, &ml);
+    msec *sec = ms >= 0 ? &m.secs[ms] : NULL;
+    int32_t outer = 0;
+    for (int32_t k = 1; sec && k < sec->nloops; ++k)
+        if (abs64(loop_area2(&sec->loops[k])) > abs64(loop_area2(&sec->loops[outer]))) outer = k;
+    if (i < 0 || ml != outer) { model_free(&m); fail(ed, "the slope axis must be a wall of the outer outline"); return op_abort(ed); }
+    mloop *l = &sec->loops[ml];
+    mwall *tmp = (mwall *)malloc((size_t)l->n * sizeof *tmp);
+    if (!tmp) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+    for (int32_t k = 0; k < l->n; ++k) tmp[k] = l->v[(i + k) % l->n];
+    memcpy(l->v, tmp, (size_t)l->n * sizeof *tmp);
+    free(tmp);
+    if (ml != 0) { mloop t = sec->loops[0]; sec->loops[0] = sec->loops[ml]; sec->loops[ml] = t; l = &sec->loops[0]; }
+    const bn_wall *p0 = &l->v[0].w, *p1 = &l->v[1 % l->n].w;
+    plane_fit(&fc, p0->x, p0->y, p1->x, p1->y, &sec->s.ceiling);
+    plane_fit(&ff, p0->x, p0->y, p1->x, p1->y, &sec->s.floor);
+    return rebuild(ed, &m);
+}
+
+int bn_edit_set_slope(bn_edit *ed, int32_t sector, int floor, int32_t heinum)
+{
+    bn_world *w = ed->w;
+    if (sector < 0 || sector >= w->numsectors) return fail(ed, "no such sector");
+    if (heinum < -32767 || heinum > 32767) return fail(ed, "the slope must be -32767..32767");
+    const bn_plane *pl = floor ? &w->sectors[sector].floor : &w->sectors[sector].ceiling;
+    const int32_t cur = (pl->stat & BN_PLANE_SLOPED) ? pl->heinum : 0;
+    if (cur == heinum) return 0;
+    if (heinum != 0 && pl->portal >= 0) return fail(ed, "a floor or ceiling with a portal stays flat (SHIFT+K removes the portal)");
+    if (op_begin(ed)) return -1;
+    bn_plane *wp = floor ? &w->sectors[sector].floor : &w->sectors[sector].ceiling;
+    set_heinum(wp, heinum);
+    relink_best(w, sector);
+    return op_finish(ed, NULL);
+}
+
+int bn_edit_ramp(bn_edit *ed, int32_t sector, int floor)
+{
+    bn_world *w = ed->w;
+    if (sector < 0 || sector >= w->numsectors) return fail(ed, "no such sector");
+    if (!w->derived_ok) bn_world_rebuild_derived(w);
+    const bn_sector *sec = &w->sectors[sector];
+    const bn_plane *pl = floor ? &sec->floor : &sec->ceiling;
+    if (pl->portal >= 0) return fail(ed, "a floor or ceiling with a portal stays flat (SHIFT+K removes the portal)");
+    const bn_wall *a = &w->walls[sec->wallptr], *a2 = &w->walls[a->point2];
+    const int64_t dx = (int64_t)a2->x - a->x, dy = (int64_t)a2->y - a->y;
+    const int64_t len = (int64_t)bn_isqrt64((uint64_t)(dx * dx + dy * dy));
+    int32_t ow[MAX_LOOP];
+    const int32_t n = outer_walls(w, sector, ow, MAX_LOOP);
+    int32_t far = -1;
+    int64_t fc = 0;
+    for (int32_t k = 0; k < n; ++k) {
+        const int64_t cross = dx * ((int64_t)wall_mid_y(w, ow[k]) - a->y) - dy * ((int64_t)wall_mid_x(w, ow[k]) - a->x);
+        if (cross > fc) { fc = cross; far = ow[k]; }
+    }
+    if (len == 0 || far < 0) return fail(ed, "the sector has no depth from its slope axis");
+    bn_coord *zr = zranges(w);
+    if (!zr) return fail(ed, "out of memory");
+    const int32_t lo = end_neighbor(w, zr, sector, sec->wallptr, 1), hi = end_neighbor(w, zr, sector, far, 0);
+    free(zr);
+    if (hi < 0) return fail(ed, "nothing behind the far wall: a ramp needs a neighbor at its far end");
+    const bn_coord hx = wall_mid_x(w, sec->wallptr), hy = wall_mid_y(w, sec->wallptr);
+    const bn_coord fx = wall_mid_x(w, far), fy = wall_mid_y(w, far);
+    const int64_t zh = lo >= 0 ? bn_plane_z_at(w, lo, floor ? &w->sectors[lo].floor : &w->sectors[lo].ceiling, hx, hy)
+                               : bn_plane_z_at(w, sector, pl, hx, hy);
+    const int64_t zf = bn_plane_z_at(w, hi, floor ? &w->sectors[hi].floor : &w->sectors[hi].ceiling, fx, fy);
+    const int64_t h = muldiv_round(zf - zh, len * 256, fc);
+    if (h < -32767 || h > 32767) return fail(ed, "too steep: the far end is too close for this height");
+    if (op_begin(ed)) return -1;
+    bn_plane *wp = floor ? &w->sectors[sector].floor : &w->sectors[sector].ceiling;
+    wp->z = (bn_coord)zh;
+    set_heinum(wp, h);
+    relink_best(w, sector);
+    return op_finish(ed, NULL);
+}
+
+/* Точка k из n на отрезке a → b. */
+static bn_point lerp_pt(bn_point a, bn_point b, int32_t k, int32_t n)
+{
+    bn_point p;
+    p.x = (bn_coord)(a.x + ((int64_t)b.x - a.x) * k / n);
+    p.y = (bn_coord)(a.y + ((int64_t)b.y - a.y) * k / n);
+    return p;
+}
+
+static void wall_xrepeat(mloop *l, int32_t i)
+{
+    const bn_wall *p0 = &l->v[i].w, *p1 = &l->v[(i + 1) % l->n].w;
+    l->v[i].w.xrepeat = (uint8_t)bn_clamp32((bn_length2d(p1->x - p0->x, p1->y - p0->y) + 32) / 64, 1, 255);
+}
+
+/* Разрезать стену old (во всех секторах модели, где она есть) точками pts[0..n) по порядку от её начала. */
+static int split_old_wall(model *m, int32_t old, const bn_point *pts, int32_t n)
+{
+    int32_t s, l;
+    const int32_t i = find_old(m, old, &s, &l);
+    if (i < 0) return 0;
+    mloop *lp = &m->secs[s].loops[l];
+    const mwall like = lp->v[i];
+    lp->v[i].fresh = 1;
+    for (int32_t k = 0; k < n; ++k) {
+        mwall mw;
+        wall_defaults(&mw, &like.w, pts[k].x, pts[k].y);
+        mw.w.lotag = like.w.lotag;
+        mw.w.hitag = like.w.hitag;
+        if (loop_insert(lp, i + 1 + k, &mw)) return -1;
+    }
+    fix_repeats(lp);
+    wall_xrepeat(lp, i);
+    return 0;
+}
+
+#define MAX_STEPS 64
+
+int bn_edit_stairs(bn_edit *ed, int32_t sector, int32_t riser, int32_t *out_steps)
+{
+    bn_world *w = ed->w;
+    if (sector < 0 || sector >= w->numsectors) return fail(ed, "no such sector");
+    if (riser < 16 || riser > 65536) return fail(ed, "the step height must be 16..65536");
+    if (!w->derived_ok) bn_world_rebuild_derived(w);
+    const bn_sector *sec = &w->sectors[sector];
+    int32_t wl[4];
+    if (sec->wallnum != 4 || outer_walls(w, sector, wl, 4) != 4)
+        return fail(ed, "stairs need a sector of 4 walls: the slope axis and the wall opposite to it are the ends");
+    if (sec->floor.portal >= 0 || sec->ceiling.portal >= 0) return fail(ed, "stairs: remove the floor and ceiling portals first");
+    for (int32_t k = 0; k < 4; ++k) if (w->walls[wl[k]].portal >= 0) return fail(ed, "stairs: a wall of the sector is a portal");
+    bn_coord *zr = zranges(w);
+    if (!zr) return fail(ed, "out of memory");
+    const int32_t lo = end_neighbor(w, zr, sector, wl[0], 1), hi = end_neighbor(w, zr, sector, wl[2], 0);
+    free(zr);
+    if (hi < 0) return fail(ed, "nothing behind the far wall: stairs need a neighbor at their far end");
+    const bn_coord hx = wall_mid_x(w, wl[0]), hy = wall_mid_y(w, wl[0]);
+    const int64_t z0 = lo >= 0 ? bn_plane_z_at(w, lo, &w->sectors[lo].floor, hx, hy) : bn_plane_z_at(w, sector, &sec->floor, hx, hy);
+    const int64_t z1 = bn_plane_z_at(w, hi, &w->sectors[hi].floor, wall_mid_x(w, wl[2]), wall_mid_y(w, wl[2]));
+    const int64_t dz = z1 - z0, adz = dz < 0 ? -dz : dz;
+    if (dz == 0) return fail(ed, "the floors at both ends are level: nothing to climb");
+    int64_t n64 = (adz + riser - 1) / riser;
+    if (n64 < 2) n64 = 2;
+    if (n64 > MAX_STEPS) return fail(ed, "too many steps (%d, at most %d): make the steps higher", (int)n64, MAX_STEPS);
+    const int32_t n = (int32_t)n64;
+    bn_point v[4], P[MAX_STEPS + 1], Q[MAX_STEPS + 1];
+    for (int32_t k = 0; k < 4; ++k) { v[k].x = w->walls[wl[k]].x; v[k].y = w->walls[wl[k]].y; }
+    for (int32_t k = 0; k <= n; ++k) { P[k] = lerp_pt(v[1], v[2], k, n); Q[k] = lerp_pt(v[0], v[3], k, n); }
+    for (int32_t k = 0; k < n; ++k)
+        if ((P[k].x == P[k + 1].x && P[k].y == P[k + 1].y) || (Q[k].x == Q[k + 1].x && Q[k].y == Q[k + 1].y))
+            return fail(ed, "the sector is too short for %d steps", (int)n);
+    /* встречные стены боков (связанные и совпадающие в других секторах, этажи друг над другом) режутся теми же
+     * точками — у каждой ступени свой проём */
+    int32_t cut1[16], cut3[16], nc1 = 0, nc3 = 0;
+    for (int32_t j = 0; j < w->numwalls; ++j) {
+        if (w->wall_sect[j] == sector || w->walls[j].portal >= 0) continue;
+        if (same_edge_rev(w, wl[1], j) && nc1 < 16) cut1[nc1++] = j;
+        if (same_edge_rev(w, wl[3], j) && nc3 < 16) cut3[nc3++] = j;
+    }
+    pform fc;
+    pform_of(w, sector, &sec->ceiling, &fc);
+    if (op_begin(ed)) return -1;
+    model m;
+    if (model_load(&m, w)) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+    mwall mw[4];
+    for (int32_t k = 0; k < 4; ++k) {
+        int32_t s, l;
+        const int32_t i = find_old(&m, wl[k], &s, &l);
+        if (i < 0 || s != sector) { model_free(&m); fail(ed, "internal: wall not found"); return op_abort(ed); }
+        mw[k] = m.secs[s].loops[l].v[i];
+    }
+    bn_point rp[MAX_STEPS];
+    int ok = 1;
+    for (int32_t k = 0; k + 1 < n; ++k) rp[k] = P[n - 1 - k];               /* бок 1 обратно: P[n−1] … P[1] */
+    for (int32_t c = 0; ok && c < nc1; ++c) ok = split_old_wall(&m, cut1[c], rp, n - 1) == 0;
+    for (int32_t c = 0; ok && c < nc3; ++c) ok = split_old_wall(&m, cut3[c], &Q[1], n - 1) == 0;   /* Q[1] … Q[n−1] */
+    mloop *strips = ok ? (mloop *)calloc((size_t)n, sizeof *strips) : NULL;
+    ok = strips != NULL;
+    for (int32_t k = 0; ok && k < n; ++k) {
+        mloop *L = &strips[k];
+        mwall e;
+        if (k == 0) e = mw[0]; else wall_defaults(&e, &mw[0].w, Q[k].x, Q[k].y);                     /* Q[k] → P[k] */
+        ok = loop_insert(L, L->n, &e) == 0;
+        if (k == 0) { e = mw[1]; e.fresh = 1; }                                                      /* P[k] → P[k+1] */
+        else { wall_defaults(&e, &mw[1].w, P[k].x, P[k].y); e.w.lotag = mw[1].w.lotag; e.w.hitag = mw[1].w.hitag; }
+        ok = ok && loop_insert(L, L->n, &e) == 0;
+        if (k == n - 1) e = mw[2]; else wall_defaults(&e, &mw[0].w, P[k + 1].x, P[k + 1].y);          /* P[k+1] → Q[k+1] */
+        ok = ok && loop_insert(L, L->n, &e) == 0;
+        if (k == n - 1) { e = mw[3]; e.fresh = 1; }                                                  /* Q[k+1] → Q[k] */
+        else { wall_defaults(&e, &mw[3].w, Q[k + 1].x, Q[k + 1].y); e.w.lotag = mw[3].w.lotag; e.w.hitag = mw[3].w.hitag; }
+        ok = ok && loop_insert(L, L->n, &e) == 0;
+        if (ok) { fix_repeats(L); if (k == 0) wall_xrepeat(L, 1); if (k == n - 1) wall_xrepeat(L, 3); }
+    }
+    int32_t ids[MAX_STEPS];
+    if (ok) {
+        const bn_sector look = m.secs[sector].s;
+        for (int32_t k = 0; ok && k < n; ++k) {
+            msec *ms;
+            if (k == 0) {
+                ms = &m.secs[sector];
+                sec_free(ms);
+                ids[0] = sector;
+            } else {
+                ms = model_add(&m);
+                if (!ms) { ok = 0; break; }
+                ms->origin = sector;
+                ids[k] = m.n - 1;
+            }
+            ms->s = look;
+            ms->s.floor.z = (bn_coord)(z0 + dz * (k + 1) / n);
+            set_heinum(&ms->s.floor, 0);
+            plane_fit(&fc, Q[k].x, Q[k].y, P[k].x, P[k].y, &ms->s.ceiling);
+            mloop *l = sec_add_loop(ms);
+            if (!l) { ok = 0; break; }
+            *l = strips[k];
+            memset(&strips[k], 0, sizeof strips[k]);
+        }
+    }
+    if (strips) { for (int32_t k = 0; k < n; ++k) free(strips[k].v); free(strips); }
+    if (!ok) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+    if (out_steps) *out_steps = n;
+    return rebuild_relink(ed, &m, ids, n);
+}
+
+int bn_edit_merge_up(bn_edit *ed, int32_t sector)
+{
+    bn_world *w = ed->w;
+    if (sector < 0 || sector >= w->numsectors) return fail(ed, "no such sector");
+    if (!w->derived_ok) bn_world_rebuild_derived(w);
+    const bn_sector *r = &w->sectors[sector];
+    if ((r->ceiling.stat & BN_PLANE_SLOPED) && r->ceiling.heinum) return fail(ed, "the ceiling must be flat");
+    int32_t ow[MAX_LOOP];
+    const int32_t nr = outer_walls(w, sector, ow, MAX_LOOP);
+    if (nr != r->wallnum) return fail(ed, "a sector with islands cannot open to the floor above");
+    bn_point *rp = (bn_point *)malloc((size_t)nr * sizeof *rp);
+    if (!rp) return fail(ed, "out of memory");
+    for (int32_t k = 0; k < nr; ++k) { rp[k].x = w->walls[ow[k]].x; rp[k].y = w->walls[ow[k]].y; }
+    int32_t best = -1, same = 0;
+    for (int32_t u = 0; u < w->numsectors; ++u) {
+        const bn_sector *us = &w->sectors[u];
+        if (u == sector || ((us->floor.stat & BN_PLANE_SLOPED) && us->floor.heinum) || us->floor.z > r->ceiling.z) continue;
+        if (best >= 0 && us->floor.z < w->sectors[best].floor.z) continue;
+        int match = us->wallnum == nr;                       /* тот же контур (сектор над этим) */
+        for (int32_t k = 0; match && k < nr; ++k) {
+            int found = 0;
+            for (int32_t i = us->wallptr; !found && i < us->wallptr + us->wallnum; ++i) found = w->walls[i].x == rp[k].x && w->walls[i].y == rp[k].y;
+            match = found;
+        }
+        int inside = !match;                                 /* или контур строго внутри (проём в его полу) */
+        for (int32_t k = 0; inside && k < nr; ++k) {
+            if (!bn_inside(w, rp[k].x, rp[k].y, u)) inside = 0;
+            for (int32_t i = us->wallptr; inside && i < us->wallptr + us->wallnum; ++i) {
+                const bn_wall *a = &w->walls[i], *b = &w->walls[a->point2];
+                const bn_point *p = &rp[k], *q = &rp[(k + 1) % nr];
+                if (on_seg(p->x, p->y, a->x, a->y, b->x, b->y) || seg_cross(p->x, p->y, q->x, q->y, a->x, a->y, b->x, b->y) ||
+                    in_poly(a->x, a->y, rp, nr)) inside = 0;
+            }
+        }
+        if (!match && !inside) continue;
+        if (best >= 0 && us->floor.z == w->sectors[best].floor.z && same && !match) continue;
+        best = u;
+        same = match;
+    }
+    free(rp);
+    if (best < 0) return fail(ed, "nothing above to open into: draw the room of the upper floor over this sector first");
+    pform fc;
+    pform_of(w, best, &w->sectors[best].ceiling, &fc);
+    const bn_wall *a = &w->walls[r->wallptr], *a2 = &w->walls[a->point2];
+    const bn_coord ax = a->x, ay = a->y, bx = a2->x, by = a2->y;
+    if (op_begin(ed)) return -1;
+    model m;
+    if (model_load(&m, w)) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+    msec *mr = &m.secs[sector];
+    const bn_plane up_ceil = m.secs[best].s.ceiling;
+    mr->s.ceiling = up_ceil;
+    plane_fit(&fc, ax, ay, bx, by, &mr->s.ceiling);
+    int32_t id = sector;
+    if (same) {                                              /* сектор над этим уходит, его потолок — наш */
+        mr->merged = best;
+        model_remove(&m, best);
+        if (best < sector) id = sector - 1;
+    } else {                                                 /* проём в полу верхнего: наш контур — его остров */
+        mr->s.ceiling.portal = -1;
+        msec *mu = &m.secs[best];
+        const bn_wall like = mu->loops[0].v[0].w;
+        mloop *isl = sec_add_loop(mu);
+        int ok = isl != NULL;
+        const msec *mr2 = &m.secs[sector];
+        const mloop *rl = &mr2->loops[0];
+        for (int32_t k = rl->n - 1; ok && k >= 0; --k) {
+            mwall e;
+            wall_defaults(&e, &like, rl->v[k].w.x, rl->v[k].w.y);
+            ok = loop_insert(isl, isl->n, &e) == 0;
+        }
+        if (!ok) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+        fix_repeats(isl);
+    }
+    return rebuild_relink(ed, &m, &id, 1);
+}

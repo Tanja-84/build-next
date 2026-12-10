@@ -606,6 +606,127 @@ static void test_move_ops(void)
     bn_edit_destroy(ed);
 }
 
+
+/* M13 (ADR-0021): ось наклона, пандус между комнатами разной высоты, ступени, сквозной сектор в два этажа. */
+static int32_t sector_at_xy(bn_coord x, bn_coord y, bn_coord z)
+{
+    for (int32_t s = 0; s < g_w->numsectors; ++s) {
+        bn_coord cz, fz;
+        if (!bn_inside(g_w, x, y, s)) continue;
+        bn_getzsofslope(g_w, s, x, y, &cz, &fz);
+        if (cz < z && z <= fz) return s;
+    }
+    return -1;
+}
+
+static int near_z(int64_t a, int64_t b) { return a - b <= 1 && b - a <= 1; }
+
+static void test_slopes(void)
+{
+    bn_world_clear(g_w);
+    bn_edit *ed = bn_edit_create(g_w);
+    /* A (пол 0) — коридор C — B (пол −4096) */
+    BN_CHECK(add_rect(ed, 0, 0, 1024, 1024) == 0 && add_rect(ed, 1024, 0, 3072, 1024) == 0 && add_rect(ed, 3072, 0, 4096, 1024) == 0);
+    BN_CHECK(bn_edit_set(ed, BN_EK_SECTOR, 2, BN_EF_S_FLOORZ, -4096) == 0 && bn_edit_set(ed, BN_EK_SECTOR, 2, BN_EF_S_CEILZ, -20480) == 0);
+    BN_CHECK(links() == 4 && errors() == 0);
+    const uint64_t h0 = whash();
+    /* ось — западная стена коридора; та же стена второй раз — ничего не меняет */
+    const int32_t west = wall_any(1, 1024, 0, 1024, 1024);
+    BN_CHECK(west >= 0 && bn_edit_set_hinge(ed, west) == 0);
+    const bn_wall *f0 = &g_w->walls[g_w->sectors[1].wallptr], *f1 = &g_w->walls[f0->point2];
+    BN_CHECK(f0->x == 1024 && f1->x == 1024 && links() == 4 && errors() == 0);
+    const uint64_t h1 = whash();
+    BN_CHECK(bn_edit_set_hinge(ed, g_w->sectors[1].wallptr) == 0 && whash() == h1);
+    /* пандус пола: у оси — пол A, у дальней стены — пол B; потолок — тоже */
+    BN_CHECK(bn_edit_ramp(ed, 1, 1) == 0);
+    const bn_sector *c = &g_w->sectors[1];
+    printf("ramp: floor z %d heinum %d, z at the far end %d\n", (int)c->floor.z, (int)c->floor.heinum,
+           (int)bn_plane_z_at(g_w, 1, &c->floor, 3072, 512));
+    BN_CHECK((c->floor.stat & BN_PLANE_SLOPED) && c->floor.z == 0 && c->floor.heinum == -512);
+    BN_CHECK(bn_plane_z_at(g_w, 1, &c->floor, 3072, 0) == -4096 && bn_plane_z_at(g_w, 1, &c->floor, 3072, 1024) == -4096);
+    BN_CHECK(bn_edit_ramp(ed, 1, 0) == 0 && bn_plane_z_at(g_w, 1, &g_w->sectors[1].ceiling, 3072, 512) == -20480);
+    BN_CHECK(links() == 4 && errors() == 0);
+    /* ось на параллельную восточную стену: поверхность та же */
+    const int32_t east = wall_any(1, 3072, 0, 3072, 1024);
+    BN_CHECK(east >= 0 && bn_edit_set_hinge(ed, east) == 0);
+    c = &g_w->sectors[1];
+    BN_CHECK(g_w->walls[c->wallptr].x == 3072 && near_z(c->floor.z, -4096) && near_z(c->floor.heinum, 512));
+    BN_CHECK(near_z(bn_plane_z_at(g_w, 1, &c->floor, 1024, 512), 0) && near_z(bn_plane_z_at(g_w, 1, &c->floor, 2048, 300), -2048));
+    BN_CHECK(near_z(bn_plane_z_at(g_w, 1, &c->ceiling, 2048, 700), -18432) && links() == 4 && errors() == 0);
+    /* уклон: ровно; слишком большой — отказ */
+    BN_CHECK(bn_edit_set_slope(ed, 1, 1, 0) == 0 && !(g_w->sectors[1].floor.stat & BN_PLANE_SLOPED));
+    BN_CHECK(bn_edit_set_slope(ed, 1, 1, 40000) != 0);
+    while (bn_edit_undo(ed) == 0) if (whash() == h0) break;
+    BN_CHECK(whash() == h0);
+    /* ступени: ось — запад, высота ступени 1024 → 4 ступени, 512 → 8 */
+    BN_CHECK(bn_edit_set_hinge(ed, west) == 0);
+    const int32_t u0 = bn_edit_undo_count(ed);
+    int32_t n = 0;
+    BN_CHECK(bn_edit_stairs(ed, 1, 1024, &n) == 0);
+    printf("stairs: %d steps, %d sectors, %d links, %d error(s)\n", (int)n, (int)g_w->numsectors, (int)links(), (int)errors());
+    BN_CHECK(n == 4 && g_w->numsectors == 6 && bn_edit_undo_count(ed) == u0 + 1 && errors() == 0 && links() == 10);
+    for (int32_t k = 0; k < 4; ++k) {
+        const int32_t s = sector_at_xy((bn_coord)(1024 + 256 + 512 * k), 512, -8192);
+        BN_CHECK(s >= 0 && s != 0 && s != 2 && g_w->sectors[s].floor.z == -1024 * (k + 1));
+    }
+    char msg[160];
+    BN_CHECK(bn_edit_check(g_w, msg, sizeof msg) == 0);
+    BN_CHECK(bn_edit_undo(ed) == 0 && bn_edit_stairs(ed, 1, 512, &n) == 0 && n == 8 && g_w->numsectors == 10 && errors() == 0);
+    BN_CHECK(bn_edit_undo(ed) == 0);
+    /* не четыре стены — отказ; без соседа за дальней стеной — отказ */
+    BN_CHECK(bn_edit_stairs(ed, 0, 1024, &n) != 0);
+    bn_edit_destroy(ed);
+
+    /* сквозной сектор: зал G (пол 0) с внутренним R, над ним зал U (пол −16384) */
+    bn_world_clear(g_w);
+    ed = bn_edit_create(g_w);
+    BN_CHECK(add_rect(ed, 0, 0, 4096, 4096) == 0 && add_rect(ed, 1024, 1024, 3072, 2048) == 0 && g_w->numsectors == 2);
+    bn_edit_set_level(ed, 1, BN_EDIT_DEFAULT_CEILZ);
+    BN_CHECK(add_rect(ed, 0, 0, 4096, 4096) == 0 && g_w->numsectors == 3);
+    bn_edit_set_level(ed, 0, 0);
+    BN_CHECK(links() == 8 && errors() == 0);
+    const uint64_t g0 = whash();
+    BN_CHECK(bn_edit_merge_up(ed, 0) != 0);                 /* у G есть остров */
+    BN_CHECK(bn_edit_merge_up(ed, 1) == 0);
+    printf("merge up: %s; R ceiling %d, U walls %d, %d links, %d error(s)\n", bn_edit_error(ed), (int)g_w->sectors[1].ceiling.z,
+           (int)g_w->sectors[2].wallnum, (int)links(), (int)errors());
+    BN_CHECK(g_w->sectors[1].ceiling.z == 2 * BN_EDIT_DEFAULT_CEILZ && g_w->sectors[2].wallnum == 8 && errors() == 0 && links() == 8);
+    for (int32_t i = g_w->sectors[1].wallptr; i < g_w->sectors[1].wallptr + 4; ++i) BN_CHECK(g_w->walls[i].nextsector == 0);
+    BN_CHECK(bn_edit_check(g_w, msg, sizeof msg) == 0);
+    const uint64_t g1 = whash();
+    /* пандус с запада на восток: внизу — проём в G, вверху — в U */
+    const int32_t rw = wall_any(1, 1024, 1024, 1024, 2048), re = wall_any(1, 3072, 1024, 3072, 2048);
+    BN_CHECK(rw >= 0 && re >= 0 && bn_edit_set_hinge(ed, rw) == 0 && bn_edit_ramp(ed, 1, 1) == 0);
+    const int32_t rw2 = wall_any(1, 1024, 1024, 1024, 2048), re2 = wall_any(1, 3072, 1024, 3072, 2048);
+    BN_CHECK(near_z(bn_plane_z_at(g_w, 1, &g_w->sectors[1].floor, 3072, 1500), BN_EDIT_DEFAULT_CEILZ));
+    BN_CHECK(g_w->walls[rw2].nextsector == 0 && g_w->walls[re2].nextsector == 2 && errors() == 0);
+    while (bn_edit_undo(ed) == 0) if (whash() == g1) break;
+    /* лестница: 16 ступеней, нижние открыты в G, верхние — в U */
+    BN_CHECK(bn_edit_set_hinge(ed, wall_any(1, 1024, 1024, 1024, 2048)) == 0 && bn_edit_stairs(ed, 1, 1024, &n) == 0);
+    printf("stairs between floors: %d steps, %d sectors, %d links, %d error(s)\n", (int)n, (int)g_w->numsectors, (int)links(), (int)errors());
+    BN_CHECK(n == 16 && g_w->numsectors == 18 && errors() == 0);
+    const int32_t s0 = sector_at_xy(1024 + 64, 1500, -1536), s15 = sector_at_xy(3072 - 64, 1500, -16384 - 512);
+    printf("bottom step sector %d, top step sector %d\n", (int)s0, (int)s15);
+    BN_CHECK(s0 >= 0 && s15 >= 0);
+    if (s0 < 0 || s15 < 0) { bn_edit_destroy(ed); return; }
+    BN_CHECK(g_w->sectors[s0].floor.z == -1024 && g_w->sectors[s15].floor.z == -16384);
+    int32_t to_g = 0, to_u = 0;
+    for (int32_t i = g_w->sectors[s0].wallptr; i < g_w->sectors[s0].wallptr + 4; ++i) to_g += g_w->walls[i].nextsector == 0;
+    for (int32_t i = g_w->sectors[s15].wallptr; i < g_w->sectors[s15].wallptr + 4; ++i) to_u += g_w->walls[i].nextsector == 2;
+    printf("bottom step: %d walls open to G, top step: %d walls open to U\n", (int)to_g, (int)to_u);
+    BN_CHECK(to_g == 3 && to_u == 3);
+    BN_CHECK(bn_edit_check(g_w, msg, sizeof msg) == 0);
+    while (bn_edit_undo(ed) == 0) if (whash() == g0) break;
+    BN_CHECK(whash() == g0);
+    /* тот же контур на верхнем этаже: сектор над R уходит в R */
+    bn_edit_set_level(ed, 1, BN_EDIT_DEFAULT_CEILZ);
+    BN_CHECK(add_rect(ed, 1024, 1024, 3072, 2048) == 0 && g_w->numsectors == 4);
+    bn_edit_set_level(ed, 0, 0);
+    BN_CHECK(bn_edit_merge_up(ed, 1) == 0 && g_w->numsectors == 3 && g_w->sectors[1].ceiling.z == 2 * BN_EDIT_DEFAULT_CEILZ && errors() == 0);
+    BN_CHECK(bn_edit_check(g_w, msg, sizeof msg) == 0);
+    bn_edit_destroy(ed);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -618,6 +739,7 @@ int main(void)
     BN_RUN(test_levels);
     BN_RUN(test_portal_ops);
     BN_RUN(test_move_ops);
+    BN_RUN(test_slopes);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }

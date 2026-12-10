@@ -88,6 +88,7 @@ void      bn_edui_hold(bn_edui *ui, uint32_t hold);          /* раз в кад
 void      bn_edui_draw(bn_edui *ui, bn_frame8 *f, bn_sw8_renderer *r, const bn_paldata *pd);
 uint32_t  bn_edui_requests(bn_edui *ui);                     /* и сбросить */
 void      bn_edui_message(bn_edui *ui, const char *msg);     /* строка состояния (сохранено и т. п.) */
+const char *bn_edui_status(const bn_edui *ui);               /* текущая строка состояния */
 /* Камера 3D (для рендера приложением и тестов). */
 void      bn_edui_camera(const bn_edui *ui, bn_camera *out);
 /* M12 (ADR-0020): набор тайлов приложения — для браузера тайлов (V) и кисти; NULL — браузера нет. */

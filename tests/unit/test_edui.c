@@ -611,6 +611,56 @@ static void test_move_ui(void)
     bn_edui_destroy(ui);
 }
 
+
+/* M13 (ADR-0021): ось наклона (H), пандус (T), наклон (Home/End), ровно (Shift+Home), ступени (Shift+T) — клавишами;
+ * журнал → та же карта. */
+static void test_slopes_ui(void)
+{
+    bn_world_clear(g_w);
+    bn_edui *ui = bn_edui_create(g_w, 640, 400);
+    BN_CHECK(ui != NULL);
+    if (!ui) return;
+    bn_edit *ed = bn_edui_edit(ui);
+    const bn_point ra[4] = { { 0, 0 }, { 1024, 0 }, { 1024, 1024 }, { 0, 1024 } };
+    const bn_point rc[4] = { { 1024, 0 }, { 3072, 0 }, { 3072, 1024 }, { 1024, 1024 } };
+    const bn_point rb[4] = { { 3072, 0 }, { 4096, 0 }, { 4096, 1024 }, { 3072, 1024 } };
+    BN_CHECK(bn_edit_add_sector(ed, ra, 4, NULL) == 0 && bn_edit_add_sector(ed, rc, 4, NULL) == 0 && bn_edit_add_sector(ed, rb, 4, NULL) == 0);
+    BN_CHECK(bn_edit_set(ed, BN_EK_SECTOR, 2, BN_EF_S_FLOORZ, -4096) == 0);
+    bn_world *start = bn_world_create();
+    BN_CHECK(start && bn_world_copy(start, g_w) == 0);
+    bn_edui_record(ui, 1);
+    /* 2D: курсор у западной стены коридора — ось; T — пандус к B */
+    BN_CHECK(play(ui, "view 2048 512 8192\nptr 1200 512\nkey H\nkey T\n") == 0);
+    const bn_sector *c = &g_w->sectors[1];
+    printf("ramp by keys: %s; heinum %d, axis x %d\n", bn_edui_status(ui), (int)c->floor.heinum, (int)g_w->walls[c->wallptr].x);
+    BN_CHECK(g_w->walls[c->wallptr].x == 1024 && c->floor.heinum == -512 && errors() == 0);
+    /* 3D: прицел на пол коридора — круче, ровно, ступени */
+    BN_CHECK(play(ui, "key ENTER\nlook 2048 512 -8000 0 -200\nkey HOME\n") == 0);
+    BN_CHECK(g_w->sectors[1].floor.heinum == -1024);
+    BN_CHECK(play(ui, "key END ctrl\n") == 0 && g_w->sectors[1].floor.heinum == -960);
+    BN_CHECK(play(ui, "key HOME shift\n") == 0 && !(g_w->sectors[1].floor.stat & BN_PLANE_SLOPED));
+    BN_CHECK(play(ui, "key T shift\n") == 0);
+    printf("stairs by keys: %s; %d sectors, %d error(s)\n", bn_edui_status(ui), (int)g_w->numsectors, (int)errors());
+    BN_CHECK(g_w->numsectors == 6 && errors() == 0);
+    const uint64_t h = whash(g_w);
+    size_t len = 0;
+    const char *j = bn_edui_journal(ui, &len);
+    char *copy = (char *)malloc(len + 1);
+    if (copy && start) {
+        memcpy(copy, j, len + 1);
+        bn_edui *u2 = bn_edui_create(start, 426, 240);
+        BN_CHECK(u2 != NULL);
+        if (u2) {
+            BN_CHECK(bn_edui_play(u2, copy, len) == 0);
+            BN_CHECK(whash(start) == h);
+            bn_edui_destroy(u2);
+        }
+    }
+    free(copy);
+    bn_world_destroy(start);
+    bn_edui_destroy(ui);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -622,6 +672,7 @@ int main(void)
     BN_RUN(test_tiles);
     BN_RUN(test_portals_ui);
     BN_RUN(test_move_ui);
+    BN_RUN(test_slopes_ui);
     BN_RUN(test_journal);
     BN_RUN(test_frames);
     BN_RUN(test_levels_ui);

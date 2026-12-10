@@ -60,6 +60,7 @@ struct bn_edui {
     int32_t   last_pic;
     bn_camera cam;
     int32_t   aim, aim_index, aim_plane;
+    bn_coord  aim_x, aim_y;            /* M13: точка прицела (ось наклона — ближайшая стена) */
     int32_t   panel, pkind, pindex, pfield;
     char      ptext[16];
     int32_t   help;
@@ -213,6 +214,7 @@ static int check(bn_edui *ui, int rc, const char *ok)
 }
 
 void bn_edui_message(bn_edui *ui, const char *msg) { say(ui, msg); }
+const char *bn_edui_status(const bn_edui *ui) { return ui->msg; }
 uint32_t bn_edui_refusals(const bn_edui *ui) { return ui->refusals; }
 bn_edit *bn_edui_edit(bn_edui *ui) { return ui->ed; }
 int32_t bn_edui_mode(const bn_edui *ui) { return ui->mode; }
@@ -506,6 +508,10 @@ enum { LK_NONE = 0, LK_WALL, LK_FLOOR, LK_CEIL };
 static void portal_pick(bn_edui *ui, int kind, int32_t index, int block);
 static void portal_unlink(bn_edui *ui, int kind, int32_t index);
 static void extend_sector(bn_edui *ui, int32_t sector, int up);
+static void slope_axis(bn_edui *ui, int32_t wall, int32_t s, bn_coord x, bn_coord y);
+static void ramp(bn_edui *ui, int32_t s, int floor);
+static void stairs(bn_edui *ui, int32_t s, int32_t riser);
+static void merge_up(bn_edui *ui, int32_t s);
 
 /* ---- M12 (ADR-0020): этажи 2D ---- */
 
@@ -652,6 +658,14 @@ static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
         else portal_pick(ui, ui->hover == HK_WALL ? LK_WALL : LK_NONE, ui->hover_index, ctrl);
         break;
     case BN_K_A + ('X' - 'A'): extend_sector(ui, ui->hover_sector, !(mods & BN_UI_SHIFT)); break;
+    case BN_K_A + ('H' - 'A'):                     /* M13: ось наклона — стена под курсором или ближайшая */
+        slope_axis(ui, ui->hover == HK_WALL ? ui->hover_index : -1, ui->hover_sector, ui->cx, ui->cy);
+        break;
+    case BN_K_A + ('T' - 'A'):                     /* M13: пандус пола (Shift — ступени, Ctrl+Shift — вдвое ниже) */
+        if (mods & BN_UI_SHIFT) stairs(ui, ui->hover_sector, ctrl ? 512 : 1024);
+        else ramp(ui, ui->hover_sector, 1);
+        break;
+    case BN_K_A + ('U' - 'A'): merge_up(ui, ui->hover_sector); break;
     default: break;
     }
 }
@@ -670,6 +684,8 @@ static void update_aim(bn_edui *ui)
     bn_rayhit h;
     /* M12: порталы M8 останавливают прицел — их можно связывать, рвать и красить */
     bn_hitscan(ui->w, c->x, c->y, c->z, c->sector, vx, vy, vz, BN_RAY_SPRITES | BN_RAY_PORTALS, 0, &h);
+    ui->aim_x = h.x;
+    ui->aim_y = h.y;
     if (h.type == BN_HIT_WALL && h.wall >= 0) { ui->aim = AK_WALL; ui->aim_index = h.wall; }
     else if (h.type == BN_HIT_SPRITE && h.sprite >= 0) { ui->aim = AK_SPRITE; ui->aim_index = h.sprite; }
     else if (h.type == BN_HIT_SECTOR && h.sector >= 0) { ui->aim = AK_PLANE; ui->aim_index = h.sector; ui->aim_plane = h.plane; }
@@ -1020,6 +1036,70 @@ static int aim_link_kind(const bn_edui *ui)
     return LK_NONE;
 }
 
+
+/* ---- M13 (ADR-0021): наклоны, пандусы, ступени, сквозной сектор ---- */
+
+/* Стена внешнего контура сектора, ближайшая к точке. */
+static int32_t nearest_outer_wall(const bn_world *w, int32_t s, bn_coord x, bn_coord y)
+{
+    const bn_sector *sec = &w->sectors[s];
+    int32_t best = -1, i = sec->wallptr, guard = 0;
+    int64_t bd = 0;
+    do {
+        const int64_t d = dist2_wall(w, i, x, y);
+        if (best < 0 || d < bd) { best = i; bd = d; }
+        i = w->walls[i].point2;
+    } while (i != sec->wallptr && ++guard <= sec->wallnum);
+    return best;
+}
+
+static void say_slope(bn_edui *ui, int32_t s, int floor, const char *what)
+{
+    const bn_plane *pl = floor ? &ui->w->sectors[s].floor : &ui->w->sectors[s].ceiling;
+    const int32_t h = (pl->stat & BN_PLANE_SLOPED) ? pl->heinum : 0;
+    char m[112];
+    if (!h) snprintf(m, sizeof m, "%s%s of sector %d: flat", what, floor ? "floor" : "ceiling", (int)s);
+    else snprintf(m, sizeof m, "%s%s of sector %d: slope %d, %d%% %s from the axis (wall %d)", what, floor ? "floor" : "ceiling",
+                  (int)s, (int)h, (int)((h < 0 ? -h : h) * 100 / 4096), h < 0 ? "up" : "down", (int)ui->w->sectors[s].wallptr);
+    say(ui, m);
+}
+
+/* H: ось наклона — стена wall или ближайшая к точке (x, y) стена сектора s. */
+static void slope_axis(bn_edui *ui, int32_t wall, int32_t s, bn_coord x, bn_coord y)
+{
+    if (wall < 0 && s >= 0 && s < ui->w->numsectors) wall = nearest_outer_wall(ui->w, s, x, y);
+    if (wall < 0) { say(ui, "! aim at a wall, floor or ceiling (2D: point at a wall or inside a sector)"); return; }
+    const int32_t sec = wall_sector(ui->w, wall);         /* индексы стен сектора сдвинутся: ось станет первой */
+    if (bn_edit_set_hinge(ui->ed, wall)) { check(ui, -1, NULL); return; }
+    char m[112];
+    snprintf(m, sizeof m, "slope axis: wall %d of sector %d (3D: HOME/END tilt; T ramp, SHIFT+T stairs)",
+             (int)(sec >= 0 ? ui->w->sectors[sec].wallptr : wall), (int)sec);
+    say(ui, m);
+}
+
+static void ramp(bn_edui *ui, int32_t s, int floor)
+{
+    if (s < 0) { say(ui, "! aim at a floor or ceiling (2D: point inside a sector)"); return; }
+    if (bn_edit_ramp(ui->ed, s, floor)) { check(ui, -1, NULL); return; }
+    say_slope(ui, s, floor, "ramp: ");
+}
+
+static void stairs(bn_edui *ui, int32_t s, int32_t riser)
+{
+    if (s < 0) { say(ui, "! aim at a floor (2D: point inside a sector)"); return; }
+    int32_t n = 0;
+    if (bn_edit_stairs(ui->ed, s, riser, &n)) { check(ui, -1, NULL); return; }
+    char m[64];
+    snprintf(m, sizeof m, "stairs: %d steps of up to %d", (int)n, (int)riser);
+    say(ui, m);
+}
+
+static void merge_up(bn_edui *ui, int32_t s)
+{
+    if (s < 0) { say(ui, "! aim at a floor or ceiling (2D: point inside a sector)"); return; }
+    check(ui, bn_edit_merge_up(ui->ed, s), "open to the floor above: the sector is two floors high (H, then T or SHIFT+T)");
+}
+
 static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
 {
     const int ctrl = (mods & BN_UI_CTRL) != 0, shift = (mods & BN_UI_SHIFT) != 0;
@@ -1045,6 +1125,29 @@ static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
              -BN_COORD_HARD_LIMIT * 16 + 1, BN_COORD_HARD_LIMIT * 16 - 1);
         return;
     }
+    case BN_K_HOME: case BN_K_END: {                /* M13: наклон — дальний от оси край вверх / вниз */
+        if (ui->aim != AK_PLANE) { say(ui, "! aim at a floor or ceiling to tilt it"); return; }
+        const int fl = ui->aim_plane != BN_PLANE_CEIL;
+        const bn_plane *pl = fl ? &ui->w->sectors[i].floor : &ui->w->sectors[i].ceiling;
+        const int32_t cur = (pl->stat & BN_PLANE_SLOPED) ? pl->heinum : 0, step = ctrl ? 64 : 512;
+        const int32_t nh = shift ? 0 : bn_clamp32(cur + (key == BN_K_HOME ? -step : step), -32767, 32767);
+        if (bn_edit_set_slope(ui->ed, i, fl, nh)) { check(ui, -1, NULL); return; }
+        say_slope(ui, i, fl, "");
+        return;
+    }
+    case BN_K_A + ('H' - 'A'):                     /* M13: ось наклона */
+        if (ui->aim == AK_WALL) slope_axis(ui, i, -1, 0, 0);
+        else if (ui->aim == AK_PLANE) slope_axis(ui, -1, i, ui->aim_x, ui->aim_y);
+        else slope_axis(ui, -1, -1, 0, 0);
+        return;
+    case BN_K_A + ('T' - 'A'):                     /* M13: пандус (Shift — ступени, Ctrl+Shift — вдвое ниже) */
+        if (ui->aim != AK_PLANE) { say(ui, "! aim at a floor (or a ceiling for a ceiling ramp)"); return; }
+        if (shift) stairs(ui, i, ctrl ? 512 : 1024);
+        else ramp(ui, i, ui->aim_plane != BN_PLANE_CEIL);
+        return;
+    case BN_K_A + ('U' - 'A'):                     /* M13: сквозной сектор в два этажа */
+        merge_up(ui, ui->aim == AK_PLANE ? i : -1);
+        return;
     case BN_K_PLUS: case BN_K_MINUS: {
         const int32_t d = key == BN_K_PLUS ? -1 : 1;                  /* плюс — светлее */
         if (ui->aim == AK_WALL) bump(ui, BN_EK_WALL, i, BN_EF_W_SHADE, d, -128, 127);
@@ -1604,6 +1707,8 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
         "PGUP PGDN  one floor (others dim; rooms above rooms)   L  all floors",
         "K K  wall portal: two solid walls of equal length (CTRL - window)   SHIFT+K  remove",
         "X  new floor above, open to this room (SHIFT+X below)",
+        "H  slope axis: the wall under the cursor   T  floor ramp   SHIFT+T  stairs (CTRL: low steps)",
+        "U  open to the floor above: the sector becomes two floors high (stairwell, ramp)",
         "drag a wall or a sector (inside it) with the left button   CTRL+C/V  copy/paste a sector",
         "CTRL+S  save   CTRL+E  export BNMAP   CTRL+Q  quit", NULL
     };
@@ -1615,6 +1720,8 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
         "G  take the tile under the crosshair into the brush",
         "K K  portal: wall + wall, or floor + ceiling (CTRL: window / water)   SHIFT+K  remove the portal",
         "X  new floor above the ceiling (below the floor) under the crosshair, open to this room",
+        "H  slope axis (the wall, or the wall nearest the crosshair)   HOME END  tilt (CTRL fine, SHIFT flat)",
+        "T  ramp to the neighbours   SHIFT+T  stairs (CTRL: low steps)   U  open to the floor above",
         "TAB  properties   ENTER  2D mode", NULL
     };
     const char *const *k = ui->mode == BN_UI_MODE_2D ? k2d : k3d;
