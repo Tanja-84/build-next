@@ -1587,9 +1587,10 @@ static void render_3d_view(void)
     uint64_t t0 = bn_plat_time_ns();
     /* M5: мир между тиками (двери, лифты, враги) */
     bn_game_lerp_apply(&g.sim.game, g.world, bn_clock_alpha_q16(&g.clock));
-    /* DEVLOG #054: вода в движении — тайл воды к времени кадра (тики с долей, как у HUD); GPU заливает его заново */
+    /* DEVLOG #054: вода в движении — тайл воды к времени кадра (тики с долей, как у HUD). Атлас GPU — заново, даже
+     * когда кадр рисует SW8: иначе после F4 или в сверке GPU с SW8 (--gpu-check) у GPU была бы старая вода */
     if (g.sim.world && bn_sw8_water_animate(&g.water, &g.tiles, BN_PIC_WATER,
-                                            ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock)) > 0 && g.use_gpu && g.gpu)
+                                            ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock)) > 0 && g.gpu)
         bn_gpu_tile_updated(g.gpu, BN_PIC_WATER);
     /* «камера в тайл» рисует SW8 (своё тело на экране камеры видно); GPU заливает обновлённые тайлы-экраны в атлас */
     if (bn_sw8_update_viewscreens(g.renderer, &g.tiles, g.world) > 0 && g.use_gpu && g.gpu)

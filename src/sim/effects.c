@@ -678,7 +678,7 @@ static void teleport_tick(bn_sim_state *s, int32_t fi)
         uint32_t keys = 0;
         for (uint32_t p = 0; p < s->nplayers && p < BN_MAX_PLAYERS; ++p) keys |= g->pl[p].keys;
         if (!(keys & (uint32_t)f->key)) return;
-        f->flags &= (uint16_t)~BN_FXF_OFF;
+        f->flags = (uint16_t)(f->flags & ~BN_FXF_OFF);
         bn_sector *sec = &w->sectors[f->sector];
         if (f->p2) {
             sec->floor.picnum = f->p1;
