@@ -1,0 +1,12 @@
+Название:   64 crosshairs pack; Key/Credit Cards; Tiny gun icons (16x16)
+Автор:      para; xcvg; congusbongus
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/64-crosshairs-pack
+Источник:   https://opengameart.org/content/keycredit-cards
+Источник:   https://opengameart.org/content/tiny-gun-icons-16x16
+Скачано:    2026-12-09
+Для чего:   прицелы (BN_PIC_CROSSHAIR), ключ-карты (BN_PIC_KEY_RED/BLUE), значки оружия 16×16 для HUD
+Примечание: Из ключ-карт не взят .wad (формат другой игры), только PNG.
+Пожелание автора (с OpenGameArt): This work is free of any known copyright restrictions.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

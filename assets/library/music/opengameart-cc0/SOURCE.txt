@@ -1,0 +1,24 @@
+Название:   Подборка CC0-музыки с OpenGameArt (см. таблицу в CATALOG.md)
+Автор:      разные авторы
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/boss-battle-2-symphonic-metal
+Источник:   https://opengameart.org/content/covert-operations
+Источник:   https://opengameart.org/content/dark-sci-fi-audio-pack
+Источник:   https://opengameart.org/content/dark-shrine-loop
+Источник:   https://opengameart.org/content/dark-theme
+Источник:   https://opengameart.org/content/enemy-ship-approaching
+Источник:   https://opengameart.org/content/evil-approach
+Источник:   https://opengameart.org/content/heavy-heist
+Источник:   https://opengameart.org/content/loading-screen-loop
+Источник:   https://opengameart.org/content/night-prowler
+Источник:   https://opengameart.org/content/pressure
+Источник:   https://opengameart.org/content/psycho-punch-loop-fps-shoot-em-up
+Источник:   https://opengameart.org/content/rocky-musicloop
+Скачано:    2026-12-09
+Для чего:   музыка уровней, боя, меню
+Примечание: Список треков с авторами и ссылками — в tracks.tsv рядом и в CATALOG.md.
+Пожелание автора (с OpenGameArt): No copyright necessary, but if you are feeling generous, credit Section 31 -Tech
+Пожелание автора (с OpenGameArt): To Kilua Boy if you want
+Пожелание автора (с OpenGameArt): CC0, use any way you want!
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

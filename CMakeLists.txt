@@ -83,7 +83,7 @@ bn_apply_flags(bn_editor)
 bn_apply_sanitizers(bn_editor)
 
 # Звук (M5): микшер, синтез звуков и музыки. Целочисленный (проверяется sim_purity), без SDL.
-add_library(bn_audio STATIC src/audio/sfx.c src/audio/mixer.c)
+add_library(bn_audio STATIC src/audio/sfx.c src/audio/mixer.c src/audio/soundpack.c)
 target_link_libraries(bn_audio PUBLIC bn_core)
 bn_apply_flags(bn_audio)
 
@@ -225,6 +225,52 @@ foreach(tool tilepack spritebake)
   endif()
 endforeach()
 
+# ADR-0019: пакеты звуков BNSOUNDS из WAV (звуки и музыка из файлов, декодированные заранее)
+add_executable(soundpack tools/soundpack/soundpack.c)
+target_link_libraries(soundpack PRIVATE bn_content bn_audio bn_core)
+bn_apply_flags(soundpack)
+bn_apply_sanitizers(soundpack)
+if(EMSCRIPTEN)
+  target_link_options(soundpack PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
+endif()
+
+# Базовый контент игры (ADR-0018, ADR-0019): тайлы, звуки и музыка из склада assets/library, подготовленные
+# скриптом game/content/src/make_content.py (картинки TGA, WAV и манифесты лежат в репозитории), собираются
+# штатными инструментами в <build>/content: base.bntiles (tilepack) и base.bnsounds (soundpack). Музыка —
+# готовые пакеты musicN.bnsounds (их собирает тот же soundpack в make_sounds.py: WAV музыки — ~18 МБ) и
+# состав content.txt копируются рядом. Игра грузит всё поверх процедурных тайлов и синтезированных звуков
+# (--content; без каталога — только процедурные).
+set(BN_CONTENT_SRC "${CMAKE_CURRENT_SOURCE_DIR}/game/content")
+set(BN_CONTENT_OUT "${CMAKE_BINARY_DIR}/content")
+file(GLOB bn_content_art CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/art/*.tga")
+file(GLOB bn_content_wav CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/sounds/*.wav")
+file(GLOB bn_content_music RELATIVE "${BN_CONTENT_SRC}" CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/music*.bnsounds")
+set(bn_content_copied content.txt ${bn_content_music})          # готовые файлы: как есть, в <build>/content
+set(bn_content_copied_out)
+foreach(f IN LISTS bn_content_copied)
+  add_custom_command(
+    OUTPUT "${BN_CONTENT_OUT}/${f}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${BN_CONTENT_SRC}/${f}" "${BN_CONTENT_OUT}/${f}"
+    DEPENDS "${BN_CONTENT_SRC}/${f}"
+    COMMENT "Content: ${f}")
+  list(APPEND bn_content_copied_out "${BN_CONTENT_OUT}/${f}")
+endforeach()
+add_custom_command(
+  OUTPUT "${BN_CONTENT_OUT}/base.bntiles"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_SRC}/base.tiles"
+  DEPENDS tilepack "${BN_CONTENT_SRC}/base.tiles" ${bn_content_art}
+  COMMENT "Content: base.bntiles (tilepack)")
+add_custom_command(
+  OUTPUT "${BN_CONTENT_OUT}/base.bnsounds"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:soundpack> build "${BN_CONTENT_OUT}/base.bnsounds" "${BN_CONTENT_SRC}/base.sounds"
+  DEPENDS soundpack "${BN_CONTENT_SRC}/base.sounds" ${bn_content_wav}
+  COMMENT "Content: base.bnsounds (soundpack)")
+add_custom_target(game_content ALL DEPENDS "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_OUT}/base.bnsounds"
+                  ${bn_content_copied_out})
+
 # Мод-пример «Шагоход» (M6): новый враг без пересборки движка. Мод собирается штатными
 # инструментами (spritebake — тайлы из модели, bnmaptool — карта среза с шагоходами) в
 # <build>/mods/strider; движок его только читает (--mod, в браузере ?mod=strider).
@@ -355,7 +401,13 @@ if(BN_BUILD_APP)
     # M11.5: офлайн — манифест PWA, иконки и sw.js (service worker со списком файлов и их SHA-256)
     # рядом со страницей. Моды и журналы не в списке: их service worker кэширует при первой загрузке.
     set(BN_WEB_EXTRA offline.js manifest.webmanifest icon.svg icon-192.png icon-512.png)
-    set(BN_WEB_FILES build_next.html build_next.js build_next.wasm ${BN_WEB_EXTRA})
+    list(TRANSFORM bn_content_copied PREPEND "content/" OUTPUT_VARIABLE bn_web_content)
+    set(BN_WEB_FILES build_next.html build_next.js build_next.wasm ${BN_WEB_EXTRA} content/base.bntiles content/base.bnsounds
+        ${bn_web_content})
+    add_dependencies(build_next game_content)       # ADR-0018/0019: content/ рядом со страницей — в списке sw.js
+    # новый контент — новый sw.js (хэши файлов): страница перелинковывается, и POST_BUILD ниже пишет его заново
+    set_property(TARGET build_next APPEND PROPERTY LINK_DEPENDS "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_OUT}/base.bnsounds"
+                 ${bn_content_copied_out})
     list(TRANSFORM BN_WEB_EXTRA PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/web/" OUTPUT_VARIABLE bn_web_extra_src)
     string(REPLACE ";" "," bn_web_files_csv "${BN_WEB_FILES}")
     add_custom_command(TARGET build_next POST_BUILD
@@ -416,6 +468,14 @@ if(BN_BUILD_TESTS)
   if(BN_BUILD_APP AND NOT EMSCRIPTEN)
     add_test(NAME app_headless_tickrate COMMAND build_next --headless --seconds 3 --expect-tps 60)
     # Приёмка M6: мод с новым врагом подключается без пересборки движка (каталог из сборки мода).
+    # ADR-0019: шаги — только оформление (game_ui), бот на срезе слышит свои, чужие и приземление; дорожка
+    # музыки — по карте (срез — 0, «Зоопарк» — 3)
+    add_test(NAME app_footsteps COMMAND build_next --headless --walkthrough --seconds 40 --content "${BN_CONTENT_OUT}")
+    set_tests_properties(app_footsteps PROPERTIES
+      PASS_REGULAR_EXPRESSION "footsteps: own [1-9][0-9]*, others [1-9][0-9]*, landings [1-9][0-9]*; music track 0")
+    add_test(NAME app_music_zoo COMMAND build_next --headless --seconds 1 --testmap zoo --content "${BN_CONTENT_OUT}")
+    set_tests_properties(app_music_zoo PROPERTIES
+      PASS_REGULAR_EXPRESSION "map ZOO: music track 3.*content: music3.bnsounds: sounds [0-9]+, music tracks 4")
     add_test(NAME app_mod_strider COMMAND build_next --headless --seconds 1 --mod "${BN_MOD_OUT}")
     set_tests_properties(app_mod_strider PROPERTIES
       PASS_REGULAR_EXPRESSION "enemies: 15 total, trooper 7, drone 5, strider 3"

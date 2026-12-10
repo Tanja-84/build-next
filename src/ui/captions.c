@@ -20,7 +20,7 @@ static const char *const k_name[BN_SND_COUNT] = {
     [BN_SND_PLASMA_HIT] = "PLASMA HIT", [BN_SND_GLASS] = "GLASS BREAKS", [BN_SND_QUAKE] = "RUMBLING",
     [BN_SND_DEMOLISH] = "WALL COLLAPSES", [BN_SND_TRAIN] = "TRAIN MOVING", [BN_SND_EMPTY] = "CLICK - NO AMMO",
     [BN_SND_STARTER] = "LAMP CLICKS", [BN_SND_TUBE_ON] = "LAMP FLICKERS ON",
-    /* BN_SND_HUM — фоновый гул лампы: без подписи */
+    /* BN_SND_HUM — фоновый гул лампы, BN_SND_STEP… и BN_SND_LAND — шаги: без подписи */
 };
 
 const char *bn_caption_name(int32_t snd) { return snd > 0 && snd < BN_SND_COUNT ? k_name[snd] : NULL; }

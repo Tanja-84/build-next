@@ -97,6 +97,47 @@ static int32_t music_sample(bn_music *mu)
     return out;
 }
 
+/* ADR-0019: дорожка из пакета — 22050 Гц, линейная интерполяция до BN_AUDIO_RATE, по кругу;
+ * громкость записи 0..256. */
+static int32_t track_sample(bn_music *mu, const bn_sample *t, int32_t k)
+{
+    if (mu->track_pos[k] >= (uint32_t)t->len) mu->track_pos[k] = 0;        /* дорожку заменили короче */
+    const uint32_t i = mu->track_pos[k], j = i + 1 < (uint32_t)t->len ? i + 1 : 0;
+    const int32_t a = t->data[i], b = t->data[j];
+    const int32_t s = a + (int32_t)(((int64_t)(b - a) * (int32_t)mu->track_frac[k]) >> 16);
+    mu->track_frac[k] += (uint32_t)(((uint64_t)BN_SFX_RATE << 16) / BN_AUDIO_RATE);
+    mu->track_pos[k] += mu->track_frac[k] >> 16;
+    mu->track_frac[k] &= 0xFFFFu;
+    if (mu->track_pos[k] >= (uint32_t)t->len) mu->track_pos[k] -= (uint32_t)t->len;
+    return (int32_t)((int64_t)s * t->volume >> 8);
+}
+
+#define TRACK_FADE (65536 / (BN_AUDIO_RATE * 3 / 10) + 1)   /* переход дорожек — 0,3 с */
+
+/* Отсчёт музыки из пакетов: текущая дорожка с переходом к заказанной. */
+static int32_t files_sample(bn_mixer *m)
+{
+    bn_music *mu = &m->music;
+    if (mu->track_next != mu->track) {
+        mu->track_gain -= TRACK_FADE;
+        if (mu->track_gain <= 0) { mu->track_gain = 0; mu->track = mu->track_next; }
+    }
+    const bn_sample *t = m->bank ? &m->bank->music[mu->track] : NULL;
+    if (!t || t->len <= 1) { mu->track_gain = 0; return 0; }   /* дорожки ещё нет: пришла — нарастает с нуля */
+    if (mu->track_next == mu->track && mu->track_gain < 65536) {
+        mu->track_gain += TRACK_FADE;
+        if (mu->track_gain > 65536) mu->track_gain = 65536;
+    }
+    const int32_t s = track_sample(mu, t, mu->track);
+    return mu->track_gain == 65536 ? s : (int32_t)((int64_t)s * mu->track_gain >> 16);
+}
+
+void bn_mixer_set_track(bn_mixer *m, int32_t track)
+{
+    if (track < 0 || track >= BN_MUSIC_TRACKS) return;
+    m->music.track_next = track;
+}
+
 /* ---- микшер ---- */
 
 void bn_mixer_init(bn_mixer *m, const bn_soundbank *bank)
@@ -112,6 +153,7 @@ void bn_mixer_init(bn_mixer *m, const bn_soundbank *bank)
     for (int32_t n = 0; n < 128; ++n) m->music.inc[n] = note_inc(n);
     m->music.note[2] = 57;
     m->music.noise = 77;
+    m->music.track_gain = 65536;                   /* дорожка 0 — сразу в полную силу */
 }
 
 void bn_mixer_listener(bn_mixer *m, int32_t x, int32_t y, int32_t z, bn_angle ang, int32_t underwater)
@@ -234,7 +276,9 @@ void bn_mixer_mix(bn_mixer *m, int16_t *out, int32_t frames)
         l = (int32_t)((int64_t)(l >> 8) * m->sfx_vol >> 8);
         r = (int32_t)((int64_t)(r >> 8) * m->sfx_vol >> 8);
         if (m->music_on) {
-            const int32_t mu = (int32_t)((int64_t)music_sample(&m->music) * m->music_vol >> 8);
+            const int32_t raw = (m->music_files || (m->bank && m->bank->music_tracks > 0)) ? files_sample(m)
+                                                                                         : music_sample(&m->music);
+            const int32_t mu = (int32_t)((int64_t)raw * m->music_vol >> 8);
             l += mu;
             r += mu;
         }

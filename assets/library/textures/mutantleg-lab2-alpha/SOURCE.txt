@@ -1,0 +1,8 @@
+Название:   Lab2 Alpha Textures
+Автор:      mutantleg
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/lab2-alpha-textures
+Скачано:    2026-12-09
+Для чего:   ещё sci-fi стены 32–64 px, часть — с прозрачностью (решётки, BN_PIC_GRATE)
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

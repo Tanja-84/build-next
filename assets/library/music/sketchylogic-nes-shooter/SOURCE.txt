@@ -1,0 +1,9 @@
+Название:   NES Shooter Music (5 tracks, 3 jingles)
+Автор:      sketchylogic
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/nes-shooter-music-5-tracks-3-jingles
+Скачано:    2026-12-09
+Для чего:   чиптюн в FamiTracker (.ftm): 5 треков и 3 джингла (победа, смерть, уровень)
+Примечание: Записи в WAV (17 МБ) — по ссылке.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

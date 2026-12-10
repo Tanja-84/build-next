@@ -1,0 +1,9 @@
+Название:   Metal footsteps on concrete
+Автор:      thimras
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/metal-footsteps-on-concrete
+Скачано:    2026-12-09
+Для чего:   25 шагов (металл по бетону) — шаги игрока и врагов
+Обработка:  WAV/FLAC перекодированы в OGG Vorbis (качество 6) ради размера; оригиналы — по ссылке.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

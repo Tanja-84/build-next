@@ -1,0 +1,11 @@
+Название:   explosion animations; Explosion Animation; Explosion
+Автор:      Jetrel; den_yes; Sogomn
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/explosion-animations
+Источник:   https://opengameart.org/content/explosion-animation-1
+Источник:   https://opengameart.org/content/explosion-3
+Скачано:    2026-12-09
+Для чего:   взрывы (BN_PIC_EXPLOSION, 4+ кадров), вспышки
+Пожелание автора (с OpenGameArt): Do whatever you want with it. Credit would be nice, though.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

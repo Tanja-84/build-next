@@ -1,0 +1,11 @@
+Название:   Psycho-man, Husk Mutant, Toad Monster
+Автор:      horrormovierei
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/psycho-man
+Источник:   https://opengameart.org/content/husk-mutant
+Источник:   https://opengameart.org/content/toad-monster
+Скачано:    2026-12-09
+Для чего:   ещё три врага в формате кадров Doom (5/8 направлений): психопат, мутант, жаба
+Примечание: Из пака жабы не взят .pk3 (мод для другого движка), только PNG.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

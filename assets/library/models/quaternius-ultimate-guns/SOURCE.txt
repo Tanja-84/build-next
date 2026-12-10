@@ -1,0 +1,8 @@
+Название:   Low Poly Guns Pack (Ultimate Gun Pack)
+Автор:      Quaternius
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/low-poly-guns-pack
+Скачано:    2026-12-09
+Для чего:   40+ стволов и обвес (прицелы, глушители) — оружие на полу (BN_PIC_WEAPON_*) и в руках
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

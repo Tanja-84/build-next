@@ -1,0 +1,8 @@
+Название:   50 CC0 Sci-Fi SFX
+Автор:      rubberduck
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/50-cc0-sci-fi-sfx
+Скачано:    2026-12-09
+Для чего:   выстрелы, ракета (BN_SND_LAUNCHER), телепорт, терминалы, взрывы, фоновые петли
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

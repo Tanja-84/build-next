@@ -61,6 +61,16 @@ static const sfx_def k_sfx[BN_SND_COUNT] = {
     [BN_SND_EMPTY]        = { 50, 160, { L(W_SQUARE, E_EXP, 0, 1, 30, 2000, 2000, 10000, 0, 0), NONE, NONE, NONE } },
     [BN_SND_STARTER]      = { 90, 190, { L(W_NOISE, E_EXP, 0, 1, 18, 0, 0, 26000, 28000, 0), L(W_SQUARE, E_EXP, 0, 1, 12, 2400, 1800, 9000, 0, 0), L(W_NOISE, E_EXP, 38, 1, 16, 0, 0, 17000, 22000, 0), NONE } },
     [BN_SND_TUBE_ON]      = { 320, 170, { L(W_SQUARE, E_EXP, 0, 1, 280, 100, 100, 9000, 0, 0), L(W_SINE, E_EXP, 0, 1, 200, 2300, 1900, 7000, 0, 0), L(W_NOISE, E_EXP, 0, 1, 70, 0, 0, 12000, 20000, 0), NONE } },
+    /* шаги: глухой удар (шум через фильтр + низкий синус); металл — со звоном, дерево — стук, вода — плеск */
+    [BN_SND_STEP]         = { 120, 150, { L(W_NOISE, E_EXP, 0, 1, 90, 0, 0, 30000, 3500, 0), L(W_SINE, E_EXP, 0, 1, 60, 110, 70, 20000, 0, 0), NONE, NONE } },
+    [BN_SND_STEP2]        = { 120, 150, { L(W_NOISE, E_EXP, 0, 1, 85, 0, 0, 30000, 3000, 0), L(W_SINE, E_EXP, 0, 1, 60, 95, 65, 20000, 0, 0), NONE, NONE } },
+    [BN_SND_STEP_METAL]   = { 180, 150, { L(W_NOISE, E_EXP, 0, 1, 70, 0, 0, 26000, 9000, 0), L(W_SINE, E_EXP, 0, 1, 170, 1250, 1180, 9000, 0, 0), L(W_SINE, E_EXP, 0, 1, 60, 120, 80, 16000, 0, 0), NONE } },
+    [BN_SND_STEP_METAL2]  = { 180, 150, { L(W_NOISE, E_EXP, 0, 1, 70, 0, 0, 26000, 9000, 0), L(W_SINE, E_EXP, 0, 1, 170, 1080, 1020, 9000, 0, 0), L(W_SINE, E_EXP, 0, 1, 60, 110, 75, 16000, 0, 0), NONE } },
+    [BN_SND_STEP_WOOD]    = { 140, 150, { L(W_NOISE, E_EXP, 0, 1, 60, 0, 0, 24000, 6000, 0), L(W_SINE, E_EXP, 0, 1, 110, 240, 180, 22000, 0, 0), NONE, NONE } },
+    [BN_SND_STEP_WOOD2]   = { 140, 150, { L(W_NOISE, E_EXP, 0, 1, 60, 0, 0, 24000, 6000, 0), L(W_SINE, E_EXP, 0, 1, 110, 210, 160, 22000, 0, 0), NONE, NONE } },
+    [BN_SND_STEP_WATER]   = { 220, 150, { L(W_NOISE, E_EXP, 0, 10, 200, 0, 0, 26000, 12000, 0), L(W_SINE, E_EXP, 0, 5, 120, 300, 180, 7000, 0, 0), NONE, NONE } },
+    [BN_SND_STEP_WATER2]  = { 220, 150, { L(W_NOISE, E_EXP, 0, 10, 200, 0, 0, 26000, 10000, 0), L(W_SINE, E_EXP, 0, 5, 120, 260, 160, 7000, 0, 0), NONE, NONE } },
+    [BN_SND_LAND]         = { 200, 180, { L(W_NOISE, E_EXP, 0, 1, 150, 0, 0, 32000, 2500, 0), L(W_SINE, E_EXP, 0, 1, 120, 90, 45, 28000, 0, 0), NONE, NONE } },
     [BN_SND_HUM]          = { 1600, 160, { L(W_SINE, E_HOLD, 0, 400, 1580, 60, 60, 16000, 0, 1), L(W_SINE, E_HOLD, 0, 400, 1580, 120, 121, 9000, 0, 0), L(W_NOISE, E_HOLD, 0, 400, 1580, 0, 0, 4000, 900, 0), NONE } },
 };
 
@@ -138,6 +148,7 @@ int bn_soundbank_make(bn_soundbank *b)
 
 void bn_soundbank_free(bn_soundbank *b)
 {
+    bn_soundbank_clear_packs(b);
     free(b->storage);
     memset(b, 0, sizeof *b);
 }

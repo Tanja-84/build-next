@@ -46,13 +46,14 @@ jobs:
         run: |
           source "$HOME/emsdk/emsdk_env.sh"
           cmake --preset web-release -DBN_BUILD_TESTS=OFF
-          cmake --build --preset web-release --target build_next mod_strider
-          mkdir -p web-pkg/mods
+          cmake --build --preset web-release --target build_next mod_strider game_content
+          mkdir -p web-pkg/mods web-pkg/content
           cp build/web-release/build_next.html build/web-release/build_next.js build/web-release/build_next.wasm web-pkg/
           # M11.5: офлайн и PWA (service worker работает на http://localhost:27660; по адресу в сети — нет)
           cp build/web-release/sw.js build/web-release/offline.js build/web-release/manifest.webmanifest \
              build/web-release/icon.svg build/web-release/icon-192.png build/web-release/icon-512.png web-pkg/
           cp -r build/web-release/mods/strider web-pkg/mods/
+          cp build/web-release/content/* web-pkg/content/   # ADR-0018/0019: тайлы, звуки, музыка, content.txt
       - uses: actions/upload-artifact@v7
         with:
           name: web-for-packages

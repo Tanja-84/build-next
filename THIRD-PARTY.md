@@ -1,8 +1,9 @@
 # THIRD-PARTY — сторонние компоненты Build-Next
 
-Код, карты, тайлы, звуки, модели и иконки Build-Next — свои, под лицензией **0BSD** (файл `LICENSE`,
-ADR-0017: без условий), правила «чистой комнаты» — ADR-0001. В программы и страницу игры входят и чужие компоненты. Ниже —
-какие, куда входят, под какой лицензией и что она требует. Полные тексты уведомлений — в конце файла.
+Код, карты, процедурные тайлы, синтезированные звуки, модели и иконки Build-Next — свои, под лицензией **0BSD**
+(файл `LICENSE`, ADR-0017: без условий), правила «чистой комнаты» — ADR-0001. В программы и страницу игры входят и
+чужие компоненты. Ниже — какие, куда входят, под какой лицензией и что она требует. Полные тексты уведомлений — в
+конце файла. Чужие **ассеты** базового контента (картинки, звуки, музыка; только CC0) — в разделе «Ассеты».
 
 Этот файл лежит рядом с программой в каждом пакете и рядом со страницей веб-сборки. Его полноту
 проверяет CTest `clean_room` (каталоги `third_party/`); при добавлении зависимости обновите таблицу
@@ -34,6 +35,52 @@ Playwright, Mesa и SwiftShader (CI), Wine (CI).
 Native-сборки для Linux и macOS собираются из исходников; системные библиотеки (X11, Wayland,
 ALSA, PulseAudio, OpenGL) SDL3 подгружает с машины пользователя, с программой они не
 распространяются.
+
+## Ассеты (базовый контент игры, ADR-0018)
+
+Тайлы, звуки и музыка базового контента (`content/base.bntiles`, `content/base.bnsounds`, `content/musicN.bnsounds`; исходники —
+`game/content/`) сделаны из чужих свободных ассетов склада `assets/library/`. Все — **CC0 1.0** (отказ от прав:
+https://creativecommons.org/publicdomain/zero/1.0/): их можно менять и распространять с любой целью, указывать автора
+не обязательно. Мы указываем: так видно, откуда взят каждый файл, и так просили многие авторы. Изменения: вырезка из
+листов, фон → прозрачный, масштаб, перевод в палитру Build-Next (256 цветов); звуки — моно 22050 Гц, обрезка, громкость,
+IMA ADPCM. Какой тайл и звук из какого файла — `game/content/README.md`.
+
+| Что в игре | Пак | Автор | Источник |
+|---|---|---|---|
+| стены, двери, табличка EXIT, вода, конвейер, телепорт, ковёр | LAB textures | mutantleg | https://opengameart.org/content/lab-textures |
+| решётка, рубильники, полосы опасности | Lab2 Alpha Textures | mutantleg | https://opengameart.org/content/lab2-alpha-textures |
+| кирпич, плитка пола, завалы, плакат | Old school fps wall textures | knekko | https://opengameart.org/content/old-school-fps-wall-textures |
+| небо | Retro Skyboxes Pack | vladislavzh | https://opengameart.org/content/retro-skyboxes-pack |
+| бочка | Dark Military Fantasy Textures | CptDrunkBear | https://opengameart.org/content/dark-military-fantasy-textures |
+| оружие в руках, фонарь, снаряды, обломки, гранаты, ракетница, ящик, ключ-карты | LAB sprites | mutantleg | https://opengameart.org/content/lab-sprites |
+| «пехотинец» (охранник) | Human guard for sprite-based FPS | nmn | https://opengameart.org/content/human-guard-for-sprite-based-fps |
+| «дрон» (летающий дроид), «часовой» (офицер) | листы со страницы Harkubus | nmn | https://opengameart.org/content/monster-for-3d-fps-based-on-sprites-harkubus |
+| аптечки, броня, патроны, ракеты | Items: armor, health, ammo | nmn | https://opengameart.org/content/items-armor-health-ammo |
+| дерево | Decorations: torches, trees, some corpses | nmn | https://opengameart.org/content/decorations-torches-trees-some-corpses |
+| взрыв, искры | Explosion Animation | den_yes | https://opengameart.org/content/explosion-animation-1 |
+| прицел | 64 crosshairs pack | para | https://opengameart.org/content/64-crosshairs-pack |
+| выстрелы | Gunshots | kurt | https://opengameart.org/content/gunshots |
+| ракета, телепорт, взрывы, гул машин, сигнал дроида | 50 CC0 Sci-Fi SFX | rubberduck | https://opengameart.org/content/50-cc0-sci-fi-sfx |
+| взрыв гранаты | 25 CC0 bang / firework SFX | rubberduck | https://opengameart.org/content/25-cc0-bang-firework-sfx |
+| выключатель, всплеск, стекло | 100 CC0 SFX | rubberduck | https://opengameart.org/content/100-cc0-sfx |
+| бросок, фоновый гул, шаги по дереву и воде | 100 CC0 SFX #2 | rubberduck | https://opengameart.org/content/100-cc0-sfx-2 |
+| отскок, ключи | 100 CC0 metal and wood SFX | rubberduck | https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
+| двери, рикошет, землетрясение, поезд, лампа, лазер дрона | Sci-Fi Sounds | Kenney | https://opengameart.org/content/sci-fi-sounds |
+| «заперто», стартер лампы | Interface Sounds | Kenney | https://opengameart.org/content/interface-sounds |
+| секрет, попадание плазмы | 63 Digital sound effects | Kenney | https://opengameart.org/content/63-digital-sound-effects-lasers-phasers-space-etc |
+| подбор, пустая обойма | Residue-sfx | facadegaikan | https://opengameart.org/content/residue-sfx |
+| подбор оружия | Gun reload sounds | SpringySpringo | https://opengameart.org/content/gun-reload-sounds |
+| крики и боль | Male Grunt/Yelling sounds | haeldb | https://opengameart.org/content/male-gruntyelling-sounds |
+| смерть | Death sounds | Exewin | https://opengameart.org/content/death-sounds-0 |
+| уровень пройден | Dark Sci-Fi Audio Pack (victory) | srg774 | https://opengameart.org/content/dark-sci-fi-audio-pack |
+| шаги по камню | Fantozzi's Footsteps (Grass/Sand & Stone) | Fantozzi, qubodup | https://opengameart.org/content/fantozzis-footsteps-grasssand-stone |
+| шаги по металлу | Metal footsteps on concrete | thimras | https://opengameart.org/content/metal-footsteps-on-concrete |
+| приземление | Platformer Sounds: Terminal, Interaction, Door, Shots, Bang and Footsteps | yd | https://opengameart.org/content/platformer-sounds-terminal-interaction-door-shots-bang-and-footsteps |
+| музыка «среза» и карт модов | Night Prowler | Section 31 - Tech | https://opengameart.org/content/night-prowler |
+| музыка меню | Loading screen loop | haeldb | https://opengameart.org/content/loading-screen-loop |
+| музыка порталов и прочих тестовых карт | Dark Sci-Fi Audio Pack (transmission, airy) | srg774 | https://opengameart.org/content/dark-sci-fi-audio-pack |
+| музыка «Зоопарка» | rocky musicloop | johndekale | https://opengameart.org/content/rocky-musicloop |
+| музыка ловушек | Psycho Punch / Loop / FPS / Shoot 'em up | Kilua Boy | https://opengameart.org/content/psycho-punch-loop-fps-shoot-em-up |
 
 ## Тексты уведомлений
 

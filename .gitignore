@@ -6,3 +6,4 @@
 compile_commands.json
 CMakeUserPresets.json
 saves/
+__pycache__/

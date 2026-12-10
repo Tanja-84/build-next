@@ -1,0 +1,9 @@
+Название:   Old school fps wall textures
+Автор:      knekko
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/old-school-fps-wall-textures
+Скачано:    2026-12-09
+Для чего:   стены 64×64: кирпич, камень, плитка, двери, дерево (BN_PIC_BRICK, DOOR, PLANKS…)
+Пожелание автора (с OpenGameArt): Not required.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

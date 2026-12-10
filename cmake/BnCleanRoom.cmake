@@ -12,6 +12,9 @@
 #     (BNMAP — свой формат) и файлов с сигнатурой архива GRP («KenSilverman» в начале).
 #  3. У каждого каталога third_party/* есть файл LICENSE, и он упомянут в THIRD-PARTY.md.
 # Документы (*.md, docs/) не проверяются по п. 1: они цитируют лицензии и источники намеренно.
+# Картинки, звуки и пакеты музыки базового контента (game/content: *.tga, *.wav, *.bnsounds) и списки
+# источников (*.tsv) — тоже: это
+# данные, а не код; их происхождение — THIRD-PARTY.md, раздел «Ассеты» (ADR-0018).
 cmake_minimum_required(VERSION 3.25)
 if(NOT SRC)
   message(FATAL_ERROR "clean_room: SRC is required")
@@ -27,7 +30,7 @@ foreach(d IN LISTS code_dirs)
   file(GLOB_RECURSE files LIST_DIRECTORIES false "${SRC}/${d}/*")
   foreach(f IN LISTS files)
     file(RELATIVE_PATH rel "${SRC}" "${f}")
-    if(rel MATCHES "(^|/)node_modules/|\\.(png|obj|mtl|md)$" OR rel STREQUAL "cmake/BnCleanRoom.cmake")
+    if(rel MATCHES "(^|/)node_modules/|\\.(png|obj|mtl|md|tga|wav|tsv|bnsounds)$" OR rel STREQUAL "cmake/BnCleanRoom.cmake")
       continue()
     endif()
     math(EXPR checked "${checked} + 1")

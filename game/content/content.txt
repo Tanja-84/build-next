@@ -1,0 +1,11 @@
+# content.txt — состав базового контента (делает game/content/src/make_sounds.py; ADR-0018, ADR-0019).
+# tiles|sounds|music ФАЙЛ: игра грузит их по порядку поверх процедурных тайлов и синтезированных звуков;
+# музыку — когда файл есть (браузер докачивает её после запуска, в этом порядке).
+tiles  base.bntiles
+sounds base.bnsounds
+music  music1.bnsounds
+music  music0.bnsounds
+music  music2.bnsounds
+music  music3.bnsounds
+music  music4.bnsounds
+music  music5.bnsounds

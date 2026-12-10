@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# package.sh BUILD_DIR OUT_DIR NAME win7|win10 [WEB_DIR] — папка для Windows: build_next.exe, мод
-# «Шагоход», .bat-ярлыки, README.txt (UTF-8 с BOM и CRLF — Блокнот Windows 7 читает его правильно),
+# package.sh BUILD_DIR OUT_DIR NAME win7|win10 [WEB_DIR] — папка для Windows: build_next.exe, базовый контент
+# (content/: тайлы, звуки, музыка — ADR-0018/0019), мод «Шагоход», .bat-ярлыки, README.txt (UTF-8 с BOM и CRLF — Блокнот Windows 7 читает его правильно),
 # LICENSE.txt и THIRD-PARTY.txt (M11.6),
 # веб-сборка в web/ (M10.4: хост отдаёт её браузерам в локальной сети).
 #   win7  — сборка MinGW-w64 (msvcrt.dll): Windows 7 SP1 и новее, в том числе слабые машины;
@@ -18,6 +18,7 @@ esac
 rm -rf "$out"; mkdir -p "$out/mods"
 cp "$build/build_next.exe" "$out/"
 cp -r "$build/mods/strider" "$out/mods/"
+cp -r "$build/content" "$out/"                     # ADR-0018/0019: тайлы, звуки и музыка базового контента
 if [ -n "$webdir" ]; then mkdir -p "$out/web" && cp -r "$webdir"/. "$out/web/"; fi
 # ADR-0016, шаг 1 (позже, решение автора 2026-12-02): сюда — cloudflared.exe (тоннель для игры через интернет
 # со страницы HTTPS; для пакета win7 — сборка Go 1.20), его лицензия Apache 2.0 — в THIRD-PARTY, ярлык

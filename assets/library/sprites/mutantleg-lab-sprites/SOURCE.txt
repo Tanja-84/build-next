@@ -1,0 +1,8 @@
+Название:   LAB sprites
+Автор:      mutantleg
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/lab-sprites
+Скачано:    2026-12-09
+Для чего:   почти полный комплект под тайлы движка: оружие в руках с кадрами выстрела (gun1…gun6), 7 врагов (cobra, fat, frog, insect, mutant, robot, wasp) с атакой и смертью, ключи (красный, синий, зелёный), аптечка, броня, патроны, гранаты, взрыв, плазма, обломки, декорации
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

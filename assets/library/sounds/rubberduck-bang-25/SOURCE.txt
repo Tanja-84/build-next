@@ -1,0 +1,8 @@
+Название:   25 CC0 bang / firework SFX
+Автор:      rubberduck
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/25-cc0-bang-firework-sfx
+Скачано:    2026-12-09
+Для чего:   хлопки, пушки, выстрелы — взрывы гранат и ракет (BN_SND_EXPLOSION)
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

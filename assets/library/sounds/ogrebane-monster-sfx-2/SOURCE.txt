@@ -1,0 +1,9 @@
+Название:   Monster Sound Effects 2
+Автор:      ogrebane
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/monster-sound-effects-2
+Скачано:    2026-12-09
+Для чего:   рычание, крики монстров (тревога, боль, смерть)
+Обработка:  WAV/FLAC перекодированы в OGG Vorbis (качество 6) ради размера; оригиналы — по ссылке.
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

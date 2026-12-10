@@ -1,0 +1,8 @@
+Название:   LAB textures
+Автор:      mutantleg
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/lab-textures
+Скачано:    2026-12-09
+Для чего:   sci-fi стены 64×64: двери красная/синяя/зелёная, EXIT, жёлто-чёрные полосы, металл, вентиляция (BN_PIC_DOOR_RED/BLUE, EXIT, HAZARD, METAL)
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

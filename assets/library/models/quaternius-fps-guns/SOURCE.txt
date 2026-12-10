@@ -1,0 +1,8 @@
+Название:   Low Poly Animated Guns (FPS Pack)
+Автор:      Quaternius
+Лицензия:   CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+Источник:   https://opengameart.org/content/low-poly-animated-guns
+Скачано:    2026-12-09
+Для чего:   пистолет, револьвер, дробовик, винтовка, снайперка, P90 — для оружия в руках и на полу
+
+Сторонний ассет, не часть Build-Next и не под 0BSD. Склад кандидатов: в сборку не входит (assets/library/README.md, ADR-0018).

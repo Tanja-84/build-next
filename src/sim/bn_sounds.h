@@ -15,6 +15,10 @@ enum {
     BN_SND_DRONE_ALERT, BN_SND_DRONE_DIE, BN_SND_DRONE_SHOT, BN_SND_PLASMA_HIT,
     BN_SND_GLASS, BN_SND_QUAKE, BN_SND_DEMOLISH, BN_SND_TRAIN, BN_SND_EMPTY, BN_SND_HUM,
     BN_SND_STARTER, BN_SND_TUBE_ON,          /* лампа дневного света (SE 4): щелчок стартера, зажигание */
+    /* шаги (DEVLOG #045): их играет приложение по движению игрока и врагов, а не симуляция; по два
+     * звука на покрытие — шаги чередуются; LAND — приземление после прыжка или падения */
+    BN_SND_STEP, BN_SND_STEP2, BN_SND_STEP_METAL, BN_SND_STEP_METAL2, BN_SND_STEP_WOOD, BN_SND_STEP_WOOD2,
+    BN_SND_STEP_WATER, BN_SND_STEP_WATER2, BN_SND_LAND,
     BN_SND_COUNT
 };
 

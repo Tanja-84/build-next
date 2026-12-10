@@ -88,6 +88,8 @@ void     bn_plat_set_fullscreen(int32_t on);
 void     bn_plat_set_vsync(int32_t on);
 void    *bn_plat_gl_getproc(const char *name);
 int32_t  bn_plat_is_web(void);
+/* Каталог программы с «/» в конце (базовый контент — content/ рядом с ней); "" — неизвестен. */
+const char *bn_plat_base_dir(void);
 /* M7: режим редактора — клик не захватывает мышь, Esc и клавиши-переключатели игры (T, N, F2,
  * F3, F5) не обрабатываются платформой, а приходят только в keyq. */
 void     bn_plat_set_editor(int32_t on);
