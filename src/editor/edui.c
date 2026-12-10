@@ -270,6 +270,88 @@ bn_edui *bn_edui_create(bn_world *w, int32_t frame_w, int32_t frame_h)
     return ui;
 }
 
+/* ---- M14 (ADR-0022): для обучения ---- */
+static void update_aim(bn_edui *ui);
+static void update_hover(bn_edui *ui);
+
+int32_t bn_edui_aim(bn_edui *ui, int32_t *index, int32_t *plane)
+{
+    if (ui->mode != BN_UI_MODE_3D) { if (index) *index = -1; if (plane) *plane = 0; return BN_UI_AIM_NONE; }
+    update_aim(ui);
+    if (index) *index = ui->aim_index;
+    if (plane) *plane = ui->aim_plane;
+    return ui->aim;
+}
+
+void bn_edui_get_state(const bn_edui *ui, bn_edui_state *s)
+{
+    s->mode = ui->mode;
+    s->cam = ui->cam;
+    s->view_cx = ui->view.world_cx;
+    s->view_cy = ui->view.world_cy;
+    s->view_scale_q16 = ui->view.scale_q16;
+    s->cx = ui->cx;
+    s->cy = ui->cy;
+    s->lvl_on = ui->lvl_on;
+    s->lvl_z = ui->lvl_z;
+}
+
+void bn_edui_set_state(bn_edui *ui, const bn_edui_state *s)
+{
+    ui->mode = s->mode == BN_UI_MODE_3D ? BN_UI_MODE_3D : BN_UI_MODE_2D;
+    ui->cam = s->cam;
+    if (ui->cam.sector < 0 || ui->cam.sector >= ui->w->numsectors)
+        ui->cam.sector = bn_updatesector_z(ui->w, ui->cam.x, ui->cam.y, ui->cam.z, -1);
+    ui->view.world_cx = s->view_cx;
+    ui->view.world_cy = s->view_cy;
+    ui->view.scale_q16 = bn_clamp32(s->view_scale_q16, 16, 1 << 22);
+    ui->cx = s->cx;
+    ui->cy = s->cy;
+    ui->lvl_on = s->lvl_on;
+    ui->lvl_z = s->lvl_z;
+    bn_edit_set_level(ui->ed, ui->lvl_on, ui->lvl_z);
+    ui->drag = 0;
+    update_hover(ui);
+}
+
+void bn_edui_world_to_screen(const bn_edui *ui, bn_coord x, bn_coord y, int32_t *sx, int32_t *sy)
+{
+    const bn_map2d_view *v = &ui->view;
+    *sx = (int32_t)bn_clamp64(v->screen_cx + ((((int64_t)x - v->world_cx) * v->scale_q16) >> 16), -100000, 100000);
+    *sy = (int32_t)bn_clamp64(v->screen_cy + ((((int64_t)y - v->world_cy) * v->scale_q16) >> 16), -100000, 100000);
+}
+
+int bn_edui_help_open(const bn_edui *ui) { return ui->help != 0; }
+int bn_edui_panel_open(const bn_edui *ui) { return ui->panel != 0; }
+int32_t bn_edui_draw_points(const bn_edui *ui) { return ui->ndraw; }
+
+void bn_edui_reset(bn_edui *ui)
+{
+    ui->mode = BN_UI_MODE_2D;
+    ui->ndraw = 0;
+    ui->drag = 0;
+    ui->drag_sprite = -1;
+    ui->join_first = -1;
+    ui->panel = 0;
+    ui->help = 0;
+    ui->browse = 0;
+    ui->link_kind = 0;
+    ui->lvl_on = 0;
+    ui->lvl_z = 0;
+    bn_edit_set_level(ui->ed, 0, 0);
+    const bn_world *w = ui->w;
+    ui->cam.x = w->start.x; ui->cam.y = w->start.y; ui->cam.z = w->start.z;
+    ui->cam.ang = w->start.ang;
+    ui->cam.horiz = 0;
+    ui->cam.sector = w->start.sector;
+    if (w->start.sector >= 0 && w->start.sector < w->numsectors) ui->lvl_z = w->sectors[w->start.sector].floor.z;
+    bn_edui_fit(ui);
+    ui->cx = ui->view.world_cx;
+    ui->cy = ui->view.world_cy;
+    update_hover(ui);
+    ui->msg[0] = '\0';
+}
+
 void bn_edui_destroy(bn_edui *ui)
 {
     if (!ui) return;
@@ -1067,6 +1149,10 @@ static void say_slope(bn_edui *ui, int32_t s, int floor, const char *what)
 /* H: ось наклона — стена wall или ближайшая к точке (x, y) стена сектора s. */
 static void slope_axis(bn_edui *ui, int32_t wall, int32_t s, bn_coord x, bn_coord y)
 {
+    /* M14: у общей стены две стороны — берём сторону сектора, в котором курсор (стена колонны в зале — его
+     * остров, а у сектора-лестницы внутри — внешний контур) */
+    if (wall >= 0 && s >= 0 && wall_sector(ui->w, wall) != s && ui->w->walls[wall].nextwall >= 0 &&
+        wall_sector(ui->w, ui->w->walls[wall].nextwall) == s) wall = ui->w->walls[wall].nextwall;
     if (wall < 0 && s >= 0 && s < ui->w->numsectors) wall = nearest_outer_wall(ui->w, s, x, y);
     if (wall < 0) { say(ui, "! aim at a wall, floor or ceiling (2D: point at a wall or inside a sector)"); return; }
     const int32_t sec = wall_sector(ui->w, wall);         /* индексы стен сектора сдвинутся: ось станет первой */

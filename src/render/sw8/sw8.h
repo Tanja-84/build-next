@@ -39,6 +39,16 @@ void bn_sw8_testcard(bn_frame8 *f, const bn_testcard_params *p);
 /* Утилиты рисования (целочисленные). */
 void bn_sw8_fill_rect(bn_frame8 *f, int32_t x, int32_t y, int32_t w, int32_t h, uint8_t c);
 void bn_sw8_text(bn_frame8 *f, int32_t x, int32_t y, int32_t scale, uint8_t c, const char *s);
+/* M14 (ADR-0022): шрифт 5×7 с кириллицей, текст UTF-8 (строчные — заглавными). Рисует до конца строки
+ * или '\n', возвращает x после последнего символа. text7_len — число символов до конца строки или '\n'.
+ * wrap7 — перенос по словам в строки не длиннее cols символов ('\n' — принудительный разрыв): смещения и
+ * длины строк в байтах; возвращает число строк (не больше max_lines). */
+#define BN_FONT7_ADV  6
+#define BN_FONT7_LINE 9
+int32_t bn_sw8_text7(bn_frame8 *f, int32_t x, int32_t y, uint8_t c, const char *utf8);
+int32_t bn_sw8_text7n(bn_frame8 *f, int32_t x, int32_t y, uint8_t c, const char *utf8, int32_t nbytes);   /* первые nbytes байт */
+int32_t bn_sw8_text7_len(const char *utf8);
+int32_t bn_sw8_wrap7(const char *utf8, int32_t cols, int32_t *start, int32_t *len, int32_t max_lines);
 /* Отрезок с отсечением по кадру (концы могут быть далеко за кадром). */
 void bn_sw8_line(bn_frame8 *f, int64_t x0, int64_t y0, int64_t x1, int64_t y1, uint8_t c);
 

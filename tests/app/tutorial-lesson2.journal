@@ -1,0 +1,18 @@
+ptr 0 0
+key SPACE
+ptr 2048 0
+key SPACE
+ptr 2048 2048
+key SPACE
+ptr 0 2048
+key SPACE
+ptr 0 0
+key SPACE
+wait 60
+key Z ctrl
+key Y ctrl
+wait 60
+key F6
+key DOWN
+key ESC
+key F3

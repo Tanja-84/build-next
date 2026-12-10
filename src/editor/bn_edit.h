@@ -48,6 +48,7 @@ void    bn_edit_group_begin(bn_edit *ed);
 void    bn_edit_group_end(bn_edit *ed);
 /* Начать с чистого листа (новая карта или загрузка): история отмены очищается. */
 void    bn_edit_reset_history(bn_edit *ed);
+void    bn_edit_clear_redo(bn_edit *ed);            /* M14: забыть повтор (после показа в обучении) */
 
 /* ---- геометрия (0 — успех; −1 — отказ, мир не изменён) ---- */
 int bn_edit_add_sector(bn_edit *ed, const bn_point *pts, int32_t n, int32_t *out_sector);

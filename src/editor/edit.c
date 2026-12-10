@@ -697,6 +697,8 @@ int32_t bn_edit_redo_count(const bn_edit *ed) { return ed->nredo; }
 void bn_edit_group_begin(bn_edit *ed) { if (ed->group++ == 0) ed->group_pushed = 0; }
 void bn_edit_group_end(bn_edit *ed) { if (ed->group > 0) ed->group--; }
 
+void bn_edit_clear_redo(bn_edit *ed) { clear_stack(ed->redo, &ed->nredo); }
+
 void bn_edit_reset_history(bn_edit *ed)
 {
     clear_stack(ed->undo, &ed->nundo);

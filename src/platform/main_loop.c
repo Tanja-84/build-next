@@ -33,6 +33,9 @@
  *                          проверка, что сценарии не хранят состояние (в debug-сборке — всегда)
  *   --edit                 редактор карт (M7) для загруженной карты; F9 — играть, F9 в игре — назад
  *   --new-map              начать с пустой карты (вместе с --edit)
+ *   --tutorial             «Мастерская» (M14, ADR-0022): обучение редактору по урокам (сам включает
+ *                          --edit --new-map); F6 — список уроков, F2 — дальше, F3 — показать
+ *   --lesson N             вместе с --tutorial (или вместо): сразу урок N (с 1)
  *   --save F.bnmap         куда редактор сохраняет (Ctrl+S); по умолчанию --map .bnmap или edited.bnmap
  *   --export F.bnmap       файл экспорта (Ctrl+E; в браузере — скачивание), по умолчанию export.bnmap
  *   --edit-macro F         проиграть журнал действий редактора (docs/editor.md)
@@ -173,6 +176,8 @@ typedef struct {
     int32_t     dev;            /* --dev: F5 и проверка сценариев */
     int32_t     edit;           /* --edit (M7) */
     int32_t     new_map;        /* --new-map */
+    int32_t     tutorial;       /* --tutorial (M14) */
+    int32_t     lesson;         /* --lesson N: с 1; 0 — список уроков */
     const char *save;           /* --save */
     const char *export_path;    /* --export */
     const char *edit_macro;     /* --edit-macro */
@@ -1727,6 +1732,9 @@ static void finish(void)
                bn_edapp_macro_done() ? "done" : "NOT DONE", (int)g.edworld->numsectors, (int)g.edworld->numwalls,
                (int)g.edworld->sprites_used, (int)bad, (unsigned long long)bn_edapp_world_hash());
         if (g.args.edit_macro && (!bn_edapp_macro_done() || bn_edapp_macro_errors() || bad)) g.exit_code = 1;
+        const bn_tutor *t = bn_edapp_tutor();
+        if (t) printf("[bn] tutorial: screen %d, lesson %d, step %d, done mask 0x%x\n", (int)bn_tutor_screen(t),
+                      (int)bn_tutor_lesson(t) + 1, (int)bn_tutor_step(t) + 1, (unsigned)bn_tutor_done_mask(t));
     }
 }
 
@@ -2687,6 +2695,7 @@ static void edit_play(void)
     g.view = VIEW_3D;
     g.noclip = 0;
     bn_plat_set_editor(0);
+    bn_edapp_note_played();                              /* M14: шаг «сыграйте» засчитан */
     printf("[bn] editor: playing the edited map (F9 - back to the editor)\n");
 }
 
@@ -3025,7 +3034,8 @@ static int edit_setup(void)
     if (!g.edworld || bn_world_copy(g.edworld, g.map)) { fprintf(stderr, "[bn] out of memory (editor)\n"); return 0; }
     const char *mp = g.args.map_path;
     const size_t ml = mp ? strlen(mp) : 0;
-    const char *sp = g.args.save ? g.args.save : (ml > 6 && !strcmp(mp + ml - 6, ".bnmap") ? mp : "edited.bnmap");
+    const char *sp = g.args.save ? g.args.save : g.args.tutorial ? "tutorial.bnmap"   /* M14: экзамен — свой файл */
+                   : (ml > 6 && !strcmp(mp + ml - 6, ".bnmap") ? mp : "edited.bnmap");
     snprintf(g.save_path, sizeof g.save_path, "%s", sp);
     bn_edapp_cfg ec;
     ec.frame = &g.frame;
@@ -3035,6 +3045,8 @@ static int edit_setup(void)
     ec.save_path = g.save_path;
     ec.export_name = g.args.export_path ? g.args.export_path : "export.bnmap";
     ec.tiles = &g.tiles;                                 /* M12: браузер тайлов — все тайлы игры (контент, мод) */
+    ec.tutorial = g.args.tutorial;                       /* M14: «Мастерская» */
+    ec.lesson = g.args.lesson - 1;
     if (bn_edapp_init(&ec, g.edworld)) { fprintf(stderr, "[bn] out of memory (editor)\n"); return 0; }
     if (g.args.edit_macro) {
         size_t size = 0;
@@ -3121,6 +3133,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--dev"))                 a->dev = 1;
         else if (!strcmp(s, "--edit"))                a->edit = 1;
         else if (!strcmp(s, "--new-map"))             a->new_map = 1;
+        else if (!strcmp(s, "--tutorial"))            a->tutorial = 1;
+        else if (!strcmp(s, "--lesson") && v)       { a->lesson = (int32_t)strtol(v, NULL, 10); a->tutorial = 1; ++i; }
         else if (!strcmp(s, "--save") && v)         { a->save = v; ++i; }
         else if (!strcmp(s, "--export") && v)       { a->export_path = v; ++i; }
         else if (!strcmp(s, "--edit-macro") && v)   { a->edit_macro = v; ++i; }
@@ -3139,6 +3153,11 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else { fprintf(stderr, "[bn] unknown or incomplete argument: %s\n", s); return 0; }
     }
     if (a->screenshot && !a->seconds) { fprintf(stderr, "[bn] --screenshot requires --seconds\n"); return 0; }
+    if (a->tutorial) {                                   /* M14: обучение — редактор на пустой карте */
+        a->edit = 1;
+        a->new_map = 1;
+        if (a->lesson < 0 || a->lesson > bn_tutor_lessons()) { fprintf(stderr, "[bn] --lesson: 1..%d\n", (int)bn_tutor_lessons()); return 0; }
+    }
     if ((a->new_map || a->edit_macro) && !a->edit) { fprintf(stderr, "[bn] --new-map and --edit-macro require --edit\n"); return 0; }
     return 1;
 }

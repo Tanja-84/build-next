@@ -115,6 +115,31 @@ void        bn_edui_note(bn_edui *ui, const char *line);
 int         bn_edui_play_line(bn_edui *ui, const char *line);
 /* Воспроизвести весь текст журнала. Возвращает число строк с ошибками разбора. */
 int32_t     bn_edui_play(bn_edui *ui, const char *text, size_t len);
+/* ---- M14 (ADR-0022): для обучения («Мастерская») ----
+ * Прицел 3D (пересчитывается): BN_UI_AIM_*, индекс стены, спрайта или сектора, плоскость (BN_PLANE_*). */
+enum { BN_UI_AIM_NONE = 0, BN_UI_AIM_WALL, BN_UI_AIM_SPRITE, BN_UI_AIM_PLANE };
+int32_t     bn_edui_aim(bn_edui *ui, int32_t *index, int32_t *plane);
+/* Состояние вида: режим, камера 3D, центр и масштаб 2D, курсор, этаж 2D. */
+typedef struct {
+    int32_t   mode;
+    bn_camera cam;
+    bn_coord  view_cx, view_cy;
+    int32_t   view_scale_q16;
+    bn_coord  cx, cy;
+    int32_t   lvl_on;
+    bn_coord  lvl_z;
+} bn_edui_state;
+void        bn_edui_get_state(const bn_edui *ui, bn_edui_state *s);
+void        bn_edui_set_state(bn_edui *ui, const bn_edui_state *s);
+/* Точка мира → пиксель кадра в 2D. */
+void        bn_edui_world_to_screen(const bn_edui *ui, bn_coord x, bn_coord y, int32_t *sx, int32_t *sy);
+/* Открыта подсказка F1 / панель свойств. */
+int         bn_edui_help_open(const bn_edui *ui);
+int         bn_edui_panel_open(const bn_edui *ui);
+int32_t     bn_edui_draw_points(const bn_edui *ui);     /* углов в начатом контуре (2D) */
+/* Новая карта в том же мире (урок): сброс начатого (контур, панель, браузер, порталы, перетаскивание), 2D,
+ * все этажи, вид — вся карта, камера — у старта. */
+void        bn_edui_reset(bn_edui *ui);
 /* Ошибки операций редактора за всё время (отказы ядра: «стены пересеклись бы» и т. п.). */
 uint32_t    bn_edui_refusals(const bn_edui *ui);
 

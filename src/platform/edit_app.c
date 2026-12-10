@@ -28,9 +28,13 @@ static struct {
     size_t       macro_len, macro_pos;
     int32_t      macro_lpf, macro_errors;
     int32_t      macro_wait;            /* «wait N»: сколько кадров ещё ждать */
+    bn_tutor    *tut;                   /* M14: «Мастерская» */
+    int32_t      tut_demo;              /* макрос — показ урока (F3): по окончании откатить */
 } E;
 
 bn_edui *bn_edapp_ui(void) { return E.ui; }
+bn_tutor *bn_edapp_tutor(void) { return E.tut; }
+void bn_edapp_note_played(void) { bn_tutor_note(E.tut, BN_TUTOR_PLAYED); }
 void bn_edapp_message(const char *msg) { if (E.ui) bn_edui_message(E.ui, msg); }
 uint64_t bn_edapp_world_hash(void) { return E.w ? bn_world_hash(BN_HASH_INIT, E.w) : 0; }
 int32_t bn_edapp_macro_done(void) { return E.macro == NULL; }
@@ -42,12 +46,20 @@ int bn_edapp_init(const bn_edapp_cfg *cfg, bn_world *w)
     E.cfg = *cfg;
     E.w = w;
     E.ui = bn_edui_create(w, cfg->frame->width, cfg->frame->height);
-    if (E.ui) bn_edui_set_tiles(E.ui, cfg->tiles);
-    return E.ui ? 0 : -1;
+    if (!E.ui) return -1;
+    bn_edui_set_tiles(E.ui, cfg->tiles);
+    if (cfg->tutorial) {
+        E.tut = bn_tutor_create(E.ui, w);
+        if (!E.tut) return -1;
+        if (cfg->lesson >= 0 && bn_tutor_start(E.tut, cfg->lesson)) return -1;
+        printf("[bn] tutorial: %d lessons (F6 - list, F2 - next, F3 - show)\n", (int)bn_tutor_lessons());
+    }
+    return 0;
 }
 
 void bn_edapp_shutdown(void)
 {
+    bn_tutor_destroy(E.tut);
     bn_edui_destroy(E.ui);
     free(E.macro);
     memset(&E, 0, sizeof E);
@@ -68,6 +80,20 @@ int bn_edapp_macro(const char *text, size_t len, int32_t lines_per_frame)
     return 0;
 }
 
+/* Строка журнала «key NAME [ctrl] [shift] [alt]» — сначала обучению (не во время его же показа). 1 — его. */
+static int tutor_line(const char *line)
+{
+    if (!E.tut || E.tut_demo || strncmp(line, "key ", 4) != 0) return 0;
+    char name[32], m[3][8];
+    const int n = sscanf(line + 4, "%31s %7s %7s %7s", name, m[0], m[1], m[2]);
+    const int32_t key = n >= 1 ? bn_ui_key_by_name(name) : 0;
+    if (!key) return 0;
+    uint32_t mods = 0;
+    for (int k = 0; k + 1 < n; ++k)
+        mods |= !strcmp(m[k], "ctrl") ? BN_UI_CTRL : !strcmp(m[k], "shift") ? BN_UI_SHIFT : !strcmp(m[k], "alt") ? BN_UI_ALT : 0u;
+    return bn_tutor_key(E.tut, key, mods);
+}
+
 static void macro_step(void)
 {
     char line[256];
@@ -81,7 +107,7 @@ static void macro_step(void)
         }
         E.macro_pos++;
         line[k] = '\0';
-        if (bn_edui_play_line(E.ui, line) != 0) E.macro_errors++;
+        if (!tutor_line(line) && bn_edui_play_line(E.ui, line) != 0) E.macro_errors++;
         if (line[0] && line[0] != '#') ++n;
         /* пауза при показе по кадрам (при мгновенном воспроизведении — без пауз) */
         /* конец журнала — сразу (последней строкой может быть F9: дальше кадры уже у игры) */
@@ -214,7 +240,14 @@ void bn_edapp_events(const bn_plat_events *ev, int32_t win_w, int32_t win_h)
 {
     if (!E.ui) return;
     if (E.macro) {
-        macro_step();
+        int stop = 0;
+        for (int32_t i = 0; E.tut_demo && i < ev->nkeys; ++i)             /* Esc или F3 — прервать показ */
+            if (ev->keyq[i].key == BN_K_ESC || ev->keyq[i].key == BN_K_F3) stop = 1;
+        if (stop) { free(E.macro); E.macro = NULL; E.tut_demo = 0; bn_tutor_demo_stop(E.tut); }
+        if (E.macro) macro_step();
+        if (!E.macro && E.tut_demo) { E.tut_demo = 0; bn_tutor_demo_done(E.tut); }   /* показ кончился: откат или дальше */
+    } else if (E.tut && bn_tutor_screen(E.tut) == BN_TUTOR_LIST) {   /* список уроков: мышь не нужна, клавиши — ему */
+        for (int32_t i = 0; i < ev->nkeys; ++i) bn_tutor_key(E.tut, ev->keyq[i].key, ev->keyq[i].mods);
     } else {
         int32_t fx, fy;
         const int mode = bn_edui_mode(E.ui);
@@ -239,7 +272,15 @@ void bn_edapp_events(const bn_plat_events *ev, int32_t win_w, int32_t win_h)
             e.b = bn_clamp32(c.horiz - ev->rdrag_dy * 2, -200, 200);
             bn_edui_event(E.ui, &e);
         }
-        for (int32_t i = 0; i < ev->nkeys; ++i) send(BN_UI_KEY, ev->keyq[i].key, ev->keyq[i].mods, 0, 0, 0);
+        for (int32_t i = 0; i < ev->nkeys; ++i)
+            if (!bn_tutor_key(E.tut, ev->keyq[i].key, ev->keyq[i].mods)) send(BN_UI_KEY, ev->keyq[i].key, ev->keyq[i].mods, 0, 0, 0);
+    }
+    if (E.tut) {
+        const char *d = bn_tutor_take_demo(E.tut);   /* F3: показ — журнал по строке за кадр */
+        if (d && E.macro) bn_tutor_demo_done(E.tut);  /* идёт свой журнал (--edit-macro) — показ не начинать */
+        else if (d && bn_edapp_macro(d, strlen(d), 1) == 0) E.tut_demo = 1;
+        else if (d) bn_tutor_demo_done(E.tut);
+        bn_tutor_frame(E.tut);
     }
     const uint32_t r = bn_edui_requests(E.ui);
     if (r & BN_UI_REQ_SAVE) save();
@@ -250,6 +291,7 @@ void bn_edapp_events(const bn_plat_events *ev, int32_t win_w, int32_t win_h)
 void bn_edapp_tick(uint32_t keys)
 {
     if (!E.ui || E.macro || bn_edui_mode(E.ui) != BN_UI_MODE_3D) return;
+    if (E.tut && bn_tutor_screen(E.tut) == BN_TUTOR_LIST) return;
     uint32_t h = 0;
     if (keys & BN_KEY_FORWARD) h |= BN_UI_HOLD_FWD;
     if (keys & BN_KEY_BACK)    h |= BN_UI_HOLD_BACK;
@@ -266,6 +308,7 @@ void bn_edapp_tick(uint32_t keys)
 void bn_edapp_render(void)
 {
     if (E.ui) bn_edui_draw(E.ui, E.cfg.frame, E.cfg.renderer, E.cfg.paldata);
+    if (E.tut) bn_tutor_draw(E.tut, E.cfg.frame);
 }
 
 const bn_palette *bn_edapp_palette(void)

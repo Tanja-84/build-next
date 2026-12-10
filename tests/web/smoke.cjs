@@ -15,6 +15,7 @@
  *   - (M6) мод ?mod=strider: оболочка скачивает файлы мода, движок (тот же, без пересборки)
  *     загружает сценарий и тайлы, на карте мода — 3 шагохода; горячая перезагрузка (F5,
  *     ?dev=1) перечитывает сценарии, игра продолжается;
+ *   - (M14) «Мастерская» ?edit=tutorial: список уроков, урок 2, показ F3 с откатом, F2 — шаг «за вас» и следующий;
  *   - (M7) редактор ?edit=new&macro=slice.journal: «вертикальный срез» собирается в пустой
  *     карте журналом действий интерфейса (edmacro) — та же карта, что native
  *     (EDMACRO_WORLD_FNV = BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c), без отказов и
@@ -338,6 +339,25 @@ const GPU_PSNR_MIN = 35;
   await mmPage.waitForTimeout(300);
   mm.menuOpen = await mmPage.evaluate(() => Module._bn_web_menu_open());
   await mmPage.close();
+  /* M14 (ADR-0022): «Мастерская» — список уроков, цифра и Enter — урок 2, F3 — показ и откат, F2 — следующий шаг */
+  const tu = {};
+  const tuPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
+  const tuLogs = [];
+  tuPage.on('pageerror', e => errors.push('tutorial pageerror: ' + e.message));
+  tuPage.on('console', m => { tuLogs.push(m.text()); if (m.type() === 'error') errors.push('tutorial console: ' + m.text()); });
+  await tuPage.goto(`http://127.0.0.1:${srv.address().port}/build_next.html?edit=tutorial`);
+  tu.ready = await waitLog(tuLogs, l => /^\[bn\] tutorial: \d+ lessons/.test(l), 60000);
+  await tuPage.focus('#canvas');
+  await tuPage.keyboard.press('2');
+  await tuPage.keyboard.press('Enter');
+  tu.lesson = await waitLog(tuLogs, l => l.startsWith('[bn] tutorial: lesson 2 "'), 5000);
+  await tuPage.keyboard.press('F3');
+  tu.show = await waitLog(tuLogs, l => l.startsWith('[bn] tutorial: show lesson 2 step 1'), 5000);
+  tu.back = await waitLog(tuLogs, l => l.startsWith('[bn] tutorial: show done, the map is back (0 undo steps)'), 30000);
+  await tuPage.keyboard.press('F2');                         /* шаг не сделан — редактор делает его за вас */
+  tu.next = await waitLog(tuLogs, l => l.startsWith('[bn] tutorial: lesson 2 step 2:'), 30000);
+  tu.forYou = !!tuLogs.find(l => l.startsWith('[bn] tutorial: done for you, lesson 2 step 1'));
+  await tuPage.close();
   /* M11.5: офлайн — первый визит со своим сервером, потом сервер выключен совсем, страница заново */
   const off = {};
   const offSrv = await serve();
@@ -403,7 +423,10 @@ const GPU_PSNR_MIN = 35;
               `ticks ${off.ticks}; mod without network ${!!off.mod}`);
   console.log(`main menu: onMainMenu ${mm.called}, ${mm.stopped}, frames frozen ${mm.frozen}; second instance in the same tab: ` +
               `tick ${mm.second}, tps ${mm.secondTps}, ${mm.map}, Esc menu ${mm.menuOpen}`);
+  console.log(`tutorial: ${tu.ready}; ${tu.lesson}; ${tu.show}; ${tu.back}; ${tu.next}; done for you ${tu.forYou}`);
   const fail = [];
+  if (!tu.ready || !tu.lesson || !tu.show || !tu.back || !tu.next || !tu.forYou)
+    fail.push(`tutorial: lessons list, show (F3) with undo, or next step (F2) did not work (${tu.ready}, ${tu.lesson}, ${tu.show}, ${tu.back}, ${tu.next})`);
   if (mm.called !== true || !mm.stopped || mm.frozen !== true) fail.push(`main menu: the engine did not stop for the page menu (${mm.called}, ${mm.stopped}, ${mm.frozen})`);
   if (!(mm.second > 120) || mm.secondTps !== 60 || !mm.map || mm.menuOpen !== 1)
     fail.push(`main menu: a second engine in the same tab did not start another map (tick ${mm.second}, tps ${mm.secondTps}, ${mm.map}, menu ${mm.menuOpen})`);

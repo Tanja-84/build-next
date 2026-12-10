@@ -43,7 +43,7 @@
     <span id="offline" hidden></span>
     <button id="fs" type="button">Fullscreen</button>
     <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · Esc — меню (пауза, сохранения, настройки, клавиши) · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
-    <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?macro=slice.journal — собрать «срез» по журналу</span>
+    <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?edit=tutorial — «Мастерская»: уроки (F2 — дальше, F3 — показать, F6 — список) · ?macro=slice.journal — собрать «срез» по журналу</span>
   </div>
   <script>
     function modName() {
@@ -52,7 +52,8 @@
     }
     /* Редактор (M7): ?edit=1 — сохранённая в браузере карта или ?map= (по умолчанию slice),
        ?edit=new — пустая, ?edit=NAME — тестовая карта NAME; ?macro=FILE — журнал действий
-       (файл рядом со страницей), ?speed=N — строк журнала за кадр. */
+       (файл рядом со страницей), ?speed=N — строк журнала за кадр. M14: ?edit=tutorial — «Мастерская»
+       (обучение редактору по урокам), &lesson=N — сразу урок N. */
     var Q = new URLSearchParams(location.search);
     var EDIT = Q.get('edit');
     var EDIT_SAVE = '/save/edit.bnmap';
@@ -122,7 +123,10 @@
           });
           return;
         }
-        a.push('--edit', '--save', EDIT_SAVE, '--export', (EDIT === 'new' ? 'new' : (Q.get('map') || 'slice')) + '-edited.bnmap');
+        var TUTOR = EDIT === 'tutorial';
+        a.push('--edit', '--save', TUTOR ? '/save/tutorial.bnmap' : EDIT_SAVE, '--export', (EDIT === 'new' || TUTOR ? EDIT : (Q.get('map') || 'slice')) + '-edited.bnmap');
+        if (TUTOR) a.push('--tutorial');
+        if (TUTOR && /^[1-9][0-9]?$/.test(Q.get('lesson') || '')) a.push('--lesson', Q.get('lesson'));
         if (Q.get('speed')) a.push('--macro-speed', String(parseInt(Q.get('speed'), 10) || 0));
         Module.addRunDependency('save');
         FS.mkdir('/save');
@@ -130,7 +134,7 @@
         FS.syncfs(true, function (err) {
           if (err) console.error('[shell] IndexedDB: ' + err);
           var saved = !err && FS.analyzePath(EDIT_SAVE).exists;
-          if (EDIT === 'new') a.push('--new-map');
+          if (EDIT === 'new' || TUTOR) a.push('--new-map');
           else if (EDIT === '1' && saved && !macroName()) { a.push('--map', EDIT_SAVE); console.log('[shell] editor: map from IndexedDB'); }
           else a.push('--testmap', EDIT === '1' ? (Q.get('map') || 'slice') : EDIT);
           Module.removeRunDependency('save');
@@ -236,7 +240,7 @@
       window.addEventListener('keydown', function (e) {
         var k = e.key.toLowerCase();
         if ((e.ctrlKey || e.metaKey) && 'secqzyv'.indexOf(k) >= 0 && k.length === 1) e.preventDefault();
-        if (e.key === 'F1' || e.key === 'F8' || e.key === 'F9' || e.key === 'Tab' || e.key === ' ') e.preventDefault();
+        if (/^F[1-9]$/.test(e.key) || e.key === 'Tab' || e.key === ' ') e.preventDefault();   /* M14: F2–F6 — «Мастерской» */
       }, true);
     } else {
       window.addEventListener('keydown', function (e) {          /* F-клавиши — игре (их можно переназначить) */

@@ -148,6 +148,7 @@ bn_apply_sanitizers(bn_mesh)
 add_library(bn_sw8 STATIC
   src/render/palette.c
   src/render/sw8/sw8_testcard.c
+  src/render/sw8/sw8_font.c
   src/render/sw8/sw8_map2d.c
   src/render/sw8/sw8_pal.c
   src/render/sw8/sw8_tiles.c
@@ -170,7 +171,7 @@ bn_apply_flags(bn_menu)
 bn_apply_sanitizers(bn_menu)
 
 # Интерфейс редактора (M7): 2D/3D, ввод, оверлеи, панель свойств, журнал. Без SDL, целочисленный.
-add_library(bn_edui STATIC src/editor/edui.c)
+add_library(bn_edui STATIC src/editor/edui.c src/editor/tutor.c src/editor/tutor_lessons.c)   # M14: «Мастерская» (ADR-0022)
 target_link_libraries(bn_edui PUBLIC bn_editor bn_sw8 bn_vis bn_world bn_core)
 bn_apply_flags(bn_edui)
 bn_apply_sanitizers(bn_edui)
@@ -438,7 +439,7 @@ if(BN_BUILD_TESTS)
   add_test(NAME clean_room
            COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnCleanRoom.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config menu)
+  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config menu tutor)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_menu bn_sw8 bn_mesh bn_world bn_sim bn_net bn_config bn_audio bn_script bn_core)
@@ -514,5 +515,12 @@ if(BN_BUILD_TESTS)
     set_tests_properties(app_edit_slice PROPERTIES
       PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 45 sprites, check 0, world hash 0x256c9077bcb75b71"
       FAIL_REGULAR_EXPRESSION "cannot|refusal\\(s\\) [1-9]|NOT DONE")
+    # M14 (ADR-0022): «Мастерская» в приложении — журнал проходит два шага урока 2 (клавиши обучения — из журнала),
+    # открывает и закрывает список уроков, F3 — показ шага 3 играется и откатывается.
+    add_test(NAME app_tutorial COMMAND build_next --headless --seconds 2 --lesson 2
+             --edit-macro "${CMAKE_CURRENT_SOURCE_DIR}/tests/app/tutorial-lesson2.journal" --macro-speed 1)
+    set_tests_properties(app_tutorial PROPERTIES
+      PASS_REGULAR_EXPRESSION "lesson 2 step 2 done.*show lesson 2 step 3.*show done, the map is back \\(1 undo steps\\).*tutorial: screen 1, lesson 2, step 3, done mask 0x0"
+      FAIL_REGULAR_EXPRESSION "cannot|NOT DONE")
   endif()
 endif()
