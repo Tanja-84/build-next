@@ -89,9 +89,11 @@ SOUNDS = [
     ('SHELL_METAL',    'sounds/author-saltline-weapons/sl/shell_metal1.wav', 0.6, 90),
     ('SHELL_METAL2',   'sounds/author-saltline-weapons/sl/shell_metal2.wav', 0.6, 90),
     ('SHELL_METAL3',   'sounds/author-saltline-weapons/sl/shell_metal3.wav', 0.6, 90),
-    ('IMPACT',         'sounds/author-saltline-weapons/sl/impact_concrete1.wav', 0.35, 175),
-    ('IMPACT2',        'sounds/author-saltline-weapons/sl/impact_concrete2.wav', 0.35, 175),
-    ('IMPACT3',        'sounds/author-saltline-weapons/sl/impact_concrete3.wav', 0.35, 175),
+    # DEVLOG #054: пуля о камень — сухой скол без глухого «тука» (у исходника 72–75 % энергии ниже 300 Гц —
+    # на слух как попадание в тело, его слышно после каждого промаха); фильтр — HIGHPASS ниже, тише и короче
+    ('IMPACT',         'sounds/author-saltline-weapons/sl/impact_concrete1.wav', 0.22, 120),
+    ('IMPACT2',        'sounds/author-saltline-weapons/sl/impact_concrete2.wav', 0.22, 120),
+    ('IMPACT3',        'sounds/author-saltline-weapons/sl/impact_concrete3.wav', 0.22, 120),
     ('IMPACT_METAL',   'sounds/author-saltline-weapons/sl/impact_metal1.wav', 0.5, 165),
     ('IMPACT_METAL2',  'sounds/author-saltline-weapons/sl/impact_metal2.wav', 0.5, 165),
     ('IMPACT_METAL3',  'sounds/author-saltline-weapons/sl/impact_metal3.wav', 0.5, 165),
@@ -143,6 +145,27 @@ def shape(a, max_s, fade_ms=30):
     a[-f:] *= np.linspace(1.0, 0.0, f)                     # без щелчка в конце
     f = min(len(a), int(RATE * 0.002))
     a[:f] *= np.linspace(0.0, 1.0, f)
+    return a
+
+
+# DEVLOG #054: звук → частота среза фильтра высоких частот (Гц): убрать низ, оставить треск
+HIGHPASS = {'IMPACT': 900.0, 'IMPACT2': 900.0, 'IMPACT3': 900.0}
+
+
+def highpass(a, fc, passes=2):
+    """Баттерворт 2-го порядка (билинейное преобразование), passes раз подряд — крутизна 12 дБ/окт на проход."""
+    w = np.tan(np.pi * fc / RATE)
+    k = 1.0 / (1.0 + np.sqrt(2.0) * w + w * w)
+    b0, b1, b2 = k, -2.0 * k, k
+    a1, a2 = 2.0 * (w * w - 1.0) * k, (1.0 - np.sqrt(2.0) * w + w * w) * k
+    for _ in range(passes):
+        y = np.zeros_like(a)
+        x1 = x2 = y1 = y2 = 0.0
+        for i, x in enumerate(a):
+            v = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2, x1, y2, y1 = x1, x, y1, v
+            y[i] = v
+        a = y
     return a
 
 
@@ -273,7 +296,10 @@ def write_sounds(lib, out):
              '# (IMA ADPCM, pcm — без сжатия). Звуков, которых здесь нет, — синтезированные; музыка — musicN.bnsounds.']
     total = 0
     for name, rel, max_s, vol in SOUNDS:
-        a = normalize(shape(decode(os.path.join(lib, rel)), max_s))
+        a = decode(os.path.join(lib, rel))
+        if name in HIGHPASS:
+            a = highpass(a, HIGHPASS[name])
+        a = normalize(shape(a, max_s))
         fn = name.lower() + '.wav'
         write_wav(os.path.join(sd, fn), a)
         total += len(a)
