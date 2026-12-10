@@ -59,7 +59,8 @@ static int32_t do_like_demo(const tut_step *st)
     const int mode = bn_edui_mode(g_ui);
     if (st->demo_mode == TD_3D && mode != BN_UI_MODE_3D) snprintf(pre, sizeof pre, "ptr %d %d\nkey ENTER\n", (int)st->demo_x, (int)st->demo_y);
     else if (st->demo_mode == TD_2D && mode != BN_UI_MODE_2D) snprintf(pre, sizeof pre, "key ENTER\n");
-    return play_lines(pre) + play_lines(st->demo);
+    const int32_t bad = play_lines(pre);                  /* сначала переход: порядок операндов «+» в C не задан */
+    return bad + play_lines(st->demo);                    /* (MSVC вычислял правый первым — показ шёл до перехода) */
 }
 
 /* Экзамен: свой уровень с нуля — пять комнат и больше, лестница, этаж над комнатой (проём), три текстуры,
