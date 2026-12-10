@@ -146,6 +146,7 @@ typedef struct {
     int32_t  quake;           /* тряска камеры (тики) */
     int32_t  last_sector;     /* сектор на прошлом тике (события «вошёл») */
     int32_t  tp_lock;         /* сектор телепорта, в который только что попал (−1) */
+    int32_t  swim, swim_t;    /* вода SE 7: BN_SWIM_* и тики (effects.c, DEVLOG #050) */
     int32_t  kills, secrets;
     uint32_t prev_buttons;
 } bn_pgame;

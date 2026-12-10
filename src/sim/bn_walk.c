@@ -30,7 +30,7 @@ static const bn_walk_step k_slice[] = {
     G_(-128, -4992), G_(-800, -4992), G_(-600, -5400), G_(-1792, -4608),
     { BN_WALK_DIVE, 0, 0, 0 }, G_(-7680, -5600), G_(-7680, -8192), { BN_WALK_SURFACE, 0, 0, 0 },
     /* хранилище: ключ, аптечка, телепорт в хаб */
-    G_(-1536, -8960), G_(-3000, -8960), G_(-2000, -7400), TP_(-1536, -7424),
+    G_(-1536, -8960), G_(-3000, -8960), G_(-3000, -7400), G_(-2000, -7400), TP_(-1536, -7424),   /* DEVLOG #050: бассейн W7 — в обход */
     /* хаб: аптечка, красная дверь */
     G_(2600, -5200), G_(2800, -6000), G_(1536, -6250), USE_(1536), WAIT_(60),
     /* зал выхода: конвейер и выход */
@@ -192,6 +192,8 @@ void bn_walker_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_input *
         if (w->numportals > 0) apparent_point(w, pl->sector, st->x, st->y, &tx, &ty);   /* M8 */
         const int64_t dx = tx - px, dy = ty - py, d2 = dx * dx + dy * dy;
         if (st->op == BN_WALK_GOTO && d2 < 48 * 48) { wk->cur++; wk->timer = 0; wk->stuck_ticks = 0; break; }
+        /* DEVLOG #050: шёл к месту нырка, а провалился в глубокую воду раньше — нырок сделан */
+        if (in_water && wk->cur + 1 < wk->nsteps && wk->steps[wk->cur + 1].op == BN_WALK_DIVE) { wk->cur += 2; wk->timer = 0; break; }
         out->ang = (uint16_t)(bn_atan2(dy, dx) >> 16);
         out->fvel = d2 < 160 * 160 ? BN_INPUT_MAX / 3 : BN_INPUT_MAX;
         /* застрял: полсекунды почти на месте — шаг в сторону */

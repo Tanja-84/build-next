@@ -603,9 +603,32 @@ static int32_t move_once(const bn_world *w, bn_body_pos *p, int64_t dx, int64_t 
     return hit->type;
 }
 
+int32_t bn_clip_wade_depth(const bn_world *w, const bn_body_pos *p, const bn_body *b)
+{
+    if ((b->mask & BN_CLIP_DIVE) || p->sector < 0 || p->sector >= w->numsectors) return 0;
+    const bn_portal *pt = bn_plane_xportal(w, p->sector, 1);
+    if (!pt || !(pt->flags & BN_PORTAL_WATER) || (pt->flags & BN_PORTAL_BLOCK)) return 0;
+    bn_coord cz, fz;
+    bn_getzsofslope(w, p->sector, (bn_coord)(p->x_q8 >> 8), (bn_coord)(p->y_q8 >> 8), &cz, &fz);
+    const int64_t d = (int64_t)p->zbot - fz;
+    return d <= 0 ? 0 : (int32_t)(d < BN_CLIP_WADE ? d : BN_CLIP_WADE);
+}
+
+/* Тело по колено в воде: ступенька выше на глубину погружения — выйти на берег (DEVLOG #050). */
+static const bn_body *wading_body(const bn_world *w, const bn_body_pos *p, const bn_body *b, bn_body *tmp)
+{
+    const int32_t d = bn_clip_wade_depth(w, p, b);
+    if (d <= 0) return b;
+    *tmp = *b;
+    tmp->step += d;
+    return tmp;
+}
+
 static int32_t clipmove_impl(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t dy_q8, const bn_body *b,
                              bn_cliphit *hit, int portals, bn_xform *xf)
 {
+    bn_body wb;
+    b = wading_body(w, p, b, &wb);
     bn_cliphit first = { BN_HIT_NONE, -1 };
     if (xf) bn_xform_identity(xf);
     const int64_t ax = dx_q8 < 0 ? -dx_q8 : dx_q8, ay = dy_q8 < 0 ? -dy_q8 : dy_q8;
@@ -640,6 +663,8 @@ int32_t bn_clipmove_xf(const bn_world *w, bn_body_pos *p, int64_t dx_q8, int64_t
 int32_t bn_pushmove(const bn_world *w, bn_body_pos *p, const bn_body *b)
 {
     static obstacles o;
+    bn_body wb;
+    b = wading_body(w, p, b, &wb);
     box_q8 bx;
     make_box(p, 0, 0, b->radius, &bx);
     gather(w, p, b, &bx, &o, 0);
@@ -687,24 +712,31 @@ int64_t bn_clip_dist2_to_wall(const bn_world *w, int32_t wall, int64_t x_q8, int
 static bn_coord plane_through(const bn_world *w, int32_t s, int64_t x_q8, int64_t y_q8, int is_floor, const bn_body *b)
 {
     int32_t dz = 0;
+    int64_t hold = INT32_MAX / 2;                        /* вода держит «по колено», но не глубже дна */
     for (int k = 0; k < 8; ++k) {
         bn_coord cz, fz;
         bn_getzsofslope(w, s, (bn_coord)(x_q8 >> 8), (bn_coord)(y_q8 >> 8), &cz, &fz);
         const bn_coord z = is_floor ? fz : cz;
         const bn_portal *pt = bn_plane_xportal(w, s, is_floor);
-        if (!pt || (pt->flags & BN_PORTAL_BLOCK) || pt->dst_sector < 0 || pt->dst_sector >= w->numsectors) return z - dz;
-        if ((pt->flags & BN_PORTAL_WATER) && is_floor && !(b->mask & BN_CLIP_DIVE)) return z + BN_CLIP_WADE - dz;
+        if (!pt || (pt->flags & BN_PORTAL_BLOCK) || pt->dst_sector < 0 || pt->dst_sector >= w->numsectors) {
+            const int64_t r = (int64_t)z - dz;
+            return (bn_coord)(r < hold ? r : hold);
+        }
+        if ((pt->flags & BN_PORTAL_WATER) && is_floor && !(b->mask & BN_CLIP_DIVE) && hold == INT32_MAX / 2)
+            hold = (int64_t)z + BN_CLIP_WADE - dz;
         bn_xform t;
         bn_xform_of_portal(pt, &t);
         bn_xform_q8(&t, x_q8, y_q8, &x_q8, &y_q8);
         dz += t.dz;
         s = pt->dst_sector;
     }
-    return is_floor ? INT32_MAX / 2 : INT32_MIN / 2;
+    return is_floor ? (bn_coord)hold : INT32_MIN / 2;
 }
 
 void bn_getzrange(const bn_world *w, const bn_body_pos *p, const bn_body *b, bn_zrange *out)
 {
+    bn_body wb;
+    b = wading_body(w, p, b, &wb);
     out->ceilhit.type = out->florhit.type = BN_HIT_SECTOR;
     out->ceilhit.index = out->florhit.index = p->sector;
     if (p->sector < 0 || p->sector >= w->numsectors) {

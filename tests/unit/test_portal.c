@@ -451,10 +451,22 @@ static void test_physics(void)
 
     /* бассейн: по колено, нырнуть (присесть), всплыть (прыжок), выйти */
     spawn(-2560, 5300, pr, 512);
+    {   /* DEVLOG #050: шаг в воду — тонет плавно, не быстрее всплытия (без удара о дно) */
+        int32_t in_at = -1, deep_at = -1;
+        for (int32_t k = 0; k < 300 && deep_at < 0; ++k) {
+            ticks(1, BN_INPUT_MAX / 3, 0);
+            if (in_at < 0 && (P()->flags & BN_PL_WADING)) in_at = k;
+            if (in_at >= 0 && (P()->z_q8 >> 8) >= BN_CLIP_WADE) deep_at = k;
+        }
+        printf("pool: in the water at tick %d, knee-deep at tick %d\n", (int)in_at, (int)deep_at);
+        BN_CHECK(in_at >= 0 && deep_at - in_at >= 20);
+    }
+    spawn(-2560, 5300, pr, 512);
     walk_to(-2560, 6000, 200, -1);
     ticks(30, 0, 0);
     printf("pool: wading in sector %d, feet z %d\n", (int)P()->sector, (int)(P()->z_q8 >> 8));
     BN_CHECK(P()->sector == pa && (P()->z_q8 >> 8) == BN_CLIP_WADE && !(P()->flags & BN_PL_IN_WATER));
+    BN_CHECK((P()->flags & BN_PL_WADING) && (P()->flags & BN_PL_ON_GROUND));          /* DEVLOG #050: по колено */
     ticks(90, 0, BN_BTN_CROUCH);
     ticks(1, 0, 0);
     printf("pool: dived to sector %d, feet z %d\n", (int)P()->sector, (int)(P()->z_q8 >> 8));
@@ -515,9 +527,9 @@ static void test_ai(void)
 
 /* ---- приёмка M8.5: экскурсия и боты ---- */
 
-#define BN_TOUR_PORTALS_FNV   UINT64_C(0x5800bd2712cbea15)   /* свёртка хэшей симуляции по тикам */
-#define BN_TOUR_FRAMES_FNV    UINT64_C(0xd4ba81dd8ba56e03)   /* свёртка кадров с камеры игрока */
-#define BN_REPLAY_PORTALS_FNV UINT64_C(0x0101f27247d63519)   /* боты: 3 игрока, 3 минуты */
+#define BN_TOUR_PORTALS_FNV   UINT64_C(0x24aa03dff5dd791d)   /* свёртка хэшей симуляции по тикам */
+#define BN_TOUR_FRAMES_FNV    UINT64_C(0x78f5e7141e76413e)   /* свёртка кадров с камеры игрока */
+#define BN_REPLAY_PORTALS_FNV UINT64_C(0x3d0c42d8618918aa)   /* боты: 3 игрока, 3 минуты */
 #define TOUR_MAX   (60u * 60u * 6u)
 #define BOTS_TICKS (60u * 60u * 3u)
 

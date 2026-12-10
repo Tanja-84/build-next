@@ -276,6 +276,10 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
         h = bn_hash_u32(h, (uint32_t)pg->quake);
         h = bn_hash_u32(h, (uint32_t)pg->last_sector);
         h = bn_hash_u32(h, (uint32_t)pg->tp_lock);
+        if (pg->swim || pg->swim_t) {                    /* DEVLOG #050: только в воде — прежние свёртки те же */
+            h = bn_hash_u32(h, (uint32_t)pg->swim);
+            h = bn_hash_u32(h, (uint32_t)pg->swim_t);
+        }
         h = bn_hash_u32(h, (uint32_t)pg->kills);
         h = bn_hash_u32(h, (uint32_t)pg->secrets);
         h = bn_hash_u32(h, pg->prev_buttons);

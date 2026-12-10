@@ -1041,6 +1041,89 @@ static void player_use(bn_sim_state *s, int32_t p)
     if (pl->use_sector >= 0) bn_fx_operate_sector(s, pl->use_sector, p, 1);
 }
 
+/* ---- вода SE 7 (DEVLOG #050): шагнул с берега — проваливается (глубокая вода — с головой, под ней
+ * подводный сектор SE 7; мелкая — по колено), вынырнул — держится у поверхности, вышел — встаёт. Тело
+ * стоит на полу поверхности, ниже уходят только глаза (water_dz): пол-поверхность остаётся полом. ---- */
+
+enum { BN_SWIM_DRY = 0, BN_SWIM_FALL, BN_SWIM_FLOAT, BN_SWIM_WADE };
+
+#define SWIM_FALL_TICKS 14               /* проваливается до поверхности ~0,23 с, потом под воду */
+#define SWIM_FLOAT_EYE  Z16(48)          /* у поверхности: глаза над водой */
+#define SWIM_KNEE       Z16(192)         /* мелкая вода SE 7: по колено */
+#define SWIM_UNDER_DZ   Z16(88)          /* после нырка: глаза у самой поверхности — и вниз */
+
+static int32_t swim_approach(int32_t v, int32_t target, int32_t step)
+{
+    if (v < target) return v + step < target ? v + step : target;
+    if (v > target) return v - step > target ? v - step : target;
+    return v;
+}
+
+static void water_dive(bn_sim_state *s, int32_t p, int32_t tf)
+{
+    bn_game *g = G(s);
+    bn_world *w = s->world;
+    bn_player *pl = &s->players[p];
+    const bn_fx *src = &g->fx[tf], *dst = &g->fx[src->link];
+    const bn_sprite *ss = &w->sprites[src->sprite], *ds = &w->sprites[dst->sprite];
+    const int32_t dsec = dst->sector;
+    const int64_t ox = bn_shl64((int64_t)ds->x - ss->x, 8), oy = bn_shl64((int64_t)ds->y - ss->y, 8);
+    const int64_t feet = bn_shl64((int64_t)w->sectors[dsec].ceiling.z + pl->height + Z16(16), 8);
+    int64_t x = pl->x_q8 + ox, y = pl->y_q8 + oy;
+    if (!bn_inside(w, (bn_coord)(x >> 8), (bn_coord)(y >> 8), dsec)) { x = bn_shl64(ds->x, 8); y = bn_shl64(ds->y, 8); }
+    player_teleport(s, p, x, y, feet, dsec);
+    pl->vz_q8 = bn_shl64(Z16(2), 8);
+    pl->flags &= ~BN_PL_ON_GROUND;
+    pl->water_dz = -SWIM_UNDER_DZ;                       /* взгляд — от поверхности вниз, без скачка */
+    g->pl[p].swim = BN_SWIM_DRY;
+    g->pl[p].swim_t = 0;
+    bn_g_sound_at(g, BN_SND_SPLASH, ds->x, ds->y, w->sectors[dsec].ceiling.z);
+}
+
+/* Глаза у воды SE 7. 1 — провалился под воду (нырок сделан). */
+static int water_eyes(bn_sim_state *s, int32_t p, int32_t tf)
+{
+    bn_game *g = G(s);
+    const bn_world *w = s->world;
+    bn_player *pl = &s->players[p];
+    bn_pgame *pg = &g->pl[p];
+    const bn_sector *sec = &w->sectors[pl->sector];
+    const int jet = (pl->flags & BN_PL_JETPACK) != 0;
+    const int surface = sec->lotag == BN_ST_WATER_SURFACE && !jet;
+    const int deep = surface && tf >= 0 && g->fx[tf].link >= 0 && !(g->fx[tf].flags & BN_FXF_ONEWAY);
+    if (!surface) pg->swim = BN_SWIM_DRY;
+    else if (pg->swim == BN_SWIM_DRY) {
+        const int32_t ls = pg->last_sector;
+        int from_shore = ls >= 0 && ls < w->numsectors && ls != pl->sector &&
+                         w->sectors[ls].lotag != BN_ST_WATER_SURFACE && w->sectors[ls].lotag != BN_ST_UNDERWATER;
+        int near = 0;                                                       /* пришёл ногами — с соседнего сектора */
+        for (int32_t i = sec->wallptr; from_shore && !near && i < sec->wallptr + sec->wallnum; ++i) near = w->walls[i].nextsector == ls;
+        from_shore = from_shore && near;
+        if (!from_shore) pg->swim = deep ? BN_SWIM_FLOAT : BN_SWIM_WADE;       /* появился в воде — держится на ней */
+        else {                                                                  /* шагнул в воду с берега */
+            pg->swim = deep ? BN_SWIM_FALL : BN_SWIM_WADE;
+            pg->swim_t = 0;
+            bn_g_sound_at(g, deep ? BN_SND_SPLASH : BN_SND_STEP_WATER, (int32_t)(pl->x_q8 >> 8), (int32_t)(pl->y_q8 >> 8),
+                          (int32_t)(pl->z_q8 >> 8));
+        }
+    }
+    switch (pg->swim) {
+    case BN_SWIM_FALL: {
+        /* с ускорением: глаза — к самой воде; дошли — под воду с головой */
+        const int64_t t = ++pg->swim_t, n = SWIM_FALL_TICKS - 1;   /* тик n — глаза у воды, n + 1 — под водой */
+        if (t > n) { water_dive(s, p, tf); return 1; }
+        pl->water_dz = (int32_t)((int64_t)(pl->eye - Z16(4)) * t * t / (n * n));
+        break;
+    }
+    case BN_SWIM_FLOAT: pl->water_dz = swim_approach(pl->water_dz, pl->eye - SWIM_FLOAT_EYE, Z16(16)); break;
+    case BN_SWIM_WADE:  pl->water_dz = swim_approach(pl->water_dz, SWIM_KNEE, Z16(24)); break;
+    default:            /* на берегу — встаёт; под водой после нырка — взгляд опускается от поверхности */
+        pl->water_dz = swim_approach(pl->water_dz, 0, pl->water_dz < 0 ? Z16(10) : Z16(24));
+        break;
+    }
+    return 0;
+}
+
 void bn_fx_player_sectors(bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t buttons)
 {
     bn_game *g = G(s);
@@ -1074,6 +1157,7 @@ void bn_fx_player_sectors(bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t
 
     /* телепорт и вода */
     const int32_t tf = teleport_fx_in(g, here);
+    if (water_eyes(s, p, tf)) { pg->tp_lock = s->players[p].sector; return; }
     if (tf < 0 || g->fx[tf].link < 0) return;
     /* «только что прибыл» мешает только телепорту «вошёл — перенёсся»; вода — по кнопкам */
     if (pg->tp_lock == here && sec->lotag != BN_ST_WATER_SURFACE && sec->lotag != BN_ST_UNDERWATER) return;
@@ -1085,12 +1169,8 @@ void bn_fx_player_sectors(bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t
     if (sec->lotag == BN_ST_WATER_SURFACE) {
         /* нырнуть: присесть, стоя на воде */
         if (!(buttons & BN_BTN_CROUCH) || !(pl->flags & BN_PL_ON_GROUND)) return;
-        const int64_t feet = bn_shl64((int64_t)w->sectors[dsec].ceiling.z + pl->height + Z16(16), 8);
         if (!bn_inside(w, (bn_coord)((pl->x_q8 + ox) >> 8), (bn_coord)((pl->y_q8 + oy) >> 8), dsec)) return;
-        player_teleport(s, p, pl->x_q8 + ox, pl->y_q8 + oy, feet, dsec);
-        pl->vz_q8 = bn_shl64(Z16(2), 8);
-        pl->flags &= ~BN_PL_ON_GROUND;
-        bn_g_sound_at(g, BN_SND_SPLASH, ds->x, ds->y, w->sectors[dsec].ceiling.z);
+        water_dive(s, p, tf);
     } else if (sec->lotag == BN_ST_UNDERWATER) {
         /* всплыть: вверх у самой поверхности */
         if (!(buttons & BN_BTN_JUMP)) return;
@@ -1101,6 +1181,9 @@ void bn_fx_player_sectors(bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t
         player_teleport(s, p, pl->x_q8 + ox, pl->y_q8 + oy, bn_shl64(w->sectors[dsec].floor.z, 8), dsec);
         pl->vz_q8 = 0;
         pl->flags |= BN_PL_ON_GROUND;
+        pl->water_dz = pl->eye - Z16(4);                 /* голова из воды — и держится у поверхности */
+        pg->swim = BN_SWIM_FLOAT;
+        pg->swim_t = 0;
         bn_g_sound_at(g, BN_SND_SPLASH, ds->x, ds->y, w->sectors[dsec].floor.z);
     } else {
         /* обычный телепорт: в точку и с углом партнёра */

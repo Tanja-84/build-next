@@ -15,13 +15,13 @@
  * Размеры одинаковы на x86-64 (gcc, clang, MSVC, MinGW) и wasm32. */
 #define BN_SAVE_SIZE(t, n) _Static_assert(sizeof(t) == (n), "state changed: update save.c and BN_SAVE_SIM_VERSION")
 BN_SAVE_SIZE(bn_player_tuning, 136);
-BN_SAVE_SIZE(bn_player, 104);
-BN_SAVE_SIZE(bn_pgame, 96);
+BN_SAVE_SIZE(bn_player, 104);   /* DEVLOG #050: water_dz занял выравнивание — размер тот же */
+BN_SAVE_SIZE(bn_pgame, 104);
 BN_SAVE_SIZE(bn_actor, 112);
 BN_SAVE_SIZE(bn_fx, 100);
 BN_SAVE_SIZE(bn_anim, 20);
 BN_SAVE_SIZE(bn_mvert, 12);
-BN_SAVE_SIZE(bn_game, 755512);
+BN_SAVE_SIZE(bn_game, 755576);
 BN_SAVE_SIZE(bn_plane, 24);
 BN_SAVE_SIZE(bn_sector, 68);
 BN_SAVE_SIZE(bn_wall, 52);
@@ -73,7 +73,7 @@ static void io_player(sio *io, bn_player *p)
     fi64(io, &p->x_q8); fi64(io, &p->y_q8); fi64(io, &p->z_q8);
     fi64(io, &p->vx_q8); fi64(io, &p->vy_q8); fi64(io, &p->vz_q8);
     fu32(io, &p->ang); fi32(io, &p->horiz); fi32(io, &p->sector);
-    fi32(io, &p->height); fi32(io, &p->eye); fi32(io, &p->view_dz);
+    fi32(io, &p->height); fi32(io, &p->eye); fi32(io, &p->view_dz); fi32(io, &p->water_dz);
     fu32(io, &p->flags); fu32(io, &p->prev_buttons); fu32(io, &p->teleports);
     fi32(io, &p->use_wall); fi32(io, &p->use_sector); fi32(io, &p->use_sprite);
     fi32(io, &p->body);
@@ -85,7 +85,8 @@ static void io_pgame(sio *io, bn_pgame *g)
     for (int k = 0; k < BN_WPN_MAX; ++k) fi32(io, &g->ammo[k]);
     fu32(io, &g->weapons); fi32(io, &g->weapon); fi32(io, &g->fire_timer); fi32(io, &g->fire_anim);
     fu32(io, &g->keys); fi32(io, &g->dead); fi32(io, &g->hurt); fi32(io, &g->bonus); fi32(io, &g->quake);
-    fi32(io, &g->last_sector); fi32(io, &g->tp_lock); fi32(io, &g->kills); fi32(io, &g->secrets);
+    fi32(io, &g->last_sector); fi32(io, &g->tp_lock); fi32(io, &g->swim); fi32(io, &g->swim_t);
+    fi32(io, &g->kills); fi32(io, &g->secrets);
     fu32(io, &g->prev_buttons);
 }
 

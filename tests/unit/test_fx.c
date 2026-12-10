@@ -378,6 +378,27 @@ static void test_water_teleport(void)
     BN_CHECK(pl()->flags & BN_PL_ON_GROUND);
     idle(30);
     BN_CHECK_EQ_I64(g_w->sectors[pl()->sector].lotag, 1);  /* не ныряет сам */
+    BN_CHECK(pl()->water_dz > 0 && bn_player_eye_z(pl()) > -Z16(64) && bn_player_eye_z(pl()) < 0);   /* держится: голова над водой */
+    /* DEVLOG #050: вышел на берег — встаёт плавно */
+    BN_CHECK(walk_to(xc, -400, 300));
+    idle(40);
+    BN_CHECK_EQ_I64(pl()->water_dz, 0);
+    BN_CHECK_EQ_I64(bn_player_eye_z(pl()), -pl()->eye);
+    /* DEVLOG #050: шагнул с берега в глубокую воду — проваливается с головой сам, без приседа */
+    reset(xc, -400, NORTH);
+    memset(g_events, 0, sizeof g_events);
+    int fell = 0, lowest = 0;
+    for (int i = 0; i < 200 && !fell; ++i) {
+        tick(BN_INPUT_MAX / 3, 0);
+        if (pl()->water_dz > lowest) lowest = pl()->water_dz;
+        fell = g_w->sectors[pl()->sector].lotag == 2;
+    }
+    BN_CHECK(fell);
+    BN_CHECK(lowest > pl()->eye - Z16(16));                /* глаза дошли до воды — и под неё */
+    BN_CHECK(g_events[BN_SND_SPLASH] == 2);                /* шагнул в воду; ушёл под воду */
+    BN_CHECK(pl()->water_dz < 0);                          /* взгляд от поверхности вниз */
+    idle(30);
+    BN_CHECK_EQ_I64(pl()->water_dz, 0);
     /* площадки телепорта: туда и не обратно, пока не сойдёшь */
     reset(x0 + 192, -1100, NORTH);
     BN_CHECK(walk_until_sector(x0 + 192, -1344, 1, 200));

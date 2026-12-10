@@ -36,6 +36,7 @@
 #define BN_PL_CROUCH    (1u << 1)
 #define BN_PL_JETPACK   (1u << 2)
 #define BN_PL_IN_WATER  (1u << 3)
+#define BN_PL_WADING    (1u << 4)   /* ноги ниже поверхности воды-портала (по колено), не плывёт — DEVLOG #050 */
 
 typedef struct {
     int32_t radius;           /* единицы XY */
@@ -86,6 +87,7 @@ typedef struct {
     int32_t  height;          /* текущий рост, Z */
     int32_t  eye;             /* глаза над ногами, Z */
     int32_t  view_dz;         /* плавная камера после ступеньки, Z (затухает) */
+    int32_t  water_dz;        /* вода SE 7: глаза ниже — проваливается в воду, плывёт у поверхности, Z (ведёт effects.c) */
     uint32_t flags;           /* BN_PL_* */
     uint32_t prev_buttons;
     uint32_t teleports;       /* счётчик телепортов: рендер сбрасывает интерполяцию */
@@ -100,10 +102,10 @@ void bn_player_spawn(bn_player *pl, const bn_world *w, const bn_player_tuning *t
 /* Один тик игрока. */
 void bn_player_tick(bn_player *pl, const bn_world *w, const bn_player_tuning *t, const bn_input *in);
 
-/* Глаза игрока (Z) для камеры: ноги − eye + view_dz. */
+/* Глаза игрока (Z) для камеры: ноги − eye + view_dz + water_dz. */
 static inline int32_t bn_player_eye_z(const bn_player *pl)
 {
-    return (int32_t)(pl->z_q8 >> 8) - pl->eye + pl->view_dz;
+    return (int32_t)(pl->z_q8 >> 8) - pl->eye + pl->view_dz + pl->water_dz;
 }
 
 uint64_t bn_player_hash(uint64_t h, const bn_player *pl);

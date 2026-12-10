@@ -107,6 +107,7 @@ void bn_player_spawn(bn_player *pl, const bn_world *w, const bn_player_tuning *t
     if (sector >= 0 && fz - cz < pl->height) pl->height = t->crouch_height;   /* низкий старт — сидя */
     pl->eye = eye_for_height(t, pl->height);
     pl->view_dz = 0;
+    pl->water_dz = 0;
     pl->flags = BN_PL_ON_GROUND | (pl->height < t->stand_height ? BN_PL_CROUCH : 0u);
     pl->prev_buttons = 0;
     pl->teleports = tp + 1;
@@ -140,6 +141,8 @@ void bn_player_tick(bn_player *pl, const bn_world *w, const bn_player_tuning *t,
     body_of(pl, t, &bp, &body);
     if (btn & BN_BTN_CROUCH) body.mask |= BN_CLIP_DIVE;      /* M8: присесть в воде «по колено» — нырнуть */
     bn_getzrange(w, &bp, &body, &zr);
+    /* DEVLOG #050: по колено в воде-портале — тонет плавно (не быстрее всплытия), без удара о дно */
+    const int wading = !water && bn_clip_wade_depth(w, &bp, &body) > 0;
 
     /* рост: присесть по кнопке (на земле), встать — если пускает потолок */
     const int want_crouch = (btn & BN_BTN_CROUCH) && !water && !jet;
@@ -209,6 +212,7 @@ void bn_player_tick(bn_player *pl, const bn_world *w, const bn_player_tuning *t,
         if (on_ground && (pressed & BN_BTN_JUMP)) pl->vz_q8 = -t->jump;
     }
     if (pl->vz_q8 > t->max_fall) pl->vz_q8 = t->max_fall;
+    if (wading && pl->vz_q8 > t->swim_up) pl->vz_q8 = t->swim_up;
     const int64_t oz = pl->z_q8;
     int64_t z = pl->z_q8 + pl->vz_q8;
     const int64_t florz = bn_shl64(zr.florz, 8), ceilz = bn_shl64(zr.ceilz, 8);
@@ -255,6 +259,11 @@ void bn_player_tick(bn_player *pl, const bn_world *w, const bn_player_tuning *t,
     const bn_coord px = (bn_coord)(pl->x_q8 >> 8), py = (bn_coord)(pl->y_q8 >> 8);
     const int32_t sz = bn_updatesector_z(w, px, py, (int32_t)(z >> 8) - pl->height / 2, pl->sector);
     if (sz >= 0) pl->sector = sz;
+    {
+        body_of(pl, t, &bp, &body);
+        const int wet = pl->sector >= 0 && w->sectors[pl->sector].lotag != BN_LOTAG_WATER && bn_clip_wade_depth(w, &bp, &body) > 0;
+        pl->flags = (pl->flags & ~BN_PL_WADING) | (wet ? BN_PL_WADING : 0u);
+    }
 
     if (pressed & BN_BTN_USE) {
         bn_neartag_result nt;
@@ -278,6 +287,7 @@ uint64_t bn_player_hash(uint64_t h, const bn_player *pl)
     h = bn_hash_u32(h, (uint32_t)pl->sector);
     h = bn_hash_u32(h, (uint32_t)pl->height);
     h = bn_hash_u32(h, (uint32_t)pl->eye);
+    if (pl->water_dz) h = bn_hash_u32(h, (uint32_t)pl->water_dz);   /* DEVLOG #050: только в воде — прежние свёртки те же */
     h = bn_hash_u32(h, (uint32_t)pl->view_dz);
     h = bn_hash_u32(h, pl->flags);
     h = bn_hash_u32(h, pl->prev_buttons);

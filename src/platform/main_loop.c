@@ -242,7 +242,7 @@ static struct {
     bn_angle      look_ang;         /* взгляд: применяется к камере сразу */
     int32_t       look_horiz;
     bn_interp     interp;
-    int32_t       ip_x, ip_y, ip_z, ip_eye, ip_vdz;
+    int32_t       ip_x, ip_y, ip_z, ip_eye, ip_vdz, ip_wdz;
     uint32_t      seen_teleports;
     int32_t       me;               /* M10: свой игрок (0 без сети) */
     bn_player     view_pl;          /* игрок для камеры: свой из симуляции, в сети — с предсказанием на D тиков */
@@ -1343,6 +1343,7 @@ static void interp_register(void)
     g.ip_z = bn_interp_add64(&g.interp, &pl->z_q8);
     g.ip_eye = bn_interp_add32(&g.interp, &pl->eye);
     g.ip_vdz = bn_interp_add32(&g.interp, &pl->view_dz);
+    g.ip_wdz = bn_interp_add32(&g.interp, &pl->water_dz);   /* DEVLOG #050: глаза у воды — плавно и между тиками */
     g.seen_teleports = pl->teleports;
 }
 
@@ -1374,7 +1375,7 @@ static void player_camera(bn_camera *c)
     c->x = (bn_coord)(bn_interp_value(&g.interp, g.ip_x, a) >> 8);
     c->y = (bn_coord)(bn_interp_value(&g.interp, g.ip_y, a) >> 8);
     c->z = (bn_coord)((bn_interp_value(&g.interp, g.ip_z, a) >> 8) - bn_interp_value(&g.interp, g.ip_eye, a) +
-                      bn_interp_value(&g.interp, g.ip_vdz, a));
+                      bn_interp_value(&g.interp, g.ip_vdz, a) + bn_interp_value(&g.interp, g.ip_wdz, a));
     c->ang = g.args.play ? pl->ang : g.look_ang;
     c->horiz = g.args.play ? pl->horiz : g.look_horiz;
     /* землетрясение и взрывы рядом: камера дрожит (только вид, не симуляция) */
