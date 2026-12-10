@@ -264,7 +264,10 @@ const GPU_PSNR_MIN = 35;
   await mnPage.waitForTimeout(600);
   mn.paused = (await tick()) === p0;
   await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowRight');                     /* настройки: разрешение */
-  await press('ArrowDown', 'Enter');                                                          /* VSync: в браузере — нет */
+  await press('ArrowDown', 'Enter');                                       /* DEVLOG #051: «Limit FPS to 60» — и в браузере: выкл. */
+  mn.fpsOff = !!(await waitLog(mnLogs, l => /\[bn\] fps limit: off/.test(l), 3000));
+  await press('Enter');                                                                       /* … и снова вкл. */
+  mn.fpsOn = !!(await waitLog(mnLogs, l => /\[bn\] fps limit: 60/.test(l), 3000));
   await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight');  /* M11.4: обзор 100 */
   await press('ArrowDown', 'Enter', 'Escape');                                                /* субтитры */
   await press('ArrowDown', 'Enter', 'Enter', 'k', 'Escape');                                  /* клавиши: «вперёд» = K */
@@ -417,7 +420,7 @@ const GPU_PSNR_MIN = 35;
               `saves after F6 ${st.f6saves}, after K ${st.ksaves}`);
   mn.acc = /fov = 100 /.test(mn.cfg) && /subtitles = 1 /.test(mn.cfg) && /fps_limit = 1 /.test(mn.cfg);
   console.log(`menu: open ${mn.open}, paused ${mn.paused}, ${mn.renderer}, forward=K ${/bind forward += K /.test(mn.cfg)}, ` +
-              `fov 100 + subtitles on + fps limit untouched ${mn.acc}, ` +
+              `fov 100 + subtitles on + fps limit back on ${mn.acc}, fps limit off/on in a browser ${mn.fpsOff}/${mn.fpsOn}, ` +
               `saved ${!!mn.saved}, closed after save ${mn.closedAfterSave}, game goes on ${mn.resumed}`);
   console.log(`offline: first visit ${off.ready}, badge ${off.badge}; server stopped: page from service worker ${off.fromSW}, ` +
               `ticks ${off.ticks}; mod without network ${!!off.mod}`);
@@ -436,7 +439,8 @@ const GPU_PSNR_MIN = 35;
   if (mn.open !== 1 || !mn.paused) fail.push(`menu: Esc did not open it or the game did not pause (${mn.open}, ${mn.paused})`);
   if (!/true color/.test(mn.renderer || '') || !/renderer = truecolor/.test(mn.cfg) || !/bind forward += K /.test(mn.cfg))
     fail.push(`menu: settings or key binding not applied (${mn.renderer})`);
-  if (!mn.acc) fail.push('menu: field of view / subtitles not stored, or the fps limit changed');
+  if (!mn.acc) fail.push('menu: field of view / subtitles not stored, or the fps limit not back on');
+  if (!mn.fpsOff || !mn.fpsOn) fail.push(`menu: Limit FPS to 60 did not switch in a browser (${mn.fpsOff}/${mn.fpsOn})`);
   if (!mn.saved || !mn.closedAfterSave || !mn.resumed) fail.push(`menu: slot save or return to the game failed (${mn.saved})`);
   if (!st.first || st.f4 !== true || !/true color/.test(st.renderer || '')) fail.push(`settings: defaults or F4 not stored (${st.first}, ${st.f4}, ${st.renderer})`);
   if (st.edited !== true || !/renderer truecolor, 0 warning/.test(st.loaded || '')) fail.push(`settings: not restored after reopening (${st.loaded})`);
