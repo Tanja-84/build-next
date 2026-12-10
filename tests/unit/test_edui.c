@@ -20,7 +20,7 @@
  * воспроизведения (тот же журнал — build/slice.journal, edmacro; в браузере — smoke.cjs). */
 #define BN_EDMACRO_JOURNAL_FNV UINT64_C(0xc37f29c9aaa1affb)
 #define BN_EDMACRO_WORLD_FNV   UINT64_C(0x256c9077bcb75b71)
-#define BN_EDUI_2D_FNV UINT64_C(0xa6f8ab33b754fb5e)
+#define BN_EDUI_2D_FNV UINT64_C(0x983b308f5f611f2e)
 #define BN_EDUI_3D_FNV UINT64_C(0x062f73c1c1a3b38b)
 /* M12.2: карта portals в 2D — этаж 1, бледные этажи 2–3, стены-порталы и связь будки (наведение) */
 #define BN_EDUI_PORTALS_FNV UINT64_C(0x7c7d32f18aa1ab92)

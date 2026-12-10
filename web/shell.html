@@ -42,7 +42,7 @@
     <span>3D-кадр <b id="rus">—</b> мс</span>
     <span id="offline" hidden></span>
     <button id="fs" type="button">Fullscreen</button>
-    <span id="help-game">клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · Esc — меню (пауза, сохранения, настройки, клавиши) · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
+    <span id="help-game">без параметров — главное меню движка (Games — все режимы, Settings) · клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl, F — огонь · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · Esc — меню (пауза, сохранения, настройки, клавиши) · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
     <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?edit=tutorial — «Мастерская»: уроки (F2 — дальше, F3 — показать, F6 — список) · ?macro=slice.journal — собрать «срез» по журналу</span>
   </div>
   <script>
@@ -56,6 +56,13 @@
        (обучение редактору по урокам), &lesson=N — сразу урок N. */
     var Q = new URLSearchParams(location.search);
     var EDIT = Q.get('edit');
+    /* DEVLOG #052: режимы меню Games (src/ui/modes.c) → параметры этой страницы */
+    var MODE_QUERY = {
+      play: 'map=slice', slice: 'walk=1', portals: 'map=portals&walk=1&takeover=1',
+      strider: 'mod=strider&walk=1&takeover=1', voxels: 'map=voxels&cam=2048,2350,-7000,1536,-30&orbit=1',
+      build: 'edit=new&macro=slice.journal&speed=4&walk=1', net: 'net=4&netlat=30&netjitter=20&walk=1&takeover=1',
+      tutor: 'edit=tutorial', editor: 'edit=portals'
+    };
     var EDIT_SAVE = '/save/edit.bnmap';
     function macroName() {
       var m = Q.get('macro');
@@ -80,9 +87,11 @@
         if (q.get('cam')) a.push('--cam', q.get('cam'));
         if (modName()) a.push('--mod', '/mods/' + modName());
         if (q.get('dev')) a.push('--dev');
-        if (q.get('walk') && !EDIT) a.push('--walkthrough');          /* M8: ?map=portals&walk=1 — экскурсия бота */
+        if (q.get('walk') && (!EDIT || macroName())) a.push('--walkthrough');   /* M8: ?map=portals&walk=1 — экскурсия бота */
         if (q.get('walk') && q.get('takeover') && !EDIT) a.push('--takeover');   /* клавиша — управление игроку */
         if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — разрешение */
+        if (q.get('orbit')) a.push('--orbit');                                     /* M9.6: камера вращается сама */
+        if (q.get('mode')) a.push('--from-menu');                                  /* DEVLOG #052: кончился — в главное меню */
         /* ADR-0016, шаг 1 (позже): страница https:// → wss://АДРЕС/net (адрес тоннеля хоста, поле на странице демо) */
         var join = q.get('join');                                                  /* M10.4: к native-хосту */
         if (join !== null && !EDIT) {
@@ -213,6 +222,16 @@
                 function (e) { console.error('[shell] mod ' + name + ': ' + e.message); })
           .then(function () { Module.removeRunDependency('mod'); });
       }],
+      /* DEVLOG #052: режим из главного меню движка — переход на его адрес (у режима свои файлы: мод, журнал,
+         IndexedDB). Без параметров страница открывает главное меню движка. Параметры вида (renderer, fps, frame,
+         gpuscale, content, dev) переходят в новый режим. */
+      onStartMode: function (id) {
+        var q = id === 'title' ? '' : MODE_QUERY[id];
+        if (q === undefined) { console.error('[shell] unknown mode ' + id); q = ''; }
+        var keep = new URLSearchParams();
+        ['renderer', 'fps', 'frame', 'gpuscale', 'content', 'dev'].forEach(function (k) { if (Q.get(k) !== null) keep.set(k, Q.get(k)); });
+        location.search = [q ? q + '&mode=' + id : '', keep.toString()].filter(Boolean).join('&');
+      },
       print: function (t) { console.log(t); },
       printErr: function (t) { console.error(t); },
       setStatus: function (t) { if (t) document.getElementById('status').textContent = t; },
@@ -240,7 +259,7 @@
       window.addEventListener('keydown', function (e) {
         var k = e.key.toLowerCase();
         if ((e.ctrlKey || e.metaKey) && 'secqzyv'.indexOf(k) >= 0 && k.length === 1) e.preventDefault();
-        if (/^F[1-9]$/.test(e.key) || e.key === 'Tab' || e.key === ' ') e.preventDefault();   /* M14: F2–F6 — «Мастерской» */
+        if (/^F([1-9]|10)$/.test(e.key) || e.key === "Tab" || e.key === " ") e.preventDefault();   /* M14: F2–F6 — «Мастерской», F10 — меню (DEVLOG #052) */
       }, true);
     } else {
       window.addEventListener('keydown', function (e) {          /* F-клавиши — игре (их можно переназначить) */

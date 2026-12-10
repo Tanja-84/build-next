@@ -268,7 +268,7 @@ bn_edui *bn_edui_create(bn_world *w, int32_t frame_w, int32_t frame_h)
     ui->cam.ang = w->start.ang;
     ui->cam.sector = w->start.sector;
     if (w->start.sector >= 0 && w->start.sector < w->numsectors) ui->lvl_z = w->sectors[w->start.sector].floor.z;
-    say(ui, "F1 - help");
+    say(ui, "F1 - help, F10 - menu");                 /* DEVLOG #052: меню редактора (главное меню, настройки) — F10 */
     return ui;
 }
 

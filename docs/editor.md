@@ -12,6 +12,11 @@ Mapster32: **2D** (вид сверху: рисование секторов, т�
 
 ## Запуск
 
+Проще всего — из главного меню (DEVLOG #052): `build_next` без параметров (в Windows — двойной щелчок по
+`build_next.exe`, в браузере — страница без параметров) → **Games** → **Level editor** (карта порталов) или
+**Workshop: learn the level editor**. В редакторе и в «Мастерской» меню открывает **F10** (Esc здесь отменяет
+действие редактора): **Main menu** — назад в главное меню, **Back to the editor**, Settings, Controls, Quit.
+
 | Где | Как |
 |---|---|
 | native | `build_next --edit` — редактировать карту по умолчанию (`slice`); `--testmap NAME` или `--map F.bnmap` — другую |

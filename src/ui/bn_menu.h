@@ -12,6 +12,10 @@
  *   клавиши — 28 действий: Enter — назначить клавишу (вместо прежних), Insert — добавить ещё одну,
  *     Delete — убрать все, «по умолчанию». Клавиша, занятая другим действием, переходит к этому.
  *
+ * DEVLOG #052 — главное меню движка (в .exe и в браузере одно и то же): Games (режимы — bn_modes.h; на компьютере
+ * ещё сетевая игра: создать на N игроков или присоединиться по адресу), Settings, Controls, Quit. В игре по Esc
+ * первый пункт — Main menu (назад в главное меню); в редакторе и «Мастерской» меню — по F10.
+ *
  * Модуль без ОС: приложение передаёт клавиши навигации (очередь нажатий: стрелки, Enter, Esc, …),
  * нажатую клавишу при назначении (по физическому положению, с мышью и колесом — как привязки),
  * щелчки и указатель в пикселях кадра. Меню меняет настройки (bn_settings) само и отвечает
@@ -27,7 +31,8 @@
 
 #define BN_MENU_SLOTS 6               /* ячейки 1..6; 0 — быстрое сохранение (только загрузка) */
 
-enum { BN_MENU_CLOSED = 0, BN_MENU_MAIN, BN_MENU_SAVE, BN_MENU_LOAD, BN_MENU_SETTINGS, BN_MENU_CONTROLS };
+enum { BN_MENU_CLOSED = 0, BN_MENU_MAIN, BN_MENU_SAVE, BN_MENU_LOAD, BN_MENU_SETTINGS, BN_MENU_CONTROLS,
+       BN_MENU_TITLE, BN_MENU_GAMES, BN_MENU_NETGAME };          /* DEVLOG #052: главное меню, режимы, сеть */
 
 enum {
     BN_MCMD_NONE = 0,
@@ -38,7 +43,10 @@ enum {
     BN_MCMD_QUIT,                     /* выход из программы */
     BN_MCMD_SETTINGS,                 /* настройки изменены: применить и записать */
     BN_MCMD_SLOTS,                    /* открыт экран ячеек: обновить env.slot */
-    BN_MCMD_MAIN_MENU                 /* выйти в главное меню страницы (env.host_menu): выбрать другой режим или мод */
+    BN_MCMD_MAIN_MENU,                /* DEVLOG #052: в главное меню движка (Games, Settings) */
+    BN_MCMD_START,                    /* запустить режим arg (bn_modes_get) */
+    BN_MCMD_HOST,                     /* сетевая игра: создать на arg игроков */
+    BN_MCMD_JOIN                      /* сетевая игра: присоединиться к адресу bn_menu.addr */
 };
 typedef struct { int32_t cmd, arg; } bn_menu_cmd;
 
@@ -50,7 +58,8 @@ typedef struct {
     int32_t      web;                              /* браузер: нет «выхода», полный экран — у браузера */
     int32_t      gpu;                              /* есть видеокарта: разрешение меняется */
     int32_t      net;                              /* сетевая игра: идёт дальше, пока открыто меню */
-    int32_t      host_menu;                        /* у страницы своё главное меню (выбор режима и мода) */
+    int32_t      title;                            /* DEVLOG #052: это главное меню (корень — Games, Settings; не закрывается) */
+    int32_t      editor;                           /* меню открыто в редакторе (F10): без сохранений и «уровень заново» */
     char         res_name[3][32];                  /* подписи BN_RENDER_* («CLASSIC 426X240») */
     bn_menu_slot slot[BN_MENU_SLOTS + 1];
 } bn_menu_env;
@@ -63,6 +72,8 @@ typedef struct {
     char         note[96];            /* сообщение внизу (что сделано или почему нельзя) */
     bn_settings *cfg;
     bn_menu_env  env;
+    char         addr[48];            /* DEVLOG #052: адрес для «Join a game» (вводится в меню) */
+    int32_t      players;             /* «Host a game»: игроков, 2..8 */
     /* раскладка (bn_menu_layout) */
     int32_t      px, py, pw, ph, scale, row_h, list_y, rows;
 } bn_menu;

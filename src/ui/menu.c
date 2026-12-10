@@ -5,6 +5,7 @@
  * тот же список.
  */
 #include "bn_menu.h"
+#include "bn_modes.h"
 #include "render/vis/bn_camera.h"
 #include <stdio.h>
 #include <string.h>
@@ -13,16 +14,18 @@ enum {
     IT_CONTINUE = 1, IT_SAVE, IT_LOAD, IT_SETTINGS, IT_CONTROLS, IT_INTERNET, IT_RESTART, IT_QUIT,
     IT_BACK, IT_RES, IT_FPS, IT_FULL, IT_SCAN, IT_RESET,
     IT_FPS_LIMIT, IT_FOV, IT_SUBS, IT_FLASH, IT_SHAKE, IT_SENS, IT_INVERT,     /* M11.4 */
-    IT_MAINMENU,                      /* DEVLOG #048 */
+    IT_MAINMENU,                      /* DEVLOG #048; #052 — в главное меню движка */
+    IT_GAMES, IT_HOST, IT_JOIN,       /* DEVLOG #052 */
+    IT_MODE0 = 40,                    /* + номер режима (bn_modes_get) */
     IT_SLOT0 = 60,                    /* + номер ячейки (0 — быстрое сохранение); выше всех пунктов настроек */
     IT_CTL0 = 100                     /* + действие BN_CTL_* */
 };
 
-_Static_assert(IT_MAINMENU < IT_SLOT0 && IT_SLOT0 + BN_MENU_SLOTS < IT_CTL0, "menu item ids overlap");
+_Static_assert(IT_JOIN < IT_MODE0 && IT_MODE0 + 16 <= IT_SLOT0 && IT_SLOT0 + BN_MENU_SLOTS < IT_CTL0, "menu item ids overlap");
 
 #define MAX_ITEMS (BN_CTL_COUNT + 4)
 
-typedef struct { int32_t id; char text[48]; char value[48]; const char *why; } item;
+typedef struct { int32_t id; char text[48]; char value[48]; const char *why; const char *desc; } item;
 
 static const char k_internet_why[] = "COMING LATER: HOST OVER THE INTERNET THROUGH A TUNNEL (ADR-0016)";
 
@@ -33,7 +36,11 @@ static void add(item *it, int32_t *n, int32_t id, const char *text, const char *
     snprintf(t->text, sizeof t->text, "%s", text);
     snprintf(t->value, sizeof t->value, "%s", value ? value : "");
     t->why = why;
+    t->desc = NULL;
 }
+
+/* Корень меню: главное меню (в нём) или меню игры. */
+static int32_t root_screen(const bn_menu *m) { return m->env.title ? BN_MENU_TITLE : BN_MENU_MAIN; }
 
 static int32_t items(const bn_menu *m, item *it)
 {
@@ -41,7 +48,43 @@ static int32_t items(const bn_menu *m, item *it)
     char num[16];
     const bn_settings *c = m->cfg;
     switch (m->screen) {
+    case BN_MENU_TITLE:                                       /* DEVLOG #052: главное меню */
+        add(it, &n, IT_GAMES, "Games", NULL, NULL);
+        it[n - 1].desc = "levels, tours, mods, network, the workshop and the level editor";
+        add(it, &n, IT_SETTINGS, "Settings", NULL, NULL);
+        add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
+        if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
+        break;
+    case BN_MENU_GAMES:
+        for (int32_t i = 0; i < bn_modes_count() && i < 16; ++i) {
+            const bn_game_mode *gm = bn_modes_get(i);
+            if (!bn_modes_available(gm, m->env.web)) continue;
+            add(it, &n, IT_MODE0 + i, gm->title, NULL, NULL);
+            it[n - 1].desc = gm->desc;
+        }
+        add(it, &n, IT_BACK, "Back", NULL, NULL);
+        break;
+    case BN_MENU_NETGAME:
+        snprintf(num, sizeof num, "%d players", (int)m->players);
+        add(it, &n, IT_HOST, "Host a game", num, NULL);
+        it[n - 1].desc = "others join with your address (shown in the console); enter starts without waiting";
+        {
+            char a[56];
+            snprintf(a, sizeof a, "%s%s", m->addr, m->sel == n ? "_" : "");
+            add(it, &n, IT_JOIN, "Join a game", a, NULL);
+            it[n - 1].desc = "type the host address (digits and dots), then enter";
+        }
+        add(it, &n, IT_BACK, "Back", NULL, NULL);
+        break;
     case BN_MENU_MAIN:
+        if (!m->env.title) add(it, &n, IT_MAINMENU, "Main menu", NULL, NULL);   /* DEVLOG #052: всегда первым */
+        if (m->env.editor) {                                   /* F10 в редакторе: без сохранений игры */
+            add(it, &n, IT_CONTINUE, "Back to the editor", NULL, NULL);
+            add(it, &n, IT_SETTINGS, "Settings", NULL, NULL);
+            add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
+            if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
+            break;
+        }
         add(it, &n, IT_CONTINUE, "Continue", NULL, NULL);
         add(it, &n, IT_SAVE, "Save game", NULL, m->env.no_save);
         add(it, &n, IT_LOAD, "Load game", NULL, m->env.no_load);
@@ -49,7 +92,6 @@ static int32_t items(const bn_menu *m, item *it)
         add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
         add(it, &n, IT_INTERNET, "Internet game", "later", k_internet_why);   /* заглушка ADR-0016 */
         add(it, &n, IT_RESTART, "Restart level", NULL, m->env.no_restart);
-        if (m->env.host_menu) add(it, &n, IT_MAINMENU, "Main menu", NULL, NULL);     /* DEVLOG #048: к выбору режима и мода */
         if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
         break;
     case BN_MENU_SAVE:
@@ -122,6 +164,8 @@ void bn_menu_init(bn_menu *m, bn_settings *cfg)
     snprintf(m->env.res_name[0], sizeof m->env.res_name[0], "classic");
     snprintf(m->env.res_name[1], sizeof m->env.res_name[1], "gpu palette");
     snprintf(m->env.res_name[2], sizeof m->env.res_name[2], "true color");
+    snprintf(m->addr, sizeof m->addr, "127.0.0.1");
+    m->players = 2;
 }
 
 static void go(bn_menu *m, int32_t screen, int32_t sel)
@@ -133,10 +177,6 @@ static void go(bn_menu *m, int32_t screen, int32_t sel)
     m->note[0] = 0;
 }
 
-void bn_menu_open(bn_menu *m) { go(m, BN_MENU_MAIN, 0); }
-void bn_menu_close(bn_menu *m) { go(m, BN_MENU_CLOSED, 0); }
-void bn_menu_note(bn_menu *m, const char *text) { snprintf(m->note, sizeof m->note, "%s", text ? text : ""); }
-
 static int32_t index_of(const bn_menu *m, int32_t id)
 {
     item it[MAX_ITEMS];
@@ -145,15 +185,30 @@ static int32_t index_of(const bn_menu *m, int32_t id)
     return 0;
 }
 
+/* Меню игры открывается на «Continue» (над ним — «Main menu»: Enter по привычке не уводит из игры). */
+void bn_menu_open(bn_menu *m)
+{
+    go(m, root_screen(m), 0);
+    if (m->screen == BN_MENU_MAIN) m->sel = index_of(m, IT_CONTINUE);
+}
+void bn_menu_close(bn_menu *m) { go(m, BN_MENU_CLOSED, 0); }
+void bn_menu_note(bn_menu *m, const char *text) { snprintf(m->note, sizeof m->note, "%s", text ? text : ""); }
+
 static bn_menu_cmd cmd(int32_t c, int32_t arg) { bn_menu_cmd r = { c, arg }; return r; }
 
-/* Назад: из экрана — в главный на тот пункт, из главного — в игру. */
+/* Назад: из экрана — в корень на тот пункт, из меню игры — в игру; главное меню не закрывается (некуда). */
 static bn_menu_cmd back(bn_menu *m)
 {
-    static const int32_t from[] = { 0, 0, IT_SAVE, IT_LOAD, IT_SETTINGS, IT_CONTROLS };
+    static const int32_t from[] = { 0, 0, IT_SAVE, IT_LOAD, IT_SETTINGS, IT_CONTROLS, 0, IT_GAMES, 0 };
     if (m->screen == BN_MENU_MAIN) { bn_menu_close(m); return cmd(BN_MCMD_CLOSE, 0); }
-    const int32_t id = m->screen > 0 && m->screen < 6 ? from[m->screen] : IT_CONTINUE;
-    go(m, BN_MENU_MAIN, 0);
+    if (m->screen == BN_MENU_TITLE) return cmd(BN_MCMD_NONE, 0);
+    if (m->screen == BN_MENU_NETGAME) {                     /* назад — в Games, на «сетевую игру» */
+        go(m, BN_MENU_GAMES, 0);
+        m->sel = index_of(m, IT_MODE0 + bn_modes_find("netgame"));
+        return cmd(BN_MCMD_NONE, 0);
+    }
+    const int32_t id = m->screen > 0 && m->screen < 9 ? from[m->screen] : IT_CONTINUE;
+    go(m, m->screen == BN_MENU_GAMES ? BN_MENU_TITLE : root_screen(m), 0);
     m->sel = index_of(m, id);
     return cmd(BN_MCMD_NONE, 0);
 }
@@ -214,6 +269,11 @@ static bn_menu_cmd activate(bn_menu *m)
     case IT_RESTART:  return cmd(BN_MCMD_RESTART, 0);
     case IT_QUIT:     return cmd(BN_MCMD_QUIT, 0);
     case IT_MAINMENU: bn_menu_close(m); return cmd(BN_MCMD_MAIN_MENU, 0);
+    case IT_GAMES:    go(m, BN_MENU_GAMES, 0); return cmd(BN_MCMD_NONE, 0);
+    case IT_HOST:     return cmd(BN_MCMD_HOST, m->players);
+    case IT_JOIN:
+        if (!m->addr[0]) { bn_menu_note(m, "TYPE THE HOST ADDRESS FIRST"); return cmd(BN_MCMD_NONE, 0); }
+        return cmd(BN_MCMD_JOIN, 0);
     case IT_BACK:     return back(m);
     case IT_RESET:
         bn_bind_default(&m->cfg->bind);
@@ -224,6 +284,11 @@ static bn_menu_cmd activate(bn_menu *m)
         return change(m, t->id, 1, 1);
     default:
         break;
+    }
+    if (t->id >= IT_MODE0 && t->id < IT_MODE0 + 16) {
+        const bn_game_mode *gm = bn_modes_get(t->id - IT_MODE0);
+        if (gm && !strcmp(gm->id, "netgame")) { go(m, BN_MENU_NETGAME, 0); return cmd(BN_MCMD_NONE, 0); }
+        return cmd(BN_MCMD_START, t->id - IT_MODE0);
     }
     if (t->id >= IT_SLOT0 && t->id <= IT_SLOT0 + BN_MENU_SLOTS)
         return cmd(m->screen == BN_MENU_SAVE ? BN_MCMD_SAVE : BN_MCMD_LOAD, t->id - IT_SLOT0);
@@ -241,6 +306,24 @@ bn_menu_cmd bn_menu_key(bn_menu *m, int32_t key)
     item it[MAX_ITEMS];
     const int32_t n = items(m, it);
     const int32_t page = m->rows > 1 ? m->rows - 1 : 8;
+    /* DEVLOG #052: адрес для «Join a game» печатается прямо в пункте (цифры, точки, буквы, минус) */
+    if (m->screen == BN_MENU_NETGAME && m->sel < n && it[m->sel].id == IT_JOIN) {
+        const size_t len = strlen(m->addr);
+        char ch = 0;
+        if (key >= BN_K_0 && key <= BN_K_9) ch = (char)('0' + key - BN_K_0);
+        else if (key >= BN_K_A && key <= BN_K_Z) ch = (char)('a' + key - BN_K_A);
+        else if (key == BN_K_PERIOD) ch = '.';
+        else if (key == BN_K_MINUS) ch = '-';
+        if (ch) {
+            if (len + 1 < sizeof m->addr) { m->addr[len] = ch; m->addr[len + 1] = 0; }
+            m->note[0] = 0;
+            return cmd(BN_MCMD_NONE, 0);
+        }
+        if (key == BN_K_BACKSPACE || key == BN_K_DELETE) {
+            if (len) m->addr[len - 1] = 0;
+            return cmd(BN_MCMD_NONE, 0);
+        }
+    }
     switch (key) {
     case BN_K_UP:    m->sel = (m->sel + n - 1) % n; m->note[0] = 0; break;
     case BN_K_DOWN:  m->sel = (m->sel + 1) % n; m->note[0] = 0; break;
@@ -252,6 +335,10 @@ bn_menu_cmd bn_menu_key(bn_menu *m, int32_t key)
     case BN_K_ESC:   return back(m);
     case BN_K_LEFT: case BN_K_RIGHT:
         if (m->screen == BN_MENU_SETTINGS && !it[m->sel].why) return change(m, it[m->sel].id, key == BN_K_RIGHT ? 1 : -1, 0);
+        if (m->screen == BN_MENU_NETGAME && it[m->sel].id == IT_HOST) {
+            m->players = step(m->players, key == BN_K_RIGHT ? 1 : -1, 1, 2, 8, 0);
+            return cmd(BN_MCMD_NONE, 0);
+        }
         break;
     case BN_K_BACKSPACE: case BN_K_DELETE:
         if (m->screen == BN_MENU_CONTROLS && it[m->sel].id >= IT_CTL0) {
@@ -379,8 +466,10 @@ void bn_menu_draw(const bn_menu *m, bn_frame8 *f, const bn_menu_colors *c)
     bn_sw8_fill_rect(f, x0, y0, w, h, c->edge);
     bn_sw8_fill_rect(f, x0 + s, y0 + s, w - 2 * s, h - 2 * s, c->bg);
 
-    static const char *const titles[] = { "", "paused", "save game", "load game", "settings", "controls" };
-    const char *title = m->screen == BN_MENU_MAIN && m->env.net ? "menu - the game goes on" : titles[m->screen];
+    static const char *const titles[] = { "", "paused", "save game", "load game", "settings", "controls", "build-next",
+                                          "games", "network game" };
+    const char *title = m->screen == BN_MENU_MAIN && m->env.net ? "menu - the game goes on"
+                      : m->screen == BN_MENU_MAIN && m->env.editor ? "editor menu" : titles[m->screen];
     text(f, x0 + (w - width_of(title, 2 * s)) / 2, y0 + 5 * s, 2 * s, c->title, c->shadow, title);
 
     item it[MAX_ITEMS];
@@ -408,18 +497,24 @@ void bn_menu_draw(const bn_menu *m, bn_frame8 *f, const bn_menu_colors *c)
     }
     /* внизу: сообщение или почему пункт недоступен; под ним — клавиши */
     const char *msg = m->note[0] ? m->note : (m->sel >= 0 && m->sel < n && it[m->sel].why ? it[m->sel].why : "");
+    const int desc = !msg[0] && m->sel >= 0 && m->sel < n && it[m->sel].desc;    /* DEVLOG #052: что это за пункт */
+    if (desc) msg = it[m->sel].desc;
     if (msg[0]) {
         char u[128];
         upper(u, sizeof u, msg);
         const int32_t maxc = (w - 16 * s) / (4 * s);
         if (maxc > 0 && maxc < (int32_t)sizeof u && (int32_t)strlen(u) > maxc) u[maxc] = 0;
-        text(f, x0 + 8 * s, y0 + h - 21 * s, s, c->note, c->shadow, u);
+        text(f, x0 + 8 * s, y0 + h - 21 * s, s, desc ? c->value : c->note, c->shadow, u);
     }
     const char *hint =
         m->screen == BN_MENU_CONTROLS ? (m->capture ? "press a key, mouse button or wheel - esc cancels"
                                                     : "enter - set key   insert - add key   delete - clear   esc - back")
         : m->screen == BN_MENU_SETTINGS ? "left right enter - change   esc - back"
-        : m->screen == BN_MENU_MAIN ? "up down - choose   enter - ok   esc - back to the game"
+        : m->screen == BN_MENU_MAIN ? (m->env.editor ? "up down - choose   enter - ok   esc - back to the editor"
+                                                     : "up down - choose   enter - ok   esc - back to the game")
+        : m->screen == BN_MENU_TITLE ? "up down - choose   enter - ok"
+        : m->screen == BN_MENU_GAMES ? "up down - choose   enter - start   esc - back"
+        : m->screen == BN_MENU_NETGAME ? "left right - players   type the address   enter - ok   esc - back"
         : "up down - choose   enter - ok   esc - back";
     text(f, x0 + 8 * s, y0 + h - 11 * s, s, c->dim, c->shadow, hint);
 }

@@ -1,5 +1,5 @@
 @echo off
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Benchmark: SW8, GPU 256 colors and true color on all maps (ms per frame). The window closes by itself.
 build_next.exe --gpu-bench %*
 echo.

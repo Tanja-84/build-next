@@ -18,10 +18,10 @@
 #include "render/sw8/sw8_pal.h"
 #include "render/sw8/sw8_tiles.h"
 
-#define BN_TUTOR_LIST_FNV  UINT64_C(0x4fb0d9d589e17f71)
+#define BN_TUTOR_LIST_FNV  UINT64_C(0x9389bfa0fe1f3b91)
 #define BN_TUTOR_PANEL_FNV UINT64_C(0xfd0092cc2bae0f49)
 /* DEVLOG #051: справка F1 по-русски — план (2D) и вид изнутри (3D) */
-#define BN_HELP_RU_2D_FNV  UINT64_C(0x8f3faf71881ad8f9)
+#define BN_HELP_RU_2D_FNV  UINT64_C(0x8cf3abe83e6797df)
 #define BN_HELP_RU_3D_FNV  UINT64_C(0x1fb725aa85285957)
 
 #define OK_WAIT 60                        /* кадров с запасом: «✓ Готово» держится 50 */

@@ -35,9 +35,11 @@
  *   - (M11.5) офлайн: первый визит — service worker кэширует страницу, build_next.js и .wasm;
  *     сервер выключен совсем — страница открывается снова и игра идёт; мод, загруженный при первом
  *     визите, тоже есть без сети;
- *   - (DEVLOG #048) главное меню страницы: --host-menu — в меню по Esc есть «Main menu»; движок останавливается,
- *     освобождает WebGL, звук и обработчики и зовёт Module.onMainMenu; второй экземпляр (createBuildNext) в той
- *     же вкладке, без перезагрузки, запускает другую карту и идёт ровно 60 тиков/с, меню по Esc работает;
+ *   - (DEVLOG #048) из игры — в главное меню: движок останавливается, освобождает WebGL, звук и обработчики и
+ *     зовёт Module.onStartMode('title') (#052); второй экземпляр (createBuildNext) в той же вкладке, без
+ *     перезагрузки, запускает другую карту и идёт ровно 60 тиков/с, меню по Esc работает;
+ *   - (DEVLOG #052) главное меню движка: страница без параметров — Games, Settings…; Games → «Play the level» —
+ *     страница переходит на этот режим, уровень идёт; Esc → «Main menu» (первый пункт) — снова главное меню;
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
  *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c; с M9.4 — и виды с зеркалами,
  *     порталами, «спиралью» (перекрывающиеся секторы), и маршрут бота через порталы (решает движок);
@@ -272,7 +274,7 @@ const GPU_PSNR_MIN = 35;
   await press('ArrowDown', 'Enter', 'Escape');                                                /* субтитры */
   await press('ArrowDown', 'Enter', 'Enter', 'k', 'Escape');                                  /* клавиши: «вперёд» = K */
   mn.cfg = await mnPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
-  await press('Home', 'ArrowDown', 'Enter', 'Enter');                                        /* сохранить в ячейку 1 */
+  await press('Home', 'ArrowDown', 'ArrowDown', 'Enter', 'Enter');               /* сохранить в ячейку 1 (#052: 1-й — Main menu) */
   mn.saved = await waitLog(mnLogs, l => /\[bn\] save: tick \d+ -> \/save\/slot1\.bnsave/.test(l));
   mn.closedAfterSave = !(await mnPage.evaluate(() => Module._bn_web_menu_open()));
   const r0 = await tick();
@@ -322,7 +324,7 @@ const GPU_PSNR_MIN = 35;
   await mmPage.goto(`http://127.0.0.1:${srv.address().port}/build_next.html?map=testbed`);
   await mmPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
   mm.called = await mmPage.evaluate(() => new Promise(r => {
-    Module.onMainMenu = () => r(true);
+    Module.onStartMode = id => r(id === 'title');           /* DEVLOG #052: в главное меню движка */
     Module._bn_web_main_menu();
     setTimeout(() => r(false), 5000);
   }));
@@ -342,6 +344,40 @@ const GPU_PSNR_MIN = 35;
   await mmPage.waitForTimeout(300);
   mm.menuOpen = await mmPage.evaluate(() => Module._bn_web_menu_open());
   await mmPage.close();
+  /* DEVLOG #052: главное меню движка — страница без параметров; Games → «Play the level»; Esc → «Main menu» */
+  const ti = {};
+  const tiPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
+  const tiLogs = [];
+  tiPage.on('pageerror', e => errors.push('title pageerror: ' + e.message));
+  tiPage.on('console', m => { tiLogs.push(m.text()); if (m.type() === 'error') errors.push('title console: ' + m.text()); });
+  await tiPage.goto(`http://127.0.0.1:${srv.address().port}/build_next.html`);
+  ti.title = await waitLog(tiLogs, l => l.startsWith('[bn] menu: open (main menu)'), 30000);
+  await tiPage.waitForFunction(() => Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 }).catch(() => {});
+  ti.open = await tiPage.evaluate(() => Module._bn_web_menu_open());
+  const tiT0 = await tiPage.evaluate(() => Module._bn_debug_tick());
+  await tiPage.waitForTimeout(500);
+  ti.orbits = (await tiPage.evaluate(() => Module._bn_debug_tick())) > tiT0;   /* за главным меню сцена идёт */
+  if (shot) await tiPage.screenshot({ path: shot.replace(/\.png$/, '') + '-title.png' });
+  await tiPage.focus('#canvas');
+  const tiPress = async (...keys) => { for (const k of keys) { await tiPage.keyboard.press(k); await tiPage.waitForTimeout(250); } };
+  await tiPress('Enter');                                                        /* Games */
+  if (shot) await tiPage.screenshot({ path: shot.replace(/\.png$/, '') + '-games.png' });
+  const nav = tiPage.waitForURL(/mode=play/, { timeout: 15000 }).then(() => true, () => false);
+  await tiPress('Enter');                                                        /* Play the level */
+  ti.nav = await nav;
+  ti.url = tiPage.url();
+  ti.map = await waitLog(tiLogs, l => l.startsWith('[bn] map slice:'), 30000);
+  await tiPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 60, null, { timeout: 30000 }).catch(() => {});
+  ti.plays = await tiPage.evaluate(() => (Module._bn_debug_tick ? Module._bn_debug_tick() : 0));
+  await tiPage.focus('#canvas');
+  await tiPress('Escape');
+  ti.pause = await tiPage.evaluate(() => Module._bn_web_menu_open());
+  const back = tiPage.waitForURL(u => !/mode=/.test(String(u)), { timeout: 15000 }).then(() => true, () => false);
+  await tiPress('Home', 'Enter');                                                /* Main menu */
+  ti.back = await back;
+  const before = tiLogs.length;
+  ti.title2 = await waitLog(tiLogs, (l, i) => l.startsWith('[bn] menu: open (main menu)') && i >= before, 30000);
+  await tiPage.close();
   /* M14 (ADR-0022): «Мастерская» — список уроков, цифра и Enter — урок 2, F3 — показ и откат, F2 — следующий шаг */
   const tu = {};
   const tuPage = await browser.newPage({ viewport: { width: 1024, height: 860 } });
@@ -424,12 +460,17 @@ const GPU_PSNR_MIN = 35;
               `saved ${!!mn.saved}, closed after save ${mn.closedAfterSave}, game goes on ${mn.resumed}`);
   console.log(`offline: first visit ${off.ready}, badge ${off.badge}; server stopped: page from service worker ${off.fromSW}, ` +
               `ticks ${off.ticks}; mod without network ${!!off.mod}`);
-  console.log(`main menu: onMainMenu ${mm.called}, ${mm.stopped}, frames frozen ${mm.frozen}; second instance in the same tab: ` +
+  console.log(`engine main menu: ${!!ti.title}, open ${ti.open}, scene goes on ${ti.orbits}; Games - Play the level: page ` +
+              `${ti.nav} (${ti.url}), ${ti.map}, tick ${ti.plays}; Esc ${ti.pause}, Main menu: page ${ti.back}, ${!!ti.title2}`);
+  console.log(`main menu: onStartMode('title') ${mm.called}, ${mm.stopped}, frames frozen ${mm.frozen}; second instance in the same tab: ` +
               `tick ${mm.second}, tps ${mm.secondTps}, ${mm.map}, Esc menu ${mm.menuOpen}`);
   console.log(`tutorial: ${tu.ready}; ${tu.lesson}; ${tu.show}; ${tu.back}; ${tu.next}; done for you ${tu.forYou}`);
   const fail = [];
   if (!tu.ready || !tu.lesson || !tu.show || !tu.back || !tu.next || !tu.forYou)
     fail.push(`tutorial: lessons list, show (F3) with undo, or next step (F2) did not work (${tu.ready}, ${tu.lesson}, ${tu.show}, ${tu.back}, ${tu.next})`);
+  if (!ti.title || ti.open !== 1 || !ti.orbits) fail.push(`engine main menu: not shown on a page without parameters (${!!ti.title}, ${ti.open}, ${ti.orbits})`);
+  if (!ti.nav || !ti.map || !(ti.plays > 60) || ti.pause !== 1 || !ti.back || !ti.title2)
+    fail.push(`engine main menu: Games - Play the level - Esc - Main menu failed (${ti.nav}, ${!!ti.map}, ${ti.plays}, ${ti.pause}, ${ti.back}, ${!!ti.title2})`);
   if (mm.called !== true || !mm.stopped || mm.frozen !== true) fail.push(`main menu: the engine did not stop for the page menu (${mm.called}, ${mm.stopped}, ${mm.frozen})`);
   if (!(mm.second > 120) || mm.secondTps !== 60 || !mm.map || mm.menuOpen !== 1)
     fail.push(`main menu: a second engine in the same tab did not start another map (tick ${mm.second}, tps ${mm.secondTps}, ${mm.map}, menu ${mm.menuOpen})`);

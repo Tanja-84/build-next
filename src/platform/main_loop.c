@@ -54,8 +54,13 @@
  *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
  *   --gpu-bench            замер SW8, GPU палитрой и true color на всех картах (мс, вызовы) и выйти (M9.7)
  *   --orbit                с --cam: свободная камера поворачивается на месте; клавиша или мышь — управление (показ)
- *   --host-menu            у страницы своё главное меню (выбор режима и мода): в меню по Esc — «Main menu»;
- *                          в браузере движок останавливается и зовёт Module.onMainMenu (DEVLOG #048)
+ *   (без режима)           только постоянные параметры (--config, --content, --size, --save-dir…) или ничего —
+ *                          главное меню движка (DEVLOG #052): Games — режимы (src/ui/modes.c), Settings, Controls,
+ *                          Quit; выбранный режим — следующая сессия в том же окне (браузер — Module.onStartMode)
+ *   --title                главное меню (так запускает себя сама программа: --title --testmap voxels --cam … --orbit)
+ *   --from-menu            режим запущен из главного меню: кончился (бот дошёл) — назад в него
+ *   --switch-test A,B,…    проверка: режимы A, B… меню Games по очереди в одной программе (без окна, CTest)
+ *   --host-menu            не нужен с DEVLOG #052 («Main menu» в меню по Esc есть всегда), принимается для старых страниц
  *   --fps                  счётчик кадров на экране с самого начала (F8 — вкл./выкл.; в полноэкранном режиме — сам)
  *   --net-local N          M10: игра на N игроков в этом процессе — остальные игроки боты, узлы связаны
  *                          имитатором сети (net_app.h); --net-view K — играть за игрока K (0 — хост)
@@ -128,6 +133,7 @@
 #include "mods.h"
 #include "sim/bn_scripts.h"
 #include "edit_app.h"
+#include "ui/bn_modes.h"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
@@ -168,7 +174,10 @@ typedef struct {
     int32_t     gpu_check;      /* --gpu-check: сравнить GPU с SW8 на картах и выйти (M9) */
     int32_t     gpu_bench;      /* --gpu-bench: замер SW8 и GPU на всех картах и выйти (M9.7) */
     int32_t     orbit;          /* --orbit: свободная камера поворачивается на месте (показ, M9.7) */
-    int32_t     host_menu;      /* --host-menu: пункт «Main menu» — к меню страницы (DEVLOG #048) */
+    int32_t     host_menu;      /* --host-menu (DEVLOG #048): с #052 не нужен — «Main menu» есть всегда */
+    int32_t     title;          /* --title (DEVLOG #052): главное меню движка — Games, Settings (запуск без аргументов) */
+    int32_t     from_menu;      /* --from-menu: режим запущен из главного меню — кончился, назад в него */
+    const char *switch_test;    /* --switch-test A,B,…: проверка смены сессий — по 30 тиков каждый режим */
     int32_t     fps;            /* --fps: счётчик кадров на экране с самого начала (F8 — вкл./выкл.) */
     const char *mod;            /* --mod DIR (M6) */
     const char *content;        /* --content DIR|none (ADR-0018): базовый контент игры; по умолчанию content/ */
@@ -216,7 +225,9 @@ static struct {
     bn_frame8     frame;
     bn_present   *present;
     int32_t       running;
-    int32_t       to_host;        /* DEVLOG #048: остановиться и отдать страницу её главному меню */
+    int32_t       to_host;        /* DEVLOG #048: остановиться и отдать страницу её главному меню (2 — режим, #052) */
+    int32_t       session_frames; /* DEVLOG #052: кадров в этой сессии (--switch-test) */
+    char          host_addr[24];  /* DEVLOG #052: адрес хоста в лобби — его набирают остальные (меню, без консоли) */
     int32_t       scanlines;
     int32_t       fullscreen;
     /* мир (M1); M5: map — карта как загружена, world — рабочая копия (эффекты её меняют) */
@@ -329,6 +340,105 @@ static struct {
     uint32_t      tps_min, tps_max, windows;
     int32_t       exit_code;
 } g;
+
+/* ---- DEVLOG #052: сессии — главное меню и режимы в одном окне ----
+ * Native: режим, выбранный в меню (Games, Main menu), — следующая «сессия» той же программы: всё, что держала
+ * прежняя (мир, карта, тайлы, звук, видеокарта, редактор, сеть), освобождается, окно и настройки остаются, и
+ * программа стартует с аргументами режима (bn_modes.h). Браузер: выбор передаётся странице (Module.onStartMode),
+ * она запускает новый экземпляр движка с файлами режима (мод, журнал, IndexedDB) — как в DEVLOG #048.
+ * Эти переменные — вне g: g обнуляется между сессиями. */
+static int    g_quit;                 /* выход из программы (Quit), а не смена режима */
+static int    g_switch;               /* после этой сессии — следующая (g_argv) */
+static int    g_orig_argc;
+static char **g_orig_argv;
+static char   g_argbuf[2048];
+static char  *g_argv[96];
+static int    g_argc;
+static char   g_next_id[32], g_next_args[600];
+static char   g_title_note[96];       /* главному меню: почему режим не запустился */
+static int    g_switch_step;          /* --switch-test: какой режим из списка следующий */
+static int    g_exit;                 /* код выхода программы: сессия, не сумевшая начаться, — 1 */
+#define SWITCH_TEST_FRAMES 45
+
+/* Аргументы следующей сессии: постоянные параметры первого запуска (настройки, контент, окно, сохранения,
+ * проверка без окна) + аргументы режима. «@/путь» — путь от каталога программы. */
+static void build_session_argv(const char *mode_args, int from_menu)
+{
+    static const char *const keep_v[] = { "--config", "--save-dir", "--log", "--content", "--web-root", "--gpu-scale", "--size",
+                                          "--port", "--tc-fx", "--scripts", "--switch-test", NULL };
+    static const char *const keep_f[] = { "--no-vsync", "--no-fps-limit", "--dev", "--fps", "--headless", NULL };
+    size_t used = 0;
+    g_argc = 0;
+    g_argv[g_argc++] = g_orig_argc > 0 ? g_orig_argv[0] : (char *)"build_next";
+    for (int i = 1; i < g_orig_argc && g_argc < 80; ++i) {
+        const char *s = g_orig_argv[i];
+        int keep = 0, with_value = 0;
+        for (int k = 0; keep_f[k]; ++k) if (!strcmp(s, keep_f[k])) keep = 1;
+        for (int k = 0; keep_v[k]; ++k) if (!strcmp(s, keep_v[k]) && i + 1 < g_orig_argc) keep = with_value = 1;
+        if (!keep) continue;
+        g_argv[g_argc++] = g_orig_argv[i];
+        if (with_value) g_argv[g_argc++] = g_orig_argv[++i];
+    }
+    if (from_menu && g_argc < 94) g_argv[g_argc++] = (char *)"--from-menu";
+    const char *base = bn_plat_base_dir();
+    for (const char *p = mode_args; p && *p && g_argc < 94;) {
+        while (*p == ' ') ++p;
+        if (!*p) break;
+        const char *e = p;
+        while (*e && *e != ' ') ++e;
+        const int rel = e - p > 2 && p[0] == '@' && p[1] == '/';
+        const char *pre = rel ? base : "";
+        const size_t pl = strlen(pre), tl = (size_t)(e - p) - (rel ? 2 : 0);
+        if (used + pl + tl + 1 > sizeof g_argbuf) break;
+        char *t = g_argbuf + used;
+        memcpy(t, pre, pl);
+        memcpy(t + pl, p + (rel ? 2 : 0), tl);
+        t[pl + tl] = 0;
+        used += pl + tl + 1;
+        g_argv[g_argc++] = t;
+        p = e;
+    }
+    g_argv[g_argc] = NULL;
+}
+
+/* Выбор в меню: запустить режим id с аргументами args (native — следующая сессия, браузер — страница). */
+static void start_session(const char *id, const char *args)
+{
+    printf("[bn] menu: start %s (%s)\n", id, args);
+    snprintf(g_next_id, sizeof g_next_id, "%s", id);
+    snprintf(g_next_args, sizeof g_next_args, "%s", args);
+    if (bn_plat_is_web()) g.to_host = 2;                 /* bn_frame → web_leave → Module.onStartMode */
+    else g_switch = 1;                                    /* argv — после освобождения сессии: g.args смотрит в g_argbuf */
+    g.running = 0;
+}
+
+/* --switch-test A,B,…: проверка смены сессий без окна — каждый режим по SWITCH_TEST_FRAMES кадров, потом выход. */
+static void switch_test_next(void)
+{
+    const char *p = g.args.switch_test;
+    for (int i = 0; i < g_switch_step && p; ++i) if ((p = strchr(p, ',')) != NULL) ++p;
+    if (!p || !*p) {
+        printf("[bn] switch-test: done\n");
+        g_quit = 1;
+        g.running = 0;
+        return;
+    }
+    char id[32];
+    const size_t n = strcspn(p, ",");
+    snprintf(id, sizeof id, "%.*s", (int)(n < sizeof id ? n : sizeof id - 1), p);
+    ++g_switch_step;
+    if (!strcmp(id, "title")) { start_session("title", BN_MODE_TITLE_ARGS); return; }
+    const bn_game_mode *m = bn_modes_get(bn_modes_find(id));
+    const char *args = m ? (bn_plat_is_web() ? m->web : m->native) : NULL;
+    if (!args || !*args) {
+        printf("[bn] switch-test: no mode %s\n", id);
+        g_exit = 1;
+        g_quit = 1;
+        g.running = 0;
+        return;
+    }
+    start_session(m->id, args);
+}
 
 /* «lights,shadows,fog,bloom» → биты TC_FX_*; none — 0; −1 — ошибка */
 static int32_t parse_tc_fx(const char *v)
@@ -1521,6 +1631,7 @@ static void render_3d_view(void)
     g.render_ns_win += bn_plat_time_ns() - t0;
     g.render_n_win++;
 
+    if (g.args.title) return;                     /* DEVLOG #052: за главным меню — только сцена, без надписей */
     /* HUD (M5): оружие в руках, здоровье, патроны, ключи, сообщения; в свободной камере — прицел */
     if (!g.noclip && g.sim.world) {
         const int64_t t_q16 = ((int64_t)g.sim.tick << 16) + bn_clock_alpha_q16(&g.clock);
@@ -1548,14 +1659,17 @@ static void render_3d_view(void)
     }
     if (g.net.active) {                           /* M10: игрок, задержка ввода, RTT */
         const bn_net_session *ns = bn_netapp_session(&g.net);
-        char nl[64];
+        char nl[96];
         int32_t rtt = ns->rtt_ms;
         for (int32_t p = 1; ns->role == BN_NET_HOST && p < ns->cfg.nplayers; ++p)
             if (ns->peer[p].rtt_ms > rtt) rtt = ns->peer[p].rtt_ms;
         if (ns->state == BN_NET_LOBBY && ns->role == BN_NET_HOST) {
             int32_t in = 1;
             for (int32_t p = 1; p < ns->cfg.nplayers; ++p) in += ns->peer[p].conn >= 0 && ns->peer[p].joined;
-            if (g.net.active == BN_NETAPP_UDP)
+            if (g.net.active == BN_NETAPP_UDP && g.host_addr[0])   /* DEVLOG #052: адрес — на экране */
+                snprintf(nl, sizeof nl, "NET LOBBY %d/%d - JOIN %s:%u - ENTER STARTS", (int)in, (int)ns->cfg.nplayers,
+                         g.host_addr, (unsigned)bn_udp_port(g.net.udp));
+            else if (g.net.active == BN_NETAPP_UDP)
                 snprintf(nl, sizeof nl, "NET LOBBY %d/%d PORT %u - ENTER STARTS", (int)in, (int)ns->cfg.nplayers,
                          (unsigned)bn_udp_port(g.net.udp));
             else snprintf(nl, sizeof nl, "NET LOBBY %d/%d", (int)in, (int)ns->cfg.nplayers);
@@ -2462,7 +2576,8 @@ static void menu_env(void)
     e->web = bn_plat_is_web();
     e->gpu = g.gpu != NULL;
     e->net = g.net.active != 0;
-    e->host_menu = g.args.host_menu;
+    e->title = g.args.title;                     /* DEVLOG #052: главное меню — корень Games, Settings */
+    e->editor = g.editing;                       /* меню по F10 в редакторе */
     const int32_t fw = g.frame.width, fh = g.frame.height, k = g.args.gpu_scale;
     snprintf(e->res_name[BN_RENDER_CLASSIC], sizeof e->res_name[0], "classic %dx%d", (int)fw, (int)fh);
     snprintf(e->res_name[BN_RENDER_GPU], sizeof e->res_name[0], "gpu palette %dx%d", (int)fw, (int)fh);
@@ -2490,11 +2605,13 @@ static void menu_slots(void)
 
 static void menu_open(int auto_open)
 {
+    menu_env();                                  /* до открытия: корень меню (TITLE или MAIN) — по env.title */
     bn_menu_open(&g.menu);
     menu_env();
     bn_plat_set_menu(1);
     g.menu_auto_ns = auto_open ? bn_plat_time_ns() : 0;
-    printf("[bn] menu: open%s%s\n", auto_open ? " (the mouse was released)" : "", g.net.active ? ", the network game goes on" : ", paused");
+    printf("[bn] menu: open%s%s\n", auto_open ? " (the mouse was released)" : "",
+           g.args.title ? " (main menu)" : g.net.active ? ", the network game goes on" : ", paused");
 }
 
 static void menu_close(void)
@@ -2502,7 +2619,7 @@ static void menu_close(void)
     bn_menu_close(&g.menu);
     bn_plat_set_menu(0);
     g.ctl_prev = UINT64_MAX;                       /* удерживаемое не считается нажатием */
-    if (bn_plat_is_web()) show_notice("CLICK TO PLAY");
+    if (bn_plat_is_web() && !g.editing) show_notice("CLICK TO PLAY");
     printf("[bn] menu: closed\n");
 }
 
@@ -2559,13 +2676,30 @@ static void menu_command(bn_menu_cmd c)
         break;
     case BN_MCMD_QUIT:
         printf("[bn] menu: quit\n");
+        g_quit = 1;
         g.running = 0;
         break;
-    case BN_MCMD_MAIN_MENU:                      /* DEVLOG #048: к меню страницы (native — как выход) */
-        printf("[bn] menu: main menu\n");
-        g.to_host = 1;
-        g.running = 0;
+    case BN_MCMD_MAIN_MENU:                      /* DEVLOG #052: в главное меню движка */
+        start_session("title", BN_MODE_TITLE_ARGS);
         break;
+    case BN_MCMD_START: {
+        const bn_game_mode *m = bn_modes_get(c.arg);
+        const char *args = m ? (bn_plat_is_web() ? m->web : m->native) : NULL;
+        if (args) start_session(m->id, args);
+        break;
+    }
+    case BN_MCMD_HOST: {
+        char a[64];
+        snprintf(a, sizeof a, "--host %d", (int)c.arg);
+        start_session("host", a);
+        break;
+    }
+    case BN_MCMD_JOIN: {
+        char a[96];
+        snprintf(a, sizeof a, "--join %s", g.menu.addr);
+        start_session("join", a);
+        break;
+    }
     default:
         break;
     }
@@ -2574,14 +2708,16 @@ static void menu_command(bn_menu_cmd c)
 /* Ввод меню за кадр. 1 — меню открыто: игре клавиш и мыши не давать. */
 static int menu_frame(const bn_plat_events *ev)
 {
-    if (g.editing || g.args.headless) { g.prev_captured = ev->mouse_captured; return 0; }
-    int esc = 0;
-    for (int32_t i = 0; i < ev->nkeys; ++i) esc |= ev->keyq[i].key == BN_K_ESC;
-    const int lost = g.prev_captured && !ev->mouse_captured;
+    if (g.args.headless) { g.prev_captured = ev->mouse_captured; return 0; }
+    if (g.args.title && !bn_menu_is_open(&g.menu)) menu_open(0);   /* главное меню не закрывается */
+    int esc = 0, f10 = 0;
+    for (int32_t i = 0; i < ev->nkeys; ++i) { esc |= ev->keyq[i].key == BN_K_ESC; f10 |= ev->keyq[i].key == BN_K_F10; }
+    const int lost = g.prev_captured && !ev->mouse_captured && !g.editing;
     g.prev_captured = ev->mouse_captured;
     if (!bn_menu_is_open(&g.menu)) {
-        if (!esc && !lost) return 0;
-        menu_open(!esc);
+        /* игра — Esc (или мышь отпущена); редактор и «Мастерская» — F10 (Esc там — отмена действия, DEVLOG #052) */
+        if (g.editing ? !f10 : (!esc && !lost)) return 0;
+        menu_open(!esc && !g.editing);
         memcpy(g.menu_held_prev, ev->held, sizeof g.menu_held_prev);
         g.menu_ptr_x = ev->ptr_x;
         g.menu_ptr_y = ev->ptr_y;
@@ -2608,6 +2744,10 @@ static int menu_frame(const bn_plat_events *ev)
         bn_plat_drawable_size(&w, &h);
         bn_present_fit(g.frame.width, g.frame.height, w, h, r);
         if (r[2] > 0 && r[3] > 0 && bn_menu_is_open(&g.menu)) {
+            if (g.menu_ptr_x == INT32_MIN) {      /* первый кадр главного меню: запомнить, где указатель */
+                g.menu_ptr_x = ev->ptr_x;
+                g.menu_ptr_y = ev->ptr_y;
+            }
             if ((ev->ptr_x != g.menu_ptr_x || ev->ptr_y != g.menu_ptr_y) && ev->ptr_x >= 0) {
                 bn_menu_hover(&g.menu, (int32_t)(((int64_t)ev->ptr_x - r[0]) * g.frame.width / r[2]),
                               (int32_t)(((int64_t)ev->ptr_y - r[1]) * g.frame.height / r[3]));
@@ -2650,6 +2790,16 @@ EM_JS(void, bn_js_main_menu, (void), {
     if (Module.onMainMenu) setTimeout(function () { Module.onMainMenu(); }, 0);
 })
 
+/* DEVLOG #052: режим из меню движка — странице: она запускает новый экземпляр с его аргументами и файлами.
+ * Страница без onStartMode — в своё меню (onMainMenu), как раньше. */
+EM_JS(void, bn_js_start_mode, (const char *id_c, const char *args_c), {
+    var id = UTF8ToString(id_c), args = UTF8ToString(args_c);
+    setTimeout(function () {
+        if (Module.onStartMode) Module.onStartMode(id, args);
+        else if (Module.onMainMenu) Module.onMainMenu();
+    }, 0);
+})
+
 /* DEVLOG #048: страница возвращается в своё главное меню (выбор режима и мода) без перезагрузки. Движок
  * освобождает видеокарту, звук и обработчики событий (SDL_Quit снимает их со страницы), чтобы новый
  * экземпляр в той же вкладке начал с чистого листа; этот больше не работает. */
@@ -2665,19 +2815,23 @@ static void web_leave(void)
     g.present = NULL;
     bn_plat_shutdown();
     printf("[bn] main menu: engine stopped\n");
-    bn_js_main_menu();
+    if (g.to_host == 2) bn_js_start_mode(g_next_id, g_next_args);
+    else bn_js_main_menu();
 }
 #endif
 
+/* Кнопка страницы «☰»: в главное меню движка (DEVLOG #052; страница без onStartMode — в своё). */
 void bn_app_main_menu(void)
 {
 #if defined(__EMSCRIPTEN__)
+    printf("[bn] main menu (page)\n");
     if (g.running) {                             /* остановится в конце кадра (bn_frame → web_leave) */
-        printf("[bn] main menu (page)\n");
-        g.to_host = 1;
-        g.running = 0;
+        start_session("title", BN_MODE_TITLE_ARGS);
     } else {
-        web_leave();                             /* уже стоит (бот дошёл) — освободить сейчас */
+        snprintf(g_next_id, sizeof g_next_id, "title");
+        snprintf(g_next_args, sizeof g_next_args, "%s", BN_MODE_TITLE_ARGS);
+        g.to_host = 2;
+        web_leave();                             /* уже стоит — освободить сейчас */
     }
 #endif
 }
@@ -2743,7 +2897,7 @@ static void bn_frame(void)
     if (!frame_gate()) return;
     bn_plat_events ev;
     bn_plat_poll(&ev);
-    if (ev.quit) g.running = 0;
+    if (ev.quit) { g.running = 0; g_quit = 1; }
     /* M11.3: меню по Esc — пока открыто, клавиши и мышь у него */
     const int in_menu = menu_frame(&ev);
     /* M11.4: доступность и угол обзора — из настроек (редактор — со своим обзором 90°, его указатель по нему) */
@@ -2788,7 +2942,7 @@ static void bn_frame(void)
         g.cfg.fps_counter = g.fps_overlay;
         settings_save();
     }
-    if (g.editing) {
+    if (g.editing && !in_menu) {
         int32_t w = 0, h = 0;
         bn_plat_drawable_size(&w, &h);
         bn_edapp_events(&ev, w, h);
@@ -2872,7 +3026,7 @@ static void bn_frame(void)
     uint64_t now = bn_plat_time_ns();
     if (!g.clock.started) { g.run_start_ns = now; g.win_start_ns = now; g.win_start_alpha = 0; }
     int32_t due;
-    if (in_menu && !g.net.active && g.clock.started) {   /* M11.3: пауза — время идёт, тиков и долга нет */
+    if (in_menu && !g.net.active && g.clock.started && !g.args.title) {   /* M11.3: пауза (главное меню — без паузы) */
         g.paused_ns += now - g.last_clock_ns;
         bn_clock_hold(&g.clock, now);
         due = 0;
@@ -2994,6 +3148,9 @@ static void bn_frame(void)
         ((g.sim.game.level_done && g.sim.tick > g.sim.game.level_done + 120) || g.sim.game.pl[g.me].dead > 120 || g.walker.failed ||
          (g.walk_done_tick && g.sim.tick > g.walk_done_tick + 120)))
         g.running = 0;
+    if (g.args.switch_test && g.running && ++g.session_frames == SWITCH_TEST_FRAMES) switch_test_next();
+    /* DEVLOG #052: режим из меню кончился сам (бот дошёл) — назад в главное меню */
+    if (!g.running && g.args.from_menu && !g_switch && !g_quit && !g.to_host) start_session("title", BN_MODE_TITLE_ARGS);
 
 #if defined(__EMSCRIPTEN__)
     if (!g.running) {
@@ -3091,7 +3248,7 @@ static int edit_setup(void)
     }
     g.editing = 1;
     bn_plat_set_editor(1);
-    printf("[bn] editor: %d sectors, save to %s (F1 - help, F9 - play)\n", (int)g.edworld->numsectors, g.save_path);
+    printf("[bn] editor: %d sectors, save to %s (F1 - help, F9 - play, F10 - menu)\n", (int)g.edworld->numsectors, g.save_path);
     return 1;
 }
 
@@ -3136,6 +3293,9 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--gpu-bench"))           a->gpu_bench = 1;
         else if (!strcmp(s, "--orbit"))               a->orbit = 1;
         else if (!strcmp(s, "--host-menu"))           a->host_menu = 1;
+        else if (!strcmp(s, "--title"))               a->title = 1;
+        else if (!strcmp(s, "--from-menu"))           a->from_menu = 1;
+        else if (!strcmp(s, "--switch-test") && v)  { a->switch_test = v; ++i; }
         else if (!strcmp(s, "--fps"))                 a->fps = 1;
         else if (!strcmp(s, "--net-local") && v)      { a->net_local = atoi(v); if (a->net_local < 1 || a->net_local > BN_MAX_PLAYERS) return 0; ++i; }
         else if (!strcmp(s, "--net-view") && v)       { a->net_view = atoi(v); ++i; }
@@ -3194,21 +3354,12 @@ static int parse_args(int argc, char **argv, bn_args *a)
     return 1;
 }
 
-int main(int argc, char **argv)
+/* DEVLOG #052: одна сессия — режим с его картой, миром, тайлами, звуками, видеокартой и редактором. -1 — готова
+ * (дальше цикл кадров), иначе код выхода (недоделанное освобождает session_free). */
+static int session_start(void)
 {
-    if (!parse_args(argc, argv, &g.args)) return 2;
-    if (g.args.log && !freopen(g.args.log, "w", stdout)) { fprintf(stderr, "[bn] cannot write %s\n", g.args.log); return 2; }
-    if (g.args.log) setvbuf(stdout, NULL, _IOLBF, 4096);
-
-    if (g.args.win_w <= 0 || g.args.win_h <= 0) {
-        const int32_t fw = g.args.frame_w > 0 ? g.args.frame_w : (g.args.edit ? BN_SW8_CLASSIC_W : BN_SW8_DEFAULT_W);
-        const int32_t fh = g.args.frame_h > 0 ? g.args.frame_h : (g.args.edit ? BN_SW8_CLASSIC_H : BN_SW8_DEFAULT_H);
-        g.args.win_w = bn_frame_wide(fw, fh) ? 1280 : 960;
-        g.args.win_h = 720;
-    }
-    bn_plat_config cfg = { "Build-Next M9", g.args.win_w, g.args.win_h, g.args.headless, g.args.fps_limit };
-    if (!bn_plat_init(&cfg)) return 1;
-    settings_load();                              /* M11.2: settings.cfg — клавиши, вид при запуске */
+    bn_plat_set_menu(0);
+    bn_plat_set_editor(0);
     bn_menu_init(&g.menu, &g.cfg);                /* M11.3: меню по Esc */
     if (!g.args.fps_limit_given && !g.args.headless && g.cfg.fps_limit != g.args.fps_limit) {   /* M11.4 */
         g.args.fps_limit = g.cfg.fps_limit;
@@ -3347,6 +3498,7 @@ int main(int argc, char **argv)
                 printf("[bn] --tunnel: %s\n", g.tunnel.error);
             char addrs[256];
             bn_udp_local_addrs(addrs, sizeof addrs);
+            snprintf(g.host_addr, sizeof g.host_addr, "%.*s", (int)strcspn(addrs, ","), addrs);
             const char *addr0 = addrs[0] ? addrs : "<this computer's address>";
             const unsigned port = (unsigned)bn_udp_port(g.net.udp);
             printf("[bn] net: hosting a game for %d players on UDP port %u; others join with --join %s:%u "
@@ -3414,9 +3566,7 @@ int main(int argc, char **argv)
         apply_tc_fx();
         if (g.args.gpu_bench && !g.args.gpu_check) {
             const int ok = g.gpu && bn_app_gpu_bench(0, 0, 10) == 0;
-            bn_gpu_destroy(g.gpu);
-            bn_present_destroy(g.present);
-            bn_plat_shutdown();
+            g_quit = 1;                            /* проверка видеокарты — одна сессия */
             return ok ? 0 : 1;
         }
         if (g.args.gpu_check) {
@@ -3425,9 +3575,7 @@ int main(int argc, char **argv)
             bn_gpu_set_fov(g.gpu, fov);
             printf("[bn] gpu-check: field of view %d\n", (int)fov);
             const int ok = g.gpu && bn_app_gpu_check(0, 0, NULL, NULL) == 0;
-            bn_gpu_destroy(g.gpu);
-            bn_present_destroy(g.present);
-            bn_plat_shutdown();
+            g_quit = 1;                            /* проверка видеокарты — одна сессия */
             return ok ? 0 : 1;
         }
         g.shown_pal = -1;
@@ -3449,16 +3597,24 @@ int main(int argc, char **argv)
            g.args.headless ? "headless" : (bn_plat_is_web() ? "WebGL2" : "OpenGL 3.3"));
 
     g.running = 1;
-#if defined(__EMSCRIPTEN__)
-    emscripten_set_main_loop(bn_frame, 0, 1);   /* не возвращается */
-#else
-    while (g.running) {
-        bn_frame();
-        if (g.args.headless) bn_plat_sleep_ms(1);
+    if (g.args.title && !g.args.headless) {          /* главное меню: Games, Settings… — сразу открыто */
+        menu_open(0);
+        g.menu_ptr_x = g.menu_ptr_y = INT32_MIN;     /* указатель выбирает пункт, только когда сдвинется */
+        if (g_title_note[0]) bn_menu_note(&g.menu, g_title_note);
     }
-    finish();
+    g_title_note[0] = '\0';
+    return -1;
+}
+
+/* Всё, что держит сессия (окно, звуковое устройство и настройки — у программы). */
+static void session_free(void)
+{
+    bn_netapp_free(&g.net);
+    bn_tunnel_stop(&g.tunnel);
     bn_gpu_destroy(g.gpu);
+    g.gpu = NULL;
     bn_present_destroy(g.present);
+    g.present = NULL;
     bn_demo_free(&g.demo);
     bn_sw8_renderer_destroy(g.renderer);
     bn_tileset_free(&g.tiles);
@@ -3470,8 +3626,98 @@ int main(int argc, char **argv)
     bn_world_destroy(g.world);
     bn_world_destroy(g.map);
     bn_ui_shutdown(&g.ui);
+    bn_scripts_set_active(NULL);                  /* симуляция следующей сессии — со встроенными, пока не загрузит свои */
+    if (g.scripts && g.scripts != bn_scripts_builtin()) bn_scripts_free(g.scripts);
     free(g.frame.pixels);
-    bn_plat_shutdown();
+}
+
+#if !defined(__EMSCRIPTEN__)
+/* Следующая сессия начинается с чистого g: с собой — настройки (их файл) и полный экран окна. */
+static int session_next(void)
+{
+    static bn_settings cfg;
+    static char cfg_path[sizeof g.cfg_path];
+    cfg = g.cfg;
+    memcpy(cfg_path, g.cfg_path, sizeof cfg_path);
+    const int32_t fullscreen = g.fullscreen;
+    memset(&g, 0, sizeof g);
+    g.cfg = cfg;
+    memcpy(g.cfg_path, cfg_path, sizeof cfg_path);
+    g.fullscreen = fullscreen;
+    if (parse_args(g_argc, g_argv, &g.args)) return 1;
+    fprintf(stderr, "[bn] mode %s: bad arguments (%s)\n", g_next_id, g_next_args);
+    build_session_argv(BN_MODE_TITLE_ARGS, 0);
+    return parse_args(g_argc, g_argv, &g.args);
+}
 #endif
-    return g.exit_code;
+
+/* Без режима в командной строке (только постоянные параметры: настройки, контент, окно…) — главное меню. */
+static int no_mode_args(int argc)
+{
+    build_session_argv("", 0);
+    return g_argc == argc || argc <= 1;
+}
+
+int main(int argc, char **argv)
+{
+    g_orig_argc = argc;
+    g_orig_argv = argv;
+    if (!parse_args(argc, argv, &g.args)) return 2;
+    if (g.args.log && !freopen(g.args.log, "w", stdout)) { fprintf(stderr, "[bn] cannot write %s\n", g.args.log); return 2; }
+    if (g.args.log) setvbuf(stdout, NULL, _IOLBF, 4096);
+    snprintf(g_next_id, sizeof g_next_id, "command line");
+    if (no_mode_args(argc)) {                  /* DEVLOG #052: запуск без режима — главное меню движка */
+        build_session_argv(BN_MODE_TITLE_ARGS, 0);
+        if (!parse_args(g_argc, g_argv, &g.args)) return 2;
+        snprintf(g_next_id, sizeof g_next_id, "title");
+    }
+
+    if (g.args.win_w <= 0 || g.args.win_h <= 0) {
+        const int32_t fw = g.args.frame_w > 0 ? g.args.frame_w : (g.args.edit ? BN_SW8_CLASSIC_W : BN_SW8_DEFAULT_W);
+        const int32_t fh = g.args.frame_h > 0 ? g.args.frame_h : (g.args.edit ? BN_SW8_CLASSIC_H : BN_SW8_DEFAULT_H);
+        g.args.win_w = bn_frame_wide(fw, fh) ? 1280 : 960;
+        g.args.win_h = 720;
+    }
+    bn_plat_config cfg = { "Build-Next", g.args.win_w, g.args.win_h, g.args.headless, g.args.fps_limit };
+    if (!bn_plat_init(&cfg)) return 1;
+    settings_load();                              /* M11.2: settings.cfg — клавиши, вид при запуске */
+#if defined(__EMSCRIPTEN__)
+    const int rc = session_start();
+    if (rc >= 0) {                                /* не началась: из меню — назад в главное меню страницы */
+        session_free();
+        bn_plat_shutdown();
+        if (g.args.from_menu) bn_js_start_mode("title", BN_MODE_TITLE_ARGS);
+        return rc ? rc : g_exit;
+    }
+    emscripten_set_main_loop(bn_frame, 0, 1);   /* не возвращается */
+    return 0;
+#else
+    for (int n = 1;; ++n) {
+        if (n > 1 || g.args.switch_test) printf("[bn] session %d: %s\n", n, g_next_id);
+        g_switch = 0;
+        int rc = session_start();
+        if (rc < 0) {
+            while (g.running) {
+                bn_frame();
+                if (g.args.headless) bn_plat_sleep_ms(1);
+            }
+            finish();
+            rc = g.exit_code;
+        } else if (g.args.from_menu && !g_quit) {    /* режим из меню не начался — назад, с причиной */
+            printf("[bn] session %d: mode %s could not start\n", n, g_next_id);
+            snprintf(g_title_note, sizeof g_title_note, "COULD NOT START THIS MODE - SEE THE LOG");
+            snprintf(g_next_id, sizeof g_next_id, "title");
+            snprintf(g_next_args, sizeof g_next_args, "%s", BN_MODE_TITLE_ARGS);
+            g_switch = 1;
+            g_exit = 1;
+        }
+        if (rc && !g.args.switch_test) g_exit = rc;     /* проверка смены: режимы обрываются нарочно (журнал, сеть) */
+        session_free();
+        if (!g_switch || g_quit) break;
+        build_session_argv(g_next_args, strcmp(g_next_id, "title") != 0);
+        if (!session_next()) break;
+    }
+    bn_plat_shutdown();
+    return g_exit;
+#endif
 }

@@ -11,6 +11,9 @@
  *   - прокрутка длинного списка, указатель и щелчок по строке;
  *   - M11.4: настройки VSync (в браузере — нет), угол обзора, чувствительность мыши, субтитры, вспышки,
  *     тряска, инверсия; субтитры звуков — направление, свои выстрелы, повтор, вытеснение, время;
+ *   - DEVLOG #052: главное меню движка (Games, Settings, Controls, Quit), список режимов (bn_modes.h) с
+ *     описаниями, сетевая игра (игроков ←/→, адрес набирается), «Main menu» первым в меню игры
+ *     (открывается на «Continue»), меню редактора по F10;
  *   - кадры меню и субтитров 426×240 и 640×400 — эталон BN_MENU_FNV (native = wasm).
  */
 #include "bn_test.h"
@@ -18,10 +21,11 @@
 #include <string.h>
 #include "core/bn_hash.h"
 #include "ui/bn_menu.h"
+#include "ui/bn_modes.h"
 #include "ui/bn_captions.h"
 #include "sim/bn_sounds.h"
 
-#define BN_MENU_FNV UINT64_C(0xa493d02bb03ee91c)
+#define BN_MENU_FNV UINT64_C(0x6618f4aa4cde79ee)
 
 static bn_settings g_cfg;
 static bn_menu g_m;
@@ -74,25 +78,24 @@ static void test_main(void)
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);           /* закрытое меню клавиш не берёт */
     bn_menu_open(&g_m);
     BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
-    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 8);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 9);
+    /* DEVLOG #052: «Main menu» — первым, меню открывается на «Continue» под ним */
+    BN_CHECK_EQ_I64(find("Main menu"), 0);
+    BN_CHECK_EQ_I64(g_m.sel, find("Continue"));
     g_m.env.web = 1;
-    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 7);                        /* в браузере нет «Quit» */
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 8);                        /* в браузере нет «Quit» */
     BN_CHECK_EQ_I64(find("Quit"), -1);
-    /* DEVLOG #048: у страницы своё главное меню — пункт «Main menu» закрывает меню и отдаёт команду */
-    BN_CHECK_EQ_I64(find("Main menu"), -1);
-    g_m.env.host_menu = 1;
-    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 8);
+    BN_CHECK_EQ_I64(find("Main menu"), 0);
     select_item("Main menu");
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_MAIN_MENU);
     BN_CHECK(!bn_menu_is_open(&g_m));
     bn_menu_open(&g_m);
-    g_m.env.host_menu = 0;
     g_m.env.web = 0;
     snap(426, 240, 1);
     /* недоступное: причина внизу, ничего не происходит */
     g_m.env.no_save = "NOT IN A NETWORK GAME";
     key(BN_K_DOWN);
-    BN_CHECK_EQ_I64(g_m.sel, 1);
+    BN_CHECK_EQ_I64(g_m.sel, find("Save game"));
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
     BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
     BN_CHECK(strcmp(g_m.note, "NOT IN A NETWORK GAME") == 0);
@@ -110,7 +113,7 @@ static void test_main(void)
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_QUIT);
     select_item("Restart level");
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_RESTART);
-    key(BN_K_HOME);
+    select_item("Continue");
     bn_menu_cmd c = key(BN_K_ENTER);
     BN_CHECK(c.cmd == BN_MCMD_CLOSE && !bn_menu_is_open(&g_m));     /* «Continue» */
     bn_menu_open(&g_m);
@@ -315,7 +318,7 @@ static void test_controls(void)
     BN_CHECK_EQ_I64(g_m.screen, BN_MENU_MAIN);
     bn_menu_layout(&g_m, 640, 400, 2);
     snap(640, 400, 2);
-    const bn_menu_cmd c = bn_menu_click(&g_m, g_m.px + 40, g_m.list_y + 4);
+    const bn_menu_cmd c = bn_menu_click(&g_m, g_m.px + 40, g_m.list_y + g_m.row_h * find("Continue") + 4);
     BN_CHECK(c.cmd == BN_MCMD_CLOSE && !bn_menu_is_open(&g_m));
 }
 
@@ -379,9 +382,104 @@ static void test_captions(void)
             BN_CHECK(bn_caption_name(i) != NULL);                                /* новый звук — нужна подпись */
 }
 
+/* DEVLOG #052: главное меню движка — Games (режимы), Settings, Controls, Quit; сетевая игра; меню редактора. */
+static void test_title(void)
+{
+    char t[48], v[48];
+    bn_menu_close(&g_m);
+    g_m.env.title = 1;
+    bn_menu_open(&g_m);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_TITLE);
+    BN_CHECK_EQ_I64(g_m.sel, 0);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 4);
+    text_of(0, t, v);
+    BN_CHECK(!strcmp(t, "Games"));
+    text_of(1, t, v);
+    BN_CHECK(!strcmp(t, "Settings"));
+    BN_CHECK_EQ_I64(find("Main menu"), -1);
+    snap(426, 240, 1);
+    BN_CHECK_EQ_I64(key(BN_K_ESC).cmd, BN_MCMD_NONE);                /* главное меню не закрывается */
+    BN_CHECK(bn_menu_is_open(&g_m) && g_m.screen == BN_MENU_TITLE);
+    g_m.env.web = 1;
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 3);                        /* в браузере нет «Quit» */
+    g_m.env.web = 0;
+    select_item("Quit");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_QUIT);
+    /* настройки из главного меню — назад в него же */
+    select_item("Settings");
+    key(BN_K_ENTER);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_SETTINGS);
+    key(BN_K_ESC);
+    BN_CHECK(g_m.screen == BN_MENU_TITLE && g_m.sel == find("Settings"));
+    /* Games: все режимы, у каждого описание; в браузере нет «сетевой игры» (хостом браузер быть не может) */
+    select_item("Games");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_GAMES);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), bn_modes_count() + 1);
+    for (int32_t i = 0; i < bn_modes_count(); ++i) {
+        const bn_game_mode *gm = bn_modes_get(i);
+        BN_CHECK(gm && gm->id && gm->title && gm->desc && gm->desc[0]);
+        BN_CHECK_EQ_I64(bn_modes_find(gm->id), i);
+        BN_CHECK_EQ_I64(find(gm->title), i);
+    }
+    BN_CHECK_EQ_I64(bn_modes_find("no such mode"), -1);
+    BN_CHECK(bn_modes_find("tutor") >= 0 && bn_modes_find("editor") >= 0 && bn_modes_find("play") == 0);
+    snap(426, 240, 1);
+    snap(640, 400, 2);
+    g_m.env.web = 1;
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), bn_modes_count());
+    BN_CHECK_EQ_I64(find(bn_modes_get(bn_modes_find("netgame"))->title), -1);
+    g_m.env.web = 0;
+    key(BN_K_HOME);
+    bn_menu_cmd c = key(BN_K_ENTER);
+    BN_CHECK(c.cmd == BN_MCMD_START && c.arg == 0);
+    select_item(bn_modes_get(bn_modes_find("tutor"))->title);
+    c = key(BN_K_ENTER);
+    BN_CHECK(c.cmd == BN_MCMD_START && c.arg == bn_modes_find("tutor"));
+    /* сетевая игра: игроков 2..8, адрес набирается с клавиатуры */
+    select_item(bn_modes_get(bn_modes_find("netgame"))->title);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_NETGAME);
+    text_of(0, t, v);
+    BN_CHECK(!strcmp(t, "Host a game") && !strcmp(v, "2 players"));
+    key(BN_K_LEFT);
+    BN_CHECK_EQ_I64(g_m.players, 2);
+    for (int i = 0; i < 9; ++i) key(BN_K_RIGHT);
+    BN_CHECK_EQ_I64(g_m.players, 8);
+    key(BN_K_LEFT);
+    c = key(BN_K_ENTER);
+    BN_CHECK(c.cmd == BN_MCMD_HOST && c.arg == 7);
+    key(BN_K_DOWN);
+    text_of(1, t, v);
+    BN_CHECK(!strcmp(t, "Join a game") && !strcmp(v, "127.0.0.1_"));
+    for (int i = 0; i < 20; ++i) key(BN_K_BACKSPACE);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);             /* пустой адрес — подсказка */
+    BN_CHECK(g_m.note[0] != 0);
+    for (const char *p = "192.168.0.7"; *p; ++p) key(*p == '.' ? BN_K_PERIOD : BN_K_0 + (*p - '0'));
+    BN_CHECK(!strcmp(g_m.addr, "192.168.0.7"));
+    snap(426, 240, 1);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_JOIN);
+    key(BN_K_ESC);                                                   /* назад — в Games, на «сетевую игру» */
+    BN_CHECK(g_m.screen == BN_MENU_GAMES && g_m.sel == bn_modes_find("netgame"));
+    key(BN_K_ESC);
+    BN_CHECK(g_m.screen == BN_MENU_TITLE && g_m.sel == find("Games"));
+    g_m.env.title = 0;
+    /* редактор (F10): назад в редактор, настройки, клавиши, выход — сохранений игры нет */
+    g_m.env.editor = 1;
+    bn_menu_open(&g_m);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 5);
+    BN_CHECK_EQ_I64(find("Main menu"), 0);
+    BN_CHECK_EQ_I64(g_m.sel, find("Back to the editor"));
+    BN_CHECK_EQ_I64(find("Save game"), -1);
+    snap(640, 400, 2);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_CLOSE);
+    g_m.env.editor = 0;
+}
+
 int main(void)
 {
     test_main();
+    test_title();
     test_slots();
     test_settings();
     test_controls();
