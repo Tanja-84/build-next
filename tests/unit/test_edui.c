@@ -22,6 +22,8 @@
 #define BN_EDMACRO_WORLD_FNV   UINT64_C(0x256c9077bcb75b71)
 #define BN_EDUI_2D_FNV UINT64_C(0xa6f8ab33b754fb5e)
 #define BN_EDUI_3D_FNV UINT64_C(0x062f73c1c1a3b38b)
+/* M12.2: карта portals в 2D — этаж 1, бледные этажи 2–3, стены-порталы и связь будки (наведение) */
+#define BN_EDUI_PORTALS_FNV UINT64_C(0x7c7d32f18aa1ab92)
 
 static bn_world *g_w;
 
@@ -226,6 +228,79 @@ static void test_3d(void)
     bn_edui_destroy(ui);
 }
 
+/* M12.1 (ADR-0020): браузер тайлов (V) — тайл на поверхность под прицелом, кисть (левая кнопка), пипетка (G),
+ * выбор мышью — строка журнала «pick N», воспроизведение даёт ту же карту. */
+static void test_tiles(void)
+{
+    static bn_tileset ts;
+    BN_CHECK(bn_tileset_make_test(&ts) == 0);
+    bn_world_clear(g_w);
+    bn_edui *ui = bn_edui_create(g_w, 640, 400);
+    BN_CHECK(ui != NULL);
+    if (!ui) return;
+    bn_edui_set_tiles(ui, &ts);
+    BN_CHECK(play(ui, k_two_rooms) == 0);
+    bn_world *start = bn_world_create();
+    BN_CHECK(start && bn_world_copy(start, g_w) == 0);
+    bn_edui_record(ui, 1);
+    BN_CHECK(play(ui, "ptr 512 512\nkey ENTER\nlook 512 512 -8192 0 0\n") == 0);
+    const int32_t far = find_wall(g_w, 2048, 0, 2048, 1024);
+    BN_CHECK(far >= 0);
+    const int32_t p0 = g_w->walls[far].picnum;
+    BN_CHECK(bn_edui_brush(ui) == -1 && bn_edui_base_palette(ui) == 1);
+    /* V: курсор на тайле стены; два вправо, Enter — следующий за следующим тайл, он же в кисти */
+    BN_CHECK(play(ui, "key V\n") == 0);
+    BN_CHECK(bn_edui_browsing(ui) && bn_edui_base_palette(ui));
+    BN_CHECK(play(ui, "key RIGHT\nkey RIGHT\nkey ENTER\n") == 0);
+    BN_CHECK(!bn_edui_browsing(ui) && g_w->walls[far].picnum == p0 + 2 && bn_edui_brush(ui) == p0 + 2);
+    /* Esc — ничего не меняет; номер с клавиатуры */
+    BN_CHECK(play(ui, "key V\nkey LEFT\nkey ESC\n") == 0);
+    BN_CHECK(g_w->walls[far].picnum == p0 + 2);
+    BN_CHECK(play(ui, "key V\nkey 1\nkey 2\nkey ENTER\n") == 0);
+    BN_CHECK(g_w->walls[far].picnum == 12 && bn_edui_brush(ui) == 12);
+    /* кисть: левая кнопка на полу; пипетка G на стене первой комнаты */
+    const int32_t s0 = bn_edit_sector_at(g_w, 512, 512);
+    BN_CHECK(play(ui, "look 100 512 -8192 0 -200\nbtn 1 1\nbtn 1 0\n") == 0);
+    BN_CHECK(g_w->sectors[s0].floor.picnum == 12);
+    const int32_t back = find_wall(g_w, 0, 1024, 0, 0);
+    BN_CHECK(back >= 0);
+    BN_CHECK(play(ui, "look 512 512 -8192 1024 0\nkey G\n") == 0);
+    BN_CHECK(bn_edui_brush(ui) == g_w->walls[back].picnum);
+    /* мышь в браузере: щелчок по клетке — событие «pick N» */
+    BN_CHECK(play(ui, "look 512 512 -8192 0 0\nkey V\n") == 0);
+    ev(ui, BN_UI_PTR, 0, 64 * 3 + 20, 22 + 68 + 20, 0);
+    ev(ui, BN_UI_BUTTON, 1, 0, 0, 1);
+    ev(ui, BN_UI_BUTTON, 1, 0, 0, 0);
+    BN_CHECK(!bn_edui_browsing(ui) && g_w->walls[far].picnum == bn_edui_brush(ui));
+    size_t len = 0;
+    const char *j = bn_edui_journal(ui, &len);
+    char want[32];
+    snprintf(want, sizeof want, "pick %d\n", (int)g_w->walls[far].picnum);
+    BN_CHECK(strstr(j, want) != NULL);
+    const uint64_t h = whash(g_w);
+    char *copy = (char *)malloc(len + 1);
+    BN_CHECK(copy != NULL);
+    if (copy && start) {
+        memcpy(copy, j, len + 1);
+        bn_edui *u2 = bn_edui_create(start, 426, 240);          /* другой кадр — та же карта */
+        BN_CHECK(u2 != NULL);
+        if (u2) {
+            bn_edui_set_tiles(u2, &ts);
+            BN_CHECK(bn_edui_play(u2, copy, len) == 0);
+            BN_CHECK(whash(start) == h && bn_edui_brush(u2) == bn_edui_brush(ui));
+            bn_edui_destroy(u2);
+        }
+    }
+    free(copy);
+    /* всё отменяется */
+    bn_edit *ed = bn_edui_edit(ui);
+    while (bn_edit_undo_count(ed) > 2) key(ui, BN_K_A + ('Z' - 'A'), BN_UI_CTRL);
+    BN_CHECK(g_w->walls[far].picnum == p0 && bn_edui_refusals(ui) == 0);
+    bn_world_destroy(start);
+    bn_edui_destroy(ui);
+    bn_tileset_free(&ts);
+}
+
 /* События «как от платформы» (экранный указатель, колесо, кнопки), запись журнала и его
  * воспроизведение на пустой карте дают тот же мир. */
 static void test_journal(void)
@@ -398,6 +473,144 @@ static void test_robot_slice(void)
     bn_world_destroy(ref);
 }
 
+/* M12.2 (ADR-0020): этажи 2D на карте portals — PgUp/PgDn, наведение только на своём этаже, порталы видны. */
+static void test_levels_ui(void)
+{
+    static bn_paldata pd;
+    static bn_tileset ts;
+    bn_pal_make_base(&pd);
+    BN_CHECK(bn_tileset_make_test(&ts) == 0);
+    bn_sw8_renderer *r = bn_sw8_renderer_create(&ts, &pd);
+    bn_frame8 f;
+    f.width = BN_SW8_CLASSIC_W;
+    f.height = BN_SW8_CLASSIC_H;
+    f.pitch = BN_SW8_CLASSIC_W;
+    f.pixels = (uint8_t *)calloc((size_t)f.pitch * (size_t)f.height, 1);
+    BN_CHECK(r != NULL && f.pixels != NULL);
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    bn_edui *ui = bn_edui_create(g_w, f.width, f.height);
+    BN_CHECK(ui != NULL);
+    if (!ui || !r || !f.pixels) return;
+    int32_t idx = -1, sec = -1;
+    /* все этажи: в здании под точкой — какой-то сектор */
+    BN_CHECK(play(ui, "ptr 256 2560\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0);
+    /* PgUp — этаж старта (пол 0), ещё раз — второй (−16384), третий (−32768), выше — некуда */
+    BN_CHECK(play(ui, "key PGUP\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0 && g_w->sectors[sec].floor.z == 0);
+    const int32_t s1 = sec;
+    BN_CHECK(play(ui, "key PGUP\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0 && sec != s1 && g_w->sectors[sec].floor.z == -16384);
+    BN_CHECK(play(ui, "key PGUP\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0 && g_w->sectors[sec].floor.z == -32768);
+    const uint64_t hw = whash(g_w);
+    BN_CHECK(play(ui, "key PGUP\nkey PGDN\n") == 0);
+    bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(sec >= 0 && g_w->sectors[sec].floor.z == -16384 && whash(g_w) == hw);
+    /* этаж 1: наведение на лицевую стену будки — стена-портал, видна связь с парной */
+    BN_CHECK(play(ui, "key PGDN\nview -2560 2200 16384\nptr -2560 1792\n") == 0);
+    const int32_t hk = bn_edui_hover(ui, &idx, &sec);
+    BN_CHECK(hk == BN_UI_HOVER_WALL && idx >= 0 && g_w->walls[idx].portal >= 0);
+    bn_edui_draw(ui, &f, r, &pd);
+    const uint64_t h = frame_hash(&f);
+    printf("portals map 2D, floor 1 with the booth portal: FNV=0x%016llx (%d colors)\n", (unsigned long long)h, (int)colors(&f));
+    BN_CHECK_EQ_U64(h, BN_EDUI_PORTALS_FNV);
+    /* L — все этажи */
+    BN_CHECK(play(ui, "key L\n") == 0);
+    bn_edui_destroy(ui);
+    bn_sw8_renderer_destroy(r);
+    bn_tileset_free(&ts);
+    free(f.pixels);
+}
+
+/* M12.3 (ADR-0020): порталы клавишами — K, K на двух стенах (2D), X на потолке (3D), Shift+K; журнал → та же карта. */
+static void test_portals_ui(void)
+{
+    bn_world_clear(g_w);
+    bn_edui *ui = bn_edui_create(g_w, 640, 400);
+    BN_CHECK(ui != NULL);
+    if (!ui) return;
+    const bn_point ra[4] = { { 0, 0 }, { 1024, 0 }, { 1024, 1024 }, { 0, 1024 } };
+    const bn_point rb[4] = { { 4096, 0 }, { 5120, 0 }, { 5120, 1024 }, { 4096, 1024 } };
+    BN_CHECK(bn_edit_add_sector(bn_edui_edit(ui), ra, 4, NULL) == 0 && bn_edit_add_sector(bn_edui_edit(ui), rb, 4, NULL) == 0);
+    bn_world *start = bn_world_create();
+    BN_CHECK(start && bn_world_copy(start, g_w) == 0);
+    bn_edui_record(ui, 1);
+    BN_CHECK(play(ui, "view 2560 512 8192\nptr 1024 512\nkey K\nptr 4096 512\nkey K\n") == 0);
+    BN_CHECK(g_w->numportals == 2 && errors() == 0);
+    BN_CHECK(play(ui, "ptr 512 512\nkey ENTER\nlook 512 512 -12000 0 200\nkey X\n") == 0);
+    BN_CHECK(g_w->numsectors == 3 && g_w->numportals == 4 && errors() == 0);
+    BN_CHECK(play(ui, "key K shift\n") == 0);
+    BN_CHECK(g_w->numportals == 2 && errors() == 0);
+    /* K: стена, затем пол — отказ без изменений */
+    const uint64_t h = whash(g_w);
+    BN_CHECK(play(ui, "look 512 512 -8192 0 0\nkey K\nlook 512 512 -8192 0 -200\nkey K\n") == 0);
+    BN_CHECK(whash(g_w) == h);
+    size_t len = 0;
+    const char *j = bn_edui_journal(ui, &len);
+    char *copy = (char *)malloc(len + 1);
+    if (copy && start) {
+        memcpy(copy, j, len + 1);
+        bn_edui *u2 = bn_edui_create(start, 426, 240);
+        BN_CHECK(u2 != NULL);
+        if (u2) {
+            BN_CHECK(bn_edui_play(u2, copy, len) == 0);
+            BN_CHECK(whash(start) == h);
+            bn_edui_destroy(u2);
+        }
+    }
+    free(copy);
+    printf("portals by keys: %d sectors, %d portal records, journal %d bytes, refusals %u\n", (int)g_w->numsectors, (int)g_w->numportals,
+           (int)len, (unsigned)bn_edui_refusals(ui));
+    bn_world_destroy(start);
+    bn_edui_destroy(ui);
+}
+
+/* M12.4 (ADR-0020): перетаскивание стены и сектора, копия сектора (Ctrl+C / Ctrl+V); журнал → та же карта. */
+static void test_move_ui(void)
+{
+    bn_world_clear(g_w);
+    bn_edui *ui = bn_edui_create(g_w, 640, 400);
+    BN_CHECK(ui != NULL);
+    if (!ui) return;
+    BN_CHECK(play(ui, k_two_rooms) == 0);
+    bn_world *start = bn_world_create();
+    BN_CHECK(start && bn_world_copy(start, g_w) == 0);
+    bn_edui_record(ui, 1);
+    /* общая стена x = 1024 → 1280 */
+    BN_CHECK(play(ui, "view 1024 512 65536\nptr 1024 512\nbtn 1 1\nptr 1280 512\nbtn 1 0\n") == 0);
+    BN_CHECK(bn_edit_walls_at(g_w, 1280, 0, NULL, 0) == 2 && bn_edit_walls_at(g_w, 1024, 0, NULL, 0) == 0 && links() == 2 && errors() == 0);
+    /* вторая комната целиком на 256 вниз (за точку внутри) */
+    BN_CHECK(play(ui, "ptr 1664 512\nbtn 1 1\nptr 1664 768\nbtn 1 0\n") == 0);
+    BN_CHECK(bn_edit_walls_at(g_w, 2048, 256, NULL, 0) == 1 && bn_edit_walls_at(g_w, 2048, 0, NULL, 0) == 0 && errors() == 0);
+    /* копия первой комнаты: первый угол — в курсоре */
+    BN_CHECK(play(ui, "ptr 512 512\nkey C ctrl\nview 1024 4096 65536\nptr 0 4096\nkey V ctrl\n") == 0);
+    BN_CHECK(g_w->numsectors == 3 && errors() == 0);
+    const uint64_t h = whash(g_w);
+    size_t len = 0;
+    const char *j = bn_edui_journal(ui, &len);
+    char *copy = (char *)malloc(len + 1);
+    if (copy && start) {
+        memcpy(copy, j, len + 1);
+        bn_edui *u2 = bn_edui_create(start, 640, 400);
+        BN_CHECK(u2 != NULL);
+        if (u2) {
+            BN_CHECK(bn_edui_play(u2, copy, len) == 0);
+            BN_CHECK(whash(start) == h);
+            bn_edui_destroy(u2);
+        }
+    }
+    free(copy);
+    printf("move and copy by mouse: %d sectors, refusals %u\n", (int)g_w->numsectors, (unsigned)bn_edui_refusals(ui));
+    BN_CHECK(bn_edui_refusals(ui) == 0);
+    bn_world_destroy(start);
+    bn_edui_destroy(ui);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -406,8 +619,12 @@ int main(void)
     BN_RUN(test_keys);
     BN_RUN(test_2d);
     BN_RUN(test_3d);
+    BN_RUN(test_tiles);
+    BN_RUN(test_portals_ui);
+    BN_RUN(test_move_ui);
     BN_RUN(test_journal);
     BN_RUN(test_frames);
+    BN_RUN(test_levels_ui);
     BN_RUN(test_robot_slice);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();

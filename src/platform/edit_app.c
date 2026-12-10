@@ -42,6 +42,7 @@ int bn_edapp_init(const bn_edapp_cfg *cfg, bn_world *w)
     E.cfg = *cfg;
     E.w = w;
     E.ui = bn_edui_create(w, cfg->frame->width, cfg->frame->height);
+    if (E.ui) bn_edui_set_tiles(E.ui, cfg->tiles);
     return E.ui ? 0 : -1;
 }
 
@@ -218,13 +219,15 @@ void bn_edapp_events(const bn_plat_events *ev, int32_t win_w, int32_t win_h)
         int32_t fx, fy;
         const int mode = bn_edui_mode(E.ui);
         for (int32_t i = 0; i < ev->nbuttons; ++i) {
-            if (mode == BN_UI_MODE_2D && to_frame(ev->btnq[i].x, ev->btnq[i].y, win_w, win_h, &fx, &fy))
+            const int ptr = mode == BN_UI_MODE_2D || bn_edui_browsing(E.ui);   /* M12: браузер тайлов — и в 3D */
+            if (ptr && to_frame(ev->btnq[i].x, ev->btnq[i].y, win_w, win_h, &fx, &fy))
                 send(BN_UI_PTR, 0, 0, fx, fy, 0);
             send(BN_UI_BUTTON, ev->btnq[i].button, 0, 0, 0, ev->btnq[i].down);
         }
-        if (mode == BN_UI_MODE_2D && to_frame(ev->ptr_x, ev->ptr_y, win_w, win_h, &fx, &fy)) send(BN_UI_PTR, 0, 0, fx, fy, 0);
+        if ((mode == BN_UI_MODE_2D || bn_edui_browsing(E.ui)) && to_frame(ev->ptr_x, ev->ptr_y, win_w, win_h, &fx, &fy))
+            send(BN_UI_PTR, 0, 0, fx, fy, 0);
         if (ev->wheel) send(BN_UI_WHEEL, 0, 0, 0, 0, ev->wheel);
-        if (mode == BN_UI_MODE_3D && (ev->rdrag_dx || ev->rdrag_dy)) {   /* обзор: правая кнопка */
+        if (mode == BN_UI_MODE_3D && !bn_edui_browsing(E.ui) && (ev->rdrag_dx || ev->rdrag_dy)) {   /* обзор: правая кнопка */
             bn_camera c;
             bn_edui_camera(E.ui, &c);
             const int32_t ang = (bn_angle_to_build(c.ang) + ev->rdrag_dx * 2) & 2047;
@@ -267,7 +270,7 @@ void bn_edapp_render(void)
 
 const bn_palette *bn_edapp_palette(void)
 {
-    return E.ui && bn_edui_mode(E.ui) == BN_UI_MODE_3D ? &E.cfg.paldata->pal : E.cfg.pal2d;
+    return E.ui && bn_edui_base_palette(E.ui) ? &E.cfg.paldata->pal : E.cfg.pal2d;   /* 3D и браузер тайлов */
 }
 
 uint32_t bn_edapp_requests(void)
