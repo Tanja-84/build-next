@@ -202,7 +202,7 @@ static int32_t march(const bn_world *w, const ray_t *r0, int32_t s, int mode, ui
         }
         if (plane != BN_PLANE_NONE && tp <= tlim) {
             const bn_portal *pp = ray_portal(w, bn_plane_xportal(w, s, plane == BN_PLANE_FLOOR));
-            if (pp) {                                  /* M8: сквозь пол или потолок-портал */
+            if (pp && !(mode == MODE_HITSCAN && (mask & BN_RAY_PORTALS))) {   /* M8: сквозь пол или потолок-портал */
                 ray_through(r, pp, &hit->xf);
                 s = pp->dst_sector;
                 tcur = tp;
@@ -229,7 +229,7 @@ static int32_t march(const bn_world *w, const ray_t *r0, int32_t s, int mode, ui
         }
         if (wl->nextsector < 0) {
             const bn_portal *wp = ray_portal(w, bn_wall_xportal(w, wi));
-            if (wp && wp->dst_wall >= 0) {             /* M8: сквозь стену-портал */
+            if (wp && wp->dst_wall >= 0 && !(mode == MODE_HITSCAN && (mask & BN_RAY_PORTALS))) {   /* M8: сквозь стену-портал */
                 ray_through(r, wp, &hit->xf);
                 s = wp->dst_sector;
                 tcur = tw;

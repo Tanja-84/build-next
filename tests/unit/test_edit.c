@@ -415,10 +415,14 @@ static void test_portals(void)
     BN_CHECK(res.route_done && !res.failed);
     bn_world_destroy(copy);
 
-    /* край портала двигать нельзя: шов перестал бы быть точным */
+    /* M12.3 (ADR-0020): край портала едет вместе с парным краем (через преобразование) — шов точный */
     const uint64_t h1 = whash();
-    BN_CHECK(bn_edit_move_point(ed, -2816, 1792, -2830, 1792) != 0);
-    printf("move a portal edge: refused (%s)\n", bn_edit_error(ed));
+    const int32_t np0 = g_w->numportals;
+    BN_CHECK(bn_edit_move_point(ed, -2816, 1792, -2830, 1792) == 0);
+    printf("move a portal edge: %s, %d error(s), %d portal records\n", bn_edit_error(ed)[0] ? bn_edit_error(ed) : "the paired edge moved too",
+           (int)errors(), (int)g_w->numportals);
+    BN_CHECK(errors() == 0 && g_w->numportals == np0 && portal_refs() == np0);
+    BN_CHECK(bn_edit_undo(ed) == 0);
     BN_CHECK_EQ_U64(whash(), h1);
 
     /* удалить тамбур V — будка становится обычной колонной, пара порталов разорвана */
@@ -480,6 +484,69 @@ static void test_levels(void)
     bn_edit_destroy(ed);
 }
 
+static int32_t wall_any(int32_t sector, bn_coord ax, bn_coord ay, bn_coord bx, bn_coord by)
+{
+    const int32_t i = wall_of(sector, ax, ay, bx, by);
+    return i >= 0 ? i : wall_of(sector, bx, by, ax, ay);
+}
+
+/* M12.3 (ADR-0020): порталы в редакторе — связать стены двух дальних комнат, отказы с причиной, разорвать;
+ * этаж выше и ниже (проём TROR) одной операцией отмены; вершина контура тянет вершину связанного этажа. */
+static void test_portal_ops(void)
+{
+    bn_world_clear(g_w);
+    bn_edit *ed = bn_edit_create(g_w);
+    BN_CHECK(add_rect(ed, 0, 0, 1024, 1024) == 0 && add_rect(ed, 4096, 0, 5120, 1024) == 0);
+    const int32_t a = wall_any(0, 1024, 0, 1024, 1024), b = wall_any(1, 4096, 0, 4096, 1024);
+    BN_CHECK(a >= 0 && b >= 0 && g_w->numportals == 0);
+    const uint64_t h0 = whash();
+    /* разной длины — отказ; одна и та же стена — отказ */
+    const int32_t c = wall_any(1, 4096, 0, 5120, 0);
+    BN_CHECK(c >= 0 && bn_edit_link_walls(ed, a, a, 0) != 0);
+    BN_CHECK(bn_edit_set(ed, BN_EK_SECTOR, 1, BN_EF_S_CEILZ, -20000) == 0);
+    BN_CHECK(bn_edit_link_walls(ed, a, b, 0) != 0);                      /* высоты у стыка разные — валидатор */
+    printf("link walls of rooms of different height: refused (%s)\n", bn_edit_error(ed));
+    BN_CHECK(g_w->numportals == 0 && bn_edit_undo(ed) == 0 && whash() == h0);
+    BN_CHECK(bn_edit_link_walls(ed, a, b, 0) == 0);
+    printf("link walls: %s %d portal records, %d error(s)\n", bn_edit_error(ed), (int)g_w->numportals, (int)errors());
+    BN_CHECK(g_w->numportals == 2 && g_w->walls[a].portal >= 0 && g_w->walls[b].portal >= 0 && errors() == 0);
+    BN_CHECK(bn_edit_link_walls(ed, a, b, 0) != 0);                      /* уже портал */
+    /* портал едет с геометрией: угол комнаты A на краю портала — парный угол B тоже */
+    BN_CHECK(bn_edit_move_point(ed, 1024, 0, 1024, -256) == 0 && errors() == 0);
+    BN_CHECK(bn_edit_walls_at(g_w, 4096, -256, NULL, 0) > 0 && bn_edit_walls_at(g_w, 4096, 0, NULL, 0) == 0);
+    BN_CHECK(bn_edit_undo(ed) == 0);
+    /* разорвать — обе записи */
+    BN_CHECK(bn_edit_unlink_wall(ed, b) == 0 && g_w->numportals == 0 && portal_refs() == 0 && errors() == 0);
+    BN_CHECK(bn_edit_unlink_wall(ed, b) != 0);
+    /* этаж выше: новый сектор над A, проём потолок ↔ пол, один шаг отмены */
+    const int32_t undo0 = bn_edit_undo_count(ed);
+    int32_t up = -1;
+    BN_CHECK(bn_edit_extend_sector(ed, 0, 1, &up) == 0);
+    printf("extend up: sector %d, %d portal records, %d error(s) %s\n", (int)up, (int)g_w->numportals, (int)errors(), bn_edit_error(ed));
+    BN_CHECK(up == 2 && g_w->numportals == 2 && g_w->sectors[0].ceiling.portal >= 0 && g_w->sectors[up].floor.portal >= 0);
+    BN_CHECK(g_w->sectors[up].floor.z == g_w->sectors[0].ceiling.z && g_w->sectors[up].ceiling.z == 2 * g_w->sectors[0].ceiling.z);
+    BN_CHECK(errors() == 0 && bn_edit_undo_count(ed) == undo0 + 1 && bn_edit_check(g_w, NULL, 0) == 0);
+    BN_CHECK(bn_edit_extend_sector(ed, 0, 1, NULL) != 0);                /* потолок уже портал */
+    /* вершина контура A тянет вершину верхнего этажа (портал плоскости) */
+    BN_CHECK(bn_edit_move_point(ed, 0, 0, -128, 0) == 0 && errors() == 0);
+    int32_t moved = 0;
+    for (int32_t i = g_w->sectors[up].wallptr; i < g_w->sectors[up].wallptr + g_w->sectors[up].wallnum; ++i)
+        moved += g_w->walls[i].x == -128 && g_w->walls[i].y == 0;
+    BN_CHECK(moved == 1);
+    /* этаж ниже под B; разорвать проём над A и связать снова */
+    int32_t dn = -1;
+    BN_CHECK(bn_edit_extend_sector(ed, 1, 0, &dn) == 0 && dn >= 0 && g_w->sectors[dn].ceiling.z == g_w->sectors[1].floor.z);
+    BN_CHECK(g_w->numportals == 4 && errors() == 0);
+    BN_CHECK(bn_edit_unlink_plane(ed, 0, 1) != 0 && bn_edit_unlink_plane(ed, up, 1) == 0);   /* у A портал в потолке, не в полу */
+    BN_CHECK(g_w->numportals == 2 && portal_refs() == 2 && errors() == 0);
+    BN_CHECK(bn_edit_link_planes(ed, up, 0, 0) == 0 && g_w->numportals == 4 && errors() == 0);
+    BN_CHECK(bn_edit_link_planes(ed, 1, 0, 0) != 0);                     /* контуры не совпадают */
+    /* всё отменяется */
+    while (bn_edit_undo_count(ed) > 2) BN_CHECK(bn_edit_undo(ed) == 0);
+    BN_CHECK(whash() == h0);
+    bn_edit_destroy(ed);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -490,6 +557,7 @@ int main(void)
     BN_RUN(test_rebuild_slice);
     BN_RUN(test_portals);
     BN_RUN(test_levels);
+    BN_RUN(test_portal_ops);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }

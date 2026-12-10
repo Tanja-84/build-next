@@ -12,6 +12,7 @@
  *   - спрайты переходят в новые индексы своих секторов (разбитый сектор — по положению).
  */
 #include "bn_edit.h"
+#include "world/bn_portal.h"
 #include "core/bn_fixed.h"
 #include "world/bn_geom.h"
 #include "world/bn_map_io.h"
@@ -1138,30 +1139,273 @@ int bn_edit_delete_sector(bn_edit *ed, int32_t sector)
 
 /* ---- точки ---- */
 
+/* M12.3 (ADR-0020): перенос точки — в секторах mask (NULL — во всех) и по ту сторону порталов. */
+#define MAX_PMOVES 16
+typedef struct { bn_coord x, y, nx, ny; uint8_t *mask; } pmove;
+
+static uint8_t *overlap_mask(const bn_world *w, const bn_coord *zr, int32_t t)
+{
+    uint8_t *m = (uint8_t *)malloc((size_t)(w->numsectors ? w->numsectors : 1));
+    if (m) for (int32_t s = 0; s < w->numsectors; ++s) m[s] = (uint8_t)z_overlap(zr, s, t);
+    return m;
+}
+
+/* Добавить перенос (тот же — объединить маски: NULL — все секторы). 0 — ок, −1 — нет места или памяти. */
+static int pmove_add(pmove *mv, int32_t *n, bn_coord x, bn_coord y, bn_coord nx, bn_coord ny, uint8_t *mask, int32_t ns)
+{
+    for (int32_t k = 0; k < *n; ++k) {
+        if (mv[k].x != x || mv[k].y != y || mv[k].nx != nx || mv[k].ny != ny) continue;
+        if (!mv[k].mask || !mask) { free(mv[k].mask); free(mask); mv[k].mask = NULL; return 0; }
+        for (int32_t s = 0; s < ns; ++s) mv[k].mask[s] |= mask[s];
+        free(mask);
+        return 0;
+    }
+    if (*n >= MAX_PMOVES) { free(mask); return -1; }
+    mv[*n].x = x; mv[*n].y = y; mv[*n].nx = nx; mv[*n].ny = ny; mv[*n].mask = mask;
+    (*n)++;
+    return 0;
+}
+
+static int sector_has_vertex(const bn_world *w, int32_t s, bn_coord x, bn_coord y, int outer_only)
+{
+    const bn_sector *sec = &w->sectors[s];
+    if (outer_only) {                                   /* внешний контур — первый (так собирает model_emit) */
+        int32_t i = sec->wallptr, n = 0;
+        do { if (w->walls[i].x == x && w->walls[i].y == y) return 1; i = w->walls[i].point2; } while (i != sec->wallptr && ++n < sec->wallnum);
+        return 0;
+    }
+    for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) if (w->walls[i].x == x && w->walls[i].y == y) return 1;
+    return 0;
+}
+
 int bn_edit_move_point(bn_edit *ed, bn_coord x, bn_coord y, bn_coord nx, bn_coord ny)
 {
     bn_world *w = ed->w;
     if (x == nx && y == ny) return 0;
     if (nx <= -BN_COORD_HARD_LIMIT || nx >= BN_COORD_HARD_LIMIT || ny <= -BN_COORD_HARD_LIMIT || ny >= BN_COORD_HARD_LIMIT)
         return fail(ed, "outside the map limits");
-    int32_t tmp;
-    if (bn_edit_walls_at(w, x, y, &tmp, 1) == 0) return fail(ed, "no corner at this point");
-    if (bn_edit_walls_at(w, nx, ny, &tmp, 1) != 0) return fail(ed, "another corner is already there");
-    if (op_begin(ed)) return -1;
+    if (!w->derived_ok) bn_world_rebuild_derived(w);
+    uint8_t *m0 = level_mask(ed);
+    if (ed->lvl_on && !m0) return fail(ed, "out of memory");
+    int has = 0, taken = 0;
+    for (int32_t i = 0; i < w->numwalls; ++i) {
+        if (!wall_act(w, m0, i)) continue;
+        has |= w->walls[i].x == x && w->walls[i].y == y;
+        taken |= w->walls[i].x == nx && w->walls[i].y == ny;
+    }
+    if (!has) { free(m0); return fail(ed, "no corner at this point"); }
+    if (taken) { free(m0); return fail(ed, "another corner is already there"); }
+    pmove mv[MAX_PMOVES];
+    int32_t n = 0;
+    pmove_add(mv, &n, x, y, nx, ny, m0, w->numsectors);
+    bn_coord *zr = zranges(w);
+    /* порталы: вершина края стены-портала и вершина внешнего контура с порталом плоскости — по ту сторону */
+    for (int32_t k = 0; k < n && zr; ++k)
+        for (int32_t s = 0; s < w->numsectors; ++s) {
+            if (mv[k].mask && !mv[k].mask[s]) continue;
+            const bn_sector *sec = &w->sectors[s];
+            for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+                const int32_t p = w->walls[i].portal;
+                if (p < 0 || p >= w->numportals) continue;
+                const bn_wall *a = &w->walls[i], *b = &w->walls[a->point2];
+                if (!((a->x == mv[k].x && a->y == mv[k].y) || (b->x == mv[k].x && b->y == mv[k].y))) continue;
+                bn_xform t;
+                bn_xform_of_portal(&w->portals[p], &t);
+                bn_coord px, py, pnx, pny;
+                bn_xform_xy(&t, mv[k].x, mv[k].y, &px, &py);
+                bn_xform_xy(&t, mv[k].nx, mv[k].ny, &pnx, &pny);
+                const int32_t ts = w->portals[p].dst_sector;
+                if (ts >= 0 && ts < w->numsectors) pmove_add(mv, &n, px, py, pnx, pny, overlap_mask(w, zr, ts), w->numsectors);
+            }
+            for (int pl = 0; pl < 2; ++pl) {
+                const int32_t p = pl ? sec->floor.portal : sec->ceiling.portal;
+                if (p < 0 || p >= w->numportals || !sector_has_vertex(w, s, mv[k].x, mv[k].y, 1)) continue;
+                bn_xform t;
+                bn_xform_of_portal(&w->portals[p], &t);
+                bn_coord px, py, pnx, pny;
+                bn_xform_xy(&t, mv[k].x, mv[k].y, &px, &py);
+                bn_xform_xy(&t, mv[k].nx, mv[k].ny, &pnx, &pny);
+                const int32_t ts = w->portals[p].dst_sector;
+                if (ts >= 0 && ts < w->numsectors) pmove_add(mv, &n, px, py, pnx, pny, overlap_mask(w, zr, ts), w->numsectors);
+            }
+        }
+    free(zr);
+    if (op_begin(ed)) { for (int32_t k = 0; k < n; ++k) free(mv[k].mask); return -1; }
     model m;
-    if (model_load(&m, w)) { model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
+    if (model_load(&m, w)) { for (int32_t k = 0; k < n; ++k) free(mv[k].mask); model_free(&m); fail(ed, "out of memory"); return op_abort(ed); }
     for (int32_t s = 0; s < m.n; ++s)
         for (int32_t k = 0; k < m.secs[s].nloops; ++k) {
             mloop *l = &m.secs[s].loops[k];
-            for (int32_t i = 0; i < l->n; ++i) {
-                if (l->v[i].w.x != x || l->v[i].w.y != y) continue;
-                l->v[i].w.x = nx;
-                l->v[i].w.y = ny;
-                l->v[i].fresh = 1;
-                l->v[(i + l->n - 1) % l->n].fresh = 1;
-            }
+            for (int32_t i = 0; i < l->n; ++i)
+                for (int32_t q = 0; q < n; ++q) {
+                    if (l->v[i].w.x != mv[q].x || l->v[i].w.y != mv[q].y) continue;
+                    if (mv[q].mask && (m.secs[s].old < 0 || !mv[q].mask[m.secs[s].old])) continue;
+                    l->v[i].w.x = mv[q].nx;
+                    l->v[i].w.y = mv[q].ny;
+                    l->v[i].fresh = 1;
+                    l->v[(i + l->n - 1) % l->n].fresh = 1;
+                    break;
+                }
         }
+    for (int32_t k = 0; k < n; ++k) free(mv[k].mask);
     return rebuild(ed, &m);
+}
+
+/* ---- M12.3 (ADR-0020): порталы ---- */
+
+/* Убрать записи portals[] без ссылок; ссылки — на новые номера. */
+static void compact_portals(bn_world *w)
+{
+    const int32_t np = w->numportals;
+    if (np <= 0) return;
+    int32_t *renum = (int32_t *)malloc((size_t)np * sizeof *renum);
+    if (!renum) return;
+    for (int32_t p = 0; p < np; ++p) renum[p] = -1;
+    for (int32_t i = 0; i < w->numwalls; ++i) if (w->walls[i].portal >= 0 && w->walls[i].portal < np) renum[w->walls[i].portal] = 0;
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        if (w->sectors[s].floor.portal >= 0 && w->sectors[s].floor.portal < np) renum[w->sectors[s].floor.portal] = 0;
+        if (w->sectors[s].ceiling.portal >= 0 && w->sectors[s].ceiling.portal < np) renum[w->sectors[s].ceiling.portal] = 0;
+    }
+    int32_t n = 0;
+    for (int32_t p = 0; p < np; ++p) if (renum[p] == 0) { w->portals[n] = w->portals[p]; renum[p] = n++; }
+    w->numportals = n;
+    for (int32_t i = 0; i < w->numwalls; ++i) if (w->walls[i].portal >= 0) w->walls[i].portal = renum[w->walls[i].portal];
+    for (int32_t s = 0; s < w->numsectors; ++s) {
+        if (w->sectors[s].floor.portal >= 0) w->sectors[s].floor.portal = renum[w->sectors[s].floor.portal];
+        if (w->sectors[s].ceiling.portal >= 0) w->sectors[s].ceiling.portal = renum[w->sectors[s].ceiling.portal];
+    }
+    free(renum);
+}
+
+static int64_t wall_len2(const bn_world *w, int32_t i)
+{
+    const bn_wall *a = &w->walls[i], *b = &w->walls[a->point2];
+    const int64_t dx = (int64_t)b->x - a->x, dy = (int64_t)b->y - a->y;
+    return dx * dx + dy * dy;
+}
+
+int bn_edit_link_walls(bn_edit *ed, int32_t a, int32_t b, uint16_t flags)
+{
+    bn_world *w = ed->w;
+    if (a < 0 || a >= w->numwalls || b < 0 || b >= w->numwalls) return fail(ed, "no such wall");
+    if (a == b) return fail(ed, "pick two different walls");
+    if (w->walls[a].nextwall >= 0 || w->walls[b].nextwall >= 0) return fail(ed, "a portal wall must be solid (it is an opening now)");
+    if (w->walls[a].portal >= 0 || w->walls[b].portal >= 0) return fail(ed, "the wall already has a portal (SHIFT+K removes it)");
+    const int64_t la = wall_len2(w, a), lb = wall_len2(w, b);
+    if (la != lb) return fail(ed, "the walls differ in length (%d and %d)", (int)bn_isqrt64((uint64_t)la), (int)bn_isqrt64((uint64_t)lb));
+    if (op_begin(ed)) return -1;
+    if (bn_mb_link_wall_portal(w, a, b, flags)) {
+        fail(ed, "the walls cannot be matched by a turn by 90 degrees (or too many portals)");
+        return op_abort(ed);
+    }
+    return op_finish(ed, NULL);
+}
+
+int bn_edit_link_planes(bn_edit *ed, int32_t upper, int32_t lower, uint16_t flags)
+{
+    bn_world *w = ed->w;
+    if (upper < 0 || upper >= w->numsectors || lower < 0 || lower >= w->numsectors) return fail(ed, "no such sector");
+    if (upper == lower) return fail(ed, "pick the floor of one sector and the ceiling of another");
+    if (w->sectors[upper].floor.portal >= 0 || w->sectors[lower].ceiling.portal >= 0)
+        return fail(ed, "the floor or ceiling already has a portal (SHIFT+K removes it)");
+    if (((w->sectors[upper].floor.stat | w->sectors[lower].ceiling.stat) & BN_PLANE_SLOPED))
+        return fail(ed, "a floor or ceiling portal must be flat (no slope)");
+    if (op_begin(ed)) return -1;
+    if (bn_mb_link_plane_portal(w, upper, lower, flags)) {
+        fail(ed, "the outlines do not match (the same corners after a turn and a shift are needed)");
+        return op_abort(ed);
+    }
+    return op_finish(ed, NULL);
+}
+
+int bn_edit_unlink_wall(bn_edit *ed, int32_t wall)
+{
+    bn_world *w = ed->w;
+    if (wall < 0 || wall >= w->numwalls) return fail(ed, "no such wall");
+    const int32_t p = w->walls[wall].portal;
+    if (p < 0 || p >= w->numportals) return fail(ed, "no portal on this wall");
+    if (op_begin(ed)) return -1;
+    const int32_t q = w->portals[p].dst_wall;
+    if (q >= 0 && q < w->numwalls && w->walls[q].portal >= 0 && w->walls[q].portal < w->numportals &&
+        w->portals[w->walls[q].portal].dst_wall == wall) w->walls[q].portal = -1;
+    w->walls[wall].portal = -1;
+    compact_portals(w);
+    return op_finish(ed, NULL);
+}
+
+int bn_edit_unlink_plane(bn_edit *ed, int32_t sector, int floor)
+{
+    bn_world *w = ed->w;
+    if (sector < 0 || sector >= w->numsectors) return fail(ed, "no such sector");
+    bn_plane *pl = floor ? &w->sectors[sector].floor : &w->sectors[sector].ceiling;
+    const int32_t p = pl->portal;
+    if (p < 0 || p >= w->numportals) return fail(ed, floor ? "no portal in this floor" : "no portal in this ceiling");
+    if (op_begin(ed)) return -1;
+    const int32_t t = w->portals[p].dst_sector;
+    if (t >= 0 && t < w->numsectors) {
+        bn_plane *op = floor ? &w->sectors[t].ceiling : &w->sectors[t].floor;
+        if (op->portal >= 0 && op->portal < w->numportals && w->portals[op->portal].dst_sector == sector) op->portal = -1;
+    }
+    pl->portal = -1;
+    compact_portals(w);
+    return op_finish(ed, NULL);
+}
+
+int bn_edit_extend_sector(bn_edit *ed, int32_t sector, int up, int32_t *out_sector)
+{
+    bn_world *w = ed->w;
+    if (sector < 0 || sector >= w->numsectors) return fail(ed, "no such sector");
+    const bn_sector *src = &w->sectors[sector];
+    const bn_plane *pl = up ? &src->ceiling : &src->floor;
+    if (pl->portal >= 0) return fail(ed, up ? "the ceiling is already a portal" : "the floor is already a portal");
+    if (pl->stat & BN_PLANE_SLOPED) return fail(ed, "only a flat floor or ceiling opens to another floor");
+    const int64_t h = (int64_t)src->floor.z - src->ceiling.z;
+    if (h <= 0) return fail(ed, "the sector has no height");
+    const int64_t nf = up ? src->ceiling.z : (int64_t)src->floor.z + h, nc = up ? (int64_t)src->ceiling.z - h : src->floor.z;
+    if (nc <= -(int64_t)BN_COORD_HARD_LIMIT * 16 || nf >= (int64_t)BN_COORD_HARD_LIMIT * 16) return fail(ed, "outside the map limits");
+    bn_edit_group_begin(ed);
+    int rc = op_begin(ed);
+    model m;
+    if (!rc && model_load(&m, w)) { model_free(&m); fail(ed, "out of memory"); op_abort(ed); rc = -1; }
+    if (!rc) {
+        const msec *hs = &m.secs[sector];
+        int32_t outer = 0;
+        for (int32_t k = 1; k < hs->nloops; ++k)
+            if (abs64(loop_area2(&hs->loops[k])) > abs64(loop_area2(&hs->loops[outer]))) outer = k;
+        const mloop sl = hs->loops[outer];
+        msec *ns = model_add(&m);
+        mloop *l = ns ? sec_add_loop(ns) : NULL;
+        int ok = l != NULL;
+        if (ok) {
+            ns->s = m.secs[sector].s;
+            fresh_sector_props(&ns->s);
+            ns->s.floor.z = (bn_coord)nf;
+            ns->s.ceiling.z = (bn_coord)nc;
+        }
+        for (int32_t i = 0; ok && i < sl.n; ++i) {
+            mwall mw;
+            wall_defaults(&mw, &sl.v[i].w, sl.v[i].w.x, sl.v[i].w.y);
+            ok = loop_insert(l, l->n, &mw) == 0;
+        }
+        if (!ok) { model_free(&m); fail(ed, "out of memory"); op_abort(ed); rc = -1; }
+        else rc = rebuild(ed, &m);
+    }
+    const int added = rc == 0;
+    const int32_t ns_index = w->numsectors - 1;
+    if (!rc) rc = up ? bn_edit_link_planes(ed, ns_index, sector, 0) : bn_edit_link_planes(ed, sector, ns_index, 0);
+    bn_edit_group_end(ed);
+    if (rc) {
+        char err[256];
+        snprintf(err, sizeof err, "%s", ed->err);
+        if (added) {                                     /* связать не вышло — и нового сектора нет */
+            bn_edit_undo(ed);
+            clear_stack(ed->redo, &ed->nredo);
+        }
+        fail(ed, "%s", err);
+        return -1;
+    }
+    if (out_sector) *out_sector = ns_index;
+    return 0;
 }
 
 static int32_t find_old(model *m, int32_t old, int32_t *ps, int32_t *pl)

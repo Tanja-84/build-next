@@ -59,6 +59,21 @@ int bn_edit_move_point(bn_edit *ed, bn_coord x, bn_coord y, bn_coord nx, bn_coor
 int bn_edit_insert_point(bn_edit *ed, int32_t wall, bn_coord x, bn_coord y);
 int bn_edit_delete_point(bn_edit *ed, bn_coord x, bn_coord y);
 
+/* ---- M12.3 (ADR-0020): порталы ADR-0009 ----
+ * Стена ↔ стена: обе глухие (без проёма и портала), одной длины; поворот на 90°·k и перенос находятся
+ * сами (ребро A после преобразования — обратное ребро B), dz — разница полов; судья — валидатор (высоты
+ * у стыка). Пол верхнего ↔ потолок нижнего: контуры совпадают после поворота и переноса, плоскости ровные.
+ * flags — BN_PORTAL_BLOCK (окно), BN_PORTAL_WATER (вода). Разрыв — обе записи пары.
+ * Этаж выше / ниже — новый сектор того же внешнего контура над (под) сектором, той же высоты и вида,
+ * связанный порталом плоскости (проём между этажами); одна операция отмены.
+ * bn_edit_move_point переносит и вершины по ту сторону порталов: парную вершину стены-портала и
+ * вершину связанного контура TROR (через преобразование портала) — портал едет с геометрией. */
+int bn_edit_link_walls(bn_edit *ed, int32_t a, int32_t b, uint16_t flags);
+int bn_edit_link_planes(bn_edit *ed, int32_t upper, int32_t lower, uint16_t flags);
+int bn_edit_unlink_wall(bn_edit *ed, int32_t wall);
+int bn_edit_unlink_plane(bn_edit *ed, int32_t sector, int floor);
+int bn_edit_extend_sector(bn_edit *ed, int32_t sector, int up, int32_t *out_sector);
+
 /* ---- спрайты ---- */
 int bn_edit_add_sprite(bn_edit *ed, bn_coord x, bn_coord y, int32_t picnum, int32_t *out_sprite);
 int bn_edit_delete_sprite(bn_edit *ed, int32_t sprite);

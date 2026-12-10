@@ -527,6 +527,49 @@ static void test_levels_ui(void)
     free(f.pixels);
 }
 
+/* M12.3 (ADR-0020): порталы клавишами — K, K на двух стенах (2D), X на потолке (3D), Shift+K; журнал → та же карта. */
+static void test_portals_ui(void)
+{
+    bn_world_clear(g_w);
+    bn_edui *ui = bn_edui_create(g_w, 640, 400);
+    BN_CHECK(ui != NULL);
+    if (!ui) return;
+    const bn_point ra[4] = { { 0, 0 }, { 1024, 0 }, { 1024, 1024 }, { 0, 1024 } };
+    const bn_point rb[4] = { { 4096, 0 }, { 5120, 0 }, { 5120, 1024 }, { 4096, 1024 } };
+    BN_CHECK(bn_edit_add_sector(bn_edui_edit(ui), ra, 4, NULL) == 0 && bn_edit_add_sector(bn_edui_edit(ui), rb, 4, NULL) == 0);
+    bn_world *start = bn_world_create();
+    BN_CHECK(start && bn_world_copy(start, g_w) == 0);
+    bn_edui_record(ui, 1);
+    BN_CHECK(play(ui, "view 2560 512 8192\nptr 1024 512\nkey K\nptr 4096 512\nkey K\n") == 0);
+    BN_CHECK(g_w->numportals == 2 && errors() == 0);
+    BN_CHECK(play(ui, "ptr 512 512\nkey ENTER\nlook 512 512 -12000 0 200\nkey X\n") == 0);
+    BN_CHECK(g_w->numsectors == 3 && g_w->numportals == 4 && errors() == 0);
+    BN_CHECK(play(ui, "key K shift\n") == 0);
+    BN_CHECK(g_w->numportals == 2 && errors() == 0);
+    /* K: стена, затем пол — отказ без изменений */
+    const uint64_t h = whash(g_w);
+    BN_CHECK(play(ui, "look 512 512 -8192 0 0\nkey K\nlook 512 512 -8192 0 -200\nkey K\n") == 0);
+    BN_CHECK(whash(g_w) == h);
+    size_t len = 0;
+    const char *j = bn_edui_journal(ui, &len);
+    char *copy = (char *)malloc(len + 1);
+    if (copy && start) {
+        memcpy(copy, j, len + 1);
+        bn_edui *u2 = bn_edui_create(start, 426, 240);
+        BN_CHECK(u2 != NULL);
+        if (u2) {
+            BN_CHECK(bn_edui_play(u2, copy, len) == 0);
+            BN_CHECK(whash(start) == h);
+            bn_edui_destroy(u2);
+        }
+    }
+    free(copy);
+    printf("portals by keys: %d sectors, %d portal records, journal %d bytes, refusals %u\n", (int)g_w->numsectors, (int)g_w->numportals,
+           (int)len, (unsigned)bn_edui_refusals(ui));
+    bn_world_destroy(start);
+    bn_edui_destroy(ui);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -536,6 +579,7 @@ int main(void)
     BN_RUN(test_2d);
     BN_RUN(test_3d);
     BN_RUN(test_tiles);
+    BN_RUN(test_portals_ui);
     BN_RUN(test_journal);
     BN_RUN(test_frames);
     BN_RUN(test_levels_ui);

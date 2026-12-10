@@ -86,6 +86,8 @@ struct bn_edui {
     /* M12: этаж 2D (по высоте) */
     int32_t   lvl_on;
     bn_coord  lvl_z;
+    /* M12.3: портал — первая половина пары (K): 0 — нет, 1 — стена, 2 — пол, 3 — потолок */
+    int32_t   link_kind, link_index;
 };
 
 /* ---- клавиши ---- */
@@ -492,6 +494,10 @@ static void to_3d(bn_edui *ui)
 }
 
 static void open_browser(bn_edui *ui, int over, int upper);
+enum { LK_NONE = 0, LK_WALL, LK_FLOOR, LK_CEIL };
+static void portal_pick(bn_edui *ui, int kind, int32_t index, int block);
+static void portal_unlink(bn_edui *ui, int kind, int32_t index);
+static void extend_sector(bn_edui *ui, int32_t sector, int up);
 
 /* ---- M12 (ADR-0020): этажи 2D ---- */
 
@@ -536,7 +542,7 @@ static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
     switch (key) {
     case BN_K_SPACE: key_space(ui); break;
     case BN_K_BACKSPACE: if (ui->ndraw) ui->ndraw--; break;
-    case BN_K_ESC: ui->ndraw = 0; ui->join_first = -1; say(ui, "cancelled"); break;
+    case BN_K_ESC: ui->ndraw = 0; ui->join_first = -1; ui->link_kind = 0; say(ui, "cancelled"); break;
     case BN_K_INSERT:
         if (ui->hover == HK_WALL) check(ui, bn_edit_insert_point(ed, ui->hover_index, ui->cx, ui->cy), "corner inserted");
         else say(ui, "! point at a wall to insert a corner");
@@ -590,6 +596,11 @@ static void key_2d(bn_edui *ui, int32_t key, uint32_t mods)
     case BN_K_PGUP: step_level(ui, 1); break;
     case BN_K_PGDN: step_level(ui, 0); break;
     case BN_K_A + ('L' - 'A'): set_level(ui, 0, ui->lvl_z); say(ui, "all floors (PGUP/PGDN - one floor)"); break;
+    case BN_K_A + ('K' - 'A'):                     /* M12.3: стена-портал (плоскости — в 3D или X) */
+        if (mods & BN_UI_SHIFT) portal_unlink(ui, ui->hover == HK_WALL ? LK_WALL : LK_NONE, ui->hover_index);
+        else portal_pick(ui, ui->hover == HK_WALL ? LK_WALL : LK_NONE, ui->hover_index, ctrl);
+        break;
+    case BN_K_A + ('X' - 'A'): extend_sector(ui, ui->hover_sector, !(mods & BN_UI_SHIFT)); break;
     default: break;
     }
 }
@@ -606,7 +617,8 @@ static void update_aim(bn_edui *ui)
     /* луч через центр кадра: вертикальный фокус 2H/3 (bn_view_setup) */
     const int32_t vz = (int32_t)(-(int64_t)c->horiz * 16 * 16384 * 3 / (2 * (int64_t)(ui->fh > 0 ? ui->fh : 400)));
     bn_rayhit h;
-    bn_hitscan(ui->w, c->x, c->y, c->z, c->sector, vx, vy, vz, BN_RAY_SPRITES, 0, &h);
+    /* M12: порталы M8 останавливают прицел — их можно связывать, рвать и красить */
+    bn_hitscan(ui->w, c->x, c->y, c->z, c->sector, vx, vy, vz, BN_RAY_SPRITES | BN_RAY_PORTALS, 0, &h);
     if (h.type == BN_HIT_WALL && h.wall >= 0) { ui->aim = AK_WALL; ui->aim_index = h.wall; }
     else if (h.type == BN_HIT_SPRITE && h.sprite >= 0) { ui->aim = AK_SPRITE; ui->aim_index = h.sprite; }
     else if (h.type == BN_HIT_SECTOR && h.sector >= 0) { ui->aim = AK_PLANE; ui->aim_index = h.sector; ui->aim_plane = h.plane; }
@@ -894,6 +906,58 @@ static void take_brush(bn_edui *ui, int over)
     say(ui, m);
 }
 
+/* ---- M12.3 (ADR-0020): порталы ---- */
+
+/* K: первая половина пары, затем вторая — связать. block — Ctrl: стена — окно, плоскость — вода. */
+static void portal_pick(bn_edui *ui, int kind, int32_t index, int block)
+{
+    if (kind == LK_NONE) { say(ui, "! K: aim at a solid wall, a floor or a ceiling"); return; }
+    if (ui->link_kind == LK_NONE) {
+        ui->link_kind = kind;
+        ui->link_index = index;
+        say(ui, kind == LK_WALL ? "portal: K on the second wall (CTRL+K - a window only), ESC - cancel"
+              : kind == LK_FLOOR ? "portal: K on the ceiling of the room below (CTRL+K - water), ESC - cancel"
+                                 : "portal: K on the floor of the room above (CTRL+K - water), ESC - cancel");
+        return;
+    }
+    const int fk = ui->link_kind;
+    const int32_t fi = ui->link_index;
+    ui->link_kind = LK_NONE;
+    if (fk == LK_WALL || kind == LK_WALL) {
+        if (fk != kind) { say(ui, "! a wall portal joins two walls"); return; }
+        check(ui, bn_edit_link_walls(ui->ed, fi, index, block ? BN_PORTAL_BLOCK : 0), block ? "window portal made" : "wall portal made");
+        return;
+    }
+    if (fk == kind) { say(ui, "! a floor portal joins the floor of one room and the ceiling of another"); return; }
+    const int32_t upper = fk == LK_FLOOR ? fi : index, lower = fk == LK_FLOOR ? index : fi;
+    check(ui, bn_edit_link_planes(ui->ed, upper, lower, block ? BN_PORTAL_WATER : 0), block ? "water surface made" : "floor portal made");
+}
+
+static void portal_unlink(bn_edui *ui, int kind, int32_t index)
+{
+    ui->link_kind = LK_NONE;
+    if (kind == LK_WALL) check(ui, bn_edit_unlink_wall(ui->ed, index), "portal removed");
+    else if (kind == LK_FLOOR || kind == LK_CEIL) check(ui, bn_edit_unlink_plane(ui->ed, index, kind == LK_FLOOR), "portal removed");
+    else say(ui, "! SHIFT+K: aim at a portal wall, floor or ceiling");
+}
+
+static void extend_sector(bn_edui *ui, int32_t sector, int up)
+{
+    int32_t ns = -1;
+    if (sector < 0) { say(ui, "! X: aim at a floor or ceiling (2D: point inside a sector)"); return; }
+    if (bn_edit_extend_sector(ui->ed, sector, up, &ns)) { check(ui, -1, NULL); return; }
+    char m[96];
+    snprintf(m, sizeof m, up ? "new floor above: sector %d (open to this room)" : "new floor below: sector %d (open to this room)", (int)ns);
+    say(ui, m);
+}
+
+static int aim_link_kind(const bn_edui *ui)
+{
+    if (ui->aim == AK_WALL) return LK_WALL;
+    if (ui->aim == AK_PLANE) return ui->aim_plane == BN_PLANE_CEIL ? LK_CEIL : LK_FLOOR;
+    return LK_NONE;
+}
+
 static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
 {
     const int ctrl = (mods & BN_UI_CTRL) != 0, shift = (mods & BN_UI_SHIFT) != 0;
@@ -981,6 +1045,17 @@ static void key_3d(bn_edui *ui, int32_t key, uint32_t mods)
         else open_browser(ui, shift, 0);           /* M12: браузер тайлов для поверхности под прицелом */
         return;
     case BN_K_A + ('G' - 'A'): take_brush(ui, shift); return;
+    case BN_K_A + ('K' - 'A'):                     /* M12.3: портал */
+        if (shift) portal_unlink(ui, aim_link_kind(ui), i);
+        else portal_pick(ui, aim_link_kind(ui), i, ctrl);
+        return;
+    case BN_K_A + ('X' - 'A'):                     /* M12.3: этаж выше (потолок) или ниже (пол) — проём */
+        if (ui->aim == AK_PLANE) extend_sector(ui, i, ui->aim_plane == BN_PLANE_CEIL);
+        else extend_sector(ui, -1, 0);
+        return;
+    case BN_K_ESC:
+        if (ui->link_kind) { ui->link_kind = LK_NONE; say(ui, "cancelled"); }
+        return;
     case BN_K_A + ('S' - 'A'): if (ctrl) ui->req |= BN_UI_REQ_SAVE; return;
     case BN_K_A + ('E' - 'A'): if (ctrl) ui->req |= BN_UI_REQ_EXPORT; return;
     case BN_K_TAB:
@@ -1455,6 +1530,8 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
         "+ - wheel  zoom   arrows  pan   HOME  fit", "ENTER  3D mode   F9  play   CTRL+Z/Y  undo/redo",
         "V  tiles for the wall/sprite/floor under the cursor (SHIFT: ceiling, mask)",
         "PGUP PGDN  one floor (others dim; rooms above rooms)   L  all floors",
+        "K K  wall portal: two solid walls of equal length (CTRL - window)   SHIFT+K  remove",
+        "X  new floor above, open to this room (SHIFT+X below)",
         "CTRL+S  save   CTRL+E  export BNMAP   CTRL+Q  quit", NULL
     };
     static const char *const k3d[] = {
@@ -1462,7 +1539,10 @@ static void draw_help(bn_edui *ui, bn_frame8 *f)
         "+ -  shade   , .  tile   [ ]  pan (SHIFT vertical)   ; '  repeat", "F flip   B block   M masked   P parallax sky   R sprite type",
         "/  align textures along the walls   CTRL+C/V  copy/paste look",
         "V  tiles for the surface under the crosshair (SHIFT: mask)   LEFT CLICK  paint with the brush",
-        "G  take the tile under the crosshair into the brush", "TAB  properties   ENTER  2D mode", NULL
+        "G  take the tile under the crosshair into the brush",
+        "K K  portal: wall + wall, or floor + ceiling (CTRL: window / water)   SHIFT+K  remove the portal",
+        "X  new floor above the ceiling (below the floor) under the crosshair, open to this room",
+        "TAB  properties   ENTER  2D mode", NULL
     };
     const char *const *k = ui->mode == BN_UI_MODE_2D ? k2d : k3d;
     int32_t n = 0;
@@ -1505,9 +1585,26 @@ void bn_edui_draw(bn_edui *ui, bn_frame8 *f, bn_sw8_renderer *r, const bn_paldat
             break;
         default: snprintf(line, sizeof line, "-"); break;
         }
+        {                                                       /* M12.3: портал под прицелом */
+            int32_t pp = -1;
+            if (ui->aim == AK_WALL) pp = w->walls[ui->aim_index].portal;
+            else if (ui->aim == AK_PLANE) pp = ui->aim_plane == BN_PLANE_CEIL ? w->sectors[ui->aim_index].ceiling.portal
+                                                                               : w->sectors[ui->aim_index].floor.portal;
+            if (pp >= 0 && pp < w->numportals) {
+                const size_t n = strlen(line);
+                if (ui->aim == AK_WALL) snprintf(line + n, sizeof line - n, "  PORTAL TO WALL %d", (int)w->portals[pp].dst_wall);
+                else snprintf(line + n, sizeof line - n, "  %s TO SECTOR %d", (w->portals[pp].flags & BN_PORTAL_WATER) ? "WATER" : "PORTAL",
+                              (int)w->portals[pp].dst_sector);
+            }
+        }
         if (ui->brush >= 0) {                                   /* M12: кисть */
             const size_t n = strlen(line);
             snprintf(line + n, sizeof line - n, "   BRUSH %d", (int)ui->brush);
+        }
+        if (ui->link_kind) {
+            const size_t n = strlen(line);
+            snprintf(line + n, sizeof line - n, "   K: %s %d", ui->link_kind == LK_WALL ? "WALL" : ui->link_kind == LK_FLOOR ? "FLOOR" : "CEILING",
+                     (int)ui->link_index);
         }
         bn_sw8_fill_rect(f, 0, f->height - 22, f->width, 22, C_PANEL);
         text(f, 6, f->height - 19, C_TEXT, line);

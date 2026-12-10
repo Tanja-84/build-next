@@ -17,6 +17,7 @@
 
 #define BN_RAY_SPRITES  (1u << 0)   /* спрайты с cstat HITSCAN */
 #define BN_RAY_MASKED   (1u << 1)   /* стены-порталы с cstat HITSCAN (решётки) останавливают */
+#define BN_RAY_PORTALS  (1u << 2)   /* M12 (ADR-0020): порталы M8 (стены, плоскости, вода) останавливают луч — редактор */
 
 enum { BN_PLANE_NONE = 0, BN_PLANE_CEIL = 1, BN_PLANE_FLOOR = 2 };
 
