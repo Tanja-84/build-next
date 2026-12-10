@@ -2,6 +2,7 @@
  * net_app.c — сеть в приложении: узлы в процессе через имитатор (см. net_app.h).
  */
 #include "net_app.h"
+#include "bn_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,7 +58,7 @@ void bn_netapp_dump(bn_netnode *n, const bn_sim_state *s, const char *dir)
     const uint32_t T = n->net.desync_tick;
     char path[512];
     snprintf(path, sizeof path, "%s%sdesync-%u-p%d.txt", dir ? dir : "", dir && *dir ? "/" : "", (unsigned)T, (int)n->net.me);
-    FILE *f = fopen(path, "w");
+    FILE *f = bn_fopen(path, "w");
     uint64_t now[BN_NETAPP_COMP];
     bn_netapp_components(s, now);
     const uint32_t i = T == BN_NET_NO_TICK ? 0 : (T / n->net.cfg.hash_every) % BN_NET_HASH_RING;

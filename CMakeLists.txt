@@ -372,6 +372,7 @@ if(BN_BUILD_APP)
     src/platform/net_wsc.c
     src/platform/net_tunnel.c
     src/platform/mods.c
+    src/platform/fileio.c
     src/platform/edit_app.c
     $<$<BOOL:${EMSCRIPTEN}>:src/platform/plat_web.c>)
   target_link_libraries(build_next PRIVATE bn_present bn_edui bn_editor bn_menu bn_sw8 bn_world bn_sim bn_net bn_config bn_audio bn_core ${BN_SDL3_TARGET})
@@ -524,6 +525,10 @@ if(BN_BUILD_TESTS)
     set_tests_properties(app_sessions PROPERTIES
       PASS_REGULAR_EXPRESSION "session 1: title.*session 5: strider.*strider 3.*session 12: play.*switch-test: done"
       FAIL_REGULAR_EXPRESSION "could not start|no mode|AddressSanitizer|LeakSanitizer|runtime error")
+    # DEVLOG #054: мод и журнал рядом с программой — из папки с русскими буквами (Windows: путь UTF-8 → _wfopen)
+    add_test(NAME app_utf8_path COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}
+             "-DEMU=${CMAKE_CROSSCOMPILING_EMULATOR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnUtf8PathTest.cmake)
+    set_tests_properties(app_utf8_path PROPERTIES TIMEOUT 120)
     add_test(NAME app_tutorial COMMAND build_next --headless --seconds 2 --lesson 2
              --edit-macro "${CMAKE_CURRENT_SOURCE_DIR}/tests/app/tutorial-lesson2.journal" --macro-speed 1)
     set_tests_properties(app_tutorial PROPERTIES

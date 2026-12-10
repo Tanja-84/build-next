@@ -6,6 +6,7 @@
  * зажатой правой кнопкой. Клавиши — bn_edui (раскладка — docs/editor.md).
  */
 #include "edit_app.h"
+#include "bn_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -153,7 +154,7 @@ static void send(uint8_t type, int32_t key, uint32_t mods, int32_t x, int32_t y,
 
 static int write_file(const char *path, const void *data, size_t size)
 {
-    FILE *f = fopen(path, "wb");
+    FILE *f = bn_fopen(path, "wb");
     if (!f) return -1;
     const size_t n = fwrite(data, 1, size, f);
     return fclose(f) == 0 && n == size ? 0 : -1;

@@ -9,6 +9,7 @@
 #endif
 #endif
 #include "net_ws.h"
+#include "bn_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,7 +153,7 @@ bn_wss *bn_wss_open(uint16_t port, const char *web_root, char *err, size_t errle
         snprintf(s->root, sizeof s->root, "%s", web_root);
         char p[600];
         snprintf(p, sizeof p, "%s/build_next.html", s->root);
-        FILE *f = fopen(p, "rb");
+        FILE *f = bn_fopen(p, "rb");
         if (f) { s->has_page = 1; fclose(f); }
     }
     return s;
@@ -214,7 +215,7 @@ static void http_serve(bn_wss *s, wconn *c, const bn_ws_request *r)
     if (!s->root[0] || !path_ok(r->path)) { http_reply(c, "404 Not Found", "text/plain", NULL, nf, sizeof nf - 1); return; }
     char p[900];
     snprintf(p, sizeof p, "%s%s", s->root, r->path);
-    FILE *f = fopen(p, "rb");
+    FILE *f = bn_fopen(p, "rb");
     if (!f) { http_reply(c, "404 Not Found", "text/plain", NULL, nf, sizeof nf - 1); return; }
     fseek(f, 0, SEEK_END);
     const long sz = ftell(f);

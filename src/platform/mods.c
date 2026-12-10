@@ -2,13 +2,14 @@
  * mods.c — моды приложения (см. mods.h).
  */
 #include "mods.h"
+#include "bn_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static uint8_t *read_all(const char *path, size_t *size)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = bn_fopen(path, "rb");
     if (!f) return NULL;
     size_t cap = 1 << 16, n = 0;
     uint8_t *buf = (uint8_t *)malloc(cap + 1);

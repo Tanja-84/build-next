@@ -95,6 +95,7 @@
 #include <string.h>
 
 #include "bn_platform.h"
+#include "bn_file.h"
 #include "bn_app.h"
 #include "core/bn_clock.h"
 #include "core/bn_hash.h"
@@ -387,8 +388,13 @@ static void build_session_argv(const char *mode_args, int from_menu)
         const char *e = p;
         while (*e && *e != ' ') ++e;
         const int rel = e - p > 2 && p[0] == '@' && p[1] == '/';
-        const char *pre = rel ? base : "";
-        const size_t pl = strlen(pre), tl = (size_t)(e - p) - (rel ? 2 : 0);
+        const size_t tl = (size_t)(e - p) - (rel ? 2 : 0);
+        /* DEVLOG #054: «@/путь» — сначала от текущего каталога (двойной щелчок по .exe, ярлык, cd — каталог
+         * программы): так открывается и папка с русскими буквами; нет там — от каталога программы */
+        char relpath[600];
+        snprintf(relpath, sizeof relpath, "%.*s", (int)(tl < sizeof relpath ? tl : sizeof relpath - 1), p + (rel ? 2 : 0));
+        const char *pre = rel && !bn_path_exists(relpath) ? base : "";
+        const size_t pl = strlen(pre);
         if (used + pl + tl + 1 > sizeof g_argbuf) break;
         char *t = g_argbuf + used;
         memcpy(t, pre, pl);
@@ -639,7 +645,7 @@ static void gpu_tour_check(void *ctx, const bn_sim_state *s, uint32_t tick)
         for (int kind = 0; kind < 2; ++kind) {
             char path[512];
             snprintf(path, sizeof path, "%s/tour-%s-%u-%s.ppm", dump, t->label, tick, kind ? "gpu" : "sw8");
-            FILE *fp = fopen(path, "wb");
+            FILE *fp = bn_fopen(path, "wb");
             if (!fp) continue;
             fprintf(fp, "P6 %d %d 255\n", (int)t->fa.width, (int)t->fa.height);
             const uint8_t *px = kind ? t->fb.pixels : t->fa.pixels;
@@ -898,7 +904,7 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
                     if (dump && *dump) {                       /* кадр true color рядом с кадрами SW8 и GPU */
                         char path[512];
                         snprintf(path, sizeof path, "%s/%s-%d-tc.ppm", dump, name[0] == 'g' ? "grid" : name, v);
-                        FILE *fp = fopen(path, "wb");
+                        FILE *fp = bn_fopen(path, "wb");
                         if (fp) { fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H); fwrite(tc_rgb, 1, (size_t)W * (size_t)H * 3, fp); fclose(fp); }
                     }
                     if (tp < tc_worst) tc_worst = tp;
@@ -920,7 +926,7 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
                     char path[512];
                     snprintf(path, sizeof path, "%s/%s-%d-%s.ppm", dump, name[0] == 'g' ? "grid" : name, v,
                              kind == 0 ? "sw8" : (kind == 1 ? "gpu" : "diff"));
-                    FILE *fp = fopen(path, "wb");
+                    FILE *fp = bn_fopen(path, "wb");
                     if (!fp) continue;
                     fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H);
                     for (int32_t p = 0; p < W * H; ++p) {
@@ -992,7 +998,7 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
             if (dump && *dump) {
                 char path[512];
                 snprintf(path, sizeof path, "%s/tc-%d-%s.ppm", dump, k, step_name[k]);
-                FILE *fp = fopen(path, "wb");
+                FILE *fp = bn_fopen(path, "wb");
                 if (fp) { fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H); fwrite(tc_rgb, 1, (size_t)W * H * 3, fp); fclose(fp); }
             }
         }
@@ -1037,7 +1043,7 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
                 if (dump && *dump) {
                     char path[512];
                     snprintf(path, sizeof path, "%s/tc-shadow-%d.ppm", dump, k);
-                    FILE *fp = fopen(path, "wb");
+                    FILE *fp = bn_fopen(path, "wb");
                     if (fp) { fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H); fwrite(k ? tc_rgb : lit, 1, (size_t)W * H * 3, fp); fclose(fp); }
                 }
             }
@@ -1093,7 +1099,7 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
                 char path[512];
                 for (int k = 0; k < 2; ++k) {
                     snprintf(path, sizeof path, "%s/tc-voxshadow-%d.ppm", dump, k);
-                    FILE *fp = fopen(path, "wb");
+                    FILE *fp = bn_fopen(path, "wb");
                     if (fp) { fprintf(fp, "P6 %d %d 255\n", (int)W, (int)H); fwrite(k ? tc_rgb : nosh, 1, (size_t)W * H * 3, fp); fclose(fp); }
                 }
             }
@@ -1204,7 +1210,7 @@ static uint32_t rate_rounded(uint32_t count, uint64_t elapsed_ns)
 
 static int write_ppm(const char *path, const uint8_t *rgb, int32_t w, int32_t h, int32_t flip_y)
 {
-    FILE *f = fopen(path, "wb");
+    FILE *f = bn_fopen(path, "wb");
     if (!f) { fprintf(stderr, "[bn] cannot write %s\n", path); return 0; }
     fprintf(f, "P6\n%d %d\n255\n", (int)w, (int)h);
     for (int32_t y = 0; y < h; ++y) {
@@ -1786,7 +1792,7 @@ static void finish(void)
         bn_wbuf b;
         bn_wbuf_init(&b);
         bn_demo_write(&g.demo, &b);
-        FILE *f = fopen(g.args.record, "wb");
+        FILE *f = bn_fopen(g.args.record, "wb");
         if (!f || b.failed || fwrite(b.data, 1, b.size, f) != b.size) { fprintf(stderr, "[bn] cannot write %s\n", g.args.record); g.exit_code = 1; }
         else printf("[bn] demo: %u ticks -> %s (%zu bytes)\n", g.demo.ticks, g.args.record, b.size);
         if (f) fclose(f);
@@ -1885,14 +1891,14 @@ enum { MUSIC_LEVEL = 0, MUSIC_MENU = 1, MUSIC_PORTALS = 2, MUSIC_ZOO = 3, MUSIC_
 
 static int file_exists(const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = bn_fopen(path, "rb");
     if (f) fclose(f);
     return f != NULL;
 }
 
 static uint8_t *read_file(const char *path, size_t *size)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = bn_fopen(path, "rb");
     if (!f) return NULL;
     size_t cap = 1 << 16, n = 0;
     uint8_t *buf = (uint8_t *)malloc(cap);
@@ -2411,12 +2417,8 @@ static int save_game(const char *path, const char *done_notice)
     bn_wbuf_init(&b);
     int ok = bn_save_write(&g.sim, content_hash(), label, &b) == BN_SAVE_OK;
     if (ok) {
-#if defined(_WIN32)
-        _mkdir(save_dir());
-#else
-        mkdir(save_dir(), 0777);
-#endif
-        FILE *f = fopen(path, "wb");
+        bn_mkdir(save_dir());
+        FILE *f = bn_fopen(path, "wb");
         ok = f && fwrite(b.data, 1, b.size, f) == b.size;
         if (f && fclose(f) != 0) ok = 0;
     }
@@ -2493,7 +2495,7 @@ static void settings_save(void)
 #else
     bn_settings_write(&g.cfg, &b, 0);
 #endif
-    FILE *f = fopen(g.cfg_path, "wb");
+    FILE *f = bn_fopen(g.cfg_path, "wb");
     int ok = f && !b.failed && fwrite(b.data, 1, b.size, f) == b.size;
     if (f && fclose(f) != 0) ok = 0;
     bn_wbuf_free(&b);
