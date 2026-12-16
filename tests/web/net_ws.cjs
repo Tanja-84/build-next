@@ -52,7 +52,11 @@ function get(urlPath) {
   await sleep(700);
   const client = run(['--headless', '--seconds', String(secs + 6), '--join', '127.0.0.1:' + port, '--net-bot',
                       '--net-loss', String(loss)], clientLog);
-  const root = await get('/');
+  /* хост отвечает, когда загрузил карту и контент: под ASan это ~0,7 с и дольше — ждём с повторами (DEVLOG #056) */
+  let root = null;
+  for (let i = 0; i < 100 && !root; ++i) {
+    try { root = await get('/'); } catch (e) { if (i === 99) throw e; await sleep(100); }
+  }
   check(root.statusCode === 302 && /build_next\.html\?join=auto/.test(root.headers.location || ''), 'GET / -> ' + root.statusCode + ' ' + root.headers.location);
   const bad = await get('/../CMakeLists.txt');
   check(bad.statusCode === 404, 'GET /../ -> ' + bad.statusCode);
