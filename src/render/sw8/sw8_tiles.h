@@ -79,6 +79,9 @@ void bn_tileset_free(bn_tileset *ts);
 int  bn_tileset_load_pack(bn_tileset *ts, const void *data, size_t size, char *err, size_t errlen);
 /* Записать тайлы в пакет: tiles[i] — номер first + i; data == NULL — тайла в пакете нет. */
 int  bn_tilepack_write(const bn_tile *tiles, int32_t first, int32_t count, bn_wbuf *out);
+/* DEVLOG #056: с флагами пакета; BN_TILEPACK_RLE — пиксели участками по столбцам (прозрачное не хранится) */
+#define BN_TILEPACK_RLE 1u
+int  bn_tilepack_write_ex(const bn_tile *tiles, int32_t first, int32_t count, uint32_t flags, bn_wbuf *out);
 
 static inline const bn_tile *bn_tileset_get(const bn_tileset *ts, int32_t picnum)
 {

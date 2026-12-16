@@ -277,7 +277,7 @@ file(GLOB bn_roofrun_wav CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/sounds/roofrun/*.w
 add_custom_command(
   OUTPUT "${BN_CONTENT_OUT}/roofrun.bntiles"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
-  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/roofrun.bntiles" "${BN_CONTENT_SRC}/roofrun.tiles"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/roofrun.bntiles" "${BN_CONTENT_SRC}/roofrun.tiles" --rle
   DEPENDS tilepack "${BN_CONTENT_SRC}/roofrun.tiles" ${bn_roofrun_art}
   COMMENT "Content: roofrun.bntiles (tilepack)")
 add_custom_command(

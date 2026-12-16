@@ -106,6 +106,70 @@ static void test_pack(void)
     bn_tileset_free(&g_ts);
 }
 
+/* DEVLOG #056: пакет с флагом RLE — прозрачное не хранится, тайлы те же, что из обычного пакета */
+static void put_hash(uint8_t *d, size_t size)
+{
+    const uint64_t h = bn_hash_bytes(BN_HASH_INIT, d, size - 8);
+    for (int i = 0; i < 8; ++i) d[size - 8 + (size_t)i] = (uint8_t)(h >> (8 * i));
+}
+
+static void test_pack_rle(void)
+{
+    char err[256] = "";
+    bn_tile t[5];
+    make_tiles(t, 5, 3, 5, 3);                                 /* 8×32: столбцы по 32 */
+    for (int32_t k = 0; k < 256; ++k) {
+        if (k % 32 < 10 || k % 32 > 27) g_pix[0][k] = 255;   /* сверху и снизу прозрачно */
+        g_pix[1][k] = 255;                                     /* весь прозрачный */
+        if ((k / 3) % 2) g_pix[3][k] = 255;                    /* полосы по три */
+    }
+    g_pix[2][31] = 255;                                        /* одна дырка в конце столбца */
+    t[0].flags = BN_TILE_MASKED;
+    t[0].xoff = 7;
+    t[4].data = NULL;
+    bn_wbuf raw, rle;
+    bn_wbuf_init(&raw);
+    bn_wbuf_init(&rle);
+    BN_CHECK(bn_tilepack_write(t, 600, 5, &raw) == 0);
+    BN_CHECK(bn_tilepack_write_ex(t, 600, 5, BN_TILEPACK_RLE, &rle) == 0);
+    BN_CHECK(rle.size < raw.size);
+    BN_CHECK(bn_tilepack_write_ex(t, 600, 5, 2u, &rle) != 0);  /* неизвестный флаг не пишется */
+
+    static bn_tileset a, r;
+    BN_CHECK(bn_tileset_make_test(&a) == 0 && bn_tileset_make_test(&r) == 0);
+    BN_CHECK(bn_tileset_load_pack(&a, raw.data, raw.size, err, sizeof err) == 0);
+    BN_CHECK(bn_tileset_load_pack(&r, rle.data, rle.size, err, sizeof err) == 0);
+    if (err[0]) printf("  %s\n", err);
+    for (int32_t i = 600; i < 604; ++i) {
+        BN_CHECK(memcmp(r.tiles[i].data, g_pix[i - 600], 256) == 0);
+        BN_CHECK(memcmp(r.tiles[i].data, a.tiles[i].data, 256) == 0);
+        BN_CHECK_EQ_I64(r.tiles[i].flags, a.tiles[i].flags);
+    }
+    BN_CHECK_EQ_I64(r.tiles[600].xoff, 7);
+    BN_CHECK(r.tiles[604].data == r.tiles[BN_PIC_TEST_F].data);
+    BN_CHECK_EQ_I64(r.count, a.count);
+
+    /* испорченный участок (выходит за столбец) — пакет не грузится, набор прежний */
+    uint8_t *bad = (uint8_t *)malloc(rle.size);
+    memcpy(bad, rle.data, rle.size);
+    const size_t span = 24 + 8 * 5 + 4;                        /* заголовок, таблица, размер тайла 600 */
+    BN_CHECK(bad[span] == 10 && bad[span + 2] == 18);          /* первый столбец: с 10-го, 18 точек */
+    bad[span + 2] = 30;
+    put_hash(bad, rle.size);
+    const int32_t npacks = r.npacks;
+    BN_CHECK(bn_tileset_load_pack(&r, bad, rle.size, err, sizeof err) != 0 && strstr(err, "bad span"));
+    memcpy(bad, rle.data, rle.size);
+    bad[span - 4] ^= 1;                                        /* размер тайла не сходится */
+    put_hash(bad, rle.size);
+    BN_CHECK(bn_tileset_load_pack(&r, bad, rle.size, err, sizeof err) != 0);
+    BN_CHECK_EQ_I64(r.npacks, npacks);
+    free(bad);
+    bn_wbuf_free(&raw);
+    bn_wbuf_free(&rle);
+    bn_tileset_free(&a);
+    bn_tileset_free(&r);
+}
+
 static void test_rot8(void)
 {
     for (uint32_t k = 0; k < 8; ++k) {
@@ -369,6 +433,7 @@ int main(void)
     if (!g_pd) BN_TEST_MAIN_END();
     bn_pal_make_base(g_pd);
     BN_RUN(test_pack);
+    BN_RUN(test_pack_rle);
     BN_RUN(test_rot8);
     BN_RUN(test_tga);
     BN_RUN(test_numbers);

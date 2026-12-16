@@ -6,6 +6,10 @@
  * резерв); пиксели присутствующих тайлов подряд, по столбцам, как в наборе; в конце u64 —
  * FNV-1a всего предыдущего (повреждённый файл не загружается).
  *
+ * Флаг пакета 1 (BN_TILEPACK_RLE, DEVLOG #056): пиксели каждого тайла — u32 размер и затем по столбцам
+ * участки непрозрачных пикселей (u16 начало, u16 длина, байты), столбец кончается u16 0xFFFF; остальное — 255.
+ * Кадры оружия и врагов на ¾ прозрачны: пакет втрое-вчетверо меньше (браузер качает его до запуска).
+ *
  * Загрузка «всё или ничего»: сначала полная проверка, потом замена тайлов. Код целочисленный
  * (проверяется sim_purity): одинаковые тайлы — одинаковый кадр на native и wasm.
  */
@@ -40,7 +44,8 @@ int bn_tileset_load_pack(bn_tileset *ts, const void *data, size_t size, char *er
     bn_rbuf_skip(&b, 8);
     const uint32_t version = bn_rbuf_u32(&b), first = bn_rbuf_u32(&b), count = bn_rbuf_u32(&b), flags = bn_rbuf_u32(&b);
     if (version != PACK_VERSION) FAIL("unsupported BNTILES version %ld", (long)version);
-    if (flags != 0) FAIL("unknown pack flags 0x%lx", (long)flags);
+    if (flags & ~(uint32_t)BN_TILEPACK_RLE) FAIL("unknown pack flags 0x%lx", (long)flags);
+    const int rle = (flags & BN_TILEPACK_RLE) != 0;
     if (count == 0 || first >= BN_TILES_MAX || count > BN_TILES_MAX - first)
         FAIL("tile range %ld..+%ld is outside 0..4095", (long)first, (long)count);
     if (ts->npacks >= BN_TILE_PACKS_MAX) FAIL("too many packs (max %ld)", (long)BN_TILE_PACKS_MAX);
@@ -68,10 +73,35 @@ int bn_tileset_load_pack(bn_tileset *ts, const void *data, size_t size, char *er
         if ((int32_t)(first + i) + frames > new_count) { free(e); FAIL("tile %ld: rotation frames run past the last tile", pic); }
         total += (size_t)1 << (e[i].wlog + e[i].hlog);
     }
-    if (b.failed || bn_rbuf_left(&b) != total) { free(e); FAIL("pixel data size mismatch"); }
+    if (b.failed || (!rle && bn_rbuf_left(&b) != total)) { free(e); FAIL("pixel data size mismatch"); }
     uint8_t *store = (uint8_t *)malloc(total ? total : 1);
     if (!store) { free(e); FAIL("out of memory"); }
-    bn_rbuf_bytes(&b, store, total);
+    if (!rle) {
+        bn_rbuf_bytes(&b, store, total);
+    } else {                                    /* участки по столбцам; всё, что вне них, — прозрачное */
+        memset(store, 255, total);
+        size_t at = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (!e[i].present) continue;
+            const uint32_t w = 1u << e[i].wlog, h = 1u << e[i].hlog, csize = bn_rbuf_u32(&b);
+            if (b.failed || bn_rbuf_left(&b) < csize) { free(store); free(e); FAIL("tile %ld: truncated pixels", (long)(first + i)); }
+            const size_t left0 = bn_rbuf_left(&b);
+            for (uint32_t u = 0; u < w && !b.failed; ++u) {
+                uint32_t prev = 0;
+                for (;;) {
+                    const uint32_t v0 = bn_rbuf_u16(&b);
+                    if (b.failed || v0 == 0xFFFFu) break;
+                    const uint32_t n = bn_rbuf_u16(&b);
+                    if (b.failed || v0 < prev || n == 0 || v0 + n > h) { free(store); free(e); FAIL("tile %ld: bad span", (long)(first + i)); }
+                    bn_rbuf_bytes(&b, store + at + ((size_t)u << e[i].hlog) + v0, n);
+                    prev = v0 + n;
+                }
+            }
+            if (b.failed || left0 - bn_rbuf_left(&b) != csize) { free(store); free(e); FAIL("tile %ld: pixel size mismatch", (long)(first + i)); }
+            at += (size_t)w << e[i].hlog;
+        }
+        if (bn_rbuf_left(&b) != 0) { free(store); free(e); FAIL("pixel data size mismatch"); }
+    }
 
     /* применить: пропуски — «нет арта» (тайл тестовой буквы F набора до пакета; в пустом наборе — пусто) */
     bn_tile missing;
@@ -101,13 +131,43 @@ int bn_tileset_load_pack(bn_tileset *ts, const void *data, size_t size, char *er
 
 int bn_tilepack_write(const bn_tile *tiles, int32_t first, int32_t count, bn_wbuf *out)
 {
+    return bn_tilepack_write_ex(tiles, first, count, 0, out);
+}
+
+/* пиксели тайла участками по столбцам (BN_TILEPACK_RLE) */
+static void write_rle(const bn_tile *t, bn_wbuf *out)
+{
+    const uint32_t w = 1u << t->wlog, h = 1u << t->hlog;
+    const size_t at = out->size;
+    bn_wbuf_u32(out, 0);                                   /* размер — ниже */
+    for (uint32_t u = 0; u < w; ++u) {
+        const uint8_t *c = t->data + ((size_t)u << t->hlog);
+        for (uint32_t v = 0; v < h;) {
+            if (c[v] == 255) { ++v; continue; }
+            uint32_t n = 0;
+            while (v + n < h && c[v + n] != 255) ++n;
+            bn_wbuf_u16(out, (uint16_t)v);
+            bn_wbuf_u16(out, (uint16_t)n);
+            bn_wbuf_bytes(out, c + v, n);
+            v += n;
+        }
+        bn_wbuf_u16(out, 0xFFFFu);
+    }
+    if (out->failed) return;
+    const uint32_t csize = (uint32_t)(out->size - at - 4);
+    for (int k = 0; k < 4; ++k) out->data[at + (size_t)k] = (uint8_t)(csize >> (8 * k));
+}
+
+int bn_tilepack_write_ex(const bn_tile *tiles, int32_t first, int32_t count, uint32_t flags, bn_wbuf *out)
+{
     if (first < 0 || count <= 0 || first >= BN_TILES_MAX || count > BN_TILES_MAX - first) return -1;
+    if (flags & ~(uint32_t)BN_TILEPACK_RLE) return -1;
     const size_t start = out->size;
     bn_wbuf_bytes(out, k_magic, 8);
     bn_wbuf_u32(out, PACK_VERSION);
     bn_wbuf_u32(out, (uint32_t)first);
     bn_wbuf_u32(out, (uint32_t)count);
-    bn_wbuf_u32(out, 0);
+    bn_wbuf_u32(out, flags);
     for (int32_t i = 0; i < count; ++i) {
         const bn_tile *t = &tiles[i];
         const int present = t->data != NULL;
@@ -120,8 +180,11 @@ int bn_tilepack_write(const bn_tile *tiles, int32_t first, int32_t count, bn_wbu
         bn_wbuf_u8(out, (uint8_t)present);
         bn_wbuf_u8(out, 0);
     }
-    for (int32_t i = 0; i < count; ++i)
-        if (tiles[i].data) bn_wbuf_bytes(out, tiles[i].data, (size_t)1 << (tiles[i].wlog + tiles[i].hlog));
+    for (int32_t i = 0; i < count; ++i) {
+        if (!tiles[i].data) continue;
+        if (flags & BN_TILEPACK_RLE) write_rle(&tiles[i], out);
+        else bn_wbuf_bytes(out, tiles[i].data, (size_t)1 << (tiles[i].wlog + tiles[i].hlog));
+    }
     if (out->failed) return -1;
     const uint64_t h = bn_hash_bytes(BN_HASH_INIT, out->data + start, out->size - start);
     bn_wbuf_u32(out, (uint32_t)h);

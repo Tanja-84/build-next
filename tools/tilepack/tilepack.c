@@ -1,7 +1,8 @@
 /*
  * tilepack — пакеты тайлов BNTILES из картинок TGA (M6, docs/formats/BNTILES.md).
  *
- *   tilepack build <out.bntiles> <manifest.tiles>   собрать пакет по манифесту
+ *   tilepack build <out.bntiles> <manifest.tiles> [--rle]   собрать пакет по манифесту
+ *                  (--rle — пиксели участками по столбцам, прозрачное не хранится: флаг пакета 1)
  *   tilepack list <pack.bntiles>                    что внутри
  *   tilepack unpack <pack.bntiles> <dir>            тайлы → TGA в палитре + манифест (для доводки)
  *   tilepack quantize <in.tga> <out.tga> [fullbright]   картинку → в палитру Build-Next
@@ -27,7 +28,7 @@ static int usage(void)
 {
     fprintf(stderr,
             "usage:\n"
-            "  tilepack build <out.bntiles> <manifest.tiles>\n"
+            "  tilepack build <out.bntiles> <manifest.tiles> [--rle]\n"
             "  tilepack list <pack.bntiles>\n"
             "  tilepack unpack <pack.bntiles> <existing-dir>\n"
             "  tilepack quantize <in.tga> <out.tga> [fullbright]\n");
@@ -52,7 +53,7 @@ static int write_buf(const char *path, const bn_wbuf *b)
     return 0;
 }
 
-static int cmd_build(const char *out, const char *manifest)
+static int cmd_build(const char *out, const char *manifest, int rle)
 {
     size_t size = 0;
     char *text = (char *)bn_file_read(manifest, &size);
@@ -119,13 +120,13 @@ static int cmd_build(const char *out, const char *manifest)
     if (!rc) {
         bn_wbuf b;
         bn_wbuf_init(&b);
-        if (bn_tilepack_write(&tiles[lo], lo, hi - lo + 1, &b) != 0) { fprintf(stderr, "cannot encode the pack\n"); rc = 1; }
+        if (bn_tilepack_write_ex(&tiles[lo], lo, hi - lo + 1, rle ? BN_TILEPACK_RLE : 0u, &b) != 0) { fprintf(stderr, "cannot encode the pack\n"); rc = 1; }
         /* проверка: пакет читается движком (кадры поворота на месте и т. п.) */
         static bn_tileset check;
         char err[256];
         if (!rc && bn_tileset_load_pack(&check, b.data, b.size, err, sizeof err) != 0) { fprintf(stderr, "pack check: %s\n", err); rc = 1; }
         if (!rc && write_buf(out, &b) != 0) rc = 1;
-        if (!rc) printf("%s: %d tiles, numbers %d..%d, %u bytes\n", out, (int)ntiles, (int)lo, (int)hi, (unsigned)b.size);
+        if (!rc) printf("%s: %d tiles, numbers %d..%d, %u bytes%s\n", out, (int)ntiles, (int)lo, (int)hi, (unsigned)b.size, rle ? " (rle)" : "");
         bn_tileset_free(&check);
         bn_wbuf_free(&b);
     }
@@ -238,7 +239,8 @@ int main(int argc, char **argv)
     if (!g_pd) return 1;
     bn_pal_make_base(g_pd);
     int rc;
-    if (strcmp(argv[1], "build") == 0 && argc == 4) rc = cmd_build(argv[2], argv[3]);
+    if (strcmp(argv[1], "build") == 0 && argc == 4) rc = cmd_build(argv[2], argv[3], 0);
+    else if (strcmp(argv[1], "build") == 0 && argc == 5 && strcmp(argv[4], "--rle") == 0) rc = cmd_build(argv[2], argv[3], 1);
     else if (strcmp(argv[1], "list") == 0 && argc == 3) rc = cmd_list(argv[2]);
     else if (strcmp(argv[1], "unpack") == 0 && argc == 4) rc = cmd_unpack(argv[2], argv[3]);
     else if (strcmp(argv[1], "quantize") == 0 && (argc == 4 || argc == 5)) rc = cmd_quantize(argv[2], argv[3], argc == 5 && strcmp(argv[4], "fullbright") == 0);
