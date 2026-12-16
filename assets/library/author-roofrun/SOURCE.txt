@@ -18,6 +18,10 @@
     - руки толчка — клип GrabEscape (Demo/WeaponRigs/Grab);
     - зомби zombie_office (Demo/Art/Zombie/Tripo/Office) на клипах ARDY z_shamble_hunched, z_attack_claw,
       z_hit_front, z_alert_scream, z_death_backward (Demo/Art/Zombie/Tripo/AnimLib).
+  оформление попаданий и крови (DEVLOG #057; fx_*.tga, 147 тайлов 2400…2551): Kit/Art/FX/Impact/impact_fx.png
+    (клочья пыли, облачко, песок), Impact/impact_holes.png (следы пуль по материалам), blood_splash_c, blood_jet_c,
+    blood_drop_c, blood_chunk_c, decal_blood_0…3, Muzzle/gun_smoke_4x4.png; осколки и искры — по цветам
+    ImpactFx.cs (в паке это сетки), блик — по рисунку glint атласа.
   звуки (game/content/sounds/roofrun, пакет roofrun.bnsounds, 51): Demo/Audio/Own/Guns (выстрелы пистолета ×6,
     магазин, затвор), Demo/Audio/Own/Grenade, Demo/Audio/Own/Gore (укус), Demo/Audio/ZombieVoices (Office, Soldier,
     Brute, Butcher), Kit/Audio/Weapons (щелчок, достать, гильзы, взмах), Kit/Audio/Impacts, Kit/Audio/Player (шаги).

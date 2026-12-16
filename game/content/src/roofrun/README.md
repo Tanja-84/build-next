@@ -13,6 +13,7 @@ DEVLOG #055). Unity не нужен: префаб и клипы Unity читаю
 | `rr_tiles.py` | рендер `rr_game.py` → тайлы HUD 2048… (`bn_pics.h`): вспышка из `muzzle_atlas` пака у дула, палитра игры (ближайший цвет в Lab), обрезка с привязкой к низу кадра, `xoff`, `fullbright` у кадров со вспышкой → `art/roofrun/*.tga` и `roofrun.tiles` |
 | `rr_zombie.py` | зомби (Tripo + клипы ARDY `z_*`, перенос по мировым поворотам костей) → 5 ракурсов ROT5, ортокамера 8° сверху: ходьба, удар, боль, крик, гибель |
 | `rr_ztiles.py` | рендер `rr_zombie.py` → тайлы-спрайты 128×128 с 2304 (`BN_PIC_ZOMBIE`), дописывает `roofrun.tiles` |
+| `rr_fx.py` | эффекты пака (`Kit/Art/FX`: атласы попаданий и следов пуль, кровь, ошмётки, пятна, дым ствола) → тайлы оформления 2400…2551 (`BN_PIC_FX_*`, рисует `src/fx/wfx.c`, DEVLOG #057): пиксель-арт, палитра игры в Lab, светящиеся — только искры и блик; осколки — по цветам материалов `ImpactFx.cs` |
 | `rr_sounds.py` | звуки пака → `sounds/roofrun/*.wav` и `roofrun.sounds` (выстрелы ×6, магазин, затвор, сухой щелчок, достать, пинок, толчок, голоса зомби) |
 
 ## Запуск
@@ -35,6 +36,7 @@ JSON, её даёт `palgen`; результат — в `game/content/`, его 
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_tiles.py /tmp/rr_raw $P $PAL game/content
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_zombie.py $P Office /tmp/rr_z
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z $PAL game/content 2304
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_fx.py $P $PAL game/content          # эффекты (после rr_ztiles)
 python3 game/content/src/roofrun/rr_sounds.py $P game/content                           # нужен ffmpeg
 ```
 

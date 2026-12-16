@@ -17,7 +17,7 @@
 #include "world/bn_testmaps.h"
 
 /* Эталон: меняется только намеренно (запись в DEVLOG). */
-#define BN_WFX_FNV UINT64_C(0x5570652b897c0e0c)
+#define BN_WFX_FNV UINT64_C(0x4acd027df51d3628)
 
 static bn_world *g_w;
 static bn_sim_state g_sim;

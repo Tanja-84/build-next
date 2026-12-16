@@ -42,6 +42,10 @@ static uint32_t rnd(bn_wfx *fx, uint32_t n)
 
 static int32_t rrange(bn_wfx *fx, int32_t lo, int32_t hi) { return hi <= lo ? lo : lo + (int32_t)rnd(fx, (uint32_t)(hi - lo + 1)); }
 
+/* Жребий тянется только отдельными операторами: не два вызова rnd/rrange (или spread) в аргументах одной функции
+ * и не по обе стороны одного «+» — порядок их вычисления в C не задан (gcc на x86-64 считает аргументы справа
+ * налево, clang и Emscripten — слева направо), и кадр native разошёлся бы с браузером. */
+
 static int tile_ok(const bn_tileset *ts, int32_t pic)
 {
     return ts && pic >= 0 && pic < ts->count && ts->tiles[pic].data && ts->tiles[pic].data != ts->tiles[BN_PIC_TEST_F].data;
@@ -238,9 +242,12 @@ static const uint8_t k_dust_tint[BN_MAT_COUNT] = { 0, 1, 2, 3, 0, 3, 2, 0, 2 }; 
 static void sparks(bn_wfx *fx, const bn_world *w, int32_t x, int32_t y, int32_t z, int32_t sect, v3 r, v3 n, int32_t cnt)
 {
     for (int32_t i = 0; i < cnt; ++i) {
-        bn_wfx_part *p = part_new(fx, w, x, y, z, sect, BN_PIC_FX_SPARK + rrange(fx, 0, 3), (uint8_t)rrange(fx, 6, 9));
+        const int32_t pic = BN_PIC_FX_SPARK + rrange(fx, 0, 3);
+        const uint8_t rep = (uint8_t)rrange(fx, 3, 5);
+        bn_wfx_part *p = part_new(fx, w, x, y, z, sect, pic, rep);
         if (!p) return;
-        part_vel(p, spread(fx, r, 10000, n, 6000, 6000), rrange(fx, 7, 16));
+        const v3 dir = spread(fx, r, 10000, n, 6000, 6000);
+        part_vel(p, dir, rrange(fx, 7, 16));
         p->life = (uint16_t)rrange(fx, 8, 20);
         p->flags = F_GRAV | F_DIE_FLOOR;
         p->shade = -16;
@@ -253,10 +260,12 @@ static void chips(bn_wfx *fx, const bn_world *w, int32_t x, int32_t y, int32_t z
                   int32_t cnt)
 {
     for (int32_t i = 0; i < cnt; ++i) {
-        const uint8_t rep = (uint8_t)(mat == BN_MAT_GLASS ? rrange(fx, 10, 13) : rrange(fx, 12, 17));
-        bn_wfx_part *p = part_new(fx, w, x, y, z, sect, BN_PIC_FX_CHIP + mat * 4 + rrange(fx, 0, 3), rep);
+        const uint8_t rep = (uint8_t)(mat == BN_MAT_GLASS || mat == BN_MAT_METAL ? rrange(fx, 7, 10) : rrange(fx, 10, 14));
+        const int32_t pic = BN_PIC_FX_CHIP + mat * 4 + rrange(fx, 0, 3);
+        bn_wfx_part *p = part_new(fx, w, x, y, z, sect, pic, rep);
         if (!p) return;
-        part_vel(p, spread(fx, r, 8000, n, 8000, 8000), rrange(fx, 3, 9));
+        const v3 dir = spread(fx, r, 8000, n, 8000, 8000);
+        part_vel(p, dir, rrange(fx, 3, 9));
         p->life = (uint16_t)rrange(fx, 50, 100);
         p->flags = F_GRAV | F_BOUNCE | F_FADE;
     }
@@ -285,8 +294,10 @@ static void blood_spray(bn_wfx *fx, const bn_world *w, int32_t x, int32_t y, int
     for (int32_t i = 0; i < jets; ++i) {
         const uint32_t ja = ang + (uint32_t)rrange(fx, -25, 25) * 11930465u;           /* ±25° (градус — 2³²/360) */
         v3 jd = v3_norm(bn_cos_lerp(ja) >> 16, bn_sin_lerp(ja) >> 16, d.z);
+        const int32_t pic = BN_PIC_FX_JET + rrange(fx, 0, 7);
+        const uint8_t rep_j = (uint8_t)rrange(fx, 10, 14);
         bn_wfx_part *j = part_new(fx, w, x + (int32_t)(((int64_t)jd.x * 12) >> 14), y + (int32_t)(((int64_t)jd.y * 12) >> 14), z,
-                                  sect, BN_PIC_FX_JET + rrange(fx, 0, 7), (uint8_t)rrange(fx, 10, 14));
+                                  sect, pic, rep_j);
         if (!j) break;
         part_vel(j, jd, rrange(fx, 4, 7));
         j->vz -= 8;
@@ -296,9 +307,12 @@ static void blood_spray(bn_wfx *fx, const bn_world *w, int32_t x, int32_t y, int
     }
     const v3 up = { 0, 0, -16384 };
     for (int32_t i = 0; i < drops; ++i) {
-        bn_wfx_part *q = part_new(fx, w, x, y, z, sect, BN_PIC_FX_DROP + rrange(fx, 0, 7), (uint8_t)rrange(fx, 7, 11));
+        const int32_t pic = BN_PIC_FX_DROP + rrange(fx, 0, 7);
+        const uint8_t rep_q = (uint8_t)rrange(fx, 7, 11);
+        bn_wfx_part *q = part_new(fx, w, x, y, z, sect, pic, rep_q);
         if (!q) break;
-        part_vel(q, spread(fx, d, 12000, up, 5000, 7000), rrange(fx, 2, 7));
+        const v3 dir = spread(fx, d, 12000, up, 5000, 7000);
+        part_vel(q, dir, rrange(fx, 2, 7));
         q->life = 120;
         q->flags = F_GRAV | F_DIE_FLOOR | (rnd(fx, 3) == 0 ? F_SPLAT : 0);
     }
@@ -308,9 +322,12 @@ static void chunks(bn_wfx *fx, const bn_world *w, int32_t x, int32_t y, int32_t 
 {
     const v3 up = { 0, 0, -16384 };
     for (int32_t i = 0; i < cnt; ++i) {
-        bn_wfx_part *p = part_new(fx, w, x, y, z, sect, BN_PIC_FX_CHUNK + rrange(fx, 0, 15), (uint8_t)rrange(fx, 7, 10));
+        const int32_t pic = BN_PIC_FX_CHUNK + rrange(fx, 0, 15);
+        const uint8_t rep = (uint8_t)rrange(fx, 7, 10);
+        bn_wfx_part *p = part_new(fx, w, x, y, z, sect, pic, rep);
         if (!p) return;
-        part_vel(p, spread(fx, d, 11000, up, 7000, 6000), rrange(fx, 3, 8));
+        const v3 dir = spread(fx, d, 11000, up, 7000, 6000);
+        part_vel(p, dir, rrange(fx, 3, 8));
         p->life = (uint16_t)rrange(fx, 180, 240);                  /* лежат ~3,5 с (у пака — так же) */
         p->flags = F_GRAV | F_BOUNCE | F_FADE | F_SPLAT;
         if (rnd(fx, 2)) p->cstat |= BN_SPR_XFLIP;
@@ -327,13 +344,16 @@ static void blood_behind(bn_wfx *fx, const bn_world *w, int32_t x, int32_t y, in
         const bn_wall *a = &w->walls[h.wall], *b = &w->walls[a->point2];
         v3 n = v3_norm((int64_t)b->y - a->y, -((int64_t)b->x - a->x), 0);
         if ((int64_t)n.x * d.x + (int64_t)n.y * d.y > 0) { n.x = -n.x; n.y = -n.y; }
-        wall_decal(fx, w, 1, h.x, h.y, h.z, h.sector, n, BN_PIC_FX_BLOOD + rrange(fx, 0, 3),
-                   (uint8_t)(big ? rrange(fx, 12, 18) : rrange(fx, 7, 11)), STAIN_LIFE);
+        const int32_t pic = BN_PIC_FX_BLOOD + rrange(fx, 0, 3);
+        const uint8_t rep = (uint8_t)(big ? rrange(fx, 12, 18) : rrange(fx, 7, 11));
+        wall_decal(fx, w, 1, h.x, h.y, h.z, h.sector, n, pic, rep, STAIN_LIFE);
         return;
     }
-    if (h.type == BN_HIT_SECTOR && h.plane == BN_PLANE_FLOOR && !h.sky)
-        plane_decal(fx, w, 1, 0, h.x, h.y, h.sector, BN_PIC_FX_BLOOD + (big ? rrange(fx, 0, 3) : 4 + rrange(fx, 0, 3)),
-                    (uint8_t)(big ? 10 : 8), (uint8_t)(big ? rrange(fx, 12, 16) : 8), STAIN_LIFE);
+    if (h.type == BN_HIT_SECTOR && h.plane == BN_PLANE_FLOOR && !h.sky) {
+        const int32_t pic = BN_PIC_FX_BLOOD + (big ? 0 : 4) + rrange(fx, 0, 3);
+        const uint8_t rep_to = (uint8_t)(big ? rrange(fx, 12, 16) : 8);
+        plane_decal(fx, w, 1, 0, h.x, h.y, h.sector, pic, (uint8_t)(big ? 10 : 8), rep_to, STAIN_LIFE);
+    }
 }
 
 /* без кадров пака — как до M15.4: искры BN_PIC_PUFF на 10 тиков, на 8 единиц ближе к стрелку */
@@ -366,7 +386,9 @@ static void on_event(bn_wfx *fx, const bn_world *w, const bn_event *e)
     case BN_FX_BULLET:
         if (mat == BN_MAT_FLESH) {
             if (!fx->blood) break;
-            blood_spray(fx, w, x, y, z, sect, d, e->ang, (uint8_t)rrange(fx, 14, 19), rnd(fx, 2) + 1, rrange(fx, 4, 8));
+            const uint8_t rep = (uint8_t)rrange(fx, 14, 19);
+            const int32_t jets = (int32_t)rnd(fx, 2) + 1, drops = rrange(fx, 4, 8);
+            blood_spray(fx, w, x, y, z, sect, d, e->ang, rep, jets, drops);
             if (rnd(fx, 2) == 0) blood_behind(fx, w, x, y, z, sect, d, 0);
             break;
         }
@@ -399,8 +421,12 @@ static void on_event(bn_wfx *fx, const bn_world *w, const bn_event *e)
     case BN_FX_MELEE:
         if (mat != BN_MAT_FLESH) { sparks(fx, w, x, y, z, sect, d, n, rrange(fx, 8, 12)); break; }
         if (!fx->blood) break;
-        blood_spray(fx, w, x, y, z, sect, d, e->ang, (uint8_t)rrange(fx, 18, 24), e->where == 0 ? rrange(fx, 2, 3) : 1,
-                    e->where == 0 ? rrange(fx, 10, 16) : rrange(fx, 5, 8));
+        {
+            const uint8_t rep = (uint8_t)rrange(fx, 18, 24);
+            const int32_t jets = e->where == 0 ? rrange(fx, 2, 3) : 1;
+            const int32_t drops = e->where == 0 ? rrange(fx, 10, 16) : rrange(fx, 5, 8);
+            blood_spray(fx, w, x, y, z, sect, d, e->ang, rep, jets, drops);
+        }
         if (e->where == 0) chunks(fx, w, x, y, z, sect, d, rrange(fx, 2, 4));
         blood_behind(fx, w, x, y, z, sect, d, e->where == 0);
         break;
@@ -410,8 +436,9 @@ static void on_event(bn_wfx *fx, const bn_world *w, const bn_event *e)
         {
             /* лужа под телом растёт ~1,5 с; чуть по ходу удара — тело падает туда */
             const int32_t px = e->x + (int32_t)(((int64_t)d.x * 48) >> 14), py = e->y + (int32_t)(((int64_t)d.y * 48) >> 14);
-            bn_wfx_part *p = plane_decal(fx, w, 1, 0, px, py, sect, BN_PIC_FX_BLOOD + rrange(fx, 0, 3), 4,
-                                         (uint8_t)rrange(fx, 16, 22), STAIN_LIFE);
+            const int32_t pic = BN_PIC_FX_BLOOD + rrange(fx, 0, 3);
+            const uint8_t rep_to = (uint8_t)rrange(fx, 16, 22);
+            bn_wfx_part *p = plane_decal(fx, w, 1, 0, px, py, sect, pic, 4, rep_to, STAIN_LIFE);
             if (p) p->flags &= (uint8_t)~F_REST;                    /* растёт: rep → rep_to */
             blood_spray(fx, w, e->x, e->y, e->z - 4096, sect, d, e->ang, 16, 1, rrange(fx, 4, 7));
         }
@@ -453,9 +480,11 @@ static void step(bn_wfx *fx, const bn_world *w, int32_t i)
         nz = fz - p->hh;
         const int water = w->sectors[s].floor.picnum == BN_PIC_WATER || w->sectors[s].lotag == BN_ST_WATER_SURFACE;
         if ((p->flags & F_DIE_FLOOR) || water) {
-            if ((p->flags & F_SPLAT) && !water)
-                plane_decal(fx, w, 1, 0, nx >> 4, ny >> 4, s, BN_PIC_FX_BLOOD + 4 + rrange(fx, 0, 3), (uint8_t)rrange(fx, 4, 7),
-                            0, STAIN_LIFE / 2);
+            if ((p->flags & F_SPLAT) && !water) {
+                const int32_t pic = BN_PIC_FX_BLOOD + 4 + rrange(fx, 0, 3);
+                const uint8_t rep = (uint8_t)rrange(fx, 4, 7);
+                plane_decal(fx, w, 1, 0, nx >> 4, ny >> 4, s, pic, rep, 0, STAIN_LIFE / 2);
+            }
             part_die(fx, i);
             return;
         }
@@ -466,8 +495,9 @@ static void step(bn_wfx *fx, const bn_world *w, int32_t i)
         } else {
             p->vx = p->vy = p->vz = 0;
             if (p->flags & F_SPLAT) {
-                plane_decal(fx, w, 1, 0, nx >> 4, ny >> 4, s, BN_PIC_FX_BLOOD + 4 + rrange(fx, 0, 3), (uint8_t)rrange(fx, 5, 8), 0,
-                            STAIN_LIFE / 2);
+                const int32_t pic = BN_PIC_FX_BLOOD + 4 + rrange(fx, 0, 3);
+                const uint8_t rep = (uint8_t)rrange(fx, 5, 8);
+                plane_decal(fx, w, 1, 0, nx >> 4, ny >> 4, s, pic, rep, 0, STAIN_LIFE / 2);
                 p->flags &= (uint8_t)~F_SPLAT;
             }
             p->flags |= F_REST;

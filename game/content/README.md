@@ -16,7 +16,7 @@
 | `content.txt` | состав контента для игры: `tiles`/`sounds`/`music` ФАЙЛ (`docs/formats/BNSOUNDS.md`) |
 | `sources_tiles.tsv`, `sources_sounds.tsv` | откуда в складе каждый тайл и звук |
 | `src/make_content.py`, `src/make_sounds.py` | скрипт подготовки: склад → картинки, WAV, пакеты музыки и манифесты |
-| `art/roofrun/*.tga`, `roofrun.tiles` | кадры пака автора **ROOFRUN** (ADR-0023, DEVLOG #056): пистолет в руках, пинок, толчок, зомби; тайлы 2048…2370 |
+| `art/roofrun/*.tga`, `roofrun.tiles` | кадры пака автора **ROOFRUN** (ADR-0023, DEVLOG #056, #057): пистолет в руках, пинок, толчок, зомби (2048…2370); оформление попаданий и крови — пыль, осколки, искры, блик, следы пуль, брызги, струи, капли, ошмётки, пятна, всплеск, дымок из ствола (`fx_*.tga`, 2400…2551, `BN_PIC_FX_*`) |
 | `sounds/roofrun/*.wav`, `roofrun.sounds` | звуки ROOFRUN: выстрелы ×6, магазин, затвор, сухой щелчок, пинок, толчок, голоса зомби |
 | `src/roofrun/` | конвейер ROOFRUN: модели и клипы пака → кадры пиксель-арта (Blender `bpy`), звуки → WAV (`src/roofrun/README.md`) |
 
@@ -27,7 +27,7 @@
 ```
 tilepack build  <build>/content/base.bntiles  game/content/base.tiles      # BNTILES, 95 тайлов, ~0,5 МБ
 soundpack build <build>/content/base.bnsounds game/content/base.sounds     # BNSOUNDS, 84 звука, ~1,2 МБ
-tilepack build  <build>/content/roofrun.bntiles game/content/roofrun.tiles --rle   # 225 тайлов, ~1,3 МБ (без --rle — 6 МБ)
+tilepack build  <build>/content/roofrun.bntiles game/content/roofrun.tiles --rle   # 372 тайла, ~1,4 МБ (без --rle — 6 МБ)
 soundpack build <build>/content/roofrun.bnsounds game/content/roofrun.sounds        # 51 звук, ~0,8 МБ
 ```
 
