@@ -2,7 +2,9 @@
 # tiles|sounds|music ФАЙЛ: игра грузит их по порядку поверх процедурных тайлов и синтезированных звуков;
 # музыку — когда файл есть (браузер докачивает её после запуска, в этом порядке).
 tiles  base.bntiles
+tiles  roofrun.bntiles
 sounds base.bnsounds
+sounds roofrun.bnsounds
 music  music1.bnsounds
 music  music0.bnsounds
 music  music2.bnsounds

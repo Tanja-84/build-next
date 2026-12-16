@@ -25,7 +25,7 @@
 #include "ui/bn_captions.h"
 #include "sim/bn_sounds.h"
 
-#define BN_MENU_FNV UINT64_C(0x6618f4aa4cde79ee)
+#define BN_MENU_FNV UINT64_C(0xee39e988dd35ae60)
 
 static bn_settings g_cfg;
 static bn_menu g_m;
@@ -279,16 +279,18 @@ static void test_controls(void)
     BN_CHECK_EQ_I64(bn_menu_key(&g_m, BN_K_ESC).cmd, BN_MCMD_NONE);
     BN_CHECK(!bn_menu_capturing(&g_m) && g_m.screen == BN_MENU_CONTROLS);
     keys_of(BN_CTL_FIRE, k);
-    BN_CHECK(strcmp(k, "MOUSE1, CTRL, F") == 0);
+    BN_CHECK(strcmp(k, "MOUSE1, CTRL") == 0);                 /* DEVLOG #056: F — пинок */
     /* 5-я клавиша на действие заменяет последнюю */
+    key(BN_K_INSERT);
+    bn_menu_bind_key(&g_m, BN_K_MOUSE4);
     key(BN_K_INSERT);
     bn_menu_bind_key(&g_m, BN_K_MOUSE2);
     keys_of(BN_CTL_FIRE, k);
-    BN_CHECK(strcmp(k, "MOUSE1, CTRL, F, MOUSE2") == 0);
+    BN_CHECK(strcmp(k, "MOUSE1, CTRL, MOUSE4, MOUSE2") == 0);
     key(BN_K_INSERT);
     bn_menu_bind_key(&g_m, BN_K_MOUSE3);
     keys_of(BN_CTL_FIRE, k);
-    BN_CHECK(strcmp(k, "MOUSE1, CTRL, F, MOUSE3") == 0);
+    BN_CHECK(strcmp(k, "MOUSE1, CTRL, MOUSE4, MOUSE3") == 0);
     BN_CHECK(strstr(g_m.note, "4 KEYS AT MOST") != NULL);
     /* убрать все: Delete */
     BN_CHECK_EQ_I64(key(BN_K_DELETE).cmd, BN_MCMD_SETTINGS);

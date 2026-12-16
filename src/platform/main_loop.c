@@ -1446,6 +1446,8 @@ static void player_input(uint32_t keys, bn_input *in)
     if (keys & BN_KEY_2) in->buttons |= BN_BTN_WEAPON2;
     if (keys & BN_KEY_3) in->buttons |= BN_BTN_WEAPON3;
     if (keys & BN_KEY_Q) in->buttons |= BN_BTN_WEAPON_NEXT;      /* M11.2: колесо — клавиша привязки */
+    if (keys & BN_KEY_RELOAD) in->buttons |= BN_BTN_RELOAD;       /* M15.2 */
+    if (keys & BN_KEY_KICK) in->buttons |= BN_BTN_KICK;           /* M15.3 */
 }
 
 static void update_view_player(void);
@@ -2575,6 +2577,7 @@ static uint32_t keys_of(uint64_t ctl, uint64_t ctl_no_wheel)
         { BN_CTL_LOOK_CENTER, BN_KEY_CENTER }, { BN_CTL_JUMP, BN_KEY_SPACE }, { BN_CTL_USE, BN_KEY_E },
         { BN_CTL_WEAPON_NEXT, BN_KEY_Q }, { BN_CTL_CROUCH, BN_KEY_C }, { BN_CTL_JETPACK, BN_KEY_J },
         { BN_CTL_FIRE, BN_KEY_FIRE }, { BN_CTL_WEAPON1, BN_KEY_1 }, { BN_CTL_WEAPON2, BN_KEY_2 }, { BN_CTL_WEAPON3, BN_KEY_3 },
+        { BN_CTL_WEAPON_RELOAD, BN_KEY_RELOAD }, { BN_CTL_KICK, BN_KEY_KICK },
     };
     uint32_t k = 0;
     for (size_t i = 0; i < sizeof map / sizeof map[0]; ++i)

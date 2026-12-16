@@ -51,6 +51,17 @@ static const struct { const char *name; int32_t id; } k_names[] = {
     { "IMPACT_FLESH3", BN_SND_IMPACT_FLESH3 }, { "IMPACT_GLASS", BN_SND_IMPACT_GLASS },
     { "RICOCHET2", BN_SND_RICOCHET2 }, { "RICOCHET3", BN_SND_RICOCHET3 }, { "WHIZ", BN_SND_WHIZ },
     { "WHIZ2", BN_SND_WHIZ2 }, { "WHIZ3", BN_SND_WHIZ3 },
+    /* M15 (ADR-0023): пак ROOFRUN */
+    { "PISTOL5", BN_SND_PISTOL5 }, { "PISTOL6", BN_SND_PISTOL6 }, { "MAG_OUT", BN_SND_MAG_OUT },
+    { "MAG_IN", BN_SND_MAG_IN }, { "MAG_DROP", BN_SND_MAG_DROP }, { "SLIDE", BN_SND_SLIDE },
+    { "SLIDE_RACK", BN_SND_SLIDE_RACK }, { "DRY", BN_SND_DRY }, { "EQUIP", BN_SND_EQUIP }, { "KICK", BN_SND_KICK },
+    { "KICK_HIT", BN_SND_KICK_HIT }, { "SHOVE", BN_SND_SHOVE }, { "SHOVE_HIT", BN_SND_SHOVE_HIT },
+    { "ZOMBIE_IDLE", BN_SND_ZOMBIE_IDLE }, { "ZOMBIE_IDLE2", BN_SND_ZOMBIE_IDLE2 },
+    { "ZOMBIE_ALERT", BN_SND_ZOMBIE_ALERT }, { "ZOMBIE_ALERT2", BN_SND_ZOMBIE_ALERT2 },
+    { "ZOMBIE_ATTACK", BN_SND_ZOMBIE_ATTACK }, { "ZOMBIE_ATTACK2", BN_SND_ZOMBIE_ATTACK2 },
+    { "ZOMBIE_PAIN", BN_SND_ZOMBIE_PAIN }, { "ZOMBIE_PAIN2", BN_SND_ZOMBIE_PAIN2 },
+    { "ZOMBIE_DIE", BN_SND_ZOMBIE_DIE }, { "ZOMBIE_DIE2", BN_SND_ZOMBIE_DIE2 },
+    { "ZOMBIE_BITE", BN_SND_ZOMBIE_BITE },
 };
 #define NNAMES ((int32_t)(sizeof k_names / sizeof k_names[0]))
 _Static_assert(sizeof k_names / sizeof k_names[0] == BN_SND_COUNT - 1, "soundpack: name every sound of sim/bn_sounds.h");

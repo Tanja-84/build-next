@@ -1,0 +1,26 @@
+Название:   ROOFRUN Arena — пак автора (Unity-проект: модели, клипы, эффекты, звуки, код механик)
+Автор:      пак передан автору Build-Next в подарок; сделан с помощью нейросетей (Tripo, ARDY, Stable Audio, GPT Image)
+            и собственных моделей и анимаций, по документам пака (Documentation/PACK_LICENSE_AUDIT.md,
+            THIRD_PARTY_NOTICES.md)
+Лицензия:   решение автора Build-Next (2026-12-16, DEVLOG #056, ADR-0023 п. 1): «бери все, что есть… все сделано
+            нейронкой… полностью бесплатно распространяется… на все есть разрешение». Документы самого пака
+            отмечают: клипы рук Pilot — переработка купленного пака FPSMC («modified», OK по аудиту пака); клипы
+            видеозахвата vid_* — только некоммерческие (SMPL-X) — в игре пока не используются (зомби — клипы ARDY z_*).
+Источник:   архив Assets.zip (384 МБ), загружен автором 2026-12-16. В репозиторий не кладётся (размер): конвейер
+            game/content/src/roofrun/ читает распакованный пак с диска.
+Получено:   2026-12-16
+Что взято (DEVLOG #056):
+  кадры (game/content/art/roofrun, пакет roofrun.bntiles, 225 тайлов):
+    - пистолет pistol_v2 (Kit/Art/Weapons/pistol/v2) в руках SK_RoofrunArms_Manny (Demo/Arms) на клипах Pilot
+      (Demo/WeaponRigs/Pilot/pistol_*): достать, покой, покой с затвором на задержке, выстрел ×3, последний
+      выстрел, перезарядка пустого и тактическая, осмотр (Twirl); вспышка — Kit/Art/FX/Muzzle/muzzle_atlas.png;
+    - нога пинка fp_leg_marine (Kit/Art/Leg/Marine) по ключам KickAbility.cs;
+    - руки толчка — клип GrabEscape (Demo/WeaponRigs/Grab);
+    - зомби zombie_office (Demo/Art/Zombie/Tripo/Office) на клипах ARDY z_shamble_hunched, z_attack_claw,
+      z_hit_front, z_alert_scream, z_death_backward (Demo/Art/Zombie/Tripo/AnimLib).
+  звуки (game/content/sounds/roofrun, пакет roofrun.bnsounds, 51): Demo/Audio/Own/Guns (выстрелы пистолета ×6,
+    магазин, затвор), Demo/Audio/Own/Grenade, Demo/Audio/Own/Gore (укус), Demo/Audio/ZombieVoices (Office, Soldier,
+    Brute, Butcher), Kit/Audio/Weapons (щелчок, достать, гильзы, взмах), Kit/Audio/Impacts, Kit/Audio/Player (шаги).
+    Полный список — game/content/roofrun.sounds.
+Обработка:  кадры — рендер Blender (Cycles) 1704×960 или 512×512 → 4× меньше, палитра Build-Next (Lab), тёмный контур;
+            звуки — моно 22050 Гц, обрезка тишины, пик −1 дБ (как базовый контент).

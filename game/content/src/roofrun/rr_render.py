@@ -51,6 +51,114 @@ def _axis_angle(a, th):
                      [z * x * C - y * s_, z * y * C + x * s_, c + z * z * C]])
 
 
+def _qmul(a, b):
+    ax, ay, az, aw = a; bx, by, bz, bw = b
+    return np.array([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz])
+
+
+def twist_fix(pf, arms_go, bind, world):
+    """DEVLOG #055: скрутка кисти от позы привязки делится между lowerarm_twist по их месту на предплечье"""
+    for side in ('l', 'r'):
+        lo = pf.find('lowerarm_' + side, under=arms_go)
+        hd = pf.find('hand_' + side, under=arms_go)
+        if lo is None or hd is None or lo not in bind or hd not in bind:
+            continue
+        Gl = MX @ world[lo] @ MX; Gh = MX @ world[hd] @ MX
+        Bl = np.linalg.inv(bind[lo]); Bh = np.linalg.inv(bind[hd])
+        Rn = np.linalg.inv(Gl[:3, :3]) @ Gh[:3, :3]
+        Rb = np.linalg.inv(Bl[:3, :3]) @ Bh[:3, :3]
+        D = Rn @ np.linalg.inv(Rb)
+        a = np.linalg.inv(Gl[:3, :3]) @ (Gh[:3, 3] - Gl[:3, 3])
+        ln = np.linalg.norm(a)
+        if ln < 1e-6:
+            continue
+        a /= ln
+        q = _mat_quat(D)
+        theta = 2 * math.atan2(np.dot(q[:3], a), q[3])
+        if theta > math.pi: theta -= 2 * math.pi
+        if theta < -math.pi: theta += 2 * math.pi
+        for f in pf.tf[lo]['children']:
+            if not pf.tf[f]['name'].startswith('lowerarm_twist') or f not in bind:
+                continue
+            Gt = MX @ world[f] @ MX
+            Bt = np.linalg.inv(bind[f])
+            fr = np.dot(np.linalg.inv(Gl[:3, :3]) @ (Gt[:3, 3] - Gl[:3, 3]), a) / ln
+            k = min(0.9, max(0.15, fr))
+            rel_bind = np.linalg.inv(Bl[:3, :3]) @ Bt[:3, :3]
+            M = Gt.copy()
+            M[:3, :3] = Gl[:3, :3] @ _axis_angle(a, k * theta) @ rel_bind
+            world[f] = MX @ M @ MX
+
+
+class Skin:
+    """Скин-меш FBX (руки «захвата», нога пинка) на иерархии другого префаба: кости — по именам под узлом node,
+    позы — в системе глаза eye (матрицы Unity относительно глаза), как у Rig."""
+    def __init__(self, pf, fbx, node, eye, twist=False):
+        import mathutils
+        self.pf, self.node, self.eye, self.twist = pf, node, eye, twist
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.fbx(filepath=fbx)
+        objs = [o for o in bpy.data.objects if o not in before]
+        arm = next(o for o in objs if o.type == 'ARMATURE')
+        self.mesh = next(o for o in objs if o.type == 'MESH')
+        bpy.context.view_layer.update()
+        world0 = self.rel(U.pose(pf, [])[0])
+        self.T = MX @ world0[node] @ MX
+        aw = np.array(arm.matrix_world)
+        self.bind = {}
+        for b in arm.data.bones:
+            f = pf.find(b.name, under=node)
+            if f is None:
+                continue
+            B = aw @ np.array(b.matrix_local)
+            for k in range(3):
+                B[:3, k] /= np.linalg.norm(B[:3, k])
+            self.bind[f] = np.linalg.inv(self.T @ B)
+        me = self.mesh
+        mw = np.array(me.matrix_world)
+        co = np.array([v.co[:] for v in me.data.vertices])
+        v = (mw[:3, :3] @ co.T).T + mw[:3, 3]
+        self.v0 = (self.T[:3, :3] @ v.T).T + self.T[:3, 3]
+        gn = [g.name for g in me.vertex_groups]
+        idx = {n: ([], []) for n in gn}
+        for v in me.data.vertices:
+            for g in v.groups:
+                if g.weight > 0:
+                    idx[gn[g.group]][0].append(v.index); idx[gn[g.group]][1].append(g.weight)
+        self.w = []
+        for n, (ii, ww) in idx.items():
+            f = pf.find(n, under=node)
+            if f is not None and ii and f in self.bind:
+                self.w.append((f, np.array(ii), np.array(ww)))
+        me.modifiers.clear(); me.parent = None
+        me.matrix_world = mathutils.Matrix.Identity(4)
+        keep = me.name
+        bpy.data.objects.remove(arm, do_unlink=True)
+        for n in [o.name for o in bpy.data.objects if o.name != keep and o.type == 'EMPTY']:
+            pass
+
+    def rel(self, world):
+        E = np.linalg.inv(world[self.eye])
+        return {k: E @ m for k, m in world.items()}
+
+    def apply(self, layers, over=None):
+        world = self.rel(U.pose(self.pf, layers, base_override=over)[0])
+        if self.twist:
+            twist_fix(self.pf, self.node, self.bind, world)
+        v0h = np.c_[self.v0, np.ones(len(self.v0))]
+        out = np.zeros_like(self.v0); ws = np.zeros(len(self.v0))
+        for f, ii, ww in self.w:
+            M = MX @ world[f] @ MX @ self.bind[f]
+            out[ii] += ww[:, None] * (v0h[ii] @ M.T)[:, :3]
+            ws[ii] += ww
+        ok = ws > 0
+        out[ok] /= ws[ok, None]; out[~ok] = self.v0[~ok]
+        self.mesh.data.vertices.foreach_set('co', out.astype(np.float32).ravel())
+        self.mesh.data.update()
+        return world
+
+
 class Rig:
     def __init__(self, root, prefab_path, arms_fbx, gun_fbx):
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -154,10 +262,16 @@ class Rig:
         aw = self.pf.mono('pistol_FPSMC', 'AnimatedWeapon')
         self.hip_off = U.field_vec(aw, 'hipOffset'); self.hip_euler = U.field_vec(aw, 'hipEuler')
 
-    def apply(self, layers, lower=0.0):
-        """lower — опустить весь риг на столько метров (перезарядка, осмотр: руки ниже, в кадре)"""
+    def apply(self, layers, lower=0.0, ext=None):
+        """lower — опустить весь риг на столько метров (перезарядка, осмотр: руки ниже, в кадре);
+        ext = (сдвиг, углы Эйлера Unity) — оружие уходит вниз (пинок: WeaponHolder.externalLower)"""
         root = self.pf.root[0]
-        base = {root: U.trs(self.hip_off[:3] + np.array([0.0, -lower, 0.0]), U.euler_zxy(self.hip_euler[:3]))}
+        off = np.array([0.0, -lower, 0.0])
+        q = U.euler_zxy(self.hip_euler[:3])
+        if ext is not None:
+            off = off + np.array(ext[0])
+            q = _qmul(q, U.euler_zxy(ext[1]))
+        base = {root: U.trs(self.hip_off[:3] + off, q)}
         world, loc = U.pose(self.pf, layers, base_override=base)
         self.fix_twist(world)
         # руки: v = Σ w · A·W(t)·W0⁻¹·A⁻¹ · v0

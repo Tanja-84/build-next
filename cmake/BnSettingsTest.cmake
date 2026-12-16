@@ -20,7 +20,7 @@ if(NOT EXISTS "${D}/settings.cfg")
   list(APPEND fail "the defaults were not written")
 else()
   file(READ "${D}/settings.cfg" def)
-  foreach(re "renderer = classic" "bind forward +=  *W, UP" "bind fire +=  *MOUSE1, CTRL, F" "bind quick_save +=  *F6"
+  foreach(re "renderer = classic" "bind forward +=  *W, UP" "bind fire +=  *MOUSE1, CTRL[^,]" "bind kick +=  *F[^0-9A-Z,]" "bind reload +=  *R[^A-Z,]" "bind quick_save +=  *F6"
              "bind quick_load +=  *F7" "bind weapon_next +=  *Q, WHEELUP, WHEELDOWN")
     if(NOT def MATCHES "${re}")
       list(APPEND fail "defaults: no '${re}'")

@@ -41,6 +41,22 @@ typedef struct {
     int     hook_think, hook_wake, hook_pain, hook_die;   /* ссылки VM, 0 — нет */
 } bn_enemy_def;
 
+/* M15 (ADR-0023): анимация «в руках» — подряд идущие тайлы pic … pic + n − 1. Кадр k начинается на тике
+ * at[k] от начала (если at не задан — равномерно: at[k] = len · k / n); len — длина последовательности. */
+#define BN_WANIM_FRAMES 32
+typedef struct {
+    int32_t pic, n, len;
+    int16_t at[BN_WANIM_FRAMES];
+} bn_wanim;
+enum {
+    BN_WA_IDLE = 0, BN_WA_IDLE_EMPTY, BN_WA_EQUIP, BN_WA_FIRE, BN_WA_FIRE2, BN_WA_FIRE3, BN_WA_FIRE_LAST,
+    BN_WA_RELOAD, BN_WA_RELOAD_EMPTY, BN_WA_INSPECT,
+    BN_WA_COUNT
+};
+/* звук действия на тике действия (перезарядка: магазин вынут, вставлен, затвор) */
+#define BN_WSND_MAX 6
+typedef struct { int16_t tick; uint16_t snd; } bn_wsnd;
+
 /* Описание оружия (bn.weapon): номер слота — порядок регистрации. */
 typedef struct {
     char    name[BN_SCRIPT_NAME];  /* для HUD (латиница) */
@@ -50,8 +66,33 @@ typedef struct {
     int32_t view, view_fire;  /* тайлы «в руках»: покой и выстрел */
     int32_t fire_time;        /* сколько тиков после выстрела показывать view_fire */
     int32_t hide_empty;       /* без патронов в руках ничего нет (гранаты) */
+    /* M15.2: магазин. mag > 0 — оружие стреляет из магазина; пустой — перезарядка (сама или по R) */
+    int32_t mag;              /* патронов в магазине */
+    int32_t chamber;          /* патрон в патроннике: тактическая перезарядка даёт mag + 1 */
+    int32_t reload, reload_at;              /* тактическая: длина и тик, когда магазин вставлен */
+    int32_t reload_empty, reload_empty_at;  /* пустого */
+    int32_t inspect;          /* длина осмотра (0 — нет) */
+    int32_t equip;            /* тиков, пока достаёт (0 — как раньше: пауза 12 тиков перед выстрелом) */
+    int32_t nsnd[3];          /* звуки действий: 0 — RELOAD, 1 — RELOAD_EMPTY, 2 — EQUIP */
+    bn_wsnd snd[3][BN_WSND_MAX];
+    uint16_t snd_dry;         /* щелчок: огонь при пустом магазине */
+    bn_wanim anim[BN_WA_COUNT];   /* HUD; n = 0 — нет (вместо неё — view/view_fire) */
     int     hook_fire;
 } bn_weapon_def;
+
+/* M15.3: ближний бой (bn.melee) — пинок и толчок руками; один на набор сценариев. */
+typedef struct {
+    int32_t len;              /* длина действия, тиков */
+    int32_t hit_from, hit_to; /* окно удара: первая цель в нём получает удар */
+    int32_t range;            /* дальность от глаз, единиц XY */
+    int32_t cone;             /* полуугол конуса (BAM) */
+    int32_t damage;
+    int32_t push;             /* скорость отбрасывания цели, единиц в секунду */
+    int32_t cooldown;         /* тиков после конца до следующего */
+    uint16_t snd_swing, snd_hit;
+    bn_wanim anim;            /* HUD: нога или руки (оружие на это время уходит вниз) */
+} bn_melee_def;
+enum { BN_MELEE_KICK = 0, BN_MELEE_SHOVE, BN_MELEE_COUNT };
 
 /* Описание предмета (bn.item). */
 typedef struct {
@@ -78,6 +119,8 @@ const bn_enemy_def  *bn_scripts_enemy(const bn_scripts *sc, int32_t i);
 int32_t              bn_scripts_enemy_by_pic(const bn_scripts *sc, int32_t pic);   /* −1 — нет */
 int32_t              bn_scripts_weapon_count(const bn_scripts *sc);
 const bn_weapon_def *bn_scripts_weapon(const bn_scripts *sc, int32_t slot);
+/* M15.3: пинок и толчок (bn.melee); NULL — не описаны (сценарии без ближнего боя) */
+const bn_melee_def  *bn_scripts_melee(const bn_scripts *sc, int32_t kind);
 int32_t              bn_scripts_item_by_pic(const bn_scripts *sc, int32_t pic);    /* −1 — нет */
 
 /* Хэш исходников набора (сверка содержимого у участников сетевой игры). */

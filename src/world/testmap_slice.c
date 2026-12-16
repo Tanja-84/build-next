@@ -270,6 +270,10 @@ int bn_testmap_build_slice(bn_world *w)
         FOE(BN_PIC_TROOPER_WALK_A, 800, -7300, 512) || FOE(BN_PIC_TROOPER_WALK_A, 2300, -8600, 512) ||
         FOE(BN_PIC_DRONE, 1536, -8300, 512))
         return -1;
+    /* M15.6 (DEVLOG #056): зомби пака ROOFRUN — рядом с пехотинцами, медленные, бьют вплотную */
+    if (FOE(BN_PIC_ZOMBIE, 760, -5900, 512) || FOE(BN_PIC_ZOMBIE, 4650, -4500, 1024) ||
+        FOE(BN_PIC_ZOMBIE, -2650, -5300, 0) || FOE(BN_PIC_ZOMBIE, 2550, -8600, 512))
+        return -1;
     /* предметы */
     if (ITEM(BN_PIC_AMMO_PISTOL, 600, 1000) || ITEM(BN_PIC_HEALTH, 1500, 1000) ||
         ITEM(BN_PIC_HEALTH, 1024, -1200) ||

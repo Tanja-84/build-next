@@ -23,8 +23,8 @@
 
 /* Эталоны: бой с турелью и с шагоходом из мода mods/strider. Меняются только намеренно
  * (запись в DEVLOG); шагоход меняется и при правке mods/strider/strider.lua. */
-#define BN_MOD_FNV UINT64_C(0xe6ef1966ebbb491e)
-#define BN_STRIDER_FNV UINT64_C(0xa970b2e4b61af0cf)
+#define BN_MOD_FNV UINT64_C(0x384bd04fa292a8bf)
+#define BN_STRIDER_FNV UINT64_C(0xeb2122fd2d1e09d6)
 
 static bn_world *g_w;
 static bn_sim_state g_sim;
@@ -174,9 +174,9 @@ static void test_new_enemy(void)
     if (!sc) printf("  load failed: %s\n", err);
     BN_CHECK(sc != NULL);
     if (!sc) return;
-    BN_CHECK_EQ_I64(bn_scripts_enemy_count(sc), 3);         /* пехотинец, дрон + турель */
-    BN_CHECK_EQ_I64(bn_scripts_enemy_by_pic(sc, BN_PIC_SENTRY), 2);
-    BN_CHECK(strcmp(bn_scripts_enemy(sc, 2)->name, "turret") == 0);
+    BN_CHECK_EQ_I64(bn_scripts_enemy_count(sc), 4);         /* пехотинец, дрон, зомби (DEVLOG #056) + турель */
+    BN_CHECK_EQ_I64(bn_scripts_enemy_by_pic(sc, BN_PIC_SENTRY), 3);
+    BN_CHECK(strcmp(bn_scripts_enemy(sc, 3)->name, "turret") == 0);
     BN_CHECK_EQ_I64(bn_scripts_weapon_count(sc), 3);
     BN_CHECK(bn_scripts_hash(sc) != bn_scripts_hash(bn_scripts_builtin()));
     const uint64_t a = turret_fight(sc, 1), b = turret_fight(sc, 0);
@@ -216,7 +216,7 @@ static uint64_t strider_fight(bn_scripts *sc, int verbose)
     bn_sim_attach_world(&g_sim, g_w, NULL);
     const bn_game *g = &g_sim.game;
     const bn_actor *a = &g->actors[g->actor_of[t]];
-    BN_CHECK_EQ_I64(bn_game_enemy_def(a), 2);
+    BN_CHECK_EQ_I64(bn_game_enemy_def(a), 3);
     BN_CHECK_EQ_I64(g_w->sprites[t].xrepeat, 48);
     uint64_t fold = BN_HASH_INIT;
     int32_t pics = 0, moved = 0, projs = 0, dead = -1, hurt = -1;
@@ -261,7 +261,7 @@ static void test_strider_mod(void)
     if (!sc) printf("  load failed: %s\n", err);
     BN_CHECK(sc != NULL);
     if (!sc) return;
-    BN_CHECK_EQ_I64(bn_scripts_enemy_by_pic(sc, 1000), 2);
+    BN_CHECK_EQ_I64(bn_scripts_enemy_by_pic(sc, 1000), 3);
     const uint64_t a = strider_fight(sc, 1), b = strider_fight(sc, 0);
     printf("strider fight fold 0x%016llx\n", (unsigned long long)a);
     BN_CHECK_EQ_U64(a, b);
@@ -361,8 +361,9 @@ static void test_builtin(void)
 {
     bn_scripts *b = bn_scripts_builtin();
     BN_CHECK(b != NULL);
-    BN_CHECK_EQ_I64(bn_scripts_enemy_count(b), 2);
+    BN_CHECK_EQ_I64(bn_scripts_enemy_count(b), 3);           /* пехотинец, дрон, зомби (DEVLOG #056) */
     BN_CHECK_EQ_I64(bn_scripts_weapon_count(b), 3);
+    BN_CHECK(bn_scripts_melee(b, BN_MELEE_KICK) && bn_scripts_melee(b, BN_MELEE_SHOVE));
     BN_CHECK(bn_scripts_item_by_pic(b, BN_PIC_HEALTH) >= 0 && bn_scripts_item_by_pic(b, BN_PIC_KEY_BLUE) >= 0);
     BN_CHECK_EQ_I64(bn_scripts_item_by_pic(b, BN_PIC_BARREL), -1);
     BN_CHECK(strcmp(bn_scripts_weapon(b, BN_WPN_GRENADE)->name, "GRENADES") == 0);

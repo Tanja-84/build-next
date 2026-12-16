@@ -89,7 +89,15 @@ enum {
      * (сходящиеся к центру разряды); кадр меняет игра (effects.c) */
     BN_PIC_PORTAL = 98,
 
-    BN_PIC_COUNT = 102
+    BN_PIC_COUNT = 102,
+
+    /* M15 (ADR-0023): пак автора ROOFRUN — только в пакете контента (game/content/roofrun.tiles); встроенного
+     * процедурного арта у этих номеров нет (без контента HUD рисует VIEW_*, враги — свои кадры) */
+    /* (с 2048: 1000… заняты модом-примером «Шагоход», моды берут номера от 1000) */
+    BN_PIC_HUD_PISTOL = 2048,       /* пистолет в руках: 137 кадров, раскладка — game/scripts/weapons.lua */
+    BN_PIC_HUD_KICK = 2192,         /* пинок: 12 кадров ноги */
+    BN_PIC_HUD_SHOVE = 2208,        /* толчок руками: 9 кадров */
+    BN_PIC_ZOMBIE = 2304            /* зомби: кадры ROT5, раскладка — game/scripts/enemies.lua */
 };
 
 #define BN_PORTAL_FRAMES 4

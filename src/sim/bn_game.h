@@ -87,6 +87,8 @@ enum {
 #define BN_BTN_WEAPON2  (1u << 7)
 #define BN_BTN_WEAPON3  (1u << 8)
 #define BN_BTN_WEAPON_NEXT (1u << 9)
+#define BN_BTN_RELOAD   (1u << 10)   /* M15.2: перезарядить (магазин полон — осмотреть оружие) */
+#define BN_BTN_KICK     (1u << 11)   /* M15.3: пинок ногой */
 
 /* ---- оружие: описывают сценарии (bn.weapon), слот — порядок описания (M6) ---- */
 #define BN_WPN_MAX 8
@@ -132,14 +134,31 @@ typedef struct {
     int32_t  wander, wander_ang;   /* обход препятствия: тиков и направление (BAM) */
 } bn_actor;
 
+/* ---- действия с оружием в руках (M15, ADR-0023): bn_pgame.action (BN_HA_*) ---- */
+enum {
+    BN_HA_NONE = 0,
+    BN_HA_EQUIP,            /* достаёт оружие (bn.weapon.equip тиков) */
+    BN_HA_RELOAD,           /* тактическая перезарядка: в магазине ещё были патроны */
+    BN_HA_RELOAD_EMPTY,     /* перезарядка пустого: затвор на задержке, после — досылает */
+    BN_HA_INSPECT,          /* осмотр (R при полном магазине) */
+    BN_HA_KICK,             /* пинок ногой (F) */
+    BN_HA_SHOVE             /* толчок руками: огонь, когда патронов нет совсем */
+};
+
 /* ---- игровое состояние игрока (движение — в bn_player) ---- */
 typedef struct {
     int32_t  health, armor;
-    int32_t  ammo[BN_WPN_MAX];
+    int32_t  ammo[BN_WPN_MAX];   /* всего патронов (у оружия с магазином — вместе с магазином) */
+    int32_t  mag[BN_WPN_MAX];    /* M15.2: из них в магазине (и в патроннике); у оружия без магазина — 0 */
     uint32_t weapons;         /* маска 1 << BN_WPN_* */
     int32_t  weapon;          /* в руках */
     int32_t  fire_timer;      /* > 0 — перезарядка */
     int32_t  fire_anim;       /* > 0 — кадр выстрела (HUD) */
+    int32_t  action;          /* M15: BN_HA_* — что делают руки */
+    int32_t  action_t;        /* тиков с начала действия */
+    int32_t  shot_t;          /* тиков после последнего выстрела (до 255; HUD: кадры выстрела) */
+    int32_t  shots;           /* выстрелов из этого оружия (HUD: вариант отдачи) */
+    int32_t  melee_hit;       /* удар этого действия уже пришёлся (пинок и толчок бьют один раз) */
     uint32_t keys;            /* BN_KEY_* */
     int32_t  dead;            /* тиков после смерти, 0 — жив */
     int32_t  hurt, bonus;     /* вспышки экрана: урон, подбор (тики) */

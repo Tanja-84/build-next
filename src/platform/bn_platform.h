@@ -40,7 +40,10 @@ enum {
     BN_KEY_FIRE      = 1u << 17,  /* Ctrl, F, левая кнопка мыши (когда мышь захвачена) */
     BN_KEY_1         = 1u << 18,
     BN_KEY_2         = 1u << 19,
-    BN_KEY_3         = 1u << 20
+    BN_KEY_3         = 1u << 20,
+    /* M15: перезарядка и пинок — только по привязкам (config/bn_bind.h) */
+    BN_KEY_RELOAD    = 1u << 21,
+    BN_KEY_KICK      = 1u << 22
 };
 
 #define BN_PLAT_MAX_KEYQ 32

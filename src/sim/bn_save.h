@@ -31,8 +31,9 @@
 #include "core/bn_buf.h"
 
 #define BN_SAVE_VERSION      1      /* версия формата файла (заголовок, части) */
-#define BN_SAVE_SIM_VERSION  2      /* версия состояния симуляции: увеличивать при изменении его полей
-                                       (2 — DEVLOG #050: вода, water_dz игрока, swim/swim_t) */
+#define BN_SAVE_SIM_VERSION  3      /* версия состояния симуляции: увеличивать при изменении его полей
+                                       (2 — DEVLOG #050: вода, water_dz игрока, swim/swim_t;
+                                        3 — DEVLOG #056: магазин, действия рук, пинок и толчок) */
 #define BN_SAVE_LABEL_MAX    63
 
 enum {

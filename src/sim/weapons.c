@@ -30,11 +30,13 @@ void bn_wpn_player_init(const bn_sim_state *s, bn_pgame *pg)
     pg->tp_lock = tl;
     pg->health = 100;
     pg->weapon = -1;
+    pg->shot_t = 255;
     for (int32_t w = 0; w < nweapons(s); ++w) {          /* что есть с начала уровня */
         const bn_weapon_def *d = bn_scripts_weapon(s->scripts, w);
         if (d->start_ammo < 0) continue;
         pg->weapons |= 1u << w;
         pg->ammo[w] = d->start_ammo;
+        pg->mag[w] = d->mag < d->start_ammo ? d->mag : d->start_ammo;   /* M15.2: магазин полон */
         if (pg->weapon < 0) pg->weapon = w;
     }
     if (pg->weapon < 0) pg->weapon = 0;
@@ -139,11 +141,142 @@ static void pickups(bn_sim_state *s, int32_t p)
 
 static int has_ammo(const bn_pgame *pg, int32_t w) { return w >= 0 && w < BN_WPN_MAX && (pg->weapons & (1u << w)) && pg->ammo[w] > 0; }
 
-static void select_weapon(bn_pgame *pg, int32_t w)
+static void player_sound(bn_sim_state *s, int32_t p, uint16_t snd)
+{
+    if (snd == BN_SND_NONE) return;
+    const bn_player *pl = &s->players[p];
+    bn_g_sound_at(G(s), snd, (int32_t)(pl->x_q8 >> 8), (int32_t)(pl->y_q8 >> 8), bn_player_eye_z(pl));
+}
+
+/* ---- M15 (ADR-0023): действия рук — достать, перезарядить, осмотреть, пнуть, толкнуть ---- */
+
+static void act_begin(bn_pgame *pg, int32_t act)
+{
+    pg->action = act;
+    pg->action_t = 0;
+}
+
+static void select_weapon(bn_sim_state *s, bn_pgame *pg, int32_t w)
 {
     if (w == pg->weapon || !(pg->weapons & (1u << w))) return;
+    if (pg->action == BN_HA_KICK || pg->action == BN_HA_SHOVE) return;   /* нога или руки заняты */
     pg->weapon = w;
-    if (pg->fire_timer < 12) pg->fire_timer = 12;
+    const bn_weapon_def *d = bn_scripts_weapon(s->scripts, w);
+    if (d && d->equip > 0) {
+        act_begin(pg, BN_HA_EQUIP);
+        pg->shot_t = 255;
+    } else {
+        pg->action = BN_HA_NONE;
+        if (pg->fire_timer < 12) pg->fire_timer = 12;
+    }
+}
+
+/* Сколько входит в магазин сейчас: с патроном в патроннике — на один больше (тактическая перезарядка). */
+static int32_t mag_room(const bn_weapon_def *d, int32_t mag) { return d->mag + (d->chamber && mag > 0 ? 1 : 0); }
+
+static int can_reload(const bn_weapon_def *d, const bn_pgame *pg, int32_t w)
+{
+    return d && d->mag > 0 && pg->ammo[w] > pg->mag[w] && pg->mag[w] < mag_room(d, pg->mag[w]);
+}
+
+static void reload_begin(bn_pgame *pg, int32_t w)
+{
+    act_begin(pg, pg->mag[w] > 0 ? BN_HA_RELOAD : BN_HA_RELOAD_EMPTY);
+}
+
+/* Удар ногой или руками: все тела в конусе перед глазами ближе range (+ радиус цели), видимые с глаз.
+ * Урон — как пуля (будит, боль, смерть); враг отлетает от игрока со скоростью push. 1 — кого-то задел. */
+static int melee_strike(bn_sim_state *s, int32_t p, const bn_melee_def *m)
+{
+    bn_game *g = G(s);
+    bn_world *w = s->world;
+    const bn_player *pl = &s->players[p];
+    const int32_t ex = (int32_t)(pl->x_q8 >> 8), ey = (int32_t)(pl->y_q8 >> 8), ez = bn_player_eye_z(pl);
+    const int32_t feet = (int32_t)(pl->z_q8 >> 8);
+    int32_t hits[4], nh = 0;
+    static const int16_t lists[3] = { BN_STAT_ACTOR, BN_STAT_SLEEP, BN_STAT_DECOR };
+    for (int32_t li = 0; li < 3; ++li)
+        for (int32_t j = w->head_stat[lists[li]]; j >= 0 && nh < 4; j = w->next_stat[j]) {
+            const bn_sprite *sp = &w->sprites[j];
+            const int32_t ai = g->actor_of[j];
+            if (ai < 0 || !(sp->cstat & BN_SPR_HITSCAN)) continue;
+            const bn_actor *a = &g->actors[ai];
+            const bn_enemy_def *ed = bn_act_def(s, a);
+            if (!ed && a->kind != BN_ACT_BARREL) continue;
+            if (ed && a->state == BN_ES_DYING) continue;
+            const int32_t rad = ed ? ed->radius : 64, hgt = ed ? ed->height : Z16(64);
+            const int64_t dx = sp->x - ex, dy = sp->y - ey;
+            const int64_t reach = (int64_t)m->range + rad;
+            if (dx * dx + dy * dy > reach * reach) continue;
+            if (sp->z < feet - Z16(64) || sp->z - hgt > feet + Z16(16)) continue;     /* не на другом этаже */
+            const int32_t da = bn_angle_diff(bn_atan2(dy, dx), pl->ang);
+            const int64_t d2 = dx * dx + dy * dy;
+            if (d2 > (int64_t)rad * rad * 4 && (da > m->cone || da < -m->cone)) continue;   /* вплотную — любой угол */
+            const int32_t cz = sp->z - hgt / 2;
+            if (!bn_cansee(w, ex, ey, ez, pl->sector, sp->x, sp->y, cz, sp->sectnum)) continue;
+            hits[nh++] = j;
+        }
+    for (int32_t k = 0; k < nh; ++k) {
+        const int32_t j = hits[k], ai = g->actor_of[j];
+        const bn_sprite *sp = &w->sprites[j];
+        const int64_t dx = sp->x - ex, dy = sp->y - ey;
+        const int64_t d = (int64_t)bn_isqrt64((uint64_t)(dx * dx + dy * dy)) + 1;
+        if (ai >= 0 && bn_act_def(s, &g->actors[ai]) && m->push > 0) {
+            const int64_t v = (int64_t)m->push * 256 / 60;
+            bn_act_push(s, ai, dx * v / d, dy * v / d);
+        }
+        bn_g_sound_sprite(g, w, m->snd_hit, j);
+        bn_g_damage_sprite(s, j, m->damage, pl->body);
+    }
+    if (nh) bn_act_noise(s, ex, ey, 1024, p);
+    return nh > 0;
+}
+
+/* Ход действия за тик: звуки на своих тиках, магазин вставлен — патроны в нём, удар в окне, конец. */
+static void action_tick(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapon_def *d)
+{
+    if (pg->action == BN_HA_NONE) return;
+    const int32_t t = pg->action_t++;
+    const int32_t w = pg->weapon;
+    int32_t len = 1;
+    const bn_wsnd *snd = NULL;
+    int32_t nsnd = 0;
+    switch (pg->action) {
+    case BN_HA_EQUIP:
+        len = d ? d->equip : 1;
+        if (d) { snd = d->snd[2]; nsnd = d->nsnd[2]; }
+        break;
+    case BN_HA_RELOAD:
+    case BN_HA_RELOAD_EMPTY: {
+        if (!d || !d->mag) { pg->action = BN_HA_NONE; return; }
+        const int empty = pg->action == BN_HA_RELOAD_EMPTY;
+        len = empty ? d->reload_empty : d->reload;
+        snd = d->snd[empty]; nsnd = d->nsnd[empty];
+        if (t == (empty ? d->reload_empty_at : d->reload_at)) {
+            const int32_t room = mag_room(d, pg->mag[w]);
+            pg->mag[w] = pg->ammo[w] < room ? pg->ammo[w] : room;
+        }
+        break;
+    }
+    case BN_HA_INSPECT:
+        len = d ? d->inspect : 1;
+        break;
+    case BN_HA_KICK:
+    case BN_HA_SHOVE: {
+        const bn_melee_def *m = bn_scripts_melee(s->scripts, pg->action == BN_HA_KICK ? BN_MELEE_KICK : BN_MELEE_SHOVE);
+        if (!m) { pg->action = BN_HA_NONE; return; }
+        len = m->len;
+        if (t == 0) player_sound(s, p, m->snd_swing);
+        if (t == 0) pg->melee_hit = 0;
+        if (t >= m->hit_from && t <= m->hit_to && !pg->melee_hit && melee_strike(s, p, m)) pg->melee_hit = 1;
+        if (t + 1 >= len && pg->fire_timer < m->cooldown) pg->fire_timer = m->cooldown;
+        break;
+    }
+    default:
+        break;
+    }
+    for (int32_t k = 0; k < nsnd; ++k) if (snd[k].tick == t) player_sound(s, p, snd[k].snd);
+    if (t + 1 >= len) pg->action = BN_HA_NONE;
 }
 
 /* Наклон прицела: Z на 16384 единиц XY. horiz — сдвиг горизонта в пикселях кадра 640×400
@@ -186,8 +319,11 @@ static void fire(bn_sim_state *s, int32_t p)
     const int32_t ex = (int32_t)(pl->x_q8 >> 8), ey = (int32_t)(pl->y_q8 >> 8), ez = bn_player_eye_z(pl) + Z16(8);
     const int32_t vz = aim_slope(s, p, ex, ey, ez);
     pg->ammo[pg->weapon]--;
+    if (d->mag > 0) pg->mag[pg->weapon]--;
     pg->fire_timer = d->interval;
     pg->fire_anim = 8;
+    pg->shot_t = 0;
+    pg->shots++;
     bn_act_noise(s, ex, ey, 3072, p);
     bn_sc_fire(s, p, pl->ang, vz);                         /* сценарий: луч, снаряд, разброс, урон */
 }
@@ -199,24 +335,61 @@ void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t
     pickups(s, p);
     if (pg->fire_timer > 0) pg->fire_timer--;
     if (pg->fire_anim > 0) pg->fire_anim--;
-    if (pressed & BN_BTN_WEAPON1) select_weapon(pg, BN_WPN_PISTOL);
-    if (pressed & BN_BTN_WEAPON2) select_weapon(pg, BN_WPN_LAUNCHER);
-    if (pressed & BN_BTN_WEAPON3) select_weapon(pg, BN_WPN_GRENADE);
+    if (pg->shot_t < 255) pg->shot_t++;
+    if (pressed & BN_BTN_WEAPON1) select_weapon(s, pg, BN_WPN_PISTOL);
+    if (pressed & BN_BTN_WEAPON2) select_weapon(s, pg, BN_WPN_LAUNCHER);
+    if (pressed & BN_BTN_WEAPON3) select_weapon(s, pg, BN_WPN_GRENADE);
     const int32_t nw = nweapons(s);
     if ((pressed & BN_BTN_WEAPON_NEXT) && nw > 0)
         for (int32_t k = 1; k < nw; ++k) {
             const int32_t w = (pg->weapon + k) % nw;
-            if (pg->weapons & (1u << w)) { select_weapon(pg, w); break; }
+            if (pg->weapons & (1u << w)) { select_weapon(s, pg, w); break; }
         }
-    if (!(in->buttons & BN_BTN_FIRE) || pg->fire_timer > 0) return;
-    if (!has_ammo(pg, pg->weapon)) {
-        if (pressed & BN_BTN_FIRE) {
-            const bn_player *pl = &s->players[p];
-            bn_g_sound_at(g, BN_SND_EMPTY, (int32_t)(pl->x_q8 >> 8), (int32_t)(pl->y_q8 >> 8), bn_player_eye_z(pl));
-            bn_g_message(g, BN_MSG_NO_AMMO, p);
-        }
-        for (int32_t w = 0; w < nw; ++w) if (has_ammo(pg, w)) { select_weapon(pg, w); break; }
+    const int32_t wi = pg->weapon;
+    const bn_weapon_def *d = bn_scripts_weapon(s->scripts, wi);
+    if (d && d->mag > 0 && wi >= 0 && wi < BN_WPN_MAX) {             /* сценарий мог отнять патроны (bn.set_ammo) */
+        if (pg->mag[wi] > pg->ammo[wi]) pg->mag[wi] = pg->ammo[wi];
+        if (pg->mag[wi] < 0) pg->mag[wi] = 0;
+    }
+    action_tick(s, p, pg, d);
+
+    /* M15.3: пинок — в любой момент, кроме другого удара (перезарядку и осмотр прерывает) */
+    const bn_melee_def *kick = bn_scripts_melee(s->scripts, BN_MELEE_KICK);
+    if ((pressed & BN_BTN_KICK) && kick && pg->action != BN_HA_KICK && pg->action != BN_HA_SHOVE && pg->fire_timer <= 0) {
+        act_begin(pg, BN_HA_KICK);
+        action_tick(s, p, pg, d);
         return;
     }
-    fire(s, p);
+    if (pg->action == BN_HA_KICK || pg->action == BN_HA_SHOVE || pg->action == BN_HA_EQUIP) return;
+    const int has_mag = d && d->mag > 0;
+    /* M15.2: R — перезарядить; магазин полон (или патронов нет) — осмотреть */
+    if ((pressed & BN_BTN_RELOAD) && pg->action == BN_HA_NONE && d) {
+        if (can_reload(d, pg, wi)) reload_begin(pg, wi);
+        else if (d->inspect > 0 && pg->ammo[wi] > 0) act_begin(pg, BN_HA_INSPECT);
+    }
+    /* магазин опустел, а патроны есть — перезарядка сама, когда отыграла отдача последнего выстрела */
+    if (has_mag && pg->action == BN_HA_NONE && pg->mag[wi] == 0 && pg->ammo[wi] > 0 && pg->shot_t >= 18)
+        reload_begin(pg, wi);
+    if (!(in->buttons & BN_BTN_FIRE)) return;
+    if (pg->action == BN_HA_INSPECT) pg->action = BN_HA_NONE;         /* огонь прерывает осмотр */
+    if (pg->action != BN_HA_NONE || pg->fire_timer > 0) return;
+    if (has_mag && pg->mag[wi] > 0) { fire(s, p); return; }
+    if (has_mag && pg->ammo[wi] > 0) {                                /* пусто в магазине: щелчок и перезарядка */
+        if (pressed & BN_BTN_FIRE) player_sound(s, p, d->snd_dry ? d->snd_dry : BN_SND_EMPTY);
+        reload_begin(pg, wi);
+        return;
+    }
+    if (!has_mag && has_ammo(pg, wi)) { fire(s, p); return; }
+    /* патронов нет: другое оружие с патронами; нет ни у одного — толчок руками (M15.3) */
+    for (int32_t w = 0; w < nw; ++w) if (has_ammo(pg, w)) { select_weapon(s, pg, w); return; }
+    const bn_melee_def *shove = bn_scripts_melee(s->scripts, BN_MELEE_SHOVE);
+    if (shove && (pressed & BN_BTN_FIRE)) {
+        act_begin(pg, BN_HA_SHOVE);
+        action_tick(s, p, pg, d);
+        return;
+    }
+    if (pressed & BN_BTN_FIRE) {
+        player_sound(s, p, BN_SND_EMPTY);
+        bn_g_message(g, BN_MSG_NO_AMMO, p);
+    }
 }

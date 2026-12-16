@@ -141,6 +141,7 @@ int     bn_act_sees(struct bn_sim_state *s, const bn_actor *a, int32_t p);
 int     bn_act_player_seen_at(const struct bn_sim_state *s, const bn_actor *a, int32_t p, bn_coord *x, bn_coord *y, int32_t *dz);
 int32_t bn_act_eye_z(const struct bn_sim_state *s, const bn_actor *a);
 int     bn_act_move(struct bn_sim_state *s, int32_t ai, bn_angle ang, int32_t speed);   /* 1 — упёрся */
+void    bn_act_push(struct bn_sim_state *s, int32_t ai, int64_t vx_q8, int64_t vy_q8);  /* M15.3: отбросить */
 void    bn_act_fall(struct bn_sim_state *s, int32_t ai);                 /* тяжесть, пол под ногами */
 void    bn_act_hover(struct bn_sim_state *s, int32_t ai, int32_t p);     /* лететь на высоту глаз игрока */
 /* Состояние врага; SLEEP ⇔ спрайт в списке BN_STAT_SLEEP, иначе — BN_STAT_ACTOR. */

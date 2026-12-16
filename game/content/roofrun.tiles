@@ -1,0 +1,229 @@
+# roofrun.tiles — манифест tilepack: кадры пака автора ROOFRUN (ADR-0023, DEVLOG #056) — пистолет в руках, нога
+# пинка, руки толчка. Делает game/content/src/roofrun/rr_tiles.py из рендера rr_game.py (пак — не в репозитории).
+# Номера — src/world/bn_pics.h (HUD_PISTOL 2048, HUD_KICK 2192, HUD_SHOVE 2208); раскладка — game/scripts/weapons.lua.
+2048 art/roofrun/2048_equip_00.tga xoff=1
+2049 art/roofrun/2049_equip_01.tga xoff=1
+2050 art/roofrun/2050_equip_02.tga xoff=1
+2051 art/roofrun/2051_equip_03.tga xoff=-58
+2052 art/roofrun/2052_equip_04.tga xoff=-54
+2053 art/roofrun/2053_equip_05.tga xoff=-51
+2054 art/roofrun/2054_equip_06.tga xoff=-44
+2055 art/roofrun/2055_equip_07.tga xoff=-38
+2056 art/roofrun/2056_equip_08.tga xoff=-41
+2057 art/roofrun/2057_equip_09.tga xoff=-43
+2058 art/roofrun/2058_idle_00.tga xoff=-45
+2059 art/roofrun/2059_idle_01.tga xoff=-49
+2060 art/roofrun/2060_idle_02.tga xoff=-44
+2061 art/roofrun/2061_idle_03.tga xoff=-42
+2062 art/roofrun/2062_idle_04.tga xoff=-44
+2063 art/roofrun/2063_idle_05.tga xoff=-44
+2064 art/roofrun/2064_idle_06.tga xoff=-38
+2065 art/roofrun/2065_idle_07.tga xoff=-38
+2066 art/roofrun/2066_idle_empty_00.tga xoff=-45
+2067 art/roofrun/2067_idle_empty_01.tga xoff=-49
+2068 art/roofrun/2068_idle_empty_02.tga xoff=-44
+2069 art/roofrun/2069_idle_empty_03.tga xoff=-42
+2070 art/roofrun/2070_idle_empty_04.tga xoff=-44
+2071 art/roofrun/2071_idle_empty_05.tga xoff=-44
+2072 art/roofrun/2072_idle_empty_06.tga xoff=-38
+2073 art/roofrun/2073_idle_empty_07.tga xoff=-38
+2074 art/roofrun/2074_fire_00.tga xoff=-39 fullbright
+2075 art/roofrun/2075_fire_01.tga xoff=-41 fullbright
+2076 art/roofrun/2076_fire_02.tga xoff=-41
+2077 art/roofrun/2077_fire_03.tga xoff=-52
+2078 art/roofrun/2078_fire_04.tga xoff=-51
+2079 art/roofrun/2079_fire_05.tga xoff=-41
+2080 art/roofrun/2080_fire_06.tga xoff=-38
+2081 art/roofrun/2081_fire_07.tga xoff=-36
+2082 art/roofrun/2082_fire_08.tga xoff=-38
+2083 art/roofrun/2083_fire_09.tga xoff=-39
+2084 art/roofrun/2084_fire2_00.tga xoff=-39 fullbright
+2085 art/roofrun/2085_fire2_01.tga xoff=-41 fullbright
+2086 art/roofrun/2086_fire2_02.tga xoff=-41
+2087 art/roofrun/2087_fire2_03.tga xoff=-52
+2088 art/roofrun/2088_fire2_04.tga xoff=-51
+2089 art/roofrun/2089_fire2_05.tga xoff=-41
+2090 art/roofrun/2090_fire2_06.tga xoff=-38
+2091 art/roofrun/2091_fire2_07.tga xoff=-36
+2092 art/roofrun/2092_fire2_08.tga xoff=-38
+2093 art/roofrun/2093_fire2_09.tga xoff=-39
+2094 art/roofrun/2094_fire3_00.tga xoff=-39 fullbright
+2095 art/roofrun/2095_fire3_01.tga xoff=-40 fullbright
+2096 art/roofrun/2096_fire3_02.tga xoff=-38
+2097 art/roofrun/2097_fire3_03.tga xoff=-52
+2098 art/roofrun/2098_fire3_04.tga xoff=-51
+2099 art/roofrun/2099_fire3_05.tga xoff=-41
+2100 art/roofrun/2100_fire3_06.tga xoff=-38
+2101 art/roofrun/2101_fire3_07.tga xoff=-36
+2102 art/roofrun/2102_fire3_08.tga xoff=-38
+2103 art/roofrun/2103_fire3_09.tga xoff=-39
+2104 art/roofrun/2104_firelast_00.tga xoff=-39 fullbright
+2105 art/roofrun/2105_firelast_01.tga xoff=-41 fullbright
+2106 art/roofrun/2106_firelast_02.tga xoff=-41
+2107 art/roofrun/2107_firelast_03.tga xoff=-52
+2108 art/roofrun/2108_firelast_04.tga xoff=-51
+2109 art/roofrun/2109_firelast_05.tga xoff=-41
+2110 art/roofrun/2110_firelast_06.tga xoff=-38
+2111 art/roofrun/2111_firelast_07.tga xoff=-36
+2112 art/roofrun/2112_firelast_08.tga xoff=-38
+2113 art/roofrun/2113_firelast_09.tga xoff=-39
+2114 art/roofrun/2114_reload_empty_00.tga xoff=-43
+2115 art/roofrun/2115_reload_empty_01.tga xoff=-67
+2116 art/roofrun/2116_reload_empty_02.tga xoff=-92
+2117 art/roofrun/2117_reload_empty_03.tga xoff=-55
+2118 art/roofrun/2118_reload_empty_04.tga xoff=-62
+2119 art/roofrun/2119_reload_empty_05.tga xoff=-72
+2120 art/roofrun/2120_reload_empty_06.tga xoff=-77
+2121 art/roofrun/2121_reload_empty_07.tga xoff=-79
+2122 art/roofrun/2122_reload_empty_08.tga xoff=-80
+2123 art/roofrun/2123_reload_empty_09.tga xoff=-82
+2124 art/roofrun/2124_reload_empty_10.tga xoff=-80
+2125 art/roofrun/2125_reload_empty_11.tga xoff=-70
+2126 art/roofrun/2126_reload_empty_12.tga xoff=-81
+2127 art/roofrun/2127_reload_empty_13.tga xoff=-82
+2128 art/roofrun/2128_reload_empty_14.tga xoff=-48
+2129 art/roofrun/2129_reload_empty_15.tga xoff=0
+2130 art/roofrun/2130_reload_empty_16.tga xoff=-48
+2131 art/roofrun/2131_reload_empty_17.tga xoff=-45
+2132 art/roofrun/2132_reload_empty_18.tga xoff=-40
+2133 art/roofrun/2133_reload_empty_19.tga xoff=-12
+2134 art/roofrun/2134_reload_empty_20.tga xoff=0
+2135 art/roofrun/2135_reload_empty_21.tga xoff=-18
+2136 art/roofrun/2136_reload_empty_22.tga xoff=-32
+2137 art/roofrun/2137_reload_empty_23.tga xoff=-41
+2138 art/roofrun/2138_reload_empty_24.tga xoff=-47
+2139 art/roofrun/2139_reload_empty_25.tga xoff=-34
+2140 art/roofrun/2140_reload_00.tga xoff=-43
+2141 art/roofrun/2141_reload_01.tga xoff=-9
+2142 art/roofrun/2142_reload_02.tga xoff=-81
+2143 art/roofrun/2143_reload_03.tga xoff=-33
+2144 art/roofrun/2144_reload_04.tga xoff=-38
+2145 art/roofrun/2145_reload_05.tga xoff=-47
+2146 art/roofrun/2146_reload_06.tga xoff=-52
+2147 art/roofrun/2147_reload_07.tga xoff=-55
+2148 art/roofrun/2148_reload_08.tga xoff=-57
+2149 art/roofrun/2149_reload_09.tga xoff=-59
+2150 art/roofrun/2150_reload_10.tga xoff=-61
+2151 art/roofrun/2151_reload_11.tga xoff=-61
+2152 art/roofrun/2152_reload_12.tga xoff=-56
+2153 art/roofrun/2153_reload_13.tga xoff=-66
+2154 art/roofrun/2154_reload_14.tga xoff=-67
+2155 art/roofrun/2155_reload_15.tga xoff=-46
+2156 art/roofrun/2156_reload_16.tga xoff=-49
+2157 art/roofrun/2157_reload_17.tga xoff=-35
+2158 art/roofrun/2158_reload_18.tga xoff=-36
+2159 art/roofrun/2159_reload_19.tga xoff=-40
+2160 art/roofrun/2160_reload_20.tga xoff=-32
+2161 art/roofrun/2161_inspect_00.tga xoff=-45
+2162 art/roofrun/2162_inspect_01.tga xoff=-52
+2163 art/roofrun/2163_inspect_02.tga xoff=-2
+2164 art/roofrun/2164_inspect_03.tga xoff=-4
+2165 art/roofrun/2165_inspect_04.tga xoff=0
+2166 art/roofrun/2166_inspect_05.tga xoff=0
+2167 art/roofrun/2167_inspect_06.tga xoff=-2
+2168 art/roofrun/2168_inspect_07.tga xoff=-2
+2169 art/roofrun/2169_inspect_08.tga xoff=-2
+2170 art/roofrun/2170_inspect_09.tga xoff=0
+2171 art/roofrun/2171_inspect_10.tga xoff=0
+2172 art/roofrun/2172_inspect_11.tga xoff=0
+2173 art/roofrun/2173_inspect_12.tga xoff=0
+2174 art/roofrun/2174_inspect_13.tga xoff=0
+2175 art/roofrun/2175_inspect_14.tga xoff=0
+2176 art/roofrun/2176_inspect_15.tga xoff=0
+2177 art/roofrun/2177_inspect_16.tga xoff=-1
+2178 art/roofrun/2178_inspect_17.tga xoff=-1
+2179 art/roofrun/2179_inspect_18.tga xoff=0
+2180 art/roofrun/2180_inspect_19.tga xoff=-13
+2181 art/roofrun/2181_inspect_20.tga xoff=-8
+2182 art/roofrun/2182_inspect_21.tga xoff=-40
+2183 art/roofrun/2183_inspect_22.tga xoff=-45
+2184 art/roofrun/2184_inspect_23.tga xoff=-32
+2192 art/roofrun/2192_kick_00.tga xoff=1
+2193 art/roofrun/2193_kick_01.tga xoff=1
+2194 art/roofrun/2194_kick_02.tga xoff=0
+2195 art/roofrun/2195_kick_03.tga xoff=-85
+2196 art/roofrun/2196_kick_04.tga xoff=-28
+2197 art/roofrun/2197_kick_05.tga xoff=-20
+2198 art/roofrun/2198_kick_06.tga xoff=-14
+2199 art/roofrun/2199_kick_07.tga xoff=-14
+2200 art/roofrun/2200_kick_08.tga xoff=-57
+2201 art/roofrun/2201_kick_09.tga xoff=-85
+2202 art/roofrun/2202_kick_10.tga xoff=-19
+2203 art/roofrun/2203_kick_11.tga xoff=1
+2208 art/roofrun/2208_shove_00.tga xoff=1
+2209 art/roofrun/2209_shove_01.tga xoff=0
+2210 art/roofrun/2210_shove_02.tga xoff=0
+2211 art/roofrun/2211_shove_03.tga xoff=0
+2212 art/roofrun/2212_shove_04.tga xoff=0
+2213 art/roofrun/2213_shove_05.tga xoff=0
+2214 art/roofrun/2214_shove_06.tga xoff=0
+2215 art/roofrun/2215_shove_07.tga xoff=4
+2216 art/roofrun/2216_shove_08.tga xoff=1
+# зомби (Office, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; walk 2304, attack 2334, pain 2354, alert 2359, die 2364
+2304 art/roofrun/2304_zombie_walk_00_0.tga sprite rot5
+2305 art/roofrun/2305_zombie_walk_00_1.tga sprite
+2306 art/roofrun/2306_zombie_walk_00_2.tga sprite
+2307 art/roofrun/2307_zombie_walk_00_3.tga sprite
+2308 art/roofrun/2308_zombie_walk_00_4.tga sprite
+2309 art/roofrun/2309_zombie_walk_01_0.tga sprite rot5
+2310 art/roofrun/2310_zombie_walk_01_1.tga sprite
+2311 art/roofrun/2311_zombie_walk_01_2.tga sprite
+2312 art/roofrun/2312_zombie_walk_01_3.tga sprite
+2313 art/roofrun/2313_zombie_walk_01_4.tga sprite
+2314 art/roofrun/2314_zombie_walk_02_0.tga sprite rot5
+2315 art/roofrun/2315_zombie_walk_02_1.tga sprite
+2316 art/roofrun/2316_zombie_walk_02_2.tga sprite
+2317 art/roofrun/2317_zombie_walk_02_3.tga sprite
+2318 art/roofrun/2318_zombie_walk_02_4.tga sprite
+2319 art/roofrun/2319_zombie_walk_03_0.tga sprite rot5
+2320 art/roofrun/2320_zombie_walk_03_1.tga sprite
+2321 art/roofrun/2321_zombie_walk_03_2.tga sprite
+2322 art/roofrun/2322_zombie_walk_03_3.tga sprite
+2323 art/roofrun/2323_zombie_walk_03_4.tga sprite
+2324 art/roofrun/2324_zombie_walk_04_0.tga sprite rot5
+2325 art/roofrun/2325_zombie_walk_04_1.tga sprite
+2326 art/roofrun/2326_zombie_walk_04_2.tga sprite
+2327 art/roofrun/2327_zombie_walk_04_3.tga sprite
+2328 art/roofrun/2328_zombie_walk_04_4.tga sprite
+2329 art/roofrun/2329_zombie_walk_05_0.tga sprite rot5
+2330 art/roofrun/2330_zombie_walk_05_1.tga sprite
+2331 art/roofrun/2331_zombie_walk_05_2.tga sprite
+2332 art/roofrun/2332_zombie_walk_05_3.tga sprite
+2333 art/roofrun/2333_zombie_walk_05_4.tga sprite
+2334 art/roofrun/2334_zombie_attack_00_0.tga sprite rot5
+2335 art/roofrun/2335_zombie_attack_00_1.tga sprite
+2336 art/roofrun/2336_zombie_attack_00_2.tga sprite
+2337 art/roofrun/2337_zombie_attack_00_3.tga sprite
+2338 art/roofrun/2338_zombie_attack_00_4.tga sprite
+2339 art/roofrun/2339_zombie_attack_01_0.tga sprite rot5
+2340 art/roofrun/2340_zombie_attack_01_1.tga sprite
+2341 art/roofrun/2341_zombie_attack_01_2.tga sprite
+2342 art/roofrun/2342_zombie_attack_01_3.tga sprite
+2343 art/roofrun/2343_zombie_attack_01_4.tga sprite
+2344 art/roofrun/2344_zombie_attack_02_0.tga sprite rot5
+2345 art/roofrun/2345_zombie_attack_02_1.tga sprite
+2346 art/roofrun/2346_zombie_attack_02_2.tga sprite
+2347 art/roofrun/2347_zombie_attack_02_3.tga sprite
+2348 art/roofrun/2348_zombie_attack_02_4.tga sprite
+2349 art/roofrun/2349_zombie_attack_03_0.tga sprite rot5
+2350 art/roofrun/2350_zombie_attack_03_1.tga sprite
+2351 art/roofrun/2351_zombie_attack_03_2.tga sprite
+2352 art/roofrun/2352_zombie_attack_03_3.tga sprite
+2353 art/roofrun/2353_zombie_attack_03_4.tga sprite
+2354 art/roofrun/2354_zombie_pain_00_0.tga sprite rot5
+2355 art/roofrun/2355_zombie_pain_00_1.tga sprite
+2356 art/roofrun/2356_zombie_pain_00_2.tga sprite
+2357 art/roofrun/2357_zombie_pain_00_3.tga sprite
+2358 art/roofrun/2358_zombie_pain_00_4.tga sprite
+2359 art/roofrun/2359_zombie_alert_00_0.tga sprite rot5
+2360 art/roofrun/2360_zombie_alert_00_1.tga sprite
+2361 art/roofrun/2361_zombie_alert_00_2.tga sprite
+2362 art/roofrun/2362_zombie_alert_00_3.tga sprite
+2363 art/roofrun/2363_zombie_alert_00_4.tga sprite
+2364 art/roofrun/2364_zombie_die_00_0.tga sprite
+2365 art/roofrun/2365_zombie_die_01_0.tga sprite
+2366 art/roofrun/2366_zombie_die_02_0.tga sprite
+2367 art/roofrun/2367_zombie_die_03_0.tga sprite
+2368 art/roofrun/2368_zombie_die_04_0.tga sprite
+2369 art/roofrun/2369_zombie_die_05_0.tga sprite
+2370 art/roofrun/2370_zombie_die_06_0.tga sprite

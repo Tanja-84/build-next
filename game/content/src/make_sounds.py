@@ -318,6 +318,7 @@ def write_sounds(lib, out):
     txt = ['# content.txt — состав базового контента (делает game/content/src/make_sounds.py; ADR-0018, ADR-0019).',
            '# tiles|sounds|music ФАЙЛ: игра грузит их по порядку поверх процедурных тайлов и синтезированных звуков;',
            '# музыку — когда файл есть (браузер докачивает её после запуска, в этом порядке).',
-           'tiles  base.bntiles', 'sounds base.bnsounds'] + ['music  %s' % f for f in music]
+           'tiles  base.bntiles', 'tiles  roofrun.bntiles',          # DEVLOG #056: пак автора ROOFRUN — поверх базы
+           'sounds base.bnsounds', 'sounds roofrun.bnsounds'] + ['music  %s' % f for f in music]
     with open(os.path.join(out, 'content.txt'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(txt) + '\n')

@@ -41,6 +41,8 @@ struct bn_scripts {
     bn_enemy_def   enemies[BN_MAX_ENEMY_DEFS];
     bn_weapon_def  weapons[BN_MAX_WEAPON_DEFS];
     bn_item_def    items[BN_MAX_ITEM_DEFS];
+    int32_t        has_melee;                 /* M15.3: bn.melee описан */
+    bn_melee_def   melee[BN_MELEE_COUNT];
     uint64_t       hash;
     uint32_t       errors;
     char           err[256];
@@ -61,7 +63,8 @@ static const named k_pics[] = {
     PIC(ROCKET), PIC(PLASMA), PIC(GRENADE), PIC(EXPLOSION), PIC(DEBRIS), PIC(HEALTH), PIC(MEDKIT), PIC(ARMOR),
     PIC(AMMO_PISTOL), PIC(AMMO_ROCKETS), PIC(AMMO_GRENADES), PIC(WEAPON_LAUNCHER), PIC(WEAPON_GRENADES),
     PIC(KEY_RED), PIC(KEY_BLUE), PIC(VIEW_PISTOL), PIC(VIEW_PISTOL_FIRE), PIC(VIEW_LAUNCHER),
-    PIC(VIEW_LAUNCHER_FIRE), PIC(VIEW_GRENADE), PIC(VIEW_GRENADE_THROW), PIC(PORTAL), PIC(COUNT), { NULL, 0 }
+    PIC(VIEW_LAUNCHER_FIRE), PIC(VIEW_GRENADE), PIC(VIEW_GRENADE_THROW), PIC(PORTAL), PIC(COUNT), PIC(HUD_PISTOL), PIC(HUD_KICK),
+    PIC(HUD_SHOVE), PIC(ZOMBIE), { NULL, 0 }
 };
 #define SND(n) { #n, BN_SND_##n }
 static const named k_snds[] = {
@@ -77,7 +80,10 @@ static const named k_snds[] = {
     SND(SHELL_METAL3), SND(IMPACT), SND(IMPACT2), SND(IMPACT3), SND(IMPACT_METAL), SND(IMPACT_METAL2),
     SND(IMPACT_METAL3), SND(IMPACT_WOOD), SND(IMPACT_WOOD2), SND(IMPACT_WATER), SND(IMPACT_WATER2), SND(IMPACT_FLESH),
     SND(IMPACT_FLESH2), SND(IMPACT_FLESH3), SND(IMPACT_GLASS), SND(RICOCHET2), SND(RICOCHET3), SND(WHIZ), SND(WHIZ2),
-    SND(WHIZ3), { NULL, 0 }
+    SND(WHIZ3), SND(PISTOL5), SND(PISTOL6), SND(MAG_OUT), SND(MAG_IN), SND(MAG_DROP), SND(SLIDE), SND(SLIDE_RACK),
+    SND(DRY), SND(EQUIP), SND(KICK), SND(KICK_HIT), SND(SHOVE), SND(SHOVE_HIT), SND(ZOMBIE_IDLE), SND(ZOMBIE_IDLE2),
+    SND(ZOMBIE_ALERT), SND(ZOMBIE_ALERT2), SND(ZOMBIE_ATTACK), SND(ZOMBIE_ATTACK2), SND(ZOMBIE_PAIN), SND(ZOMBIE_PAIN2),
+    SND(ZOMBIE_DIE), SND(ZOMBIE_DIE2), SND(ZOMBIE_BITE), { NULL, 0 }
 };
 #define MSG(n) { #n, BN_MSG_##n }
 static const named k_msgs[] = {
@@ -627,7 +633,61 @@ static int r_actor(lua_State *L)
     return 1;
 }
 
-/* bn.weapon{ name, interval, max_ammo, start?, view, view_fire?, fire_time?, hide_empty?, fire } → слот */
+/* M15: анимация «в руках» из подтаблицы t[k]: { pic, n?, len, at? } (at — тики начала кадров, тогда n = #at) */
+static void get_anim(lua_State *L, int t, const char *k, bn_wanim *a)
+{
+    const int at = sub_table(L, t, k);
+    if (!at) return;
+    a->pic = get_int(L, at, "pic", 1, 0, 0, 32767);
+    a->len = get_int(L, at, "len", 1, 0, 1, 6000);
+    const int ty = lua_getfield(L, at, "at");
+    if (ty == LUA_TTABLE) {
+        const lua_Integer n = luaL_len(L, -1);
+        if (n < 1 || n > BN_WANIM_FRAMES) fail(L, "anim '%s': 'at' must list 1..%d frames", k, BN_WANIM_FRAMES);
+        a->n = (int32_t)n;
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_geti(L, -1, i);
+            if (!lua_isinteger(L, -1)) fail(L, "anim '%s': 'at' must hold integers", k);
+            const lua_Integer v = lua_tointeger(L, -1);
+            if (v < 0 || v >= a->len || (i > 1 && v <= a->at[i - 2])) fail(L, "anim '%s': 'at' must grow within [0, len)", k);
+            a->at[i - 1] = (int16_t)v;
+            lua_pop(L, 1);
+        }
+    } else if (ty != LUA_TNIL) {
+        fail(L, "anim '%s': 'at' must be a table", k);
+    }
+    lua_pop(L, 1);
+    if (!a->n) {
+        a->n = get_int(L, at, "n", 1, 0, 1, BN_WANIM_FRAMES);
+        for (int32_t i = 0; i < a->n; ++i) a->at[i] = (int16_t)(a->len * i / a->n);
+    }
+    if (a->pic + a->n > 32768) fail(L, "anim '%s': tiles out of range", k);
+    lua_pop(L, 1);
+}
+
+/* звуки действия: { {тик, звук}, … } */
+static int32_t get_wsnd(lua_State *L, int t, const char *k, bn_wsnd *out, int32_t len)
+{
+    const int st = sub_table(L, t, k);
+    if (!st) return 0;
+    const lua_Integer n = luaL_len(L, st);
+    if (n > BN_WSND_MAX) fail(L, "sounds '%s': at most %d", k, BN_WSND_MAX);
+    for (lua_Integer i = 1; i <= n; ++i) {
+        if (lua_geti(L, st, i) != LUA_TTABLE) fail(L, "sounds '%s': entries are {tick, sound}", k);
+        lua_geti(L, -1, 1); lua_geti(L, -2, 2);
+        if (!lua_isinteger(L, -2) || !lua_isinteger(L, -1)) fail(L, "sounds '%s': entries are {tick, sound}", k);
+        const lua_Integer tk = lua_tointeger(L, -2), sn = lua_tointeger(L, -1);
+        if (tk < 0 || tk >= (len > 0 ? len : 1) || sn <= 0 || sn >= BN_SND_COUNT) fail(L, "sounds '%s': entry %I out of range", k, i);
+        out[i - 1].tick = (int16_t)tk;
+        out[i - 1].snd = (uint16_t)sn;
+        lua_pop(L, 3);
+    }
+    lua_pop(L, 1);
+    return (int32_t)n;
+}
+
+/* bn.weapon{ name, interval, max_ammo, start?, view, view_fire?, fire_time?, hide_empty?, mag?, chamber?, reload?,
+ *            reload_at?, reload_empty?, reload_empty_at?, inspect?, equip?, anim?, sounds?, fire } → слот */
 static int r_weapon(lua_State *L)
 {
     bn_scripts *sc = sc_of(L);
@@ -643,12 +703,76 @@ static int r_weapon(lua_State *L)
     d.view_fire = get_int(L, 1, "view_fire", 0, d.view, 0, 32767);
     d.fire_time = get_int(L, 1, "fire_time", 0, 4, 0, 6000);
     d.hide_empty = get_bool(L, 1, "hide_empty");
+    d.mag = get_int(L, 1, "mag", 0, 0, 0, 1000);
+    d.chamber = get_bool(L, 1, "chamber");
+    d.equip = get_int(L, 1, "equip", 0, 0, 0, 600);
+    d.inspect = get_int(L, 1, "inspect", 0, 0, 0, 1200);
+    if (d.mag) {
+        d.reload = get_int(L, 1, "reload", 1, 0, 1, 1200);
+        d.reload_at = get_int(L, 1, "reload_at", 0, d.reload / 2, 0, d.reload - 1);
+        d.reload_empty = get_int(L, 1, "reload_empty", 0, d.reload, 1, 1200);
+        d.reload_empty_at = get_int(L, 1, "reload_empty_at", 0, d.reload_empty / 2, 0, d.reload_empty - 1);
+    }
+    const int an = sub_table(L, 1, "anim");
+    if (an) {
+        static const char *const names[BN_WA_COUNT] = { "idle", "idle_empty", "equip", "fire", "fire2", "fire3",
+                                                        "fire_last", "reload", "reload_empty", "inspect" };
+        for (int32_t k = 0; k < BN_WA_COUNT; ++k) get_anim(L, an, names[k], &d.anim[k]);
+        if (!d.anim[BN_WA_IDLE].n) fail(L, "anim: 'idle' is required");
+        lua_pop(L, 1);
+    }
+    const int so = sub_table(L, 1, "sounds");
+    if (so) {
+        d.nsnd[0] = get_wsnd(L, so, "reload", d.snd[0], d.reload);
+        d.nsnd[1] = get_wsnd(L, so, "reload_empty", d.snd[1], d.reload_empty);
+        d.nsnd[2] = get_wsnd(L, so, "equip", d.snd[2], d.equip);
+        d.snd_dry = (uint16_t)get_int(L, so, "dry", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1);
+        lua_pop(L, 1);
+    }
     d.hook_fire = get_hook(L, 1, "fire", 1);
     lua_pushvalue(L, 1);
     bn_vm_ref(sc->vm);
     sc->weapons[sc->nweapons] = d;
     lua_pushinteger(L, sc->nweapons++);
     return 1;
+}
+
+/* bn.melee{ kick = {...}, shove = {...} }: { len, hit = {от, до}, range, cone (градусы), damage, push, cooldown?,
+ * swing?, hit_sound?, anim? } — пинок (F) и толчок руками (огонь без патронов) */
+static void get_melee(lua_State *L, int t, const char *k, bn_melee_def *m)
+{
+    const int mt = sub_table(L, t, k);
+    if (!mt) fail(L, "bn.melee: '%s' is required", k);
+    m->len = get_int(L, mt, "len", 1, 0, 2, 600);
+    if (lua_getfield(L, mt, "hit") != LUA_TTABLE) fail(L, "bn.melee.%s: 'hit' = {from, to} is required", k);
+    lua_geti(L, -1, 1); lua_geti(L, -2, 2);
+    if (!lua_isinteger(L, -2) || !lua_isinteger(L, -1)) fail(L, "bn.melee.%s: 'hit' = {from, to} (ticks)", k);
+    m->hit_from = (int32_t)lua_tointeger(L, -2);
+    m->hit_to = (int32_t)lua_tointeger(L, -1);
+    if (m->hit_from < 0 || m->hit_to < m->hit_from || m->hit_to >= m->len) fail(L, "bn.melee.%s: 'hit' must lie within [0, len)", k);
+    lua_pop(L, 3);
+    m->range = get_int(L, mt, "range", 1, 0, 16, 8192);
+    m->cone = (int32_t)((int64_t)get_int(L, mt, "cone", 0, 30, 1, 89) * 11930465);
+    m->damage = get_int(L, mt, "damage", 1, 0, 0, 100000);
+    m->push = get_int(L, mt, "push", 0, 0, 0, 100000);
+    m->cooldown = get_int(L, mt, "cooldown", 0, 0, 0, 600);
+    m->snd_swing = (uint16_t)get_int(L, mt, "swing", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1);
+    m->snd_hit = (uint16_t)get_int(L, mt, "hit_sound", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1);
+    get_anim(L, mt, "anim", &m->anim);
+    lua_pop(L, 1);
+}
+
+static int r_melee(lua_State *L)
+{
+    bn_scripts *sc = sc_of(L);
+    check_loading(L, "bn.melee");
+    if (sc->has_melee) return fail(L, "bn.melee is already defined");
+    get_melee(L, 1, "kick", &sc->melee[BN_MELEE_KICK]);
+    get_melee(L, 1, "shove", &sc->melee[BN_MELEE_SHOVE]);
+    sc->has_melee = 1;
+    lua_pushvalue(L, 1);
+    bn_vm_ref(sc->vm);
+    return 0;
 }
 
 /* bn.item{ pic, pickup } → номер */
@@ -796,7 +920,7 @@ static void open_api(bn_scripts *sc)
     lua_State *L = bn_vm_lua(vm);
     bn_vm_set_user(vm, sc);
     static const struct { const char *name; bn_vm_cfunc fn; } fns[] = {
-        { "actor", r_actor }, { "weapon", r_weapon }, { "item", r_item },
+        { "actor", r_actor }, { "weapon", r_weapon }, { "item", r_item }, { "melee", r_melee },
         { "tick", s_tick }, { "rand", s_rand }, { "target", s_target }, { "sees", s_sees }, { "player", s_player },
         { "eye", s_eye }, { "move", s_move }, { "fall", s_fall }, { "hover", s_hover },
         { "sound", s_sound }, { "shoot", s_shoot }, { "projectile", s_projectile }, { "drop", s_drop },
@@ -889,6 +1013,10 @@ int32_t bn_scripts_weapon_count(const bn_scripts *sc) { return sc ? sc->nweapons
 const bn_weapon_def *bn_scripts_weapon(const bn_scripts *sc, int32_t slot)
 {
     return sc && slot >= 0 && slot < sc->nweapons ? &sc->weapons[slot] : NULL;
+}
+const bn_melee_def *bn_scripts_melee(const bn_scripts *sc, int32_t kind)
+{
+    return sc && sc->has_melee && kind >= 0 && kind < BN_MELEE_COUNT ? &sc->melee[kind] : NULL;
 }
 int32_t bn_scripts_item_by_pic(const bn_scripts *sc, int32_t pic)
 {

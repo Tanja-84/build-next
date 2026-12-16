@@ -270,8 +270,24 @@ add_custom_command(
   COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:soundpack> build "${BN_CONTENT_OUT}/base.bnsounds" "${BN_CONTENT_SRC}/base.sounds"
   DEPENDS soundpack "${BN_CONTENT_SRC}/base.sounds" ${bn_content_wav}
   COMMENT "Content: base.bnsounds (soundpack)")
+# M15 (ADR-0023, DEVLOG #056): пак автора ROOFRUN — кадры (пистолет в руках, нога пинка, руки толчка, зомби) и
+# звуки, подготовленные game/content/src/roofrun/ (rr_game.py, rr_tiles.py, rr_sounds.py); грузятся после базы
+file(GLOB bn_roofrun_art CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/art/roofrun/*.tga")
+file(GLOB bn_roofrun_wav CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/sounds/roofrun/*.wav")
+add_custom_command(
+  OUTPUT "${BN_CONTENT_OUT}/roofrun.bntiles"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/roofrun.bntiles" "${BN_CONTENT_SRC}/roofrun.tiles"
+  DEPENDS tilepack "${BN_CONTENT_SRC}/roofrun.tiles" ${bn_roofrun_art}
+  COMMENT "Content: roofrun.bntiles (tilepack)")
+add_custom_command(
+  OUTPUT "${BN_CONTENT_OUT}/roofrun.bnsounds"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:soundpack> build "${BN_CONTENT_OUT}/roofrun.bnsounds" "${BN_CONTENT_SRC}/roofrun.sounds"
+  DEPENDS soundpack "${BN_CONTENT_SRC}/roofrun.sounds" ${bn_roofrun_wav}
+  COMMENT "Content: roofrun.bnsounds (soundpack)")
 add_custom_target(game_content ALL DEPENDS "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_OUT}/base.bnsounds"
-                  ${bn_content_copied_out})
+                  "${BN_CONTENT_OUT}/roofrun.bntiles" "${BN_CONTENT_OUT}/roofrun.bnsounds" ${bn_content_copied_out})
 
 # Мод-пример «Шагоход» (M6): новый враг без пересборки движка. Мод собирается штатными
 # инструментами (spritebake — тайлы из модели, bnmaptool — карта среза с шагоходами) в
@@ -482,7 +498,7 @@ if(BN_BUILD_TESTS)
       PASS_REGULAR_EXPRESSION "map ZOO: music track 3.*content: music3.bnsounds: sounds [0-9]+, music tracks 4")
     add_test(NAME app_mod_strider COMMAND build_next --headless --seconds 1 --mod "${BN_MOD_OUT}")
     set_tests_properties(app_mod_strider PROPERTIES
-      PASS_REGULAR_EXPRESSION "enemies: 15 total, trooper 7, drone 5, strider 3"
+      PASS_REGULAR_EXPRESSION "enemies: 19 total, trooper 7, drone 5, zombie 4, strider 3"
       FAIL_REGULAR_EXPRESSION "cannot|ERROR|\\[lua\\]")
     # M10.2: 4 игрока в одном процессе (боты), сеть-имитатор с задержкой и потерями, свой узел — клиент:
     # без рассинхронизации; нарочная порча состояния — рассинхронизация на ближайшей сверке и дампы.
@@ -515,7 +531,7 @@ if(BN_BUILD_TESTS)
     add_test(NAME app_edit_slice COMMAND build_next --headless --seconds 1 --edit --new-map
              --edit-macro "${CMAKE_BINARY_DIR}/slice.journal" --save "${CMAKE_BINARY_DIR}/edit_slice.bnmap")
     set_tests_properties(app_edit_slice PROPERTIES
-      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 47 sprites, check 0, world hash 0xb57c058e5b3db36d"
+      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 51 sprites, check 0, world hash 0x9867e8a5fa202970"
       FAIL_REGULAR_EXPRESSION "cannot|refusal\\(s\\) [1-9]|NOT DONE")
     # M14 (ADR-0022): «Мастерская» в приложении — журнал проходит два шага урока 2 (клавиши обучения — из журнала),
     # открывает и закрывает список уроков, F3 — показ шага 3 играется и откатывается.

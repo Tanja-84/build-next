@@ -15,7 +15,7 @@
 #include "config/bn_settings.h"
 #include "core/bn_hash.h"
 
-#define BN_CONFIG_FNV UINT64_C(0xf6b7c0c35a1821df)
+#define BN_CONFIG_FNV UINT64_C(0x5a047fcf40500075)
 
 static int32_t K(const char *name) { return bn_key_by_name(name); }
 
@@ -48,7 +48,11 @@ static void test_defaults_and_eval(void)
     bn_bind_keys_text(&b, BN_CTL_FORWARD, t, sizeof t);
     BN_CHECK(strcmp(t, "W, UP") == 0);
     bn_bind_keys_text(&b, BN_CTL_FIRE, t, sizeof t);
-    BN_CHECK(strcmp(t, "MOUSE1, CTRL, F") == 0);
+    BN_CHECK(strcmp(t, "MOUSE1, CTRL") == 0);
+    bn_bind_keys_text(&b, BN_CTL_KICK, t, sizeof t);                 /* DEVLOG #056: пинок и перезарядка */
+    BN_CHECK(strcmp(t, "F") == 0);
+    bn_bind_keys_text(&b, BN_CTL_WEAPON_RELOAD, t, sizeof t);
+    BN_CHECK(strcmp(t, "R") == 0);
     bn_bind_keys_text(&b, BN_CTL_WEAPON_NEXT, t, sizeof t);
     BN_CHECK(strcmp(t, "Q, WHEELUP, WHEELDOWN") == 0);
     BN_CHECK_EQ_I64(b.key[BN_CTL_QUICK_SAVE][0], BN_K_F6);
@@ -164,6 +168,22 @@ static void test_file(void)
     bn_bind_keys_text(&s.bind, BN_CTL_CROUCH, t, sizeof t);
     BN_CHECK(strcmp(t, "C") == 0);
     BN_CHECK(strstr(s.extra, "bind dance = D") && strstr(s.extra, "voice_chat = 1"));
+    {   /* DEVLOG #056: настройки до пинка — F у огня; F уходит к пинку, конфликта нет. С «bind kick» — как записано */
+        static const char old_fire[] = "bind fire = MOUSE1, CTRL, F\n";
+        bn_settings o;
+        bn_settings_default(&o);
+        BN_CHECK_EQ_I64(bn_settings_parse(&o, old_fire, sizeof old_fire - 1, NULL, 0), 0);
+        bn_bind_keys_text(&o.bind, BN_CTL_FIRE, t, sizeof t);
+        BN_CHECK(strcmp(t, "MOUSE1, CTRL") == 0);
+        bn_bind_keys_text(&o.bind, BN_CTL_KICK, t, sizeof t);
+        BN_CHECK(strcmp(t, "F") == 0);
+        BN_CHECK(!bn_bind_conflict(&o.bind, NULL, NULL, NULL));
+        static const char both[] = "bind fire = MOUSE1, F\nbind kick = G\n";
+        bn_settings_default(&o);
+        bn_settings_parse(&o, both, sizeof both - 1, NULL, 0);
+        bn_bind_keys_text(&o.bind, BN_CTL_FIRE, t, sizeof t);
+        BN_CHECK(strcmp(t, "MOUSE1, F") == 0);
+    }
     /* запись: непонятые строки — в конце, как были; повторный разбор даёт то же */
     write_text(&s, 0, &t1);
     g_fold = bn_hash_bytes(g_fold, t1.data, t1.size);

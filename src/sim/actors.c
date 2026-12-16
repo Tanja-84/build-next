@@ -815,6 +815,38 @@ int bn_act_move(bn_sim_state *s, int32_t ai, bn_angle ang, int32_t speed)
     return hit.type != BN_HIT_NONE;
 }
 
+/* M15.3: отбрасывание (пинок, толчок): скорость vx, vy врага (Q8 за тик; у врага её больше ничто не задаёт)
+ * двигает его с отсечением и гаснет (13/16 за тик). Упёрся в стену — останавливается. */
+void bn_act_push(bn_sim_state *s, int32_t ai, int64_t vx_q8, int64_t vy_q8)
+{
+    bn_actor *a = &G(s)->actors[ai];
+    a->vx_q8 = vx_q8;
+    a->vy_q8 = vy_q8;
+}
+
+static void push_step(bn_sim_state *s, int32_t ai)
+{
+    bn_actor *a = &G(s)->actors[ai];
+    bn_body_pos bp;
+    bn_body body;
+    enemy_clip(s, a, &bp, &body);
+    bn_cliphit hit;
+    bn_xform xf;
+    bn_clipmove_xf(s->world, &bp, a->vx_q8, a->vy_q8, &body, &hit, &xf);
+    a->x_q8 = bp.x_q8;
+    a->y_q8 = bp.y_q8;
+    if (!bn_xform_is_identity(&xf)) {
+        a->z_q8 += bn_shl64(xf.dz, 8);
+        actor_through(s, a, &xf);
+        bn_xform_rotate(xf.q, a->vx_q8, a->vy_q8, &a->vx_q8, &a->vy_q8);   /* скорость поворачивается с порталом */
+    }
+    place(s, a, bp.sector);
+    if (hit.type != BN_HIT_NONE) { a->vx_q8 = a->vy_q8 = 0; return; }
+    a->vx_q8 = a->vx_q8 * 13 / 16;
+    a->vy_q8 = a->vy_q8 * 13 / 16;
+    if (a->vx_q8 * a->vx_q8 + a->vy_q8 * a->vy_q8 < 64 * 64) a->vx_q8 = a->vy_q8 = 0;
+}
+
 void bn_act_fall(bn_sim_state *s, int32_t ai)
 {
     bn_actor *a = &G(s)->actors[ai];
@@ -910,6 +942,8 @@ void bn_act_tick(bn_sim_state *s)
         case BN_ACT_BARREL: barrel_tick(s, i); break;
         default:
             if (!bn_act_is_enemy(a->kind)) break;
+            if ((a->vx_q8 | a->vy_q8) && a->state != BN_ES_SLEEP) push_step(s, i);   /* M15.3: отбросило */
+            if (a->sprite < 0) break;
             if (a->state == BN_ES_SLEEP) sleeper_tick(s, i);
             else if (a->state == BN_ES_DYING) enemy_dying(s, i);
             else bn_sc_think(s, i);                    /* «мозг» — в сценарии */

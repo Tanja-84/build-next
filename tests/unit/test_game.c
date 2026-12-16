@@ -22,7 +22,7 @@
 #define Z16(u) ((u) * 16)
 /* Эталон: 2 минуты боя бота на арене. Одинаков на native (gcc, clang) и wasm — ловит
  * платформенные расхождения (например, порядок вычисления аргументов с ГПСЧ). */
-#define BN_BATTLE_FNV UINT64_C(0x07ac478d56f8f11b)
+#define BN_BATTLE_FNV UINT64_C(0x3316d0c677dfb20b)
 
 static bn_world *g_map, *g_w;
 static bn_sim_state g_sim;

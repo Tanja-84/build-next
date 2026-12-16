@@ -283,6 +283,12 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
         h = bn_hash_u32(h, (uint32_t)pg->kills);
         h = bn_hash_u32(h, (uint32_t)pg->secrets);
         h = bn_hash_u32(h, pg->prev_buttons);
+        for (int32_t k = 0; k < BN_WPN_MAX; ++k) h = bn_hash_u32(h, (uint32_t)pg->mag[k]);   /* M15 */
+        h = bn_hash_u32(h, (uint32_t)pg->action);
+        h = bn_hash_u32(h, (uint32_t)pg->action_t);
+        h = bn_hash_u32(h, (uint32_t)pg->shot_t);
+        h = bn_hash_u32(h, (uint32_t)pg->shots);
+        h = bn_hash_u32(h, (uint32_t)pg->melee_hit);
     }
     h = bn_act_hash(h, g);
     h = bn_fx_hash(h, g);

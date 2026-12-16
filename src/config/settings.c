@@ -115,7 +115,7 @@ int32_t bn_settings_parse(bn_settings *s, const char *text, size_t len, char *wa
     int32_t nw = 0;
     if (warn && warncap) warn[0] = 0;
     size_t pos = 0;
-    int line = 0;
+    int line = 0, saw_kick = 0;
     while (pos < len) {
         size_t e = pos;
         while (e < len && text[e] != '\n') ++e;
@@ -138,6 +138,7 @@ int32_t bn_settings_parse(bn_settings *s, const char *text, size_t len, char *wa
         char *name = trim(p), *val = trim(eq + 1);
         for (char *c = name; *c; ++c) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
         if (!strncmp(name, "bind ", 5) || !strncmp(name, "bind\t", 5)) {
+            if (!strcmp(trim(name + 5), "kick")) saw_kick = 1;
             parse_bind(s, trim(name + 5), val, line, raw, warn, warncap, &nw);
             continue;
         }
@@ -181,6 +182,17 @@ int32_t bn_settings_parse(bn_settings *s, const char *text, size_t len, char *wa
             warnf(warn, warncap, &nw, "line %d: unknown setting '%s' (kept)", line, name);
             keep_extra(s, raw);
         }
+    }
+    /* M15 (DEVLOG #056): F теперь — пинок. В настройках, записанных до него, F стоит у огня — убрать её оттуда
+     * (иначе одна клавиша на двух действиях), если пинок в файле не назначен */
+    if (!saw_kick) {
+        const uint8_t f = (uint8_t)(BN_K_A + 'F' - 'A');
+        int32_t keys[BN_BIND_KEYS], n = 0, had = 0;
+        for (int32_t i = 0; i < BN_BIND_KEYS && s->bind.key[BN_CTL_FIRE][i]; ++i) {
+            if (s->bind.key[BN_CTL_FIRE][i] == f) had = 1;
+            else keys[n++] = s->bind.key[BN_CTL_FIRE][i];
+        }
+        if (had) bn_bind_set(&s->bind, BN_CTL_FIRE, keys, n);
     }
     return nw;
 }

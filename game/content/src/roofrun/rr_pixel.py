@@ -30,6 +30,19 @@ def stylize(frames, colors=40, outline=0.45, alpha_cut=0.45, sharpen=0.6):
             blur = (pad[:-2, 1:-1] + pad[2:, 1:-1] + pad[1:-1, :-2] + pad[1:-1, 2:] + 4 * rgb) / 8
             rgb = np.clip(rgb + sharpen * (rgb - blur), 0, 1)
         rgbs.append(rgb)
+    if not colors:          # без своей палитры: цвета переводит в палитру игры вызывающий (rr_tiles, Lab)
+        out = []
+        for rgb, op in zip(rgbs, opaque):
+            a = rgb * 255.0
+            pad = np.pad(op, 1, constant_values=False)
+            edge = op & ~(pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:])
+            a[edge] *= (1 - outline)
+            rgba = np.zeros(op.shape + (4,), np.uint8)
+            rgba[..., :3] = np.clip(a, 0, 255).astype(np.uint8)
+            rgba[..., 3] = np.where(op, 255, 0)
+            rgba[~op] = 0
+            out.append(Image.fromarray(rgba, 'RGBA'))
+        return out
     # общая палитра: все непрозрачные пиксели всех кадров
     pix = np.concatenate([r[o] for r, o in zip(rgbs, opaque)])
     sample = pix[:: max(1, len(pix) // 200000)]

@@ -177,3 +177,118 @@ enemy {
   falls = true,                          -- гибнет: падает и взрывается
   sounds = { alert = bn.snd.DRONE_ALERT, pain = bn.snd.TROOPER_PAIN, die = bn.snd.DRONE_DIE, shot = bn.snd.DRONE_SHOT },
 }
+
+-- M15.6 (ADR-0023, DEVLOG #056): зомби из пака автора ROOFRUN — модель Tripo «Office», клипы ARDY: ковыляет
+-- (z_shamble_hunched, 6 поз), бьёт когтями вплотную (z_attack_claw, 4 позы: замах, удар на 3-й), вздрагивает
+-- (z_hit_front), кричит, проснувшись (z_alert_scream), падает навзничь (z_death_backward, 7 кадров). Кадры ROT5
+-- (5 ракурсов + отражение) — пакет контента roofrun.tiles с ZOMBIE; голоса — из ZombieVoices пака. Медленный, но
+-- живучий; пинок и толчок отбрасывают его (движок), стрелять не умеет — только догнать.
+local Z = bn.pic.ZOMBIE
+local ZW, ZA, ZP, ZS, ZD = Z, Z + 30, Z + 50, Z + 55, Z + 60     -- ходьба, удар, боль, крик, гибель
+local CLAW_RANGE = 230                                             -- от центра до центра, с радиусами
+
+local function zombie_think(a, def)
+  if a.cooldown > 0 then a.cooldown = a.cooldown - 1 end
+  if a.state == S.PAIN then
+    a.pic = ZP
+    a.timer = a.timer - 1
+    if a.timer <= 0 then a.state = S.CHASE end
+    return
+  end
+  local p = bn.target(a)
+  if p < 0 then return end
+  a.target = p
+  local tx, ty = bn.player(p)
+  local mx, my = a.x, a.y
+  if ((bn.tick() + a.id) & 3) == 0 then
+    if bn.sees(a, p) then a.unseen = 0; a.gx, a.gy = tx, ty; a.flags = a.flags | SEEN
+    else a.flags = a.flags & ~SEEN end
+  end
+  local seen = (a.flags & SEEN) ~= 0
+  if not seen then
+    a.unseen = a.unseen + 1
+    if a.unseen > SLEEP_AFTER then a.state = S.SLEEP; a.pic = ZW; return end
+  end
+  local dx, dy
+  if seen then dx, dy = tx - mx, ty - my else dx, dy = a.gx - mx, a.gy - my end
+  local dist = bn.isqrt(dx * dx + dy * dy)
+
+  -- крик после пробуждения: timer2 тиков стоит и кричит
+  if a.timer2 > 0 then
+    a.timer2 = a.timer2 - 1
+    a.ang = bn.atan2(ty - my, tx - mx)
+    a.pic = ZS
+    bn.fall(a)
+    return
+  end
+  if a.state == S.ATTACK then
+    a.ang = bn.atan2(ty - my, tx - mx)
+    -- 32 тика: позы удара по 8 тиков; когти — на 16-м (3-я поза)
+    a.pic = ZA + 5 * ((32 - a.timer) // 8)
+    if a.timer == 16 and seen and dist <= CLAW_RANGE + 40 then
+      local _, _, pz, peye, pheight = bn.player(p)
+      bn.sound(a, bn.snd.ZOMBIE_BITE)
+      bn.shoot(a, a.ang, bn.i32(bn.muldiv(pz - pheight * 5 // 8 - bn.eye(a), 16384, dist + 1)), bn.rand(def.damage[1], def.damage[2]))
+    end
+    a.timer = a.timer - 1
+    if a.timer <= 0 then a.state = S.CHASE; a.cooldown = bn.rand(def.cooldown[1], def.cooldown[2]) end
+    bn.fall(a)
+    return
+  end
+  if seen and a.cooldown == 0 and dist < CLAW_RANGE then
+    a.state = S.ATTACK
+    a.timer = 32
+    bn.sound(a, bn.snd.ZOMBIE_ATTACK)
+    return
+  end
+  if bn.rand(0, 600) == 0 then bn.sound(a, bn.snd.ZOMBIE_IDLE) end   -- хрип на ходу
+
+  local want, mang = false, bn.atan2(dy, dx)
+  if a.wander > 0 then
+    a.wander = a.wander - 1
+    mang = bn.ang(a.wander_ang)
+    want = true
+  elseif dist > (seen and 150 or 64) then
+    want = true
+  end
+  if want then
+    local hit = bn.move(a, mang, def.speed)
+    if hit and a.wander == 0 then
+      a.wander = bn.rand(20, 45)
+      local side = (bn.rand(0, 1) ~= 0) and 0x40000000 or 0xC0000000
+      a.wander_ang = bn.i32(mang + side + bn.rand(-16, 16) * 0x1000000)
+    end
+    if not seen and dist < 96 then a.gx = mx + bn.rand(-600, 600); a.gy = my + bn.rand(-600, 600) end
+  end
+  bn.fall(a)
+  a.ang = seen and bn.atan2(ty - my, tx - mx) or mang
+  -- шаг: 6 поз по 9 тиков (у каждого — свой сдвиг), стоит — первая
+  a.pic = want and (ZW + 5 * (((bn.tick() + a.id * 7) // 9) % 6)) or ZW
+end
+
+local ZOMBIE = {
+  name = "zombie",
+  pic = Z,                               -- спрайт с этим тайлом на карте — зомби
+  health = 44, radius = 80, height = 560 * 16, speed = 250, rep = 26,
+  damage = { 7, 11 }, cooldown = { 20, 45 },
+  frames = { die = ZD, die_count = 7 },
+  sounds = { die = bn.snd.ZOMBIE_DIE },
+}
+ZOMBIE.think = function(a) zombie_think(a, ZOMBIE) end
+ZOMBIE.wake = function(a)
+  a.cooldown = bn.rand(10, 30)
+  a.timer2 = 40                          -- крик
+  bn.sound(a, bn.snd.ZOMBIE_ALERT)
+end
+ZOMBIE.pain = function(a, damage)
+  if damage >= 5 and bn.rand(0, 9) < 7 then
+    a.state = S.PAIN
+    a.timer = 12
+    a.timer2 = 0
+    bn.sound(a, bn.snd.ZOMBIE_PAIN)
+  end
+end
+ZOMBIE.die = function(a)
+  if bn.rand(0, 2) == 0 then bn.drop(a, bn.pic.AMMO_PISTOL) end
+end
+bn.actor(ZOMBIE)

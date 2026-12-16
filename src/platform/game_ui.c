@@ -79,16 +79,21 @@ static int occluded(const bn_world *w, const bn_camera *l, int32_t x, int32_t y,
 
 /* ---- оружие (DEVLOG #050): слои выстрела и варианты звуков, как в Saltline ---- */
 
-/* Семейство: основной номер (его шлёт симуляция) и ещё n вариантов подряд с номера more. */
-typedef struct { int16_t base, more, n; } snd_family;
+/* Семейство: основной номер (его шлёт симуляция) и ещё n вариантов подряд с номера more (и n2 — с more2:
+ * M15 добавил пистолету два варианта в конец списка звуков). */
+typedef struct { int16_t base, more, n, more2, n2; } snd_family;
 static const snd_family k_family[] = {
-    { BN_SND_PISTOL, BN_SND_PISTOL2, 3 },             { BN_SND_TROOPER_SHOT, BN_SND_RIFLE2, 4 },
-    { BN_SND_RIFLE_TAIL_IN, BN_SND_RIFLE_TAIL_IN2, 1 }, { BN_SND_RIFLE_TAIL_OUT, BN_SND_RIFLE_TAIL_OUT2, 1 },
-    { BN_SND_SHELL, BN_SND_SHELL2, 3 },               { BN_SND_SHELL_METAL, BN_SND_SHELL_METAL2, 2 },
-    { BN_SND_IMPACT, BN_SND_IMPACT2, 2 },             { BN_SND_IMPACT_METAL, BN_SND_IMPACT_METAL2, 2 },
-    { BN_SND_IMPACT_WOOD, BN_SND_IMPACT_WOOD2, 1 },   { BN_SND_IMPACT_WATER, BN_SND_IMPACT_WATER2, 1 },
-    { BN_SND_IMPACT_FLESH, BN_SND_IMPACT_FLESH2, 2 }, { BN_SND_RICOCHET, BN_SND_RICOCHET2, 2 },
-    { BN_SND_WHIZ, BN_SND_WHIZ2, 2 },
+    { BN_SND_PISTOL, BN_SND_PISTOL2, 3, BN_SND_PISTOL5, 2 }, { BN_SND_TROOPER_SHOT, BN_SND_RIFLE2, 4, 0, 0 },
+    { BN_SND_RIFLE_TAIL_IN, BN_SND_RIFLE_TAIL_IN2, 1, 0, 0 }, { BN_SND_RIFLE_TAIL_OUT, BN_SND_RIFLE_TAIL_OUT2, 1, 0, 0 },
+    { BN_SND_SHELL, BN_SND_SHELL2, 3, 0, 0 },               { BN_SND_SHELL_METAL, BN_SND_SHELL_METAL2, 2, 0, 0 },
+    { BN_SND_IMPACT, BN_SND_IMPACT2, 2, 0, 0 },             { BN_SND_IMPACT_METAL, BN_SND_IMPACT_METAL2, 2, 0, 0 },
+    { BN_SND_IMPACT_WOOD, BN_SND_IMPACT_WOOD2, 1, 0, 0 },   { BN_SND_IMPACT_WATER, BN_SND_IMPACT_WATER2, 1, 0, 0 },
+    { BN_SND_IMPACT_FLESH, BN_SND_IMPACT_FLESH2, 2, 0, 0 }, { BN_SND_RICOCHET, BN_SND_RICOCHET2, 2, 0, 0 },
+    { BN_SND_WHIZ, BN_SND_WHIZ2, 2, 0, 0 },
+    /* M15: зомби — по два голоса на роль */
+    { BN_SND_ZOMBIE_IDLE, BN_SND_ZOMBIE_IDLE2, 1, 0, 0 },     { BN_SND_ZOMBIE_ALERT, BN_SND_ZOMBIE_ALERT2, 1, 0, 0 },
+    { BN_SND_ZOMBIE_ATTACK, BN_SND_ZOMBIE_ATTACK2, 1, 0, 0 }, { BN_SND_ZOMBIE_PAIN, BN_SND_ZOMBIE_PAIN2, 1, 0, 0 },
+    { BN_SND_ZOMBIE_DIE, BN_SND_ZOMBIE_DIE2, 1, 0, 0 },
 };
 
 static uint32_t ui_rand(bn_ui *ui, uint32_t n)
@@ -103,11 +108,12 @@ static int32_t variant(bn_ui *ui, int32_t snd)
     for (size_t f = 0; f < sizeof k_family / sizeof k_family[0]; ++f) {
         const snd_family *fam = &k_family[f];
         if (fam->base != snd) continue;
-        const uint32_t n = (uint32_t)fam->n + 1u;
+        const uint32_t n = (uint32_t)fam->n + (uint32_t)fam->n2 + 1u;
         uint32_t k = ui_rand(ui, n);
         if (k + 1u == ui->last_variant[snd]) k = (k + 1u) % n;
         ui->last_variant[snd] = (uint8_t)(k + 1u);
-        return k == 0 ? snd : fam->more + (int32_t)k - 1;
+        if (k == 0) return snd;
+        return k <= (uint32_t)fam->n ? fam->more + (int32_t)k - 1 : fam->more2 + (int32_t)(k - (uint32_t)fam->n) - 1;
     }
     return snd;
 }
@@ -304,14 +310,84 @@ static void text_center(bn_frame8 *f, int32_t y, int32_t scale, uint8_t c, const
     text(f, (f->width - text_w(s, scale)) / 2, y, scale, c, s);
 }
 
-/* Тайл оружия в руках — из описания оружия в сценарии (bn.weapon: view, view_fire, fire_time). */
-static int32_t view_tile(const bn_sim_state *s, const bn_pgame *pg)
+/* M15 (ADR-0023): анимация «в руках» есть в наборе — пакет контента с этими тайлами загружен (без него на их
+ * месте «нет арта», и HUD рисует прежние VIEW_*). */
+static int anim_ok(const bn_tileset *ts, const bn_wanim *a)
+{
+    return a->n > 0 && a->pic + a->n <= ts->count && ts->tiles[a->pic].data != ts->tiles[BN_PIC_TEST_F].data;
+}
+
+/* Кадр анимации через t тиков от начала (за концом — последний). */
+static int32_t anim_frame(const bn_wanim *a, int32_t t)
+{
+    int32_t k = 0;
+    while (k + 1 < a->n && t >= a->at[k + 1]) ++k;
+    return a->pic + k;
+}
+
+/* Тайл оружия в руках — из описания оружия в сценарии: M15 — последовательности кадров (достать, покой, выстрел
+ * трёх видов и последний, перезарядки, осмотр) по действию рук и тикам после выстрела; иначе (без пакета
+ * контента и у оружия без них) — прежние view, view_fire, fire_time. */
+static int32_t view_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_pgame *pg)
 {
     const bn_weapon_def *d = bn_scripts_weapon(s->scripts, pg->weapon);
     if (!d || !(pg->weapons & (1u << pg->weapon))) return -1;
+    if (anim_ok(ts, &d->anim[BN_WA_IDLE])) {
+        const bn_wanim *a = NULL;
+        int32_t t = pg->action_t;
+        switch (pg->action) {
+        case BN_HA_EQUIP:        a = &d->anim[BN_WA_EQUIP]; break;
+        case BN_HA_RELOAD:       a = &d->anim[BN_WA_RELOAD]; break;
+        case BN_HA_RELOAD_EMPTY: a = &d->anim[BN_WA_RELOAD_EMPTY]; break;
+        case BN_HA_INSPECT:      a = &d->anim[BN_WA_INSPECT]; break;
+        default: break;
+        }
+        if (a && anim_ok(ts, a)) return anim_frame(a, t);
+        const int32_t mag = d->mag > 0 ? pg->mag[pg->weapon] : pg->ammo[pg->weapon];
+        const bn_wanim *f = &d->anim[BN_WA_FIRE];
+        if (anim_ok(ts, f) && pg->shot_t < f->len) {
+            if (mag == 0 && anim_ok(ts, &d->anim[BN_WA_FIRE_LAST])) f = &d->anim[BN_WA_FIRE_LAST];
+            else if (pg->shots % 3 == 1 && anim_ok(ts, &d->anim[BN_WA_FIRE2])) f = &d->anim[BN_WA_FIRE2];
+            else if (pg->shots % 3 == 2 && anim_ok(ts, &d->anim[BN_WA_FIRE3])) f = &d->anim[BN_WA_FIRE3];
+            return anim_frame(f, pg->shot_t);
+        }
+        a = mag == 0 && anim_ok(ts, &d->anim[BN_WA_IDLE_EMPTY]) ? &d->anim[BN_WA_IDLE_EMPTY] : &d->anim[BN_WA_IDLE];
+        return anim_frame(a, (int32_t)(s->game.tick % (uint32_t)a->len));
+    }
     if (pg->fire_timer > 0 && d->interval - pg->fire_timer < d->fire_time) return d->view_fire;   /* сразу после выстрела */
     if (d->hide_empty && pg->ammo[pg->weapon] <= 0) return -1;
     return d->view;
+}
+
+/* M15.3: нога (пинок) или руки (толчок) поверх; оружие на это время уходит вниз — *drop (пиксели вниз). */
+static int32_t melee_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_pgame *pg, int32_t *drop)
+{
+    *drop = 0;
+    if (pg->action != BN_HA_KICK && pg->action != BN_HA_SHOVE) return -1;
+    const bn_melee_def *m = bn_scripts_melee(s->scripts, pg->action == BN_HA_KICK ? BN_MELEE_KICK : BN_MELEE_SHOVE);
+    if (!m) return -1;
+    /* вниз за 6 тиков, вверх — за последние 8 (толчок — руки заняты целиком, оружие уходит из кадра) */
+    const int32_t t = pg->action_t, up = m->len - t, deep = pg->action == BN_HA_SHOVE ? 240 : 150;
+    const int32_t k = t < 6 ? t * 256 / 6 : (up < 8 ? up * 256 / 8 : 256);
+    *drop = deep * (k < 0 ? 0 : k) / 256;
+    return anim_ok(ts, &m->anim) ? anim_frame(&m->anim, t) : -1;
+}
+
+/* Тайл в руках: низ — у нижнего края кадра (с запасом в 1 строку), по горизонтали — центр + xoff тайла. */
+static void draw_view(bn_frame8 *f, const bn_tileset *ts, const bn_paldata *pd, int32_t pic, int32_t bx, int32_t by)
+{
+    /* тайл до 64 px высотой (процедурный набор) — ×1,5; выше (пиксель-арт базового контента,
+     * ADR-0018, нарисован под 320×200) — 1:1. DEVLOG #054: низ тайла — на нижнем краю кадра
+     * (с запасом в 1 строку на округление). Тексель по вертикали — 1/1,2 виртуальной строки
+     * (пиксель 4:3 у 320×200 выше квадратного; у широкого кадра виртуальная строка — 1,2 px),
+     * поэтому половина высоты — h·s/2·5/6; раньше бралось h·s/2 и рука висела на 6 px выше
+     * края, а при покачивании (только вниз) — ещё ниже не доставала */
+    const bn_tile *vt = bn_tileset_get(ts, pic);
+    const int32_t vh = 1 << vt->hlog, vs = vh > 64 ? 65536 : 98304;
+    const bn_sw8_src src = bn_sw8_src_tile(vt);
+    const int32_t half_q16 = (int32_t)((int64_t)vh * vs * 5 / 12);
+    const int32_t vy_q16 = ((201 + by) << 16) - half_q16;
+    bn_sw8_rotatesprite(f, &src, pd, (160 + bx) << 16, vy_q16, vs, 0, 0, 0, 0, NULL);
 }
 
 void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_paldata *pd,
@@ -326,27 +402,17 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
 
     /* оружие в руках: покачивание от скорости шага */
     if (!pg->dead) {
-        const int32_t pic = view_tile(s, pg);
-        if (pic >= 0) {
-            const int64_t sp2 = pl->vx_q8 * pl->vx_q8 + pl->vy_q8 * pl->vy_q8;
-            const int32_t amp = sp2 > 0 ? (int32_t)(sp2 > ((int64_t)6000 * 6000) ? 6 : sp2 * 6 / ((int64_t)6000 * 6000)) : 0;
-            const bn_angle ph = (bn_angle)((uint64_t)t_q16 * (UINT64_C(0x100000000) / 40) >> 16);
-            const int32_t bx = (int32_t)(((int64_t)bn_sin_lerp(ph) * amp) >> 30);
-            int32_t by = (int32_t)(((int64_t)bn_cos_lerp(ph * 2) * amp) >> 31);
-            if (by < 0) by = -by;
-            /* тайл до 64 px высотой (процедурный набор) — ×1,5; выше (пиксель-арт базового контента,
-             * ADR-0018, нарисован под 320×200) — 1:1. DEVLOG #054: низ тайла — на нижнем краю кадра
-             * (с запасом в 1 строку на округление). Тексель по вертикали — 1/1,2 виртуальной строки
-             * (пиксель 4:3 у 320×200 выше квадратного; у широкого кадра виртуальная строка — 1,2 px),
-             * поэтому половина высоты — h·s/2·5/6; раньше бралось h·s/2 и рука висела на 6 px выше
-             * края, а при покачивании (только вниз) — ещё ниже не доставала */
-            const bn_tile *vt = bn_tileset_get(ts, pic);
-            const int32_t vh = 1 << vt->hlog, vs = vh > 64 ? 65536 : 98304;
-            const bn_sw8_src src = bn_sw8_src_tile(vt);
-            const int32_t half_q16 = (int32_t)((int64_t)vh * vs * 5 / 12);
-            const int32_t vy_q16 = ((201 + by) << 16) - half_q16;
-            bn_sw8_rotatesprite(f, &src, pd, (160 + bx) << 16, vy_q16, vs, 0, 0, 0, 0, NULL);
-        }
+        const int32_t pic = view_tile(s, ts, pg);
+        int32_t drop;
+        const int32_t mpic = melee_tile(s, ts, pg, &drop);
+        const int64_t sp2 = pl->vx_q8 * pl->vx_q8 + pl->vy_q8 * pl->vy_q8;
+        const int32_t amp = sp2 > 0 ? (int32_t)(sp2 > ((int64_t)6000 * 6000) ? 6 : sp2 * 6 / ((int64_t)6000 * 6000)) : 0;
+        const bn_angle ph = (bn_angle)((uint64_t)t_q16 * (UINT64_C(0x100000000) / 40) >> 16);
+        const int32_t bx = (int32_t)(((int64_t)bn_sin_lerp(ph) * amp) >> 30);
+        int32_t by = (int32_t)(((int64_t)bn_cos_lerp(ph * 2) * amp) >> 31);
+        if (by < 0) by = -by;
+        if (pic >= 0 && drop < 200) draw_view(f, ts, pd, pic, bx, by + drop);
+        if (mpic >= 0) draw_view(f, ts, pd, mpic, 0, by);
         const bn_sw8_src cross = bn_sw8_src_tile(bn_tileset_get(ts, BN_PIC_CROSSHAIR));
         bn_sw8_rotatesprite(f, &cross, pd, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
     }
@@ -364,9 +430,12 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
     text(f, 46 * k, y, num, white, line);
     const bn_weapon_def *wd = bn_scripts_weapon(s->scripts, pg->weapon);
     if (wd) {
-        snprintf(line, sizeof line, "%d", (int)pg->ammo[pg->weapon]);
+        if (wd->mag > 0)                                               /* M15.2: в магазине / в запасе */
+            snprintf(line, sizeof line, "%d/%d", (int)pg->mag[pg->weapon], (int)(pg->ammo[pg->weapon] - pg->mag[pg->weapon]));
+        else
+            snprintf(line, sizeof line, "%d", (int)pg->ammo[pg->weapon]);
         text(f, f->width - 56 * k, y - 6 * k, 1, white, wd->name);
-        text(f, f->width - 56 * k, y, num, pg->ammo[pg->weapon] > 0 ? gold : red, line);
+        text(f, f->width - 56 * k, y, num, (wd->mag > 0 ? pg->mag[pg->weapon] : pg->ammo[pg->weapon]) > 0 ? gold : red, line);
     }
     int32_t kx = f->width - 75 * k;
     for (int32_t i = 0; i < 2; ++i) {
