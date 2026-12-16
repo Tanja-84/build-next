@@ -18,9 +18,9 @@
 
 /* Приёмка M7: журнал «робота-пользователя» для «вертикального среза» и карта после его
  * воспроизведения (тот же журнал — build/slice.journal, edmacro; в браузере — smoke.cjs). */
-#define BN_EDMACRO_JOURNAL_FNV UINT64_C(0xe684b3ed993de4bd)
-#define BN_EDMACRO_WORLD_FNV   UINT64_C(0x9867e8a5fa202970)
-#define BN_EDUI_2D_FNV UINT64_C(0x906d693e4f288d5a)
+#define BN_EDMACRO_JOURNAL_FNV UINT64_C(0x481fbb34dacade6a)
+#define BN_EDMACRO_WORLD_FNV   UINT64_C(0xe5fd3586f6ac07d5)
+#define BN_EDUI_2D_FNV UINT64_C(0xc94f4ffb4afa6aaa)
 #define BN_EDUI_3D_FNV UINT64_C(0x062f73c1c1a3b38b)
 /* M12.2: карта portals в 2D — этаж 1, бледные этажи 2–3, стены-порталы и связь будки (наведение) */
 #define BN_EDUI_PORTALS_FNV UINT64_C(0x7c7d32f18aa1ab92)

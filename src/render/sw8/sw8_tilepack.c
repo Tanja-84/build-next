@@ -10,6 +10,11 @@
  * участки непрозрачных пикселей (u16 начало, u16 длина, байты), столбец кончается u16 0xFFFF; остальное — 255.
  * Кадры оружия и врагов на ¾ прозрачны: пакет втрое-вчетверо меньше (браузер качает его до запуска).
  *
+ * Флаг пакета 2 (BN_TILEPACK_LZ, DEVLOG #058): всё после заголовка сжато — u32 исходный размер, затем
+ * последовательности: байт-метка (старшие 4 бита — литералов, младшие — длина повтора − 4; 15 — продолжение
+ * байтами, пока 255), литералы, u16 смещение повтора (1…65535) и сам повтор (может перекрываться). Последняя
+ * последовательность — только литералы (повтора нет). Распаковка проверяет каждую границу.
+ *
  * Загрузка «всё или ничего»: сначала полная проверка, потом замена тайлов. Код целочисленный
  * (проверяется sim_purity): одинаковые тайлы — одинаковый кадр на native и wasm.
  */
@@ -31,6 +36,42 @@ static const uint8_t k_magic[8] = { 'B', 'N', 'T', 'I', 'L', 'E', 'S', 0 };
 
 typedef struct { uint8_t wlog, hlog, present; uint16_t flags; int8_t xoff, yoff; } entry;
 
+#define LZ_MIN    4u
+#define LZ_RAWMAX (256u << 20)        /* распакованное — не больше 256 МБ (пакет на 4096 тайлов 1024² не нужен) */
+
+/* LZ (BN_TILEPACK_LZ): src[0…n) → out[0…raw). 0 — успех и выход ровно raw байтов. */
+static int lz_unpack(const uint8_t *src, size_t n, uint8_t *out, size_t raw)
+{
+    size_t i = 0, o = 0;
+    for (;;) {
+        if (i >= n) return -1;
+        const uint8_t tok = src[i++];
+        size_t lit = tok >> 4;
+        if (lit == 15) {
+            uint8_t c;
+            do { if (i >= n) return -1; c = src[i++]; lit += c; } while (c == 255 && lit <= raw);
+        }
+        if (lit > n - i || lit > raw - o) return -1;
+        memcpy(out + o, src + i, lit);
+        i += lit; o += lit;
+        if (i == n) return o == raw ? 0 : -1;               /* последняя: без повтора */
+        if (n - i < 2) return -1;
+        const size_t off = (size_t)src[i] | (size_t)src[i + 1] << 8;
+        i += 2;
+        size_t len = (size_t)(tok & 15u);
+        if (len == 15) {
+            uint8_t c;
+            do { if (i >= n) return -1; c = src[i++]; len += c; } while (c == 255 && len <= raw);
+        }
+        len += LZ_MIN;
+        if (off == 0 || off > o || len > raw - o) return -1;
+        for (size_t k = 0; k < len; ++k) out[o + k] = out[o - off + k];   /* перекрытие — повтор узора */
+        o += len;
+    }
+}
+
+static int load_body(bn_tileset *ts, uint32_t first, uint32_t count, uint32_t flags, bn_rbuf b, char *err, size_t errlen);
+
 int bn_tileset_load_pack(bn_tileset *ts, const void *data, size_t size, char *err, size_t errlen)
 {
     const uint8_t *bytes = (const uint8_t *)data;
@@ -44,11 +85,28 @@ int bn_tileset_load_pack(bn_tileset *ts, const void *data, size_t size, char *er
     bn_rbuf_skip(&b, 8);
     const uint32_t version = bn_rbuf_u32(&b), first = bn_rbuf_u32(&b), count = bn_rbuf_u32(&b), flags = bn_rbuf_u32(&b);
     if (version != PACK_VERSION) FAIL("unsupported BNTILES version %ld", (long)version);
-    if (flags & ~(uint32_t)BN_TILEPACK_RLE) FAIL("unknown pack flags 0x%lx", (long)flags);
-    const int rle = (flags & BN_TILEPACK_RLE) != 0;
+    if (flags & ~(uint32_t)(BN_TILEPACK_RLE | BN_TILEPACK_LZ)) FAIL("unknown pack flags 0x%lx", (long)flags);
     if (count == 0 || first >= BN_TILES_MAX || count > BN_TILES_MAX - first)
         FAIL("tile range %ld..+%ld is outside 0..4095", (long)first, (long)count);
     if (ts->npacks >= BN_TILE_PACKS_MAX) FAIL("too many packs (max %ld)", (long)BN_TILE_PACKS_MAX);
+    if (!(flags & BN_TILEPACK_LZ)) return load_body(ts, first, count, flags, b, err, errlen);
+    const uint32_t raw = bn_rbuf_u32(&b);
+    if (b.failed || raw > LZ_RAWMAX || raw < count * ENTRY_BYTES) FAIL("bad LZ size");
+    uint8_t *buf = (uint8_t *)malloc(raw ? raw : 1);
+    if (!buf) FAIL("out of memory");
+    const size_t n = bn_rbuf_left(&b);
+    if (lz_unpack(bytes + (size - 8 - n), n, buf, raw) != 0) { free(buf); FAIL("bad LZ data: the pack is damaged"); }
+    bn_rbuf body;
+    bn_rbuf_init(&body, buf, raw);
+    const int r = load_body(ts, first, count, flags, body, err, errlen);
+    free(buf);
+    return r;
+}
+
+/* Таблица тайлов и пиксели (после заголовка; у BN_TILEPACK_LZ — распакованные). */
+static int load_body(bn_tileset *ts, uint32_t first, uint32_t count, uint32_t flags, bn_rbuf b, char *err, size_t errlen)
+{
+    const int rle = (flags & BN_TILEPACK_RLE) != 0;
     if (bn_rbuf_left(&b) < (size_t)count * ENTRY_BYTES) FAIL("truncated tile table");
 
     entry *e = (entry *)calloc(count, sizeof *e);
@@ -158,10 +216,100 @@ static void write_rle(const bn_tile *t, bn_wbuf *out)
     for (int k = 0; k < 4; ++k) out->data[at + (size_t)k] = (uint8_t)(csize >> (8 * k));
 }
 
+/* LZ (BN_TILEPACK_LZ): жадный поиск самого длинного повтора по цепочкам 4-байтовых хэшей (окно 64 КБ, до 256
+ * звеньев) с «ленивым» шагом: если со следующего байта повтор длиннее — этот байт уходит в литералы. */
+#define LZ_HBITS 16
+#define LZ_WIN   65535u
+#define LZ_DEPTH 256
+
+static uint32_t lz_hash(const uint8_t *p) { return ((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24) * 2654435761u >> (32 - LZ_HBITS); }
+
+static void lz_len(bn_wbuf *out, size_t v)
+{
+    while (v >= 255) { bn_wbuf_u8(out, 255); v -= 255; }
+    bn_wbuf_u8(out, (uint8_t)v);
+}
+
+static void lz_seq(bn_wbuf *out, const uint8_t *lit, size_t nlit, size_t off, size_t mlen)
+{
+    const size_t ml = mlen ? mlen - LZ_MIN : 0;
+    bn_wbuf_u8(out, (uint8_t)((nlit < 15 ? nlit : 15) << 4 | (ml < 15 ? ml : 15)));
+    if (nlit >= 15) lz_len(out, nlit - 15);
+    bn_wbuf_bytes(out, lit, nlit);
+    if (!mlen) return;
+    bn_wbuf_u8(out, (uint8_t)off);
+    bn_wbuf_u8(out, (uint8_t)(off >> 8));
+    if (ml >= 15) lz_len(out, ml - 15);
+}
+
+/* самый длинный повтор для позиции i (длина, смещение в *off); 0 — нет */
+static size_t lz_find(const uint8_t *d, size_t n, size_t i, const int32_t *head, const int32_t *prev, size_t *off)
+{
+    if (i + LZ_MIN > n) return 0;
+    size_t best = 0;
+    int32_t c = head[lz_hash(d + i)];
+    for (int depth = 0; c >= 0 && depth < LZ_DEPTH; ++depth) {
+        const size_t j = (size_t)c;
+        if (i - j > LZ_WIN) break;
+        if (d[j + best] == d[i + best]) {
+            size_t l = 0;
+            while (i + l < n && d[j + l] == d[i + l]) ++l;
+            if (l > best) { best = l; *off = i - j; if (i + l == n) break; }
+        }
+        c = prev[j & LZ_WIN];
+    }
+    return best >= LZ_MIN ? best : 0;
+}
+
+static int lz_pack(const uint8_t *d, size_t n, bn_wbuf *out)
+{
+    int32_t *head = (int32_t *)malloc(sizeof(int32_t) << LZ_HBITS), *prev = (int32_t *)malloc(sizeof(int32_t) * (LZ_WIN + 1));
+    if (!head || !prev) { free(head); free(prev); return -1; }
+    for (size_t k = 0; k < ((size_t)1 << LZ_HBITS); ++k) head[k] = -1;
+    size_t i = 0, lit0 = 0;
+#define LZ_INSERT(p) do { if ((p) + LZ_MIN <= n) { const uint32_t h_ = lz_hash(d + (p)); prev[(p) & LZ_WIN] = head[h_]; head[h_] = (int32_t)(p); } } while (0)
+    while (i < n) {
+        size_t off = 0, off2 = 0;
+        const size_t len = lz_find(d, n, i, head, prev, &off);
+        if (!len) { LZ_INSERT(i); ++i; continue; }
+        LZ_INSERT(i);
+        const size_t len2 = lz_find(d, n, i + 1, head, prev, &off2);
+        if (len2 > len + 1) { ++i; continue; }               /* ленивый шаг: со следующего байта лучше */
+        lz_seq(out, d + lit0, i - lit0, off, len);
+        for (size_t k = 1; k < len; ++k) LZ_INSERT(i + k);
+        i += len;
+        lit0 = i;
+    }
+#undef LZ_INSERT
+    lz_seq(out, d + lit0, n - lit0, 0, 0);                  /* последняя: только литералы (может быть пустой) */
+    free(head); free(prev);
+    return out->failed ? -1 : 0;
+}
+
 int bn_tilepack_write_ex(const bn_tile *tiles, int32_t first, int32_t count, uint32_t flags, bn_wbuf *out)
 {
     if (first < 0 || count <= 0 || first >= BN_TILES_MAX || count > BN_TILES_MAX - first) return -1;
-    if (flags & ~(uint32_t)BN_TILEPACK_RLE) return -1;
+    if (flags & ~(uint32_t)(BN_TILEPACK_RLE | BN_TILEPACK_LZ)) return -1;
+    if (flags & BN_TILEPACK_LZ) {                           /* тело без LZ — во временный буфер, затем сжатое */
+        bn_wbuf plain;
+        bn_wbuf_init(&plain);
+        if (bn_tilepack_write_ex(tiles, first, count, flags & ~(uint32_t)BN_TILEPACK_LZ, &plain) != 0) { bn_wbuf_free(&plain); return -1; }
+        const size_t body = plain.size - HEADER_BYTES - 8;
+        const size_t start = out->size;
+        bn_wbuf_bytes(out, k_magic, 8);
+        bn_wbuf_u32(out, PACK_VERSION);
+        bn_wbuf_u32(out, (uint32_t)first);
+        bn_wbuf_u32(out, (uint32_t)count);
+        bn_wbuf_u32(out, flags);
+        bn_wbuf_u32(out, (uint32_t)body);
+        const int r = body <= LZ_RAWMAX ? lz_pack(plain.data + HEADER_BYTES, body, out) : -1;
+        bn_wbuf_free(&plain);
+        if (r != 0 || out->failed) return -1;
+        const uint64_t h = bn_hash_bytes(BN_HASH_INIT, out->data + start, out->size - start);
+        bn_wbuf_u32(out, (uint32_t)h);
+        bn_wbuf_u32(out, (uint32_t)(h >> 32));
+        return out->failed ? -1 : 0;
+    }
     const size_t start = out->size;
     bn_wbuf_bytes(out, k_magic, 8);
     bn_wbuf_u32(out, PACK_VERSION);

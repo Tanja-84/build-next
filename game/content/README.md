@@ -16,8 +16,8 @@
 | `content.txt` | состав контента для игры: `tiles`/`sounds`/`music` ФАЙЛ (`docs/formats/BNSOUNDS.md`) |
 | `sources_tiles.tsv`, `sources_sounds.tsv` | откуда в складе каждый тайл и звук |
 | `src/make_content.py`, `src/make_sounds.py` | скрипт подготовки: склад → картинки, WAV, пакеты музыки и манифесты |
-| `art/roofrun/*.tga`, `roofrun.tiles` | кадры пака автора **ROOFRUN** (ADR-0023, DEVLOG #056, #057): пистолет в руках, пинок, толчок, зомби (2048…2370); оформление попаданий и крови — пыль, осколки, искры, блик, следы пуль, брызги, струи, капли, ошмётки, пятна, всплеск, дымок из ствола (`fx_*.tga`, 2400…2551, `BN_PIC_FX_*`) |
-| `sounds/roofrun/*.wav`, `roofrun.sounds` | звуки ROOFRUN: выстрелы ×6, магазин, затвор, сухой щелчок, пинок, толчок, голоса зомби |
+| `art/roofrun/*.tga`, `roofrun.tiles` | кадры пака автора **ROOFRUN** (ADR-0023, DEVLOG #056, #057, #058): пистолет в руках, пинок, толчок, зомби (2048…2370); оформление попаданий и крови — пыль, осколки, искры, блик, следы пуль, брызги, струи, капли, ошмётки, пятна, всплеск, дымок из ствола (`fx_*.tga`, 2400…2551, `BN_PIC_FX_*`); шесть стволов и граната в руках (`guns/`, 2560…3199), их предметы (`items/`, 3200…3211; граната — поверх базовых 76, 87, 89), взрыв — огненный шар (поверх 77…80), дым, копоть (`boom/`, 3216…3235) |
+| `sounds/roofrun/*.wav`, `roofrun.sounds` | звуки ROOFRUN: выстрелы ×6, магазин, затвор, сухой щелчок, пинок, толчок, голоса зомби; выстрелы шести стволов, их магазины и затворы, помпа, патрон, чека гранаты |
 | `src/roofrun/` | конвейер ROOFRUN: модели и клипы пака → кадры пиксель-арта (Blender `bpy`), звуки → WAV (`src/roofrun/README.md`) |
 
 ## Сборка
@@ -25,10 +25,10 @@
 Цель CMake `game_content` (входит в `ALL`) собирает штатными инструментами:
 
 ```
-tilepack build  <build>/content/base.bntiles  game/content/base.tiles      # BNTILES, 95 тайлов, ~0,5 МБ
+tilepack build  <build>/content/base.bntiles  game/content/base.tiles --lz # BNTILES, 95 тайлов, ~0,09 МБ (без LZ — 0,5)
 soundpack build <build>/content/base.bnsounds game/content/base.sounds     # BNSOUNDS, 84 звука, ~1,2 МБ
-tilepack build  <build>/content/roofrun.bntiles game/content/roofrun.tiles --rle   # 372 тайла, ~1,4 МБ (без --rle — 6 МБ)
-soundpack build <build>/content/roofrun.bnsounds game/content/roofrun.sounds        # 51 звук, ~0,8 МБ
+tilepack build  <build>/content/roofrun.bntiles game/content/roofrun.tiles --rle --lz   # 913 тайлов, ~2,6 МБ (только --rle — 6,9)
+soundpack build <build>/content/roofrun.bnsounds game/content/roofrun.sounds             # 80 звуков
 ```
 
 `content.txt` и `musicN.bnsounds` копируются туда же как есть (6 дорожек, ~4,3 МБ).
@@ -80,8 +80,8 @@ soundpack build <build>/content/roofrun.bnsounds game/content/roofrun.sounds    
 
 ## ROOFRUN (пак автора, DEVLOG #056)
 
-Пакеты `roofrun.*` грузятся после базовых (`content.txt`) и добавляют тайлы с 2048 (своих номеров базы не трогают)
-и заменяют звуки пистолета пака. Пистолет в руках — из кадров пака; если пакета нет (`--content none`, мод без него),
+Пакеты `roofrun.*` грузятся после базовых (`content.txt`) и добавляют тайлы с 2048 (из номеров базы заменяют только
+гранату и взрыв: 76…80, 87, 89 — DEVLOG #058) и заменяют звуки пистолета пака. Пистолет в руках — из кадров пака; если пакета нет (`--content none`, мод без него),
 игра рисует прежний процедурный пистолет и звучит синтезом. Происхождение — `assets/library/author-roofrun/SOURCE.txt`,
 `THIRD-PARTY.md`.
 

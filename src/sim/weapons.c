@@ -156,6 +156,22 @@ static void act_begin(bn_pgame *pg, int32_t act)
     pg->action_t = 0;
 }
 
+/* Оружие в руки по сценарию (подобрал новое): достать, как по клавише; нога или руки заняты — оружие то же сменится,
+ * а достанется после удара. */
+void bn_wpn_select(bn_sim_state *s, bn_pgame *pg, int32_t w)
+{
+    if (w == pg->weapon) return;
+    pg->weapon = w;
+    const bn_weapon_def *d = bn_scripts_weapon(s->scripts, w);
+    if (pg->action == BN_HA_KICK || pg->action == BN_HA_SHOVE) return;
+    if (d && d->equip > 0) {
+        act_begin(pg, BN_HA_EQUIP);
+        pg->shot_t = 255;
+    } else {
+        pg->action = BN_HA_NONE;
+    }
+}
+
 static void select_weapon(bn_sim_state *s, bn_pgame *pg, int32_t w)
 {
     if (w == pg->weapon || !(pg->weapons & (1u << w))) return;
@@ -179,9 +195,21 @@ static int can_reload(const bn_weapon_def *d, const bn_pgame *pg, int32_t w)
     return d && d->mag > 0 && pg->ammo[w] > pg->mag[w] && pg->mag[w] < mag_room(d, pg->mag[w]);
 }
 
-static void reload_begin(bn_pgame *pg, int32_t w)
+static void reload_begin(const bn_weapon_def *d, bn_pgame *pg, int32_t w)
 {
+    if (d && d->shells) {                          /* M15.8: по одному патрону; пустое — в конце накачка */
+        pg->shell_stop = 0;
+        pg->shell_pump = pg->mag[w] == 0 && d->pump > 0;
+        act_begin(pg, BN_HA_SHELL_START);
+        return;
+    }
     act_begin(pg, pg->mag[w] > 0 ? BN_HA_RELOAD : BN_HA_RELOAD_EMPTY);
+}
+
+/* M15.8: ещё патрон в магазин можно (есть место и запас) */
+static int shell_room(const bn_weapon_def *d, const bn_pgame *pg, int32_t w)
+{
+    return pg->mag[w] < mag_room(d, pg->mag[w]) && pg->ammo[w] > pg->mag[w];
 }
 
 /* Удар ногой или руками: все тела в конусе перед глазами ближе range (+ радиус цели), видимые с глаз.
@@ -238,6 +266,8 @@ static int melee_strike(bn_sim_state *s, int32_t p, const bn_melee_def *m, int32
     return nh > 0;
 }
 
+static void fire(bn_sim_state *s, int32_t p);
+
 /* Ход действия за тик: звуки на своих тиках, магазин вставлен — патроны в нём, удар в окне, конец. */
 static void action_tick(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapon_def *d)
 {
@@ -250,14 +280,52 @@ static void action_tick(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapo
     switch (pg->action) {
     case BN_HA_EQUIP:
         len = d ? d->equip : 1;
-        if (d) { snd = d->snd[2]; nsnd = d->nsnd[2]; }
+        if (d) { snd = d->snd[BN_WS_EQUIP]; nsnd = d->nsnd[BN_WS_EQUIP]; }
         break;
+    case BN_HA_THROW:
+        /* M15.8: бросок с замахом — снаряд (fire сценария) на тике throw_at; после — следующая в руку, если есть */
+        if (!d || !d->throw_len) { pg->action = BN_HA_NONE; return; }
+        if (t == d->throw_at) fire(s, p);
+        if (t + 1 < d->throw_len) return;
+        if (has_ammo(pg, w) && d->equip > 0) {
+            act_begin(pg, BN_HA_EQUIP);
+            pg->shot_t = 255;
+        } else {
+            pg->action = BN_HA_NONE;
+        }
+        return;
+    case BN_HA_SHELL_START:
+    case BN_HA_SHELL_INSERT:
+    case BN_HA_SHELL_END:
+    case BN_HA_PUMP: {
+        /* M15.8: заряжание по одному патрону: начало → вставка (патрон в магазине на тике shell_insert_at; ещё есть
+         * место, запас и огонь не нажат — снова вставка) → конец → (пустое) накачка */
+        if (!d || !d->shells) { pg->action = BN_HA_NONE; return; }
+        const int32_t a = pg->action;
+        const int32_t ws = a == BN_HA_SHELL_START ? BN_WS_SHELL_START : a == BN_HA_SHELL_INSERT ? BN_WS_SHELL_INSERT
+                         : a == BN_HA_SHELL_END ? BN_WS_SHELL_END : BN_WS_PUMP;
+        len = a == BN_HA_SHELL_START ? d->shell_start : a == BN_HA_SHELL_INSERT ? d->shell_insert
+            : a == BN_HA_SHELL_END ? d->shell_end : d->pump;
+        snd = d->snd[ws]; nsnd = d->nsnd[ws];
+        if (a == BN_HA_SHELL_INSERT && t == d->shell_insert_at && shell_room(d, pg, w)) pg->mag[w]++;
+        for (int32_t k = 0; k < nsnd; ++k) if (snd[k].tick == t) player_sound(s, p, snd[k].snd);
+        if (t + 1 < len) return;
+        if (a == BN_HA_SHELL_START || a == BN_HA_SHELL_INSERT) {
+            const int more = shell_room(d, pg, w) && !pg->shell_stop;
+            act_begin(pg, more ? BN_HA_SHELL_INSERT : BN_HA_SHELL_END);
+        } else if (a == BN_HA_SHELL_END && pg->shell_pump && d->pump > 0) {
+            act_begin(pg, BN_HA_PUMP);
+        } else {
+            pg->action = BN_HA_NONE;
+        }
+        return;
+    }
     case BN_HA_RELOAD:
     case BN_HA_RELOAD_EMPTY: {
         if (!d || !d->mag) { pg->action = BN_HA_NONE; return; }
         const int empty = pg->action == BN_HA_RELOAD_EMPTY;
         len = empty ? d->reload_empty : d->reload;
-        snd = d->snd[empty]; nsnd = d->nsnd[empty];
+        snd = d->snd[empty ? BN_WS_RELOAD_EMPTY : BN_WS_RELOAD]; nsnd = d->nsnd[empty ? BN_WS_RELOAD_EMPTY : BN_WS_RELOAD];
         if (t == (empty ? d->reload_empty_at : d->reload_at)) {
             const int32_t room = mag_room(d, pg->mag[w]);
             pg->mag[w] = pg->ammo[w] < room ? pg->ammo[w] : room;
@@ -342,9 +410,11 @@ void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t
     if (pg->fire_timer > 0) pg->fire_timer--;
     if (pg->fire_anim > 0) pg->fire_anim--;
     if (pg->shot_t < 255) pg->shot_t++;
-    if (pressed & BN_BTN_WEAPON1) select_weapon(s, pg, BN_WPN_PISTOL);
-    if (pressed & BN_BTN_WEAPON2) select_weapon(s, pg, BN_WPN_LAUNCHER);
-    if (pressed & BN_BTN_WEAPON3) select_weapon(s, pg, BN_WPN_GRENADE);
+    /* клавиши 1…9 — слоты 0…8 (M15.8: 4…9 — стволы пака) */
+    static const uint32_t k_slot_btn[9] = { BN_BTN_WEAPON1, BN_BTN_WEAPON2, BN_BTN_WEAPON3, BN_BTN_WEAPON4, BN_BTN_WEAPON5,
+                                            BN_BTN_WEAPON6, BN_BTN_WEAPON7, BN_BTN_WEAPON8, BN_BTN_WEAPON9 };
+    for (int32_t k = 0; k < 9; ++k)
+        if (pressed & k_slot_btn[k]) select_weapon(s, pg, k);
     const int32_t nw = nweapons(s);
     if ((pressed & BN_BTN_WEAPON_NEXT) && nw > 0)
         for (int32_t k = 1; k < nw; ++k) {
@@ -358,6 +428,10 @@ void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t
         if (pg->mag[wi] < 0) pg->mag[wi] = 0;
     }
     action_tick(s, p, pg, d);
+    /* M15.8: звуки выстрела по тикам после него (накачка дробовика, затвор) — пока в руках то же оружие */
+    if (d && pg->shot_t > 0 && pg->shot_t < 255)
+        for (int32_t k = 0; k < d->nsnd[BN_WS_FIRE]; ++k)
+            if (d->snd[BN_WS_FIRE][k].tick == pg->shot_t) player_sound(s, p, d->snd[BN_WS_FIRE][k].snd);
 
     /* M15.3: пинок — в любой момент, кроме другого удара (перезарядку и осмотр прерывает) */
     const bn_melee_def *kick = bn_scripts_melee(s->scripts, BN_MELEE_KICK);
@@ -370,22 +444,28 @@ void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t
     const int has_mag = d && d->mag > 0;
     /* M15.2: R — перезарядить; магазин полон (или патронов нет) — осмотреть */
     if ((pressed & BN_BTN_RELOAD) && pg->action == BN_HA_NONE && d) {
-        if (can_reload(d, pg, wi)) reload_begin(pg, wi);
+        if (can_reload(d, pg, wi)) reload_begin(d, pg, wi);
         else if (d->inspect > 0 && pg->ammo[wi] > 0) act_begin(pg, BN_HA_INSPECT);
     }
     /* магазин опустел, а патроны есть — перезарядка сама, когда отыграла отдача последнего выстрела */
-    if (has_mag && pg->action == BN_HA_NONE && pg->mag[wi] == 0 && pg->ammo[wi] > 0 && pg->shot_t >= 18)
-        reload_begin(pg, wi);
+    if (has_mag && pg->action == BN_HA_NONE && pg->mag[wi] == 0 && pg->ammo[wi] > 0 && pg->shot_t >= (d->shells ? d->interval : 18))
+        reload_begin(d, pg, wi);
     if (!(in->buttons & BN_BTN_FIRE)) return;
     if (pg->action == BN_HA_INSPECT) pg->action = BN_HA_NONE;         /* огонь прерывает осмотр */
+    if ((pg->action == BN_HA_SHELL_START || pg->action == BN_HA_SHELL_INSERT) && pg->mag[wi] > 0)
+        pg->shell_stop = 1;                                            /* M15.8: дозарядить этот патрон и стрелять */
     if (pg->action != BN_HA_NONE || pg->fire_timer > 0) return;
     if (has_mag && pg->mag[wi] > 0) { fire(s, p); return; }
     if (has_mag && pg->ammo[wi] > 0) {                                /* пусто в магазине: щелчок и перезарядка */
         if (pressed & BN_BTN_FIRE) player_sound(s, p, d->snd_dry ? d->snd_dry : BN_SND_EMPTY);
-        reload_begin(pg, wi);
+        reload_begin(d, pg, wi);
         return;
     }
-    if (!has_mag && has_ammo(pg, wi)) { fire(s, p); return; }
+    if (!has_mag && has_ammo(pg, wi)) {
+        if (d->throw_len) act_begin(pg, BN_HA_THROW);                 /* M15.8: замах, снаряд — позже */
+        else fire(s, p);
+        return;
+    }
     /* патронов нет: другое оружие с патронами; нет ни у одного — толчок руками (M15.3) */
     for (int32_t w = 0; w < nw; ++w) if (has_ammo(pg, w)) { select_weapon(s, pg, w); return; }
     const bn_melee_def *shove = bn_scripts_melee(s->scripts, BN_MELEE_SHOVE);

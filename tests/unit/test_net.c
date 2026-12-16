@@ -32,7 +32,7 @@
 
 #define NODES_MAX 6
 #define CONTENT   UINT64_C(0x5EED5EED12345678)
-#define BN_NET_FNV UINT64_C(0x68b5d675a8e99f59)     /* сценарий «rough»: свёртка хэшей хоста по тикам */
+#define BN_NET_FNV UINT64_C(0xf4373d5c305b793d)     /* сценарий «rough»: свёртка хэшей хоста по тикам */
 
 typedef struct {
     int32_t  nplayers;

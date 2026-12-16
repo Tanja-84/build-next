@@ -22,7 +22,7 @@
 
 #define BN_SCRIPT_NAME      24
 #define BN_MAX_ENEMY_DEFS   64
-#define BN_MAX_WEAPON_DEFS  8      /* = BN_WPN_MAX (bn_game.h) */
+#define BN_MAX_WEAPON_DEFS  12     /* = BN_WPN_MAX (bn_game.h) */
 #define BN_MAX_ITEM_DEFS    64
 
 typedef struct { const char *name; const char *src; size_t len; } bn_script_src;
@@ -52,8 +52,12 @@ typedef struct {
 enum {
     BN_WA_IDLE = 0, BN_WA_IDLE_EMPTY, BN_WA_EQUIP, BN_WA_FIRE, BN_WA_FIRE2, BN_WA_FIRE3, BN_WA_FIRE_LAST,
     BN_WA_RELOAD, BN_WA_RELOAD_EMPTY, BN_WA_INSPECT,
+    BN_WA_SHELL_START, BN_WA_SHELL_INSERT, BN_WA_SHELL_END, BN_WA_PUMP,      /* M15.8: заряжание по патрону */
     BN_WA_COUNT
 };
+/* звуки действий по тикам: перезарядки, достать, выстрел (тики после выстрела: накачка, затвор), заряжание */
+enum { BN_WS_RELOAD = 0, BN_WS_RELOAD_EMPTY, BN_WS_EQUIP, BN_WS_FIRE, BN_WS_SHELL_START, BN_WS_SHELL_INSERT,
+       BN_WS_SHELL_END, BN_WS_PUMP, BN_WS_COUNT };
 /* звук действия на тике действия (перезарядка: магазин вынут, вставлен, затвор) */
 #define BN_WSND_MAX 6
 typedef struct { int16_t tick; uint16_t snd; } bn_wsnd;
@@ -74,8 +78,15 @@ typedef struct {
     int32_t reload_empty, reload_empty_at;  /* пустого */
     int32_t inspect;          /* длина осмотра (0 — нет) */
     int32_t equip;            /* тиков, пока достаёт (0 — как раньше: пауза 12 тиков перед выстрелом) */
-    int32_t nsnd[3];          /* звуки действий: 0 — RELOAD, 1 — RELOAD_EMPTY, 2 — EQUIP */
-    bn_wsnd snd[3][BN_WSND_MAX];
+    /* M15.8: заряжание по одному патрону (shells): длины начала, вставки, конца; тик вставки, когда патрон в
+     * магазине; накачка после заряжания пустого */
+    int32_t shells;
+    int32_t shell_start, shell_insert, shell_insert_at, shell_end, pump;
+    /* M15.8: бросок с замахом (throw = { at, len }): огонь начинает действие, fire сценария — на тике at, после len —
+     * достаёт следующую (equip), если есть */
+    int32_t throw_at, throw_len;
+    int32_t nsnd[BN_WS_COUNT];    /* звуки действий по тикам (BN_WS_*) */
+    bn_wsnd snd[BN_WS_COUNT][BN_WSND_MAX];
     uint16_t snd_dry;         /* щелчок: огонь при пустом магазине */
     int32_t muzzle_x, muzzle_y;   /* M15.4: дуло на экране (виртуальные 320×200) — оттуда дымок после выстрелов; 0 — нет */
     bn_wanim anim[BN_WA_COUNT];   /* HUD; n = 0 — нет (вместо неё — view/view_fire) */

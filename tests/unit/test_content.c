@@ -133,7 +133,7 @@ static void test_pack_rle(void)
     BN_CHECK(bn_tilepack_write(t, 600, 5, &raw) == 0);
     BN_CHECK(bn_tilepack_write_ex(t, 600, 5, BN_TILEPACK_RLE, &rle) == 0);
     BN_CHECK(rle.size < raw.size);
-    BN_CHECK(bn_tilepack_write_ex(t, 600, 5, 2u, &rle) != 0);  /* неизвестный флаг не пишется */
+    BN_CHECK(bn_tilepack_write_ex(t, 600, 5, 4u, &rle) != 0);  /* неизвестный флаг не пишется */
 
     static bn_tileset a, r;
     BN_CHECK(bn_tileset_make_test(&a) == 0 && bn_tileset_make_test(&r) == 0);
@@ -168,6 +168,72 @@ static void test_pack_rle(void)
     bn_wbuf_free(&rle);
     bn_tileset_free(&a);
     bn_tileset_free(&r);
+}
+
+/* DEVLOG #058: LZ (флаг пакета 2) — тот же набор, что без сжатия; длинные повторы (продолжение длины байтами),
+ * испорченное сжатое — пакет не грузится, набор прежний */
+static void test_pack_lz(void)
+{
+    char err[256] = "";
+    static uint8_t big[2][64 * 64];
+    bn_tile t[6];
+    make_tiles(t, 4, 4, 5, 9);                                 /* 16×32 */
+    for (int32_t k = 0; k < 512; ++k) {
+        if (k % 32 < 6) g_pix[0][k] = 255;
+        g_pix[1][k] = (uint8_t)(k % 3 == 0 ? 17 : 200);           /* короткий узор: повторы с перекрытием */
+    }
+    memset(big[0], 42, sizeof big[0]);                         /* 4096 одинаковых: длина повтора > 15 + 255 */
+    for (int32_t k = 0; k < 64 * 64; ++k) big[1][k] = (uint8_t)((k * k) % 239);
+    for (int32_t i = 4; i < 6; ++i) {
+        memset(&t[i], 0, sizeof t[i]);
+        t[i].wlog = t[i].hlog = 6;
+        t[i].data = big[i - 4];
+    }
+    t[3].data = NULL;
+    bn_wbuf rle, lz;
+    bn_wbuf_init(&rle);
+    bn_wbuf_init(&lz);
+    BN_CHECK(bn_tilepack_write_ex(t, 700, 6, BN_TILEPACK_RLE, &rle) == 0);
+    BN_CHECK(bn_tilepack_write_ex(t, 700, 6, BN_TILEPACK_RLE | BN_TILEPACK_LZ, &lz) == 0);
+    BN_CHECK(lz.size < rle.size);
+    static bn_tileset a, z;
+    BN_CHECK(bn_tileset_make_test(&a) == 0 && bn_tileset_make_test(&z) == 0);
+    BN_CHECK(bn_tileset_load_pack(&a, rle.data, rle.size, err, sizeof err) == 0);
+    BN_CHECK(bn_tileset_load_pack(&z, lz.data, lz.size, err, sizeof err) == 0);
+    if (err[0]) printf("  %s\n", err);
+    for (int32_t i = 700; i < 706; ++i) {
+        if (i == 703) { BN_CHECK(z.tiles[i].data == z.tiles[BN_PIC_TEST_F].data); continue; }
+        const size_t n = (size_t)1 << (z.tiles[i].wlog + z.tiles[i].hlog);
+        BN_CHECK_EQ_I64(z.tiles[i].wlog, a.tiles[i].wlog);
+        BN_CHECK(memcmp(z.tiles[i].data, a.tiles[i].data, n) == 0);
+    }
+    BN_CHECK(memcmp(z.tiles[704].data, big[0], sizeof big[0]) == 0);
+    BN_CHECK(memcmp(z.tiles[705].data, big[1], sizeof big[1]) == 0);
+    /* испорченное: каждый байт сжатого по очереди (+1) с верной суммой — пакет не грузится или тот же набор;
+     * распаковка не читает и не пишет за границы (ASan) */
+    uint8_t *bad = (uint8_t *)malloc(lz.size);
+    int32_t refused = 0;
+    for (size_t at = 28; at + 8 < lz.size; ++at) {
+        memcpy(bad, lz.data, lz.size);
+        bad[at] = (uint8_t)(bad[at] + 1);
+        put_hash(bad, lz.size);
+        static bn_tileset c;
+        BN_CHECK(bn_tileset_make_test(&c) == 0);
+        if (bn_tileset_load_pack(&c, bad, lz.size, err, sizeof err) != 0) refused++;
+        bn_tileset_free(&c);
+    }
+    BN_CHECK(refused > 0);
+    memcpy(bad, lz.data, lz.size);
+    bad[24] ^= 1;                                              /* исходный размер не сходится */
+    put_hash(bad, lz.size);
+    const int32_t npacks = z.npacks;
+    BN_CHECK(bn_tileset_load_pack(&z, bad, lz.size, err, sizeof err) != 0);
+    BN_CHECK_EQ_I64(z.npacks, npacks);
+    free(bad);
+    bn_wbuf_free(&rle);
+    bn_wbuf_free(&lz);
+    bn_tileset_free(&a);
+    bn_tileset_free(&z);
 }
 
 static void test_rot8(void)
@@ -434,6 +500,7 @@ int main(void)
     bn_pal_make_base(g_pd);
     BN_RUN(test_pack);
     BN_RUN(test_pack_rle);
+    BN_RUN(test_pack_lz);
     BN_RUN(test_rot8);
     BN_RUN(test_tga);
     BN_RUN(test_numbers);

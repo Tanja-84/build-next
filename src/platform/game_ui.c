@@ -21,6 +21,9 @@ static const char *const k_msg[BN_MSG_COUNT] = {
     "HEALTH +25", "MEDKIT +50", "ARMOR +50", "BULLETS +20", "ROCKETS +5", "GRENADES +3",
     "GOT THE LAUNCHER!", "GOT GRENADES!", "SECRET FOUND!", "LEVEL COMPLETE!", "YOU DIED", "NO AMMO",
     "TELEPORT ONLINE",
+    "GOT THE BREACH-12 SHOTGUN!", "GOT THE VX-9 SMG!", "GOT THE GRD-7 RIFLE!", "GOT THE KR-47!",
+    "GOT THE LONGSHOT RIFLE!", "GOT THE P-19 PISTOL!",
+    "SHELLS +8", "SMG CELLS +32", "RIFLE ROUNDS +30", "KR-47 ROUNDS +30", "SNIPER ROUNDS +5", "P-19 ROUNDS +17",
 };
 
 int bn_ui_init(bn_ui *ui, int audio)
@@ -94,7 +97,20 @@ static const snd_family k_family[] = {
     { BN_SND_ZOMBIE_IDLE, BN_SND_ZOMBIE_IDLE2, 1, 0, 0 },     { BN_SND_ZOMBIE_ALERT, BN_SND_ZOMBIE_ALERT2, 1, 0, 0 },
     { BN_SND_ZOMBIE_ATTACK, BN_SND_ZOMBIE_ATTACK2, 1, 0, 0 }, { BN_SND_ZOMBIE_PAIN, BN_SND_ZOMBIE_PAIN2, 1, 0, 0 },
     { BN_SND_ZOMBIE_DIE, BN_SND_ZOMBIE_DIE2, 1, 0, 0 },
+    /* M15.8: стволы пака */
+    { BN_SND_GUN_SMG, BN_SND_GUN_SMG2, 2, 0, 0 },         { BN_SND_GUN_AR, BN_SND_GUN_AR2, 2, 0, 0 },
+    { BN_SND_GUN_KR, BN_SND_GUN_KR2, 2, 0, 0 },           { BN_SND_GUN_SNIPER, BN_SND_GUN_SNIPER2, 1, 0, 0 },
+    { BN_SND_GUN_SHOTGUN, BN_SND_GUN_SHOTGUN2, 1, 0, 0 }, { BN_SND_GUN_P19, BN_SND_GUN_P19_2, 1, 0, 0 },
+    { BN_SND_RBOLT, BN_SND_RBOLT2, 1, 0, 0 },
 };
+
+/* Выстрел слоями (эхо, гильза): пистолет, винтовка врага, стволы пака (M15.8; у VX-9 и дробовика гильзы нет —
+ * батарея; гильза дробовика вылетает при накачке) */
+static int shot_sound(int32_t id)
+{
+    return id == BN_SND_PISTOL || id == BN_SND_TROOPER_SHOT || id == BN_SND_GUN_SMG || id == BN_SND_GUN_AR ||
+           id == BN_SND_GUN_KR || id == BN_SND_GUN_SNIPER || id == BN_SND_GUN_SHOTGUN || id == BN_SND_GUN_P19;
+}
 
 static uint32_t ui_rand(bn_ui *ui, uint32_t n)
 {
@@ -134,11 +150,12 @@ static void play_shot(bn_ui *ui, const bn_world *w, int32_t snd, int32_t x, int3
     const bn_sector *sc = &w->sectors[src];
     if (sc->lotag == BN_LOTAG_WATER) return;                                  /* под водой: ни эха, ни гильзы */
     const int outdoor = (sc->ceiling.stat & BN_PLANE_PARALLAX) != 0;
-    const int32_t tail = snd == BN_SND_PISTOL ? (outdoor ? BN_SND_PISTOL_TAIL_OUT : BN_SND_PISTOL_TAIL_IN)
+    const int32_t tail = snd == BN_SND_PISTOL || snd == BN_SND_GUN_P19 ? (outdoor ? BN_SND_PISTOL_TAIL_OUT : BN_SND_PISTOL_TAIL_IN)
                                               : variant(ui, outdoor ? BN_SND_RIFLE_TAIL_OUT : BN_SND_RIFLE_TAIL_IN);
     bn_mixer_play3d(&ui->mixer, tail, x, y, z, -1, occ);
     ui->tails++;
     if (sc->floor.picnum == BN_PIC_WATER || sc->lotag == BN_ST_WATER_SURFACE) return;   /* гильза — в воду: не слышно */
+    if (snd == BN_SND_GUN_SMG || snd == BN_SND_GUN_SHOTGUN) return;                    /* M15.8: без гильзы на выстрел */
     const int32_t shell = variant(ui, metal_pic(sc->floor.picnum) ? BN_SND_SHELL_METAL : BN_SND_SHELL);
     bn_mixer_play3d_ex(&ui->mixer, shell, x, y, z, -1, occ, 256, 350 + (int32_t)ui_rand(ui, 200));
     ui->shells++;
@@ -160,7 +177,7 @@ void bn_ui_tick_events(bn_ui *ui, const bn_sim_state *s, int32_t me, const bn_ca
             if (ui->subtitles) bn_captions_sound(&ui->caps, e->id, x, y, listener->x, listener->y, listener->ang);   /* M11.4 */
             if (ui->bank_ok) {
                 const int32_t occ = occluded(w, listener, x, y, z, src);
-                if (e->id == BN_SND_PISTOL || e->id == BN_SND_TROOPER_SHOT) play_shot(ui, w, e->id, x, y, z, e->sprite, src, occ);
+                if (shot_sound(e->id)) play_shot(ui, w, e->id, x, y, z, e->sprite, src, occ);
                 else bn_mixer_play3d(&ui->mixer, variant(ui, e->id), x, y, z, e->sprite, occ);
                 if (e->id >= BN_SND_IMPACT && e->id <= BN_SND_IMPACT_GLASS) ui->impacts++;
                 else if (e->id == BN_SND_WHIZ) ui->whizzes++;
@@ -340,9 +357,15 @@ static int32_t view_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_p
         case BN_HA_RELOAD:       a = &d->anim[BN_WA_RELOAD]; break;
         case BN_HA_RELOAD_EMPTY: a = &d->anim[BN_WA_RELOAD_EMPTY]; break;
         case BN_HA_INSPECT:      a = &d->anim[BN_WA_INSPECT]; break;
+        case BN_HA_SHELL_START:  a = &d->anim[BN_WA_SHELL_START]; break;     /* DEVLOG #058: дробовик */
+        case BN_HA_SHELL_INSERT: a = &d->anim[BN_WA_SHELL_INSERT]; break;
+        case BN_HA_SHELL_END:    a = &d->anim[BN_WA_SHELL_END]; break;
+        case BN_HA_PUMP:         a = &d->anim[BN_WA_PUMP]; break;
+        case BN_HA_THROW:        a = &d->anim[BN_WA_FIRE]; break;      /* бросок: кадры выстрела по ходу замаха */
         default: break;
         }
         if (a && anim_ok(ts, a)) return anim_frame(a, t);
+        if (d->hide_empty && pg->ammo[pg->weapon] <= 0) return -1;    /* M15.8: последнюю гранату бросил — пусто */
         const int32_t mag = d->mag > 0 ? pg->mag[pg->weapon] : pg->ammo[pg->weapon];
         const bn_wanim *f = &d->anim[BN_WA_FIRE];
         if (anim_ok(ts, f) && pg->shot_t < f->len) {
@@ -461,11 +484,13 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
         bn_sw8_rotatesprite(f, &key, pd, kx << 16, (y + 6 * k) << 16, 32768 * k, 0, 0, 0, BN_RS_NOSCALE, NULL);
         kx -= 15 * k;
     }
-    /* оружие в наличии: 1 2 3 */
-    for (int32_t i = 0; i < bn_scripts_weapon_count(s->scripts); ++i) {
+    /* оружие в наличии: 1 2 3 … 9 — у правого края (M15.8: до девяти — строкой выше имени оружия) */
+    const int32_t nw = bn_scripts_weapon_count(s->scripts);
+    for (int32_t i = 0; i < nw; ++i) {
         if (!(pg->weapons & (1u << i))) continue;
         snprintf(line, sizeof line, "%d", (int)(i + 1));
-        text(f, f->width - 20 * k + i * 5 * k, y - 6 * k, 1, i == pg->weapon ? gold : white, line);
+        const int32_t xr = nw > 3 ? 4 + (nw - i) * 5 : 20 - i * 5;      /* до трёх — как раньше */
+        text(f, f->width - xr * k, y - (nw > 3 ? 13 : 6) * k, 1, i == pg->weapon ? gold : white, line);
     }
     snprintf(line, sizeof line, "KILLS %d/%d  SECRETS %d/%d", (int)pg->kills, (int)g->kills_total, (int)pg->secrets, (int)g->secrets_total);
     text(f, f->width - text_w(line, 1) - 4 * k, 4 * k, 1, white, line);

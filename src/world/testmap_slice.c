@@ -285,6 +285,15 @@ int bn_testmap_build_slice(bn_world *w)
         ITEM(BN_PIC_KEY_RED, -1536, -8960) || ITEM(BN_PIC_MEDKIT, -3000, -8960) || ITEM(BN_PIC_AMMO_PISTOL, -3000, -7400) ||
         ITEM(BN_PIC_HEALTH, 700, -8900) || ITEM(BN_PIC_AMMO_ROCKETS, 2300, -7000))
         return -1;
+    /* M15.8 (DEVLOG #058): стволы пака ROOFRUN и патроны к ним — рядом с прежними предметами */
+    if (ITEM(BN_PIC_ITEM_P19, 1300, 1000) || ITEM(BN_PIC_AMMO_P19, 800, 1000) ||
+        ITEM(BN_PIC_ITEM_SHOTGUN, 0, -1500) || ITEM(BN_PIC_AMMO_SHELLS, 200, -1800) ||
+        ITEM(BN_PIC_ITEM_SMG, 300, -3500) || ITEM(BN_PIC_AMMO_SMG, 500, -3700) ||
+        ITEM(BN_PIC_ITEM_AR, 2800, -6300) || ITEM(BN_PIC_AMMO_AR, 2600, -6100) ||
+        ITEM(BN_PIC_ITEM_KR, -3000, -4100) || ITEM(BN_PIC_AMMO_KR, -2800, -3900) ||
+        ITEM(BN_PIC_ITEM_SNIPER, -3000, -7600) || ITEM(BN_PIC_AMMO_SNIPER, -2800, -7400) ||
+        ITEM(BN_PIC_AMMO_SHELLS, 5000, -4600) || ITEM(BN_PIC_AMMO_SMG, 4200, -7000) || ITEM(BN_PIC_AMMO_KR, 700, -8700))
+        return -1;
     if (put(w, BN_PIC_BARREL, 1100, -5600, BN_SPR_HITSCAN, 0, 0, 0, 0, 0) || put(w, BN_PIC_BARREL, 2000, -4300, BN_SPR_HITSCAN, 0, 0, 0, 0, 0))
         return -1;
 

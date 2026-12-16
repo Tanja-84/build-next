@@ -65,9 +65,18 @@ local LAUNCHER = bn.weapon {
   end,
 }
 
+-- M15.8 (DEVLOG #058): руки с гранатой пака (rr_grenade.py): достать — клип Start (чека — на 0,3 с), бросок — Throw
+-- (граната уходит из руки на 0,2 с: снаряд — на тике throw.at), после броска — следующая. Без пакета — VIEW_GRENADE.
 local GRENADES = bn.weapon {
-  name = "GRENADES", interval = 42, max_ammo = 20,
+  name = "GRENADES", interval = 24, max_ammo = 20,
   view = bn.pic.VIEW_GRENADE, view_fire = bn.pic.VIEW_GRENADE_THROW, fire_time = 22, hide_empty = true,
+  equip = 37, throw = { at = 12, len = 36 },
+  anim = {
+    equip = { pic = bn.pic.HUD_GRENADE + 0,  n = 10, len = 37 },
+    idle  = { pic = bn.pic.HUD_GRENADE + 10, n = 6,  len = 60 },
+    fire  = { pic = bn.pic.HUD_GRENADE + 16, n = 10, len = 36 },
+  },
+  sounds = { equip = { { 18, bn.snd.GRENADE_PIN } } },
   fire = function(p, ang, slope)
     local speed = per_tick(720)
     local cx, cy = dir(ang)
@@ -76,6 +85,166 @@ local GRENADES = bn.weapon {
     bn.projectile(p, bn.proj.GRENADE, bn.div(cx * speed, 16384) + p.vx, bn.div(cy * speed, 16384) + p.vy,
                   bn.div(slope * speed, 16384) - per_tick(280 * 16))
   end,
+}
+
+-- M15.8 (DEVLOG #058): стволы пака ROOFRUN — слоты 3…8 (клавиши 4…9). Кадры в руках — пакет контента
+-- (game/content/src/roofrun/rr_guns.py, rr_gtiles.py): по 96 номеров на ствол с BN_PIC_HUD_*, раскладка ниже —
+-- как её печатает rr_gtiles.py. Тайминги — клипы пака (60 тиков = 1 с; «достать» — клип вдвое быстрее, как у
+-- пистолета), скорострельность, магазин, разброс — WeaponDefinition пака; урон — в масштабе здешних врагов
+-- (пистолет пака 30 → наш 9…14). Без пакета в руках — прежний VIEW_PISTOL.
+local RIFLE_FIRE = { 0, 1, 2, 3, 5, 7, 10, 15 }            -- отдача: 0 … 0,25 с клипа Fire
+
+-- выстрел пулей: угол ± spread «шагов» (0,35°), наклон ± jitter, урон lo…hi, звук snd
+local function bullet(snd, spread, jitter, lo, hi)
+  return function(p, ang, slope)
+    bn.sound(p, snd)
+    local a = bn.ang(ang + bn.rand(-spread, spread) * 0x400000)
+    bn.shoot(p, a, slope + bn.rand(-jitter, jitter), bn.rand(lo, hi))
+  end
+end
+
+-- стандартная раскладка ствола с магазином: достать, покой, выстрел, перезарядки, осмотр
+local function gun_anim(P, L)
+  return {
+    equip        = { pic = P + L.equip[1],        n = L.equip[2],        len = L.equip[3] },
+    idle         = { pic = P + L.idle[1],         n = L.idle[2],         len = L.idle[3] },
+    fire         = { pic = P + L.fire[1],         at = RIFLE_FIRE,       len = 18 },
+    reload       = { pic = P + L.reload[1],       n = L.reload[2],       len = L.reload[3] },
+    reload_empty = { pic = P + L.reload_empty[1], n = L.reload_empty[2], len = L.reload_empty[3] },
+    inspect      = { pic = P + L.inspect[1],      n = L.inspect[2],      len = L.inspect[3] },
+  }
+end
+
+local SHOTGUN = bn.weapon {      -- BREACH-12: помповый, 9 дробин, заряжание по одному патрону, накачка после выстрела
+  name = "BREACH-12", interval = 50, max_ammo = 56,
+  view = bn.pic.VIEW_PISTOL, view_fire = bn.pic.VIEW_PISTOL_FIRE, fire_time = 4,
+  mag = 7,
+  shells = { start = 43, insert = 54, insert_at = 16, finish = 48 }, pump = 45,
+  equip = 60,
+  muzzle = { 185, 125 },
+  anim = {
+    equip         = { pic = bn.pic.HUD_SHOTGUN + 0,  n = 10, len = 60 },
+    idle          = { pic = bn.pic.HUD_SHOTGUN + 10, n = 6,  len = 356 },
+    fire          = { pic = bn.pic.HUD_SHOTGUN + 16, len = 63,       -- отдача, затем накачка (Pump ×1,2)
+                      at = { 0, 1, 2, 3, 5, 7, 10, 15, 18, 23, 28, 33, 38, 43, 48, 53, 58 } },
+    reload_start  = { pic = bn.pic.HUD_SHOTGUN + 33, n = 6,  len = 43 },
+    reload_insert = { pic = bn.pic.HUD_SHOTGUN + 39, n = 8,  len = 54 },
+    reload_end    = { pic = bn.pic.HUD_SHOTGUN + 47, n = 7,  len = 48 },
+    pump          = { pic = bn.pic.HUD_SHOTGUN + 54, n = 9,  len = 45 },
+  },
+  sounds = {
+    equip         = { { 13, bn.snd.PUMP_BACK }, { 24, bn.snd.PUMP_FWD } },
+    fire          = { { 23, bn.snd.PUMP_BACK }, { 28, bn.snd.SHELL }, { 35, bn.snd.PUMP_FWD } },
+    reload_insert = { { 15, bn.snd.SHELL_IN } },
+    pump          = { { 5, bn.snd.PUMP_BACK }, { 17, bn.snd.PUMP_FWD } },
+    dry           = bn.snd.SG_DRY,
+  },
+  fire = function(p, ang, slope)
+    bn.sound(p, bn.snd.GUN_SHOTGUN)
+    for _ = 1, 9 do                                             -- дробь: разброс ±3,5°
+      local a = bn.ang(ang + bn.rand(-10, 10) * 0x400000)
+      bn.shoot(p, a, slope + bn.rand(-150, 150), bn.rand(4, 7))
+    end
+  end,
+}
+
+local SMG = bn.weapon {          -- VX-9: электрический, 900 в минуту, батарея на 32
+  name = "VX-9", interval = 4, max_ammo = 256,
+  view = bn.pic.VIEW_PISTOL, view_fire = bn.pic.VIEW_PISTOL_FIRE, fire_time = 3,
+  mag = 32, chamber = true,
+  reload = 163, reload_at = 133, reload_empty = 214, reload_empty_at = 168,
+  equip = 54, inspect = 204,
+  muzzle = { 186, 134 },
+  anim = gun_anim(bn.pic.HUD_SMG, { equip = { 0, 10, 54 }, idle = { 10, 6, 180 }, fire = { 16 },
+                  reload = { 24, 16, 163 }, reload_empty = { 40, 21, 214 }, inspect = { 61, 17, 204 } }),
+  sounds = {
+    reload       = { { 15, bn.snd.BATT_OUT }, { 93, bn.snd.BATT_IN } },
+    reload_empty = { { 15, bn.snd.BATT_OUT }, { 94, bn.snd.BATT_IN }, { 157, bn.snd.SMG_CHARGE } },
+    equip        = { { 4, bn.snd.REQUIP }, { 20, bn.snd.SMG_ARM } },
+    dry          = bn.snd.DRY,
+  },
+  fire = bullet(bn.snd.GUN_SMG, 7, 120, 6, 10),
+}
+
+local AR = bn.weapon {           -- GRD-7: автомат, 600 в минуту, магазин 30 + патрон
+  name = "GRD-7", interval = 6, max_ammo = 240,
+  view = bn.pic.VIEW_PISTOL, view_fire = bn.pic.VIEW_PISTOL_FIRE, fire_time = 3,
+  mag = 30, chamber = true,
+  reload = 178, reload_at = 146, reload_empty = 223, reload_empty_at = 175,
+  equip = 56, inspect = 222,
+  muzzle = { 178, 122 },
+  anim = gun_anim(bn.pic.HUD_AR, { equip = { 0, 10, 56 }, idle = { 10, 6, 204 }, fire = { 16 },
+                  reload = { 24, 18, 178 }, reload_empty = { 42, 22, 223 }, inspect = { 64, 18, 222 } }),
+  sounds = {
+    reload       = { { 17, bn.snd.RMAG_OUT }, { 100, bn.snd.RMAG_IN } },
+    reload_empty = { { 17, bn.snd.RMAG_OUT }, { 99, bn.snd.RMAG_IN }, { 163, bn.snd.RBOLT } },
+    equip        = { { 10, bn.snd.RBOLT2 }, { 34, bn.snd.REQUIP } },
+    dry          = bn.snd.DRY,
+  },
+  fire = bullet(bn.snd.GUN_AR, 6, 96, 10, 14),
+}
+
+local KR = bn.weapon {           -- КР-47: автомат, 600 в минуту, тяжелее и злее GRD-7
+  name = "KR-47", interval = 6, max_ammo = 240,
+  view = bn.pic.VIEW_PISTOL, view_fire = bn.pic.VIEW_PISTOL_FIRE, fire_time = 3,
+  mag = 30, chamber = true,
+  reload = 172, reload_at = 140, reload_empty = 224, reload_empty_at = 176,
+  equip = 54, inspect = 222,
+  muzzle = { 176, 119 },
+  anim = gun_anim(bn.pic.HUD_KR, { equip = { 0, 10, 54 }, idle = { 10, 6, 200 }, fire = { 16 },
+                  reload = { 24, 17, 172 }, reload_empty = { 41, 22, 224 }, inspect = { 63, 18, 222 } }),
+  sounds = {
+    reload       = { { 16, bn.snd.RMAG_OUT }, { 96, bn.snd.RMAG_IN } },
+    reload_empty = { { 16, bn.snd.RMAG_OUT }, { 98, bn.snd.RMAG_IN }, { 164, bn.snd.RBOLT } },
+    equip        = { { 10, bn.snd.RBOLT2 }, { 25, bn.snd.REQUIP } },
+    dry          = bn.snd.DRY,
+  },
+  fire = bullet(bn.snd.GUN_KR, 6, 110, 12, 16),
+}
+
+local SNIPER = bn.weapon {       -- LONGSHOT: затворная, раз в секунду, 5 + патрон; без прицела — точная с бедра
+  name = "LONGSHOT", interval = 60, max_ammo = 40,
+  view = bn.pic.VIEW_PISTOL, view_fire = bn.pic.VIEW_PISTOL_FIRE, fire_time = 4,
+  mag = 5, chamber = true,
+  reload = 188, reload_at = 155, reload_empty = 236, reload_empty_at = 186,
+  equip = 60, inspect = 174,
+  muzzle = { 171, 114 },
+  anim = gun_anim(bn.pic.HUD_SNIPER, { equip = { 0, 10, 60 }, idle = { 10, 6, 224 }, fire = { 16 },
+                  reload = { 24, 19, 188 }, reload_empty = { 43, 24, 236 }, inspect = { 67, 14, 174 } }),
+  sounds = {
+    reload       = { { 19, bn.snd.RMAG_OUT }, { 105, bn.snd.RMAG_IN } },
+    reload_empty = { { 19, bn.snd.RMAG_OUT }, { 106, bn.snd.RMAG_IN }, { 174, bn.snd.RBOLT } },
+    equip        = { { 18, bn.snd.RBOLT2 }, { 36, bn.snd.REQUIP } },
+    fire         = { { 26, bn.snd.RBOLT }, { 40, bn.snd.RBOLT2 } },   -- затвор между выстрелами
+    dry          = bn.snd.DRY,
+  },
+  fire = bullet(bn.snd.GUN_SNIPER, 1, 16, 48, 60),
+}
+
+local P19 = bn.weapon {          -- P-19: пистолет пака, 17 + патрон, затвор на задержке после последнего
+  name = "P-19", interval = 8, max_ammo = 170,
+  view = bn.pic.VIEW_PISTOL, view_fire = bn.pic.VIEW_PISTOL_FIRE, fire_time = 4,
+  mag = 17, chamber = true,
+  reload = 102, reload_at = 62, reload_empty = 126, reload_empty_at = 89,
+  equip = 42, inspect = 180,
+  muzzle = { 198, 144 },
+  anim = {
+    equip        = { pic = bn.pic.HUD_P19 + 0,  n = 8,  len = 42 },
+    idle         = { pic = bn.pic.HUD_P19 + 8,  n = 6,  len = 188 },
+    fire         = { pic = bn.pic.HUD_P19 + 14, at = FIRE_AT, len = 36 },
+    idle_empty   = { pic = bn.pic.HUD_P19 + 24, n = 6,  len = 188 },
+    fire_last    = { pic = bn.pic.HUD_P19 + 30, at = RIFLE_FIRE, len = 36 },
+    reload       = { pic = bn.pic.HUD_P19 + 38, n = 17, len = 102 },
+    reload_empty = { pic = bn.pic.HUD_P19 + 55, n = 21, len = 126 },
+    inspect      = { pic = bn.pic.HUD_P19 + 76, n = 15, len = 180 },
+  },
+  sounds = {
+    reload       = { { 12, bn.snd.MAG_OUT }, { 45, bn.snd.MAG_IN } },
+    reload_empty = { { 11, bn.snd.MAG_OUT }, { 22, bn.snd.MAG_DROP }, { 34, bn.snd.MAG_IN }, { 81, bn.snd.SLIDE } },
+    equip        = { { 0, bn.snd.EQUIP }, { 20, bn.snd.SLIDE_RACK } },
+    dry          = bn.snd.DRY,
+  },
+  fire = bullet(bn.snd.GUN_P19, 4, 64, 9, 13),
 }
 
 -- Патроны: не берутся, если запас полон; bn.set_ammo сам ограничивает запас max_ammo.
@@ -91,14 +260,14 @@ local function ammo(pic, slot, n, msg, gives_weapon)
   }
 end
 
--- Само оружие: всегда берётся; новое — сразу в руки (с короткой паузой перед выстрелом).
+-- Само оружие: всегда берётся; новое — сразу в руки (достаёт, с короткой паузой перед выстрелом).
 local function weapon(pic, slot, n, msg)
   bn.item {
     pic = pic,
     pickup = function(p)
       local fresh = (p.weapons & (1 << slot)) == 0
+      bn.set_ammo(p, slot, bn.ammo(p, slot) + n)   -- до отметки «есть»: новое оружие приходит заряженным
       p.weapons = p.weapons | (1 << slot)
-      bn.set_ammo(p, slot, bn.ammo(p, slot) + n)
       if fresh then
         p.weapon = slot
         p.fire_timer = 20
@@ -113,6 +282,19 @@ ammo(bn.pic.AMMO_ROCKETS, LAUNCHER, 5, bn.msg.AMMO_ROCKETS)
 ammo(bn.pic.AMMO_GRENADES, GRENADES, 3, bn.msg.AMMO_GRENADES, true)   -- гранаты — сами себе оружие
 weapon(bn.pic.WEAPON_LAUNCHER, LAUNCHER, 6, bn.msg.LAUNCHER)
 weapon(bn.pic.WEAPON_GRENADES, GRENADES, 5, bn.msg.GRENADES)
+-- M15.8: стволы пака и патроны к ним (картинки на карте — пакет контента)
+ammo(bn.pic.AMMO_SHELLS, SHOTGUN, 8, bn.msg.AMMO_SHELLS)
+ammo(bn.pic.AMMO_SMG, SMG, 32, bn.msg.AMMO_SMG)
+ammo(bn.pic.AMMO_AR, AR, 30, bn.msg.AMMO_AR)
+ammo(bn.pic.AMMO_KR, KR, 30, bn.msg.AMMO_KR)
+ammo(bn.pic.AMMO_SNIPER, SNIPER, 5, bn.msg.AMMO_SNIPER)
+ammo(bn.pic.AMMO_P19, P19, 17, bn.msg.AMMO_P19)
+weapon(bn.pic.ITEM_SHOTGUN, SHOTGUN, 8, bn.msg.SHOTGUN)
+weapon(bn.pic.ITEM_SMG, SMG, 64, bn.msg.SMG)
+weapon(bn.pic.ITEM_AR, AR, 60, bn.msg.AR)
+weapon(bn.pic.ITEM_KR, KR, 60, bn.msg.KR)
+weapon(bn.pic.ITEM_SNIPER, SNIPER, 10, bn.msg.SNIPER)
+weapon(bn.pic.ITEM_P19, P19, 34, bn.msg.P19)
 
 -- M15.3: ближний бой (пак ROOFRUN, KickAbility и GrabArms). Пинок — F: 0,62 с, удар на 0,19…0,38 с, 1,7 м;
 -- толчок руками — огонь, когда патронов нет ни у одного оружия: 0,45 с. Цель отлетает от игрока (push, единиц в

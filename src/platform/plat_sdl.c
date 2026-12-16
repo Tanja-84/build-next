@@ -141,6 +141,12 @@ static uint32_t held_keys(void)
     if (k[SDL_SCANCODE_1])                                       m |= BN_KEY_1;
     if (k[SDL_SCANCODE_2])                                       m |= BN_KEY_2;
     if (k[SDL_SCANCODE_3])                                       m |= BN_KEY_3;
+    if (k[SDL_SCANCODE_4])                                       m |= BN_KEY_4;
+    if (k[SDL_SCANCODE_5])                                       m |= BN_KEY_5;
+    if (k[SDL_SCANCODE_6])                                       m |= BN_KEY_6;
+    if (k[SDL_SCANCODE_7])                                       m |= BN_KEY_7;
+    if (k[SDL_SCANCODE_8])                                       m |= BN_KEY_8;
+    if (k[SDL_SCANCODE_9])                                       m |= BN_KEY_9;
     return m;
 }
 

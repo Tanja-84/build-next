@@ -64,7 +64,9 @@ static const named k_pics[] = {
     PIC(AMMO_PISTOL), PIC(AMMO_ROCKETS), PIC(AMMO_GRENADES), PIC(WEAPON_LAUNCHER), PIC(WEAPON_GRENADES),
     PIC(KEY_RED), PIC(KEY_BLUE), PIC(VIEW_PISTOL), PIC(VIEW_PISTOL_FIRE), PIC(VIEW_LAUNCHER),
     PIC(VIEW_LAUNCHER_FIRE), PIC(VIEW_GRENADE), PIC(VIEW_GRENADE_THROW), PIC(PORTAL), PIC(COUNT), PIC(HUD_PISTOL), PIC(HUD_KICK),
-    PIC(HUD_SHOVE), PIC(ZOMBIE), { NULL, 0 }
+    PIC(HUD_SHOVE), PIC(ZOMBIE), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
+    PIC(HUD_GRENADE), PIC(ITEM_SHOTGUN), PIC(ITEM_SMG), PIC(ITEM_AR), PIC(ITEM_KR), PIC(ITEM_SNIPER), PIC(ITEM_P19),
+    PIC(AMMO_SHELLS), PIC(AMMO_SMG), PIC(AMMO_AR), PIC(AMMO_KR), PIC(AMMO_SNIPER), PIC(AMMO_P19), { NULL, 0 }
 };
 #define SND(n) { #n, BN_SND_##n }
 static const named k_snds[] = {
@@ -83,13 +85,19 @@ static const named k_snds[] = {
     SND(WHIZ3), SND(PISTOL5), SND(PISTOL6), SND(MAG_OUT), SND(MAG_IN), SND(MAG_DROP), SND(SLIDE), SND(SLIDE_RACK),
     SND(DRY), SND(EQUIP), SND(KICK), SND(KICK_HIT), SND(SHOVE), SND(SHOVE_HIT), SND(ZOMBIE_IDLE), SND(ZOMBIE_IDLE2),
     SND(ZOMBIE_ALERT), SND(ZOMBIE_ALERT2), SND(ZOMBIE_ATTACK), SND(ZOMBIE_ATTACK2), SND(ZOMBIE_PAIN), SND(ZOMBIE_PAIN2),
-    SND(ZOMBIE_DIE), SND(ZOMBIE_DIE2), SND(ZOMBIE_BITE), { NULL, 0 }
+    SND(ZOMBIE_DIE), SND(ZOMBIE_DIE2), SND(ZOMBIE_BITE),
+    SND(GUN_SMG), SND(GUN_SMG2), SND(GUN_SMG3), SND(GUN_AR), SND(GUN_AR2), SND(GUN_AR3), SND(GUN_KR),
+    SND(GUN_KR2), SND(GUN_KR3), SND(GUN_SNIPER), SND(GUN_SNIPER2), SND(GUN_SHOTGUN), SND(GUN_SHOTGUN2), SND(GUN_P19),
+    SND(GUN_P19_2), SND(RMAG_OUT), SND(RMAG_IN), SND(RBOLT), SND(RBOLT2), SND(REQUIP), SND(BATT_OUT),
+    SND(BATT_IN), SND(SMG_ARM), SND(SMG_CHARGE), SND(PUMP_BACK), SND(PUMP_FWD), SND(SHELL_IN), SND(SG_DRY), SND(GRENADE_PIN),
+    { NULL, 0 }
 };
 #define MSG(n) { #n, BN_MSG_##n }
 static const named k_msgs[] = {
     MSG(NONE), MSG(LOCKED_RED), MSG(LOCKED_BLUE), MSG(KEY_RED), MSG(KEY_BLUE), MSG(HEALTH), MSG(MEDKIT), MSG(ARMOR),
     MSG(AMMO_PISTOL), MSG(AMMO_ROCKETS), MSG(AMMO_GRENADES), MSG(LAUNCHER), MSG(GRENADES), MSG(SECRET),
-    MSG(LEVEL_DONE), MSG(DIED), MSG(NO_AMMO), MSG(TELEPORT_ON), { NULL, 0 }
+    MSG(LEVEL_DONE), MSG(DIED), MSG(NO_AMMO), MSG(TELEPORT_ON), MSG(SHOTGUN), MSG(SMG), MSG(AR), MSG(KR), MSG(SNIPER),
+    MSG(P19), MSG(AMMO_SHELLS), MSG(AMMO_SMG), MSG(AMMO_AR), MSG(AMMO_KR), MSG(AMMO_SNIPER), MSG(AMMO_P19), { NULL, 0 }
 };
 static const named k_states[] = {
     { "SLEEP", BN_ES_SLEEP }, { "CHASE", BN_ES_CHASE }, { "ATTACK", BN_ES_ATTACK }, { "PAIN", BN_ES_PAIN },
@@ -324,7 +332,7 @@ static int player_newindex(lua_State *L)
     case PF_HEALTH:     pg->health = (int32_t)value_range(L, name, 1, INT32_MAX); break;   /* смерть — только от урона */
     case PF_ARMOR:      pg->armor = (int32_t)value_range(L, name, 0, INT32_MAX); break;
     case PF_WEAPONS:    pg->weapons = (uint32_t)value_range(L, name, 0, ((lua_Integer)1 << nw) - 1); break;
-    case PF_WEAPON:     pg->weapon = (int32_t)value_range(L, name, 0, nw > 0 ? nw - 1 : 0); break;
+    case PF_WEAPON:     bn_wpn_select(s, pg, (int32_t)value_range(L, name, 0, nw > 0 ? nw - 1 : 0)); break;   /* M15.8: достать */
     case PF_FIRE_TIMER: pg->fire_timer = (int32_t)value_range(L, name, 0, INT32_MAX); break;
     default:            pg->keys = (uint32_t)value_range(L, name, 0, UINT32_MAX); break;
     }
@@ -509,7 +517,11 @@ static int s_set_ammo(lua_State *L)
     const int32_t p = check_player(L, 1, &s);
     const int32_t w = arg_slot(L, 2);
     const lua_Integer n = luaL_checkinteger(L, 3), max = sc_of(L)->weapons[w].max_ammo;
-    s->game.pl[p].ammo[w] = (int32_t)(n < 0 ? 0 : n > max ? max : n);
+    bn_pgame *pg = &s->game.pl[p];
+    pg->ammo[w] = (int32_t)(n < 0 ? 0 : n > max ? max : n);
+    /* M15.8: оружия ещё нет — оно приходит заряженным (магазин из этих патронов), иначе после подбора сразу перезарядка */
+    const int32_t mag = sc_of(L)->weapons[w].mag;
+    if (mag > 0 && !(pg->weapons & (1u << w))) pg->mag[w] = pg->ammo[w] < mag ? pg->ammo[w] : mag;
     return 0;
 }
 
@@ -688,7 +700,11 @@ static int32_t get_wsnd(lua_State *L, int t, const char *k, bn_wsnd *out, int32_
 }
 
 /* bn.weapon{ name, interval, max_ammo, start?, view, view_fire?, fire_time?, hide_empty?, mag?, chamber?, reload?,
- *            reload_at?, reload_empty?, reload_empty_at?, inspect?, equip?, anim?, sounds?, fire } → слот */
+ *            reload_at?, reload_empty?, reload_empty_at?, shells?, pump?, throw?, inspect?, equip?, anim?, sounds?,
+ *            fire } → слот
+ * M15.8: shells = { start, insert, insert_at, finish } — заряжание по одному патрону (вместо reload), pump — накачка
+ * после заряжания пустого; throw = { at, len } — бросок с замахом (fire — на тике at); sounds.fire — звуки на тиках
+ * после выстрела (накачка, затвор). */
 static int r_weapon(lua_State *L)
 {
     bn_scripts *sc = sc_of(L);
@@ -708,8 +724,26 @@ static int r_weapon(lua_State *L)
     d.chamber = get_bool(L, 1, "chamber");
     d.equip = get_int(L, 1, "equip", 0, 0, 0, 600);
     d.inspect = get_int(L, 1, "inspect", 0, 0, 0, 1200);
+    const int sh = sub_table(L, 1, "shells");
+    if (sh) {
+        if (!d.mag) fail(L, "'shells' needs 'mag'");
+        d.shells = 1;
+        d.shell_start = get_int(L, sh, "start", 1, 0, 1, 600);
+        d.shell_insert = get_int(L, sh, "insert", 1, 0, 1, 600);
+        d.shell_insert_at = get_int(L, sh, "insert_at", 0, d.shell_insert / 2, 0, d.shell_insert - 1);
+        d.shell_end = get_int(L, sh, "finish", 1, 0, 1, 600);
+        lua_pop(L, 1);
+    }
+    d.pump = get_int(L, 1, "pump", 0, 0, 0, 600);
+    const int th = sub_table(L, 1, "throw");
+    if (th) {
+        if (d.mag) fail(L, "'throw' is for weapons without 'mag'");
+        d.throw_len = get_int(L, th, "len", 1, 0, 2, 600);
+        d.throw_at = get_int(L, th, "at", 1, 0, 0, d.throw_len - 1);
+        lua_pop(L, 1);
+    }
     if (d.mag) {
-        d.reload = get_int(L, 1, "reload", 1, 0, 1, 1200);
+        d.reload = get_int(L, 1, "reload", d.shells ? 0 : 1, 1, 1, 1200);
         d.reload_at = get_int(L, 1, "reload_at", 0, d.reload / 2, 0, d.reload - 1);
         d.reload_empty = get_int(L, 1, "reload_empty", 0, d.reload, 1, 1200);
         d.reload_empty_at = get_int(L, 1, "reload_empty_at", 0, d.reload_empty / 2, 0, d.reload_empty - 1);
@@ -726,16 +760,22 @@ static int r_weapon(lua_State *L)
     const int an = sub_table(L, 1, "anim");
     if (an) {
         static const char *const names[BN_WA_COUNT] = { "idle", "idle_empty", "equip", "fire", "fire2", "fire3",
-                                                        "fire_last", "reload", "reload_empty", "inspect" };
+                                                        "fire_last", "reload", "reload_empty", "inspect",
+                                                        "reload_start", "reload_insert", "reload_end", "pump" };
         for (int32_t k = 0; k < BN_WA_COUNT; ++k) get_anim(L, an, names[k], &d.anim[k]);
         if (!d.anim[BN_WA_IDLE].n) fail(L, "anim: 'idle' is required");
         lua_pop(L, 1);
     }
     const int so = sub_table(L, 1, "sounds");
     if (so) {
-        d.nsnd[0] = get_wsnd(L, so, "reload", d.snd[0], d.reload);
-        d.nsnd[1] = get_wsnd(L, so, "reload_empty", d.snd[1], d.reload_empty);
-        d.nsnd[2] = get_wsnd(L, so, "equip", d.snd[2], d.equip);
+        d.nsnd[BN_WS_RELOAD] = get_wsnd(L, so, "reload", d.snd[BN_WS_RELOAD], d.reload);
+        d.nsnd[BN_WS_RELOAD_EMPTY] = get_wsnd(L, so, "reload_empty", d.snd[BN_WS_RELOAD_EMPTY], d.reload_empty);
+        d.nsnd[BN_WS_EQUIP] = get_wsnd(L, so, "equip", d.snd[BN_WS_EQUIP], d.equip);
+        d.nsnd[BN_WS_FIRE] = get_wsnd(L, so, "fire", d.snd[BN_WS_FIRE], 255);          /* тики после выстрела (до 255) */
+        d.nsnd[BN_WS_SHELL_START] = get_wsnd(L, so, "reload_start", d.snd[BN_WS_SHELL_START], d.shell_start);
+        d.nsnd[BN_WS_SHELL_INSERT] = get_wsnd(L, so, "reload_insert", d.snd[BN_WS_SHELL_INSERT], d.shell_insert);
+        d.nsnd[BN_WS_SHELL_END] = get_wsnd(L, so, "reload_end", d.snd[BN_WS_SHELL_END], d.shell_end);
+        d.nsnd[BN_WS_PUMP] = get_wsnd(L, so, "pump", d.snd[BN_WS_PUMP], d.pump);
         d.snd_dry = (uint16_t)get_int(L, so, "dry", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1);
         lua_pop(L, 1);
     }

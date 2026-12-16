@@ -592,6 +592,7 @@ void bn_g_explode(bn_sim_state *s, int32_t x, int32_t y, int32_t z, int32_t sect
         bn_g_damage_sprite(s, j, dmg > 0 ? dmg : 1, owner);
     }
     bn_fx_explosion(s, x, y, z, radius);
+    bn_g_fx(g, BN_FX_EXPLOSION, x, y, z, BN_MAT_CONCRETE, BN_SURF_NONE, sect, -1, 0, radius);   /* M15.8: оформление */
     for (uint32_t p = 0; p < s->nplayers; ++p) {
         const int64_t dx = (s->players[p].x_q8 >> 8) - x, dy = (s->players[p].y_q8 >> 8) - y;
         if (dx * dx + dy * dy < 4 * r * r && g->pl[p].quake < 8) g->pl[p].quake = 8;

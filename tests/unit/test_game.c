@@ -22,7 +22,7 @@
 #define Z16(u) ((u) * 16)
 /* Эталон: 2 минуты боя бота на арене. Одинаков на native (gcc, clang) и wasm — ловит
  * платформенные расхождения (например, порядок вычисления аргументов с ГПСЧ). */
-#define BN_BATTLE_FNV UINT64_C(0x2f78d58a4c051eea)
+#define BN_BATTLE_FNV UINT64_C(0xa8025ca4ec4edb4d)
 
 static bn_world *g_map, *g_w;
 static bn_sim_state g_sim;
@@ -257,9 +257,15 @@ static void test_explosives(void)
     pg()->weapons |= 1u << BN_WPN_GRENADE;
     pg()->ammo[BN_WPN_GRENADE] = 3;
     tick(0, BN_BTN_WEAPON3);
-    idle(15);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_EQUIP);                   /* M15.8: достаёт (клип Start пака, 37 тиков) */
+    idle(45);
     face_point(1400, 1024);
     shoot(1);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_THROW);                   /* замах: граната ещё в руке */
+    BN_CHECK_EQ_I64(pg()->ammo[BN_WPN_GRENADE], 3);
+    idle(12);
+    BN_CHECK_EQ_I64(pg()->ammo[BN_WPN_GRENADE], 2);               /* ушла на тике throw.at */
+    BN_CHECK_EQ_I64(g_snd[BN_SND_THROW], 1);
     int bounces = 0, boom = 0;
     for (int i = 0; i < 150 && !boom; ++i) { idle(1); bounces += g_snd[BN_SND_BOUNCE]; g_snd[BN_SND_BOUNCE] = 0; boom = g_snd[BN_SND_EXPLOSION]; }
     printf("grenade: %d bounces, exploded %d, trooper state %d\n", bounces, boom, actor_of(t2) ? actor_of(t2)->state : -1);
@@ -335,6 +341,107 @@ static uint64_t battle(int32_t *kills)
     return fold;
 }
 
+/* M15.8 (DEVLOG #058): стволы пака — подбор (приходит заряженным, достаёт), дробовик (накачка после выстрела, патроны
+ * по одному, накачка после пустого, огонь прерывает заряжание), клавиши 4…9, автоогонь VX-9. */
+enum { W_SHOTGUN = 3, W_SMG = 4, W_P19 = 8 };
+
+static int32_t run_action(int32_t max, int32_t *saw_pump)
+{
+    int32_t n = 0;
+    while (pg()->action != BN_HA_NONE && n < max) {
+        if (pg()->action == BN_HA_PUMP && saw_pump) *saw_pump = 1;
+        tick(0, 0);
+        ++n;
+    }
+    return n;
+}
+
+static void test_roofrun_guns(void)
+{
+    reset_map();
+    add_spr(g_w, BN_PIC_ITEM_SHOTGUN, 1000, 512, 0, 0);
+    add_spr(g_w, BN_PIC_AMMO_SHELLS, 1400, 512, 0, 0);
+    start(512, 512, 0);
+    for (int i = 0; i < 120 && !(pg()->weapons & (1u << W_SHOTGUN)); ++i) tick(BN_INPUT_MAX, 0);
+    BN_CHECK(pg()->weapons & (1u << W_SHOTGUN));
+    BN_CHECK_EQ_I64(pg()->weapon, W_SHOTGUN);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_EQUIP);                    /* достаёт */
+    BN_CHECK_EQ_I64(pg()->ammo[W_SHOTGUN], 8);
+    BN_CHECK_EQ_I64(pg()->mag[W_SHOTGUN], 7);                       /* пришёл заряженным */
+    BN_CHECK_EQ_I64(g_msg[BN_MSG_SHOTGUN], 1);
+    for (int i = 0; i < 120; ++i) tick(BN_INPUT_MAX, 0);           /* и патроны */
+    BN_CHECK_EQ_I64(pg()->ammo[W_SHOTGUN], 16);
+    BN_CHECK_EQ_I64(pg()->mag[W_SHOTGUN], 7);
+    run_action(100, NULL);
+    idle(30);
+    /* выстрел: 9 дробин, накачка на своих тиках */
+    memset(g_snd, 0, sizeof g_snd);
+    tick(0, BN_BTN_FIRE);
+    idle(60);
+    BN_CHECK_EQ_I64(g_snd[BN_SND_GUN_SHOTGUN], 1);
+    BN_CHECK_EQ_I64(g_snd[BN_SND_PUMP_BACK], 1);
+    BN_CHECK_EQ_I64(g_snd[BN_SND_PUMP_FWD], 1);
+    BN_CHECK_EQ_I64(pg()->mag[W_SHOTGUN], 6);
+    BN_CHECK_EQ_I64(pg()->ammo[W_SHOTGUN], 15);
+    /* R: один патрон (магазин был не пуст — без накачки) */
+    int32_t pump = 0;
+    tick(0, BN_BTN_RELOAD);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_SHELL_START);
+    const int32_t t1 = run_action(1000, &pump);
+    printf("shotgun: one shell in %d ticks, mag %d/%d\n", (int)t1, (int)pg()->mag[W_SHOTGUN], (int)pg()->ammo[W_SHOTGUN]);
+    BN_CHECK_EQ_I64(pg()->mag[W_SHOTGUN], 7);
+    BN_CHECK(!pump && t1 >= 43 + 54 + 48 - 2 && t1 <= 43 + 54 + 48 + 2);
+    /* пусто: до полного по одному, в конце накачка */
+    pg()->mag[W_SHOTGUN] = 0;
+    pg()->ammo[W_SHOTGUN] = 10;
+    memset(g_snd, 0, sizeof g_snd);
+    tick(0, BN_BTN_RELOAD);
+    const int32_t t2 = run_action(2000, &pump);
+    printf("shotgun: empty -> %d shells in %d ticks, pump %d\n", (int)pg()->mag[W_SHOTGUN], (int)t2, (int)pump);
+    BN_CHECK_EQ_I64(pg()->mag[W_SHOTGUN], 7);
+    BN_CHECK_EQ_I64(g_snd[BN_SND_SHELL_IN], 7);
+    BN_CHECK(pump);
+    /* огонь во время заряжания: этот патрон дозаряжается, конец без накачки, выстрел */
+    pg()->mag[W_SHOTGUN] = 2;
+    pg()->ammo[W_SHOTGUN] = 20;
+    pump = 0;
+    tick(0, BN_BTN_RELOAD);
+    for (int i = 0; i < 400 && pg()->mag[W_SHOTGUN] < 3; ++i) tick(0, 0);
+    BN_CHECK_EQ_I64(pg()->mag[W_SHOTGUN], 3);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_SHELL_INSERT);
+    const int32_t shots0 = pg()->shots;
+    int32_t n = 0;
+    while (pg()->shots == shots0 && n < 300) { if (pg()->action == BN_HA_PUMP) pump = 1; tick(0, BN_BTN_FIRE); ++n; }
+    tick(0, 0);
+    printf("shotgun: fire during reload -> shot after %d ticks, mag %d\n", (int)n, (int)pg()->mag[W_SHOTGUN]);
+    BN_CHECK_EQ_I64(pg()->shots, shots0 + 1);
+    BN_CHECK_EQ_I64(pg()->mag[W_SHOTGUN], 2);
+    BN_CHECK(!pump && n < 54 + 48 + 4);
+    /* клавиши 4…9 — слоты 3…8 */
+    static const uint32_t keys[6] = { BN_BTN_WEAPON4, BN_BTN_WEAPON5, BN_BTN_WEAPON6, BN_BTN_WEAPON7, BN_BTN_WEAPON8,
+                                      BN_BTN_WEAPON9 };
+    idle(70);
+    pg()->weapons |= 0x1FFu;
+    for (int32_t k = 5; k >= 0; --k) {
+        tick(0, keys[k]);
+        BN_CHECK_EQ_I64(pg()->weapon, 3 + k);
+        BN_CHECK_EQ_I64(pg()->action, BN_HA_EQUIP);
+        idle(70);
+    }
+    BN_CHECK_EQ_I64(pg()->weapon, W_SHOTGUN);
+    /* VX-9: автоогонь раз в 4 тика, пока держат */
+    tick(0, BN_BTN_WEAPON5);
+    idle(70);
+    pg()->ammo[W_SMG] = 64; pg()->mag[W_SMG] = 32;
+    memset(g_snd, 0, sizeof g_snd);
+    for (int i = 0; i < 40; ++i) tick(0, BN_BTN_FIRE);
+    tick(0, 0);
+    printf("smg: %d shots in 40 ticks, mag %d\n", (int)g_snd[BN_SND_GUN_SMG], (int)pg()->mag[W_SMG]);
+    BN_CHECK_EQ_I64(g_snd[BN_SND_GUN_SMG], 10);
+    BN_CHECK_EQ_I64(pg()->mag[W_SMG], 22);
+    (void)W_P19;
+}
+
 static void test_battle_determinism(void)
 {
     int32_t k1 = 0, k2 = 0;
@@ -359,6 +466,7 @@ int main(void)
     BN_RUN(test_death_restart);
     BN_RUN(test_explosives);
     BN_RUN(test_battle_determinism);
+    BN_RUN(test_roofrun_guns);
     BN_RUN(test_zoo_lamp_and_demolish);
     bn_world_destroy(g_w);
     bn_world_destroy(g_map);

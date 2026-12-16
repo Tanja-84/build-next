@@ -113,7 +113,35 @@ enum {
     BN_PIC_FX_BLOOD = 2528,         /* пятна крови: 4 больших (лужи, брызги на стене) + 4 малых (капли) */
     BN_PIC_FX_WATER = 2536,         /* всплеск воды: 4 кадра */
     BN_PIC_FX_GUNSMOKE = 2544,      /* дымок из ствола (HUD): 8 кадров */
-    BN_PIC_FX_END = 2552
+    BN_PIC_FX_END = 2552,
+
+    /* M15.8 (DEVLOG #058): стволы пака в руках (по 96 номеров; раскладка — game/scripts/weapons.lua, кадры —
+     * game/content/src/roofrun/rr_guns.py, rr_gtiles.py), граната в руках, предметы на карте, взрыв и копоть */
+    BN_PIC_HUD_SMG = 2560,          /* VX-9 */
+    BN_PIC_HUD_AR = 2656,           /* GRD-7 */
+    BN_PIC_HUD_KR = 2752,           /* КР-47 */
+    BN_PIC_HUD_SNIPER = 2848,       /* LONGSHOT */
+    BN_PIC_HUD_P19 = 2944,          /* P-19 */
+    BN_PIC_HUD_SHOTGUN = 3040,      /* BREACH-12 */
+    BN_PIC_HUD_GRENADE = 3136,      /* граната пака: достать, бросок (до 64 кадров) */
+    BN_PIC_ITEM_SHOTGUN = 3200,     /* стволы на карте: SHOTGUN, SMG, AR, KR, SNIPER, P19 (3200…3205) */
+    BN_PIC_ITEM_SMG = 3201,
+    BN_PIC_ITEM_AR = 3202,
+    BN_PIC_ITEM_KR = 3203,
+    BN_PIC_ITEM_SNIPER = 3204,
+    BN_PIC_ITEM_P19 = 3205,
+    BN_PIC_AMMO_SHELLS = 3206,      /* патроны к ним (3206…3211) */
+    BN_PIC_AMMO_SMG = 3207,
+    BN_PIC_AMMO_AR = 3208,
+    BN_PIC_AMMO_KR = 3209,
+    BN_PIC_AMMO_SNIPER = 3210,
+    BN_PIC_AMMO_P19 = 3211,
+    BN_PIC_GUNS_END = 3212,
+    /* M15.8: взрыв пака (rr_boom.py; огненный шар 77…80 — поверх базовых) — слой оформления (src/fx) */
+    BN_PIC_FX_FIREBALL = 3216,      /* шар остывает в дым: 8 кадров */
+    BN_PIC_FX_SMOKE = 3224,         /* клуб дыма растёт: 8 кадров */
+    BN_PIC_FX_SCORCH = 3232,        /* копоть на полу: 4 */
+    BN_PIC_FX2_END = 3236
 };
 
 #define BN_PORTAL_FRAMES 4

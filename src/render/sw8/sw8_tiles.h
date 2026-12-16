@@ -81,6 +81,9 @@ int  bn_tileset_load_pack(bn_tileset *ts, const void *data, size_t size, char *e
 int  bn_tilepack_write(const bn_tile *tiles, int32_t first, int32_t count, bn_wbuf *out);
 /* DEVLOG #056: с флагами пакета; BN_TILEPACK_RLE — пиксели участками по столбцам (прозрачное не хранится) */
 #define BN_TILEPACK_RLE 1u
+/* DEVLOG #058: всё после заголовка (таблица и пиксели) сжато LZ (u32 исходный размер, затем последовательности
+ * «литералы + повтор», docs/formats/BNTILES.md); пакет стволов ROOFRUN: 6,9 МБ → ~2,4 МБ */
+#define BN_TILEPACK_LZ  2u
 int  bn_tilepack_write_ex(const bn_tile *tiles, int32_t first, int32_t count, uint32_t flags, bn_wbuf *out);
 
 static inline const bn_tile *bn_tileset_get(const bn_tileset *ts, int32_t picnum)

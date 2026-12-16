@@ -267,7 +267,7 @@ endforeach()
 add_custom_command(
   OUTPUT "${BN_CONTENT_OUT}/base.bntiles"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
-  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_SRC}/base.tiles"
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/base.bntiles" "${BN_CONTENT_SRC}/base.tiles" --lz
   DEPENDS tilepack "${BN_CONTENT_SRC}/base.tiles" ${bn_content_art}
   COMMENT "Content: base.bntiles (tilepack)")
 add_custom_command(
@@ -277,13 +277,16 @@ add_custom_command(
   DEPENDS soundpack "${BN_CONTENT_SRC}/base.sounds" ${bn_content_wav}
   COMMENT "Content: base.bnsounds (soundpack)")
 # M15 (ADR-0023, DEVLOG #056): пак автора ROOFRUN — кадры (пистолет в руках, нога пинка, руки толчка, зомби) и
-# звуки, подготовленные game/content/src/roofrun/ (rr_game.py, rr_tiles.py, rr_sounds.py); грузятся после базы
-file(GLOB bn_roofrun_art CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/art/roofrun/*.tga")
+# звуки, подготовленные game/content/src/roofrun/ (rr_game.py, rr_tiles.py, rr_sounds.py); грузятся после базы.
+# DEVLOG #058: стволы пака (art/roofrun/guns, rr_guns.py + rr_gtiles.py) и их предметы (art/roofrun/items, rr_items.py);
+# пакет сжат LZ (--lz: 6,9 → ~2,6 МБ)
+file(GLOB bn_roofrun_art CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/art/roofrun/*.tga" "${BN_CONTENT_SRC}/art/roofrun/guns/*.tga"
+     "${BN_CONTENT_SRC}/art/roofrun/items/*.tga")
 file(GLOB bn_roofrun_wav CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/sounds/roofrun/*.wav")
 add_custom_command(
   OUTPUT "${BN_CONTENT_OUT}/roofrun.bntiles"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${BN_CONTENT_OUT}"
-  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/roofrun.bntiles" "${BN_CONTENT_SRC}/roofrun.tiles" --rle
+  COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:tilepack> build "${BN_CONTENT_OUT}/roofrun.bntiles" "${BN_CONTENT_SRC}/roofrun.tiles" --rle --lz
   DEPENDS tilepack "${BN_CONTENT_SRC}/roofrun.tiles" ${bn_roofrun_art}
   COMMENT "Content: roofrun.bntiles (tilepack)")
 add_custom_command(
@@ -537,7 +540,7 @@ if(BN_BUILD_TESTS)
     add_test(NAME app_edit_slice COMMAND build_next --headless --seconds 1 --edit --new-map
              --edit-macro "${CMAKE_BINARY_DIR}/slice.journal" --save "${CMAKE_BINARY_DIR}/edit_slice.bnmap")
     set_tests_properties(app_edit_slice PROPERTIES
-      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 51 sprites, check 0, world hash 0x9867e8a5fa202970"
+      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 66 sprites, check 0, world hash 0xe5fd3586f6ac07d5"
       FAIL_REGULAR_EXPRESSION "cannot|refusal\\(s\\) [1-9]|NOT DONE")
     # M14 (ADR-0022): «Мастерская» в приложении — журнал проходит два шага урока 2 (клавиши обучения — из журнала),
     # открывает и закрывает список уроков, F3 — показ шага 3 играется и откатывается.

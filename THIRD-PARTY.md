@@ -85,7 +85,8 @@ IMA ADPCM. Какой тайл и звук из какого файла — `gam
 не сторонние: это собственные звуки автора Build-Next из его проекта Saltline / Trinity Arena
 (`assets/library/sounds/author-saltline-weapons/SOURCE.txt`).
 
-**Пак ROOFRUN Arena** (DEVLOG #056, ADR-0023) — кадры пистолета в руках, ноги пинка, рук толчка, зомби и 51 звук
+**Пак ROOFRUN Arena** (DEVLOG #056–#058, ADR-0023) — кадры пистолета и шести стволов в руках, гранаты, ноги пинка, рук
+толчка, зомби, предметы, эффекты попаданий и взрыва и 80 звуков
 (`game/content/art/roofrun`, `game/content/sounds/roofrun`; пакеты `roofrun.bntiles`, `roofrun.bnsounds`). Пак
 передан автору Build-Next в подарок; сделан с помощью нейросетей (Tripo, ARDY, Stable Audio) и собственных моделей и
 анимаций; автор Build-Next разрешил брать из него всё (2026-12-16). Что взято и что отмечают документы самого пака

@@ -23,8 +23,8 @@
 
 /* Эталоны: бой с турелью и с шагоходом из мода mods/strider. Меняются только намеренно
  * (запись в DEVLOG); шагоход меняется и при правке mods/strider/strider.lua. */
-#define BN_MOD_FNV UINT64_C(0x9431399c0e0f9b2c)
-#define BN_STRIDER_FNV UINT64_C(0xd226d32e1ebda109)
+#define BN_MOD_FNV UINT64_C(0x86bfdee35fdbc934)
+#define BN_STRIDER_FNV UINT64_C(0x5ce3212529b6db11)
 
 static bn_world *g_w;
 static bn_sim_state g_sim;
@@ -177,7 +177,7 @@ static void test_new_enemy(void)
     BN_CHECK_EQ_I64(bn_scripts_enemy_count(sc), 4);         /* пехотинец, дрон, зомби (DEVLOG #056) + турель */
     BN_CHECK_EQ_I64(bn_scripts_enemy_by_pic(sc, BN_PIC_SENTRY), 3);
     BN_CHECK(strcmp(bn_scripts_enemy(sc, 3)->name, "turret") == 0);
-    BN_CHECK_EQ_I64(bn_scripts_weapon_count(sc), 3);
+    BN_CHECK_EQ_I64(bn_scripts_weapon_count(sc), 9);           /* M15.8: + шесть стволов пака */
     BN_CHECK(bn_scripts_hash(sc) != bn_scripts_hash(bn_scripts_builtin()));
     const uint64_t a = turret_fight(sc, 1), b = turret_fight(sc, 0);
     printf("turret fight fold 0x%016llx\n", (unsigned long long)a);
@@ -362,7 +362,7 @@ static void test_builtin(void)
     bn_scripts *b = bn_scripts_builtin();
     BN_CHECK(b != NULL);
     BN_CHECK_EQ_I64(bn_scripts_enemy_count(b), 3);           /* пехотинец, дрон, зомби (DEVLOG #056) */
-    BN_CHECK_EQ_I64(bn_scripts_weapon_count(b), 3);
+    BN_CHECK_EQ_I64(bn_scripts_weapon_count(b), 9);            /* M15.8: три своих + шесть стволов пака */
     BN_CHECK(bn_scripts_melee(b, BN_MELEE_KICK) && bn_scripts_melee(b, BN_MELEE_SHOVE));
     BN_CHECK(bn_scripts_item_by_pic(b, BN_PIC_HEALTH) >= 0 && bn_scripts_item_by_pic(b, BN_PIC_KEY_BLUE) >= 0);
     BN_CHECK_EQ_I64(bn_scripts_item_by_pic(b, BN_PIC_BARREL), -1);

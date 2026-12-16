@@ -26,5 +26,18 @@
     магазин, затвор), Demo/Audio/Own/Grenade, Demo/Audio/Own/Gore (укус), Demo/Audio/ZombieVoices (Office, Soldier,
     Brute, Butcher), Kit/Audio/Weapons (щелчок, достать, гильзы, взмах), Kit/Audio/Impacts, Kit/Audio/Player (шаги).
     Полный список — game/content/roofrun.sounds.
+  стволы и граната (DEVLOG #058; art/roofrun/guns, items, boom — 541 тайл 76…89 и 2560…3235):
+    - шесть стволов Kit/Art/Weapons (smg/v2, rifle/v2, kr47, sniper/v2, p19, shotgun/v2) в руках Manny на клипах
+      префабов Demo/WeaponRigs/<ствол>_FPSMC и Shotgun/shotgun_ufps_kit (поля AnimatedWeapon и PackRigAdapter —
+      перенесены своим кодом): достать, покой, выстрел, перезарядки, осмотр, у дробовика — заряжание по патрону
+      и накачка; вспышка — muzzle_atlas;
+    - граната grenade_frag (Kit/Art/Props) в руках — Demo/WeaponRigs/GrenadeOwn (клипы Start, Idle, Throw);
+    - предметы: те же модели стволов, их магазины, Kit/Art/Props/ammo_can, Kit/Art/Weapons/projectiles/shell12,
+      grenade_frag (снаряд и ящики — поверх базовых 76, 87, 89);
+    - взрыв: Kit/Art/FX/Explosion/sim_pyro_8x8, sim_smoke_8x8 (цвет — по материалам Explosion_Sim_* и шейдеру
+      ExplosionParticle пака), Kit/Art/FX/decal_scorch_0…3 (копоть); огненный шар — поверх базовых 77…80.
+  звуки (DEVLOG #058, ещё 29): Demo/Audio/Own/Guns/Fire (smg, rifle, kr47, sniper, shotgun), Own/Guns/Handling
+    (магазин и затвор винтовки, помпа, патрон, щелчок дробовика), Kit/Audio/Weapons (pistol_shot для P-19,
+    батарея и взвод VX-9), Own/Grenade/grenade_pin_01.
 Обработка:  кадры — рендер Blender (Cycles) 1704×960 или 512×512 → 4× меньше, палитра Build-Next (Lab), тёмный контур;
             звуки — моно 22050 Гц, обрезка тишины, пик −1 дБ (как базовый контент).

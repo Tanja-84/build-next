@@ -356,6 +356,65 @@ static void blood_behind(bn_wfx *fx, const bn_world *w, int32_t x, int32_t y, in
     }
 }
 
+/* M15.8: взрыв (Explosion_Grenade пака: огненный шар, дым, искры, обломки, копоть; логика своя). Огненный шар первых
+ * 0,4 с — спрайт симуляции (77…80); здесь — что после: шар остывает в дым, клубы дыма поднимаются, искры и обломки
+ * разлетаются, на полу под взрывом (если он у пола) — пятно копоти. Размеры — от радиуса взрыва. */
+static void explosion(bn_wfx *fx, const bn_world *w, const bn_event *e, int32_t sect)
+{
+    const int32_t r = e->vz > 64 ? e->vz : 64;
+    const int32_t x = e->x, y = e->y, z = e->z;
+    if (tile_ok(fx->ts, BN_PIC_FX2_END - 1)) {
+        /* тайл 64 точки × rep/4 = 16·rep единиц: шар — с радиус, дым — 0,6…0,8 радиуса */
+        const uint8_t rep_ball = (uint8_t)bn_clamp32(r / 14, 16, 96);
+        bn_wfx_part *b = part_new(fx, w, x, y, z - 512, sect, BN_PIC_FX_FIREBALL, rep_ball);
+        if (b) { b->frames = 8; b->fticks = 9; b->life = 72; b->vz = -5; b->cstat |= BN_SPR_TRANS; }
+        for (int32_t k = 0; k < 3; ++k) {
+            const int32_t dx = rrange(fx, -r / 4, r / 4);
+            const int32_t dy = rrange(fx, -r / 4, r / 4);
+            const int32_t rr = rrange(fx, r * 6 / 10, r * 8 / 10);
+            bn_wfx_part *p = part_new(fx, w, x + dx, y + dy, z - 256, sect, BN_PIC_FX_SMOKE, (uint8_t)bn_clamp32(rr / 16, 12, 80));
+            if (!p) break;
+            p->frames = 8;
+            p->fticks = (uint8_t)rrange(fx, 11, 15);
+            p->life = (uint16_t)(p->fticks * 8 + 8);
+            p->vz = -rrange(fx, 6, 11);
+            p->cstat |= BN_SPR_TRANS;
+            if (rnd(fx, 2)) p->cstat |= BN_SPR_XFLIP;
+        }
+        /* копоть: взрыв у пола (не выше 96 единиц) */
+        bn_coord cz, fz;
+        bn_getzsofslope(w, sect, x, y, &cz, &fz);
+        if (fz - z < 96 * 16) {
+            const int32_t pic = BN_PIC_FX_SCORCH + rrange(fx, 0, 3);
+            const uint8_t rep = (uint8_t)bn_clamp32(r / 20, 12, 64);
+            plane_decal(fx, w, 1, 0, x, y, sect, pic, rep, rep, STAIN_LIFE);
+        }
+    }
+    /* искры во все стороны (больше вверх) и обломки */
+    const v3 up = { 0, 0, -16384 };
+    for (int32_t i = 0; i < 24; ++i) {
+        const int32_t pic = BN_PIC_FX_SPARK + rrange(fx, 0, 3);
+        const uint8_t rep = (uint8_t)rrange(fx, 4, 7);
+        bn_wfx_part *p = part_new(fx, w, x, y, z - 128, sect, pic, rep);
+        if (!p) break;
+        const v3 dir = spread(fx, up, 6000, up, 0, 16000);
+        part_vel(p, dir, rrange(fx, 12, 30));
+        p->life = (uint16_t)rrange(fx, 20, 60);
+        p->flags = F_GRAV | F_DIE_FLOOR;
+        p->shade = -16;
+    }
+    for (int32_t i = 0; i < 8; ++i) {
+        const uint8_t rep = (uint8_t)rrange(fx, 10, 16);
+        const int32_t pic = BN_PIC_FX_CHIP + BN_MAT_CONCRETE * 4 + rrange(fx, 0, 3);
+        bn_wfx_part *p = part_new(fx, w, x, y, z - 128, sect, pic, rep);
+        if (!p) break;
+        const v3 dir = spread(fx, up, 9000, up, 0, 14000);
+        part_vel(p, dir, rrange(fx, 8, 18));
+        p->life = (uint16_t)rrange(fx, 80, 140);
+        p->flags = F_GRAV | F_BOUNCE | F_FADE;
+    }
+}
+
 /* без кадров пака — как до M15.4: искры BN_PIC_PUFF на 10 тиков, на 8 единиц ближе к стрелку */
 static void puff(bn_wfx *fx, const bn_world *w, const bn_event *e, int32_t sect, v3 d)
 {
@@ -429,6 +488,9 @@ static void on_event(bn_wfx *fx, const bn_world *w, const bn_event *e)
         }
         if (e->where == 0) chunks(fx, w, x, y, z, sect, d, rrange(fx, 2, 4));
         blood_behind(fx, w, x, y, z, sect, d, e->where == 0);
+        break;
+    case BN_FX_EXPLOSION:
+        explosion(fx, w, e, sect);
         break;
     case BN_FX_DEATH:
         if (mat != BN_MAT_FLESH) { sparks(fx, w, e->x, e->y, e->z - 2048, sect, d, n, rrange(fx, 12, 16)); break; }

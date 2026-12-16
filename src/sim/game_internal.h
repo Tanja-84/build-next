@@ -162,6 +162,7 @@ int     bn_sc_pickup(struct bn_sim_state *s, int32_t p, int32_t item, uint16_t *
 
 /* ---- weapons.c ---- */
 void    bn_wpn_player_init(const struct bn_sim_state *s, bn_pgame *pg);
+void    bn_wpn_select(struct bn_sim_state *s, bn_pgame *pg, int32_t w);   /* M15.8: из сценария (p.weapon = …) */
 void    bn_wpn_player_tick(struct bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed);
 void    bn_wpn_dead_tick(struct bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed);
 

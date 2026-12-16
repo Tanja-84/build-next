@@ -62,6 +62,18 @@ static const struct { const char *name; int32_t id; } k_names[] = {
     { "ZOMBIE_PAIN", BN_SND_ZOMBIE_PAIN }, { "ZOMBIE_PAIN2", BN_SND_ZOMBIE_PAIN2 },
     { "ZOMBIE_DIE", BN_SND_ZOMBIE_DIE }, { "ZOMBIE_DIE2", BN_SND_ZOMBIE_DIE2 },
     { "ZOMBIE_BITE", BN_SND_ZOMBIE_BITE },
+    /* M15.8: стволы пака */
+    { "GUN_SMG", BN_SND_GUN_SMG }, { "GUN_SMG2", BN_SND_GUN_SMG2 }, { "GUN_SMG3", BN_SND_GUN_SMG3 },
+    { "GUN_AR", BN_SND_GUN_AR }, { "GUN_AR2", BN_SND_GUN_AR2 }, { "GUN_AR3", BN_SND_GUN_AR3 },
+    { "GUN_KR", BN_SND_GUN_KR }, { "GUN_KR2", BN_SND_GUN_KR2 }, { "GUN_KR3", BN_SND_GUN_KR3 },
+    { "GUN_SNIPER", BN_SND_GUN_SNIPER }, { "GUN_SNIPER2", BN_SND_GUN_SNIPER2 }, { "GUN_SHOTGUN", BN_SND_GUN_SHOTGUN },
+    { "GUN_SHOTGUN2", BN_SND_GUN_SHOTGUN2 }, { "GUN_P19", BN_SND_GUN_P19 }, { "GUN_P19_2", BN_SND_GUN_P19_2 },
+    { "RMAG_OUT", BN_SND_RMAG_OUT }, { "RMAG_IN", BN_SND_RMAG_IN }, { "RBOLT", BN_SND_RBOLT },
+    { "RBOLT2", BN_SND_RBOLT2 }, { "REQUIP", BN_SND_REQUIP }, { "BATT_OUT", BN_SND_BATT_OUT },
+    { "BATT_IN", BN_SND_BATT_IN }, { "SMG_ARM", BN_SND_SMG_ARM }, { "SMG_CHARGE", BN_SND_SMG_CHARGE },
+    { "PUMP_BACK", BN_SND_PUMP_BACK }, { "PUMP_FWD", BN_SND_PUMP_FWD }, { "SHELL_IN", BN_SND_SHELL_IN },
+    { "SG_DRY", BN_SND_SG_DRY },
+    { "GRENADE_PIN", BN_SND_GRENADE_PIN },
 };
 #define NNAMES ((int32_t)(sizeof k_names / sizeof k_names[0]))
 _Static_assert(sizeof k_names / sizeof k_names[0] == BN_SND_COUNT - 1, "soundpack: name every sound of sim/bn_sounds.h");

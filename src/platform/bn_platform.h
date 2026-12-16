@@ -43,7 +43,13 @@ enum {
     BN_KEY_3         = 1u << 20,
     /* M15: перезарядка и пинок — только по привязкам (config/bn_bind.h) */
     BN_KEY_RELOAD    = 1u << 21,
-    BN_KEY_KICK      = 1u << 22
+    BN_KEY_KICK      = 1u << 22,
+    BN_KEY_4         = 1u << 23,  /* DEVLOG #058: стволы ROOFRUN в слотах 4…9 */
+    BN_KEY_5         = 1u << 24,
+    BN_KEY_6         = 1u << 25,
+    BN_KEY_7         = 1u << 26,
+    BN_KEY_8         = 1u << 27,
+    BN_KEY_9         = 1u << 28
 };
 
 #define BN_PLAT_MAX_KEYQ 32

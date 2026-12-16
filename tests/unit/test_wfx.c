@@ -18,6 +18,7 @@
 
 /* Эталон: меняется только намеренно (запись в DEVLOG). */
 #define BN_WFX_FNV UINT64_C(0x4acd027df51d3628)
+#define BN_WFX_BOOM_FNV UINT64_C(0x1f2bcfe622ffa644)   /* M15.8 (DEVLOG #058): взрыв */
 
 static bn_world *g_w;
 static bn_sim_state g_sim;
@@ -42,12 +43,12 @@ static void tick(uint32_t buttons)
     bn_sim_tick(&g_sim, in);
 }
 
-/* кадры оформления: каждый номер 2400…2551 — тайл 8×8 (в наборе — пакет поверх процедурного) */
-static void add_fx_art(void)
+/* кадры first…end−1 — тайлы 8×8 (в наборе — пакет поверх процедурного) */
+static void add_pack(int32_t first, int32_t end)
 {
     static bn_tile t[BN_PIC_FX_END - BN_PIC_FX_DUST];
     memset(g_pix, 17, sizeof g_pix);
-    for (int32_t i = 0; i < BN_PIC_FX_END - BN_PIC_FX_DUST; ++i) {
+    for (int32_t i = 0; i < end - first; ++i) {
         memset(&t[i], 0, sizeof t[i]);
         t[i].wlog = t[i].hlog = 3;
         t[i].data = g_pix;
@@ -55,11 +56,14 @@ static void add_fx_art(void)
     bn_wbuf b;
     bn_wbuf_init(&b);
     char err[256] = "";
-    BN_CHECK(bn_tilepack_write_ex(t, BN_PIC_FX_DUST, BN_PIC_FX_END - BN_PIC_FX_DUST, BN_TILEPACK_RLE, &b) == 0);
+    BN_CHECK(bn_tilepack_write_ex(t, first, end - first, BN_TILEPACK_RLE, &b) == 0);
     BN_CHECK(bn_tileset_load_pack(&g_ts, b.data, b.size, err, sizeof err) == 0);
     if (err[0]) printf("  %s\n", err);
     bn_wbuf_free(&b);
 }
+
+/* кадры оформления: 2400…2551 */
+static void add_fx_art(void) { add_pack(BN_PIC_FX_DUST, BN_PIC_FX_END); }
 
 static bn_event fx_event(uint16_t id, int32_t x, int32_t y, int32_t z, uint8_t mat, uint8_t surf, int32_t where)
 {
@@ -206,6 +210,70 @@ static void test_recipes(void)
     bn_tileset_free(&g_ts);
 }
 
+/* M15.8 (DEVLOG #058): взрыв у пола — остывающий шар, клубы дыма, искры, обломки, копоть на полу; в воздухе — без
+ * копоти; без кадров взрыва (старый пакет) — только искры и обломки. */
+static void test_explosion(void)
+{
+    BN_CHECK(bn_tileset_make_test(&g_ts) == 0);
+    add_fx_art();
+    add_pack(BN_PIC_FX_FIREBALL, BN_PIC_FX2_END);
+    start();
+    bn_wfx_init(&g_fx, &g_ts);
+    const bn_player *p = &g_sim.players[0];
+    const int32_t x = (int32_t)(p->x_q8 >> 8) + 64, y = (int32_t)(p->y_q8 >> 8), sect = p->sector;
+    bn_coord cz, fz;
+    bn_getzsofslope(g_w, sect, x, y, &cz, &fz);
+    tick(0);
+    bn_wfx_tick(&g_fx, &g_sim, p->body);
+    bn_event e = fx_event(BN_FX_EXPLOSION, x, y, fz - 16 * 16, BN_MAT_CONCRETE, BN_SURF_NONE, sect);
+    e.vz = 640;
+    bn_wfx_event(&g_fx, g_w, &e);
+    int32_t ball = 0, smoke = 0, sparks = 0, chips = 0;
+    for (int32_t k = 0; k < g_fx.nparts; ++k) {
+        const int32_t pic = g_fx.parts[k].pic;
+        ball += pic == BN_PIC_FX_FIREBALL;
+        smoke += pic == BN_PIC_FX_SMOKE;
+        sparks += pic >= BN_PIC_FX_SPARK && pic < BN_PIC_FX_SPARK + 4;
+        chips += pic >= BN_PIC_FX_CHIP && pic < BN_PIC_FX_CHIP + 4;
+    }
+    printf("explosion: ball %d smoke %d sparks %d chips %d stains %d\n", (int)ball, (int)smoke, (int)sparks, (int)chips,
+           (int)g_fx.nstains);
+    BN_CHECK_EQ_I64(ball, 1);
+    BN_CHECK_EQ_I64(smoke, 3);
+    BN_CHECK_EQ_I64(sparks, 24);
+    BN_CHECK_EQ_I64(chips, 8);
+    BN_CHECK_EQ_I64(g_fx.nstains, 1);
+    BN_CHECK(g_fx.stains[0].pic >= BN_PIC_FX_SCORCH && g_fx.stains[0].pic < BN_PIC_FX_SCORCH + 4);
+    BN_CHECK_EQ_I64(g_fx.stains[0].cstat & BN_SPR_TYPE_MASK, BN_SPR_TYPE_FLOOR);
+    uint64_t fold = BN_HASH_INIT;
+    for (int32_t i = 0; i < 200; ++i) {
+        tick(0);
+        bn_wfx_tick(&g_fx, &g_sim, p->body);
+        if (i % 20 == 0) fold = bn_hash_bytes(fold, &(uint64_t){ bn_wfx_hash(&g_fx) }, 8);
+    }
+    BN_CHECK_EQ_I64(g_fx.nparts, 0);                 /* всё догорело и упало */
+    BN_CHECK_EQ_I64(g_fx.nstains, 1);                /* копоть осталась */
+    /* в воздухе (выше 96 единиц над полом) — без копоти */
+    e.z = fz - 200 * 16;
+    bn_wfx_event(&g_fx, g_w, &e);
+    BN_CHECK_EQ_I64(g_fx.nstains, 1);
+    fold = bn_hash_bytes(fold, &(uint64_t){ bn_wfx_hash(&g_fx) }, 8);
+    printf("explosion fold 0x%016llx\n", (unsigned long long)fold);
+    BN_CHECK_EQ_U64(fold, BN_WFX_BOOM_FNV);
+    bn_tileset_free(&g_ts);
+    /* старый пакет без кадров взрыва: шара, дыма и копоти нет, искры и обломки — есть */
+    BN_CHECK(bn_tileset_make_test(&g_ts) == 0);
+    add_fx_art();
+    bn_wfx_init(&g_fx, &g_ts);
+    tick(0);
+    bn_wfx_tick(&g_fx, &g_sim, p->body);
+    e.z = fz - 16 * 16;
+    bn_wfx_event(&g_fx, g_w, &e);
+    BN_CHECK_EQ_I64(g_fx.nparts, 32);
+    BN_CHECK_EQ_I64(g_fx.nstains, 0);
+    bn_tileset_free(&g_ts);
+}
+
 int main(void)
 {
     g_w = bn_world_create();
@@ -213,6 +281,7 @@ int main(void)
     if (!g_w) BN_TEST_MAIN_END();
     BN_RUN(test_sim_events);
     BN_RUN(test_recipes);
+    BN_RUN(test_explosion);
     bn_world_destroy(g_w);
     BN_TEST_MAIN_END();
 }

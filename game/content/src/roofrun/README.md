@@ -14,7 +14,13 @@ DEVLOG #055). Unity не нужен: префаб и клипы Unity читаю
 | `rr_zombie.py` | зомби (Tripo + клипы ARDY `z_*`, перенос по мировым поворотам костей) → 5 ракурсов ROT5, ортокамера 8° сверху: ходьба, удар, боль, крик, гибель |
 | `rr_ztiles.py` | рендер `rr_zombie.py` → тайлы-спрайты 128×128 с 2304 (`BN_PIC_ZOMBIE`), дописывает `roofrun.tiles` |
 | `rr_fx.py` | эффекты пака (`Kit/Art/FX`: атласы попаданий и следов пуль, кровь, ошмётки, пятна, дым ствола) → тайлы оформления 2400…2551 (`BN_PIC_FX_*`, рисует `src/fx/wfx.c`, DEVLOG #057): пиксель-арт, палитра игры в Lab, светящиеся — только искры и блик; осколки — по цветам материалов `ImpactFx.cs` |
-| `rr_sounds.py` | звуки пака → `sounds/roofrun/*.wav` и `roofrun.sounds` (выстрелы ×6, магазин, затвор, сухой щелчок, достать, пинок, толчок, голоса зомби) |
+| `rr_gun.py` | M15.8 (DEVLOG #058): **риг любого ствола пака** (`<ствол>_FPSMC.prefab`, у дробовика `shotgun_ufps_kit.prefab`): руки Manny на клипах пака и наш ствол; перенос `PackRigAdapter` — магазин, помпа, затвор, «повторители», левая рука на цевьё двухзвенным IK, дорожки касаний (кадр — функция состояния и времени, как `Preview()` в Unity) |
+| `rr_guns.py` | кадры одного ствола (`smg`, `rifle`, `kr47`, `sniper`, `p19`, `shotgun`): достать, покой, выстрел, перезарядки, осмотр (у дробовика — начало, вставка патрона, конец, накачка; у P-19 — покой и выстрел с пустым) → `raw_<ствол>_*.png`, `meta_*.json`; гильзы в рендере |
+| `rr_grenade.py` | руки с гранатой (`GrenadeRig_Own.prefab`): клипы Start (чека — в левую руку на 0,3 с), Idle, Throw (граната уходит на 0,2 с) |
+| `rr_gtiles.py` | рендер `rr_guns.py` и `rr_grenade.py` → тайлы HUD 2560…3199 (`BN_PIC_HUD_SMG…GRENADE`), 8-битные TGA с палитрой игры, вспышка пака по размеру ствола; печатает раскладку для `weapons.lua` |
+| `rr_items.py` | предметы в мире: стволы (тайлы 64×16), патроны к ним (магазины, ящик `ammo_can`, гильзы `shell12`), гранаты (снаряд 76, ящики 87 и 89 — поверх базовых) → 3200…3211 |
+| `rr_boom.py` | взрыв пака (`Explosion_Grenade`): огненный шар 77…80 (поверх базового), остывающий шар, дым, копоть → 3216…3235 (`BN_PIC_FX_FIREBALL…SCORCH`); атласы пака — данные шейдера (альфа, плотность, температура), цвет — как в шейдере (чёрное тело) |
+| `rr_sounds.py` | звуки пака → `sounds/roofrun/*.wav` и `roofrun.sounds` (выстрелы ×6, магазин, затвор, сухой щелчок, достать, пинок, толчок, голоса зомби; M15.8 — выстрелы шести стволов, их магазины, затворы, помпа, патрон, чека гранаты) |
 
 ## Запуск
 
@@ -22,7 +28,7 @@ DEVLOG #055). Unity не нужен: префаб и клипы Unity читаю
 игры они не нужны (как ffmpeg для звуков):
 
 ```
-python3 -m venv /tmp/bpyenv && /tmp/bpyenv/bin/pip install bpy==5.3.1 pillow
+python3 -m venv /tmp/bpyenv && /tmp/bpyenv/bin/pip install bpy==5.3.1 pillow pyyaml
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_pistol.py <распакованный пак>/Assets/RoofrunArena/ <выход>
 ```
 
@@ -37,8 +43,17 @@ JSON, её даёт `palgen`; результат — в `game/content/`, его 
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_zombie.py $P Office /tmp/rr_z
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z $PAL game/content 2304
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_fx.py $P $PAL game/content          # эффекты (после rr_ztiles)
+for g in smg rifle kr47 sniper p19 shotgun; do                                            # стволы: ~1 ч на CPU
+  /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_guns.py $P $g /tmp/rr_guns; done
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_grenade.py $P /tmp/rr_guns
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_gtiles.py /tmp/rr_guns $P $PAL game/content
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_items.py $P $PAL game/content
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_boom.py $P $PAL game/content
 python3 game/content/src/roofrun/rr_sounds.py $P game/content                           # нужен ffmpeg
 ```
+
+`rr_tiles.py` пишет `roofrun.tiles` заново, остальные заменяют в нём только свои номера — поэтому порядок такой.
+Пакет `roofrun.bntiles` CMake собирает с `--rle --lz` (2,6 МБ вместо 6,9).
 
 ## Как устроен кадр
 - Камера: глаз рига (голова Manny — начало координат префаба), взгляд вдоль +Z Unity **без наклона**: в покое

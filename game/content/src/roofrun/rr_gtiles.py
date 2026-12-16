@@ -1,0 +1,180 @@
+"""rr_gtiles.py — кадры стволов (рендер rr_guns.py) → тайлы HUD игры (M15.8, DEVLOG #058): пиксель-арт 426×240 в палитре
+игры (ближайший цвет в Lab, как у пистолета — rr_tiles.py), вспышка пака (muzzle_atlas) у дула на кадрах выстрела
+(размер — по muzzleFlashScale ствола), обрезка с привязкой к низу экрана, TGA с палитрой игры (8 бит, индексы как
+в игре, 255 — прозрачный: tilepack берёт их один к одному) и строки манифеста.
+
+Аргументы: каталог рендера, корень RoofrunArena/, палитра (JSON 256×RGB), каталог game/content, [--preview DIR].
+Кладёт art/roofrun/guns/*.tga и заменяет в roofrun.tiles строки 2560…3199 (остальные — как были; запускать после
+rr_tiles.py, который пишет манифест заново). Печатает раскладку (первый тайл, число кадров) — её повторяет
+game/scripts/weapons.lua."""
+import sys, os, json, glob
+import numpy as np
+from PIL import Image
+sys.path.insert(0, os.path.dirname(__file__))
+import rr_pixel as PX
+
+RAW, R, PALF, CONTENT = sys.argv[1:5]
+PREVIEW = sys.argv[sys.argv.index('--preview') + 1] if '--preview' in sys.argv else None
+PAL = np.array(json.load(open(PALF)), np.float64)
+FIRST, END = 2560, 3200
+
+# ствол: первый тайл (BN_PIC_HUD_*, bn_pics.h), последовательности по порядку, размер вспышки (пистолет — 1)
+GUNS = [
+    ('smg', 2560, ['equip', 'idle', 'fire', 'reload', 'reload_empty', 'inspect'], 0.9),
+    ('rifle', 2656, ['equip', 'idle', 'fire', 'reload', 'reload_empty', 'inspect'], 1.1),
+    ('kr47', 2752, ['equip', 'idle', 'fire', 'reload', 'reload_empty', 'inspect'], 1.2),
+    ('sniper', 2848, ['equip', 'idle', 'fire', 'reload', 'reload_empty', 'inspect'], 1.35),
+    ('p19', 2944, ['equip', 'idle', 'fire', 'idle_empty', 'fire_last', 'reload', 'reload_empty', 'inspect'], 0.85),
+    ('shotgun', 3040, ['equip', 'idle', 'fire', 'reload_start', 'reload_insert', 'reload_end', 'pump'], 1.5),
+    ('grenade', 3136, ['equip', 'idle', 'fire'], 0.0),           # руки с гранатой (rr_grenade.py), до 3199
+]
+
+atlas = Image.open(R + 'Kit/Art/FX/Muzzle/muzzle_atlas.png').convert('RGBA')
+
+
+def flash_sprite(kind, variant, scale):
+    """атлас 4×4 по 256 px: ряд 0 — звёзды (вид с казённой части), ряд 3 — малые вспышки (как rr_tiles.py)"""
+    col, row, size = (variant % 4, 0, 44) if kind == 1 else (2 + variant % 2, 3, 22)
+    size = max(8, int(round(size * scale)))
+    cell = atlas.crop((col * 256, row * 256, col * 256 + 256, row * 256 + 256)).resize((size, size), Image.LANCZOS)
+    a = np.asarray(cell).astype(np.float64) / 255.0
+    lum = a[..., :3].max(-1) * a[..., 3]
+    t = np.clip(lum * 1.8, 0, 1)
+    rgb = np.stack([np.clip(0.95 + 0.05 * t, 0, 1), np.clip(0.35 + 0.65 * t, 0, 1), np.clip(0.05 + 0.85 * t * t, 0, 1)], -1)
+    return rgb, np.where(lum > 0.12, 1.0, 0.0)
+
+
+def composite_flash(img, kind, variant, mx, my, scale):
+    a = np.asarray(img).astype(np.float64) / 255.0
+    rgb, al = flash_sprite(kind, variant, scale)
+    h, w = al.shape
+    x0, y0 = int(round(mx * 426 - w / 2)), int(round(my * 240 - h / 2))
+    ys, xs = np.nonzero(al > 0)
+    for y, x in zip(ys, xs):
+        X, Y = x0 + x, y0 + y
+        if 0 <= X < 426 and 0 <= Y < 240:
+            a[Y, X, :3] = rgb[y, x]; a[Y, X, 3] = 1.0
+    return Image.fromarray((a * 255).astype(np.uint8), 'RGBA')
+
+
+def lab(rgb):
+    c = rgb / 255.0
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    M = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
+    xyz = c @ M.T / np.array([0.9505, 1.0, 1.089])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+PAL_LAB = lab(PAL)
+_cache = {}
+
+
+def to_palette(img, fullbright):
+    """палитра игры без 255 (прозрачный); 240…254 светятся — только у кадров со вспышкой"""
+    a = np.asarray(img).astype(np.float64)
+    op = a[..., 3] >= 128
+    cand = np.arange(255 if fullbright else 240)
+    P = PAL_LAB[cand]
+    px = a[op][:, :3]
+    key = (px[:, 0].astype(np.int64) << 16) | (px[:, 1].astype(np.int64) << 8) | px[:, 2].astype(np.int64)
+    uk, inv = np.unique(key, return_inverse=True)
+    idx = np.empty(len(uk), np.int64)
+    todo = [i for i, k in enumerate(uk) if (k, fullbright) not in _cache]
+    if todo:
+        rgb = np.stack([(uk[todo] >> 16) & 255, (uk[todo] >> 8) & 255, uk[todo] & 255], -1).astype(np.float64)
+        d = ((lab(rgb)[:, None, :] - P[None, :, :]) ** 2).sum(-1)
+        for i, j in zip(todo, cand[d.argmin(1)]):
+            _cache[(uk[i], fullbright)] = j
+    for i, k in enumerate(uk):
+        idx[i] = _cache[(k, fullbright)]
+    out = np.full(a.shape[:2], 255, np.uint8)
+    out[op] = idx[inv]
+    return out
+
+
+TGA_PAL = PAL.astype(np.uint8).copy()
+TGA_PAL[255] = (255, 0, 255)                          # прозрачный (tga.c: пурпур)
+
+
+def to_rgba(ind):
+    rgba = np.zeros(ind.shape + (4,), np.uint8)
+    op = ind != 255
+    rgba[op, :3] = TGA_PAL[ind[op]]; rgba[op, 3] = 255
+    return Image.fromarray(rgba, 'RGBA')
+
+
+def pow2(n):
+    p = 1
+    while p < n: p *= 2
+    return p
+
+
+art = CONTENT + '/art/roofrun/guns'
+os.makedirs(art, exist_ok=True)
+for f in glob.glob(art + '/*.tga'):
+    os.remove(f)
+lines = ['# стволы пака в руках (M15.8, DEVLOG #058): rr_gtiles.py из рендера rr_guns.py и rr_grenade.py; номера — BN_PIC_HUD_SMG…GRENADE']
+layout = {}
+total, sheets = 0, {}
+for gun, first, seqs, fscale in GUNS:
+    pic = first
+    layout[gun] = {}
+    for name in seqs:
+        fs = sorted(glob.glob(RAW + '/raw_%s_%s_[0-9][0-9].png' % (gun, name)))
+        meta = json.load(open(RAW + '/meta_%s_%s.json' % (gun, name)))
+        assert len(fs) == len(meta) and fs, (gun, name)
+        frames = PX.stylize([PX.down4(Image.open(f)) for f in fs], colors=0)
+        layout[gun][name] = (pic - first, len(fs))
+        sheets[(gun, name)] = []
+        for k, (img, m) in enumerate(zip(frames, meta)):
+            fl = m.get('flash', 0)
+            if fl and 'muzzle' in m:
+                img = composite_flash(img, fl, k + len(name), m['muzzle'][0], m['muzzle'][1], fscale)
+            ind = to_palette(img, fullbright=bool(fl))
+            sheets[(gun, name)].append(to_rgba(ind))
+            ys, xs = np.nonzero(ind != 255)
+            if len(xs) == 0:
+                x0, x1, y0 = 212, 213, 239
+            else:
+                x0, x1, y0 = xs.min(), xs.max() + 1, ys.min()
+            y0 = min(y0, 240 - 65)
+            cw, ch = x1 - x0, 240 - y0
+            H, Wt = pow2(ch), pow2(cw)
+            while True:
+                pad = min(max(x0 + Wt // 2 - 213, 0), Wt - cw)
+                xoff = 213 - x0 + pad - Wt // 2
+                if -128 <= xoff <= 127: break
+                Wt *= 2
+            t8 = np.full((H, Wt), 255, np.uint8)
+            t8[H - ch:, pad:pad + cw] = ind[y0:240, x0:x1]
+            tile = Image.fromarray(t8, 'P')
+            tile.putpalette(TGA_PAL.ravel().tolist())
+            fn = '%04d_%s_%s_%02d.tga' % (pic, gun, name, k)
+            tile.save(art + '/' + fn, compression='tga_rle')
+            total += Wt * H
+            lines.append('%d art/roofrun/guns/%s xoff=%d%s' % (pic, fn, xoff, ' fullbright' if fl else ''))
+            pic += 1
+    assert pic <= min(first + 96, END), gun
+man = CONTENT + '/roofrun.tiles'
+keep = []
+for ln in open(man).read().splitlines():
+    t = ln.split()
+    if ln.startswith('# стволы пака в руках'):
+        continue
+    if t and t[0].isdigit() and FIRST <= int(t[0]) < END:
+        continue
+    keep.append(ln)
+open(man, 'w').write('\n'.join(keep + lines) + '\n')
+print('[gtiles] %d tiles, %.2f MB of pixels' % (len(lines) - 1, total / 1e6))
+print(json.dumps(layout))
+
+if PREVIEW:
+    os.makedirs(PREVIEW, exist_ok=True)
+    for (gun, name), fr in sheets.items():
+        cols = 6
+        rows = (len(fr) + cols - 1) // cols
+        sh = Image.new('RGBA', (426 * cols, 240 * rows), (60, 66, 74, 255))
+        for i, im in enumerate(fr):
+            sh.alpha_composite(im, ((i % cols) * 426, (i // cols) * 240))
+        sh.save(PREVIEW + '/sheet_%s_%s.png' % (gun, name))
