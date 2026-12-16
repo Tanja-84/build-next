@@ -14,6 +14,31 @@ import rr_unity as U
 MX = np.diag([-1.0, 1.0, 1.0, 1.0])     # FBX ↔ Unity: X отражается
 
 
+def _mat_quat(m):
+    t = m[0, 0] + m[1, 1] + m[2, 2]
+    if t > 0:
+        s = math.sqrt(t + 1.0) * 2
+        return np.array([(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s])
+    i = int(np.argmax([m[0, 0], m[1, 1], m[2, 2]]))
+    j, k = (i + 1) % 3, (i + 2) % 3
+    s = math.sqrt(1.0 + m[i, i] - m[j, j] - m[k, k]) * 2
+    q = np.zeros(4)
+    q[i] = 0.25 * s
+    q[j] = (m[j, i] + m[i, j]) / s
+    q[k] = (m[k, i] + m[i, k]) / s
+    q[3] = (m[k, j] - m[j, k]) / s
+    return q
+
+
+def _axis_angle(a, th):
+    x, y, z = a
+    c, s_ = math.cos(th), math.sin(th)
+    C = 1 - c
+    return np.array([[c + x * x * C, x * y * C - z * s_, x * z * C + y * s_],
+                     [y * x * C + z * s_, c + y * y * C, y * z * C - x * s_],
+                     [z * x * C - y * s_, z * y * C + x * s_, c + z * z * C]])
+
+
 class Rig:
     def __init__(self, root, prefab_path, arms_fbx, gun_fbx):
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -101,10 +126,12 @@ class Rig:
         aw = self.pf.mono('pistol_FPSMC', 'AnimatedWeapon')
         self.hip_off = U.field_vec(aw, 'hipOffset'); self.hip_euler = U.field_vec(aw, 'hipEuler')
 
-    def apply(self, layers):
+    def apply(self, layers, lower=0.0):
+        """lower — опустить весь риг на столько метров (перезарядка, осмотр: руки ниже, в кадре)"""
         root = self.pf.root[0]
-        base = {root: U.trs(self.hip_off, U.euler_zxy(self.hip_euler))}
+        base = {root: U.trs(self.hip_off[:3] + np.array([0.0, -lower, 0.0]), U.euler_zxy(self.hip_euler[:3]))}
         world, loc = U.pose(self.pf, layers, base_override=base)
+        self.fix_twist(world)
         # руки: v = Σ w · A·W(t)·W0⁻¹·A⁻¹ · v0
         v0 = self.arm_v0
         out = np.zeros_like(v0)
@@ -138,6 +165,44 @@ class Rig:
             o.data.vertices.foreach_set('co', v.astype(np.float32).ravel())
             o.data.update()
         return world2
+
+    def fix_twist(self, world):
+        """DEVLOG #055: в клипах пака кости скрутки предплечья почти не идут за кистью (в перезарядке кисть
+        доворачивается на ~100°, они — на 0–3°) — кожа у запястья перекручивается «фантиком». Скрутка кисти
+        относительно предплечья (от позы привязки) делится между костями lowerarm_twist по их месту на предплечье:
+        чем ближе к запястью, тем больше (как PackRigAdapter делит скрутку после IK)."""
+        for side in ('l', 'r'):
+            lo = self.pf.find('lowerarm_' + side, under=self.arms_go)
+            hd = self.pf.find('hand_' + side, under=self.arms_go)
+            if lo is None or hd is None or lo not in self.bind or hd not in self.bind:
+                continue
+            Gl = MX @ world[lo] @ MX; Gh = MX @ world[hd] @ MX
+            Bl = np.linalg.inv(self.bind[lo]); Bh = np.linalg.inv(self.bind[hd])
+            Rn = np.linalg.inv(Gl[:3, :3]) @ Gh[:3, :3]
+            Rb = np.linalg.inv(Bl[:3, :3]) @ Bh[:3, :3]
+            D = Rn @ np.linalg.inv(Rb)                     # поворот кисти от привязки, в системе предплечья
+            a = np.linalg.inv(Gl[:3, :3]) @ (Gh[:3, 3] - Gl[:3, 3])
+            ln = np.linalg.norm(a)
+            if ln < 1e-6:
+                continue
+            a /= ln
+            # скрутка (twist) из D вокруг a: кватернион D, проекция векторной части на ось
+            q = _mat_quat(D)
+            p = np.dot(q[:3], a)
+            theta = 2 * math.atan2(p, q[3])
+            if theta > math.pi: theta -= 2 * math.pi
+            if theta < -math.pi: theta += 2 * math.pi
+            for f in self.pf.tf[lo]['children']:
+                if not self.pf.tf[f]['name'].startswith('lowerarm_twist') or f not in self.bind:
+                    continue
+                Gt = MX @ world[f] @ MX
+                Bt = np.linalg.inv(self.bind[f])
+                fr = np.dot(np.linalg.inv(Gl[:3, :3]) @ (Gt[:3, 3] - Gl[:3, 3]), a) / ln
+                k = min(0.9, max(0.15, fr))
+                rel_bind = np.linalg.inv(Bl[:3, :3]) @ Bt[:3, :3]
+                M = Gt.copy()
+                M[:3, :3] = Gl[:3, :3] @ _axis_angle(a, k * theta) @ rel_bind
+                world[f] = MX @ M @ MX
 
     def camera(self, fov_deg=60.0, offset=(0.0, 0.0, 0.0), pitch_deg=0.0):
         cam = bpy.data.cameras.new('cam')

@@ -26,7 +26,9 @@ for i, m in enumerate(am.materials):
     am.materials[i] = {'Glove': glove, 'Sleeve': sleeve}.get(m.name, metal)
 for n, (o, f, ml) in rig.parts.items():
     for i in range(len(o.data.materials)): o.data.materials[i] = gun
-rig.camera(55.0, (0.0, 0.0, -0.04), -16.0)
+# DEVLOG #055: без наклона — ствол сходится в прицел (в покое Unity он смотрит прямо вперёд, ±2°); камера
+# ниже и дальше, чтобы видна была рука; угол 48°
+rig.camera(48.0, (0.0, -0.02, -0.08), 0.0)
 sc = bpy.context.scene
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 32; sc.cycles.use_denoising = False
 sc.render.resolution_x = 1704; sc.render.resolution_y = 960
@@ -43,7 +45,11 @@ cache = {}
 def C(n):
     if n not in cache: cache[n] = U.Clip(P + n + '.anim')
     return cache[n]
-def seq(arms_clip, body_clip=None, mag_clip=None, times=None, n=8):
+def smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+def seq(arms_clip, body_clip=None, mag_clip=None, times=None, n=8, lower=0.0, ease=0.3):
+    """lower — насколько опустить руки в середине клипа (м), плавно за ease с начала и до конца"""
     c = C(arms_clip)
     ts = times if times is not None else [c.length * k / n for k in range(n)]
     out = []
@@ -51,22 +57,22 @@ def seq(arms_clip, body_clip=None, mag_clip=None, times=None, n=8):
         L = [(arms, c, t)]
         if body_clip: L.append((body, C(body_clip), t))
         if mag_clip: L.append((mag, C(mag_clip), t))
-        out.append(L)
+        out.append((L, lower * smooth(t / ease) * smooth((c.length - t) / ease)))
     return out
 S = {
     'equip':   seq('pistol_Equip_arms', 'pistol_Equip_body', n=6),
     'idle':    seq('pistol_Idle_arms', n=6),
     'fire':    seq('pistol_Fire_shot', 'pistol_Fire_body', times=[0.0, 0.03, 0.06, 0.1, 0.16, 0.26, 0.4]),
     'firelast':seq('pistol_Fire_shot', 'pistol_FireLast_body', times=[0.06, 0.4]),
-    'reload':  seq('pistol_ReloadEmpty_arms', 'pistol_ReloadEmpty_body', 'pistol_ReloadEmpty_mag', n=14),
-    'reloadt': seq('pistol_ReloadTactical_arms', None, 'pistol_ReloadTactical_mag', n=12),
-    'inspect': seq('pistol_Inspect_Twirl', n=10),
+    'reload':  seq('pistol_ReloadEmpty_arms', 'pistol_ReloadEmpty_body', 'pistol_ReloadEmpty_mag', n=14, lower=0.07),
+    'reloadt': seq('pistol_ReloadTactical_arms', None, 'pistol_ReloadTactical_mag', n=12, lower=0.07),
+    'inspect': seq('pistol_Inspect_Twirl', n=10, lower=0.05),
 }
 raw = {}
 for name, frames in S.items():
     raw[name] = []
-    for k, L in enumerate(frames):
-        rig.apply(L)
+    for k, (L, low) in enumerate(frames):
+        rig.apply(L, low)
         p = OUT + '/raw_%s_%02d.png' % (name, k)
         sc.render.filepath = p
         bpy.ops.render.render(write_still=True)
