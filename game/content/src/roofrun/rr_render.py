@@ -1,8 +1,7 @@
 """rr_render.py — кадры оружия от первого лица из рига ROOFRUN (префаб Unity + FBX + клипы) в Blender (bpy).
 
-Скиннинг рук делается здесь (numpy). Поза привязки — из FBX (в префабе руки сохранены уже в позе «держит
-оружие»), движение — кривые клипа в пространстве Unity. Пространство рендера — Unity с отражённой X (правое):
-FBX после импорта в Blender = локальное пространство объекта Arms с отражённой X, перевод — T = MX·W(Arms)·MX.
+Скиннинг рук делается здесь (numpy): матрицы костей — из иерархии префаба и кривых клипа в пространстве Unity,
+в пространство Blender их переводит A — подобие (с отражением), найденное по положениям костей в позе покоя.
 Детали пистолета (корпус, затвор, магазин, спуск) — жёсткие, по матрицам своих Transform; затвор и магазин
 следуют за затвором и магазином пака, как PackRigAdapter."""
 import sys, os, json, math
@@ -12,6 +11,19 @@ sys.path.insert(0, os.path.dirname(__file__))
 import rr_unity as U
 
 MX = np.diag([-1.0, 1.0, 1.0, 1.0])     # FBX ↔ Unity: X отражается
+
+
+def procrustes(src, dst):
+    """dst ≈ s·R·src + t, R может быть отражением"""
+    ms, md = src.mean(0), dst.mean(0)
+    a, b = src - ms, dst - md
+    u, sv, vt = np.linalg.svd(b.T @ a)
+    r = u @ vt
+    s = sv.sum() / (a ** 2).sum()
+    m = np.eye(4)
+    m[:3, :3] = s * r
+    m[:3, 3] = md - s * r @ ms
+    return m
 
 
 def _mat_quat(m):
@@ -100,11 +112,27 @@ class Rig:
             ud = {'Pistol': 'Gun'}.get(n, n)
             f = self.pf.find(ud)
             if n == 'Pistol':
-                # корпус без глушителя (в Unity — pistol_body_nocan): всё дальше дульного среза (MuzzleBare) — прочь
+                # корпус без глушителя (в Unity — pistol_body_nocan). Глушитель — отдельная деталь сетки
+                # (z 0,1625…0,3115): удаляется целиком. Срез плоскостью по MuzzleBare оставлял его задний торец —
+                # «колпачок» на дуле (автор, DEVLOG #055)
                 import bmesh
-                cut = self.pf.tf[self.pf.find('MuzzleBare')]['p'][2] + 0.0015
-                bm = bmesh.new(); bm.from_mesh(o.data)
-                bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z > cut], context='VERTS')
+                lim = self.pf.tf[self.pf.find('MuzzleBare')]['p'][2] + 0.002
+                bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table()
+                seen, kill = set(), []
+                for v in bm.verts:
+                    if v.index in seen:
+                        continue
+                    comp, st = [], [v]
+                    seen.add(v.index)
+                    while st:
+                        x = st.pop(); comp.append(x)
+                        for e in x.link_edges:
+                            y = e.other_vert(x)
+                            if y.index not in seen:
+                                seen.add(y.index); st.append(y)
+                    if max(x.co.z for x in comp) > lim:
+                        kill.extend(comp)
+                bmesh.ops.delete(bm, geom=kill, context='VERTS')
                 bm.to_mesh(o.data); bm.free()
             mesh_local = np.array([v.co[:] for v in o.data.vertices])
             o.parent = None
