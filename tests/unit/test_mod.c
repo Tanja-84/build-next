@@ -23,8 +23,8 @@
 
 /* Эталоны: бой с турелью и с шагоходом из мода mods/strider. Меняются только намеренно
  * (запись в DEVLOG); шагоход меняется и при правке mods/strider/strider.lua. */
-#define BN_MOD_FNV UINT64_C(0x384bd04fa292a8bf)
-#define BN_STRIDER_FNV UINT64_C(0xeb2122fd2d1e09d6)
+#define BN_MOD_FNV UINT64_C(0x9431399c0e0f9b2c)
+#define BN_STRIDER_FNV UINT64_C(0xd226d32e1ebda109)
 
 static bn_world *g_w;
 static bn_sim_state g_sim;

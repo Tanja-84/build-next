@@ -54,6 +54,23 @@ void bn_g_event(bn_game *g, uint16_t type, uint16_t id, int32_t x, int32_t y, in
     e->x = x; e->y = y; e->z = z;
     e->sprite = sprite;
     e->player = player;
+    e->mat = e->surf = 0;
+    e->ang = 0;
+    e->vz = 0;
+    e->where = -1;
+}
+
+void bn_g_fx(bn_game *g, uint16_t fx, int32_t x, int32_t y, int32_t z, uint8_t mat, uint8_t surf, int32_t where,
+             int32_t sprite, uint32_t ang, int32_t vz)
+{
+    if (g->nevents >= BN_GAME_MAX_EVENTS) return;
+    bn_g_event(g, BN_EV_FX, fx, x, y, z, sprite, -1);
+    bn_event *e = &g->events[g->nevents - 1];
+    e->mat = mat;
+    e->surf = surf;
+    e->where = where;
+    e->ang = ang;
+    e->vz = vz;
 }
 
 void bn_g_sound_at(bn_game *g, uint16_t snd, int32_t x, int32_t y, int32_t z)

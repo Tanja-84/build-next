@@ -100,6 +100,7 @@ struct bn_sw8_renderer {
     /* своё тело (зеркала): в основном виде не рисуется, во вложенных — да; self_at — подмена положения */
     int32_t     self, self_has_at;
     bn_sprite   self_at;
+    const bn_xsprites *xs;                       /* M15.4: спрайты-добавки (оформление), NULL — нет */
     uint32_t    own_cur;                /* владелец, который сейчас выдаётся */
     int64_t     vox_row[4][BN_SW8_MAXH]; /* M9.6: воксели — по строкам: Z луча, шаг сетки, вход и выход по Z */
     bn_vis  vis;                     /* ~1 МБ: поэтому рендерер живёт в куче */
@@ -168,6 +169,7 @@ void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxm
 /* Спрайт j для рисования: своё тело с подменой положения (свободная камера) — self_at, иначе спрайт мира. */
 static inline const bn_sprite *bn_sw8i_sprite(const bn_sw8_renderer *r, int32_t j)
 {
+    if (j >= BN_XSPR_BASE) return &r->xs->spr[j - BN_XSPR_BASE];
     return (j == r->self && r->self_has_at) ? &r->self_at : &r->w->sprites[j];
 }
 

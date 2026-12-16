@@ -10,6 +10,9 @@
  *   --seconds N            выйти через N секунд
  *   --expect-tps T         при выходе проверить, что темп симуляции ровно T тиков/с
  *   --dump-frame F.ppm     записать последний SW8-кадр (палитра на CPU)
+ *   --dump-every N         с --dump-frame: ещё кадр SW8 каждые N тиков игры (F_ТИК.ppm; проверка оформления)
+ *   --fx-stand             стенд оформления (M15.4): каждые полсекунды перед камерой — попадание по очереди
+ *                          (стена из 7 материалов, вода, кровь, пинок, гибель, механизм); с --cam смотреть вблизи
  *   --screenshot F.ppm     записать то, что реально вывел GL (проверка present)
  *   --size WxH             размер окна (по умолчанию 960x720)
  *   --no-vsync             без ограничения кадров и вертикальной синхронизации (замеры; то же --no-fps-limit)
@@ -122,10 +125,12 @@
 #include "render/sw8/sw8_hud.h"
 #include "render/sw8/sw8_vox.h"
 #include "fps_overlay.h"
+#include "fx/bn_wfx.h"
 #include "net_app.h"
 #include "render/vis/bn_camera.h"
 #include "world/bn_world.h"
 #include "world/bn_geom.h"
+#include "world/bn_ray.h"
 #include "world/bn_portal.h"
 #include "world/bn_map_io.h"
 #include "world/bn_map_validate.h"
@@ -157,6 +162,8 @@ typedef struct {
     uint32_t    seconds;        /* 0 — без ограничения */
     uint32_t    expect_tps;     /* 0 — без проверки */
     const char *dump_frame;
+    uint32_t    dump_every;       /* DEVLOG #057: с --dump-frame — ещё и кадр каждые N тиков (ИМЯ_ТИК.ppm) */
+    int32_t     fx_stand;         /* DEVLOG #057: стенд оформления — попадания перед камерой по кругу */
     const char *screenshot;
     int32_t     win_w, win_h;
     int32_t     fps_limit;      /* DEVLOG #051: не больше 60 кадров/с + вертикальная синхронизация */
@@ -274,6 +281,10 @@ static struct {
     uint8_t      *tilt_pixels;      /* кадр 3D-вида до поворота */
     /* M5: игровой интерфейс, звук */
     bn_ui         ui;
+    /* M15.4: оформление мира (следы попаданий, кровь) и его спрайты-добавки кадра */
+    bn_wfx        wfx;
+    bn_xsprites   xspr;
+    uint32_t      dump_next;        /* --dump-every: следующий тик снимка */
     uint32_t      prev_keys;
     int32_t       shown_flash;      /* в present сейчас палитра со вспышкой */
     bn_walker     walker;           /* --walkthrough */
@@ -1619,6 +1630,14 @@ static void render_3d_view(void)
     }
     bn_sw8_set_self(g.renderer, self, avatar_at);
     if (g.gpu) bn_gpu_set_self(g.gpu, self, avatar_at);
+    /* M15.4: следы попаданий, кровь — спрайты-добавки кадра (мир не меняется) */
+    const bn_xsprites *xs = NULL;
+    if (g.sim.world && g.sim.world == g.world) {
+        bn_wfx_build(&g.wfx, g.world, &c, bn_clock_alpha_q16(&g.clock), &g.xspr);
+        if (g.xspr.n > 0) xs = &g.xspr;
+    }
+    bn_sw8_set_extra(g.renderer, xs);
+    if (g.gpu) bn_gpu_set_extra(g.gpu, xs);
     if (g.tilt_on && g.tilt_pixels) {
         /* наклон: вид в отдельный кадр, затем поворот с запасом по масштабу (углы не видны) */
         bn_frame8 tf = { g.tilt_pixels, g.frame.width, g.frame.height, g.frame.width };
@@ -1643,6 +1662,8 @@ static void render_3d_view(void)
     bn_game_lerp_restore(&g.sim.game, g.world);
     bn_sw8_set_self(g.renderer, -1, NULL);
     if (g.gpu) bn_gpu_set_self(g.gpu, -1, NULL);
+    bn_sw8_set_extra(g.renderer, NULL);
+    if (g.gpu) bn_gpu_set_extra(g.gpu, NULL);
     g.render_ns_win += bn_plat_time_ns() - t0;
     g.render_n_win++;
 
@@ -1797,6 +1818,9 @@ static void finish(void)
         if (!ok) g.exit_code = 1;
     }
     if (g.args.dump_frame) { g.gpu_readback = 1; render_frame(); dump_sw8_frame(g.args.dump_frame); }
+    if (!g.args.headless && g.sim.world)                          /* M15.4: оформление мира (проверка) */
+        printf("[bn] world fx: art %d, events %u, particles %d, bullet marks %d, blood stains %d, no room %u\n", (int)g.wfx.art,
+               (unsigned)g.wfx.events, (int)g.wfx.nparts, (int)g.wfx.nholes, (int)g.wfx.nstains, (unsigned)g.wfx.dropped);
     if (g.args.record) {
         bn_wbuf b;
         bn_wbuf_init(&b);
@@ -2150,6 +2174,55 @@ static void check_prediction(const bn_net_session *ns)
     g.pred_err_sum += e;
 }
 
+/* DEVLOG #057: стенд оформления — каждые 30 тиков перед камерой событие BN_EV_FX по кругу: пуля в стену
+ * (материалы — по очереди, а не по тайлу), в воду, в тело; пинок; гибель; механизм. Симуляцию не трогает. */
+static void fx_stand_tick(const bn_camera *c)
+{
+    if (g.sim.tick % 30 != 0 || c->sector < 0) return;
+    const int32_t k = (int32_t)(g.sim.tick / 30) % 12;
+    const int32_t vx = bn_cos_lerp(c->ang) >> 16, vy = bn_sin_lerp(c->ang) >> 16;
+    bn_event e;
+    memset(&e, 0, sizeof e);
+    e.type = BN_EV_FX;
+    e.ang = c->ang;
+    e.sprite = -1;
+    e.where = -1;
+    bn_rayhit h;
+    bn_hitscan(g.world, c->x, c->y, c->z, c->sector, vx, vy, 800, 0, 8192, &h);
+    if (k < 8) {                                   /* пуля в то, что перед камерой (чуть ниже центра) */
+        if (h.type == BN_HIT_NONE || h.sky) return;
+        e.id = BN_FX_BULLET;
+        e.x = h.x; e.y = h.y; e.z = h.z;
+        e.vz = 800;
+        e.mat = (uint8_t)(k == 7 ? BN_MAT_WATER : k);   /* бетон, кирпич, плитка, грунт, металл, дерево, стекло, вода */
+        if (h.type == BN_HIT_WALL) { e.surf = BN_SURF_WALL; e.where = h.wall; }
+        else { e.surf = h.plane == BN_PLANE_CEIL ? BN_SURF_CEIL : BN_SURF_FLOOR; e.where = h.sector; }
+        bn_wfx_event(&g.wfx, g.world, &e);
+        return;
+    }
+    /* тело перед камерой — на 3/5 пути до стены (брызги за ним — на стену), не дальше 640: пуля, пинок, гибель
+     * (у ног), механизм */
+    int64_t dist = h.type != BN_HIT_NONE ? (int64_t)bn_isqrt64((uint64_t)(((int64_t)h.x - c->x) * ((int64_t)h.x - c->x) +
+                                                                       ((int64_t)h.y - c->y) * ((int64_t)h.y - c->y))) * 3 / 5 : 320;
+    if (dist > 640) dist = 640;
+    const int32_t px = c->x + (int32_t)(vx * dist / 16384), py = c->y + (int32_t)(vy * dist / 16384);
+    const int32_t s = bn_updatesector(g.world, px, py, c->sector);
+    if (s < 0) return;
+    bn_coord cz, fz;
+    bn_getzsofslope(g.world, s, px, py, &cz, &fz);
+    e.x = px; e.y = py; e.z = c->z + 160 * 16;          /* чуть ниже глаз */
+    if (e.z > fz - 200 * 16) e.z = fz - 200 * 16;
+    e.surf = BN_SURF_SPRITE;
+    e.where = s;
+    e.mat = BN_MAT_FLESH;
+    if (k == 8) e.id = BN_FX_BULLET;
+    else if (k == 9) { e.id = BN_FX_MELEE; e.where = 0; }
+    else if (k == 10) { e.id = BN_FX_DEATH; e.z = fz; }
+    else { e.id = BN_FX_BULLET; e.mat = BN_MAT_METAL; }
+    /* у тела нет спрайта: сектор берётся из where (см. bn_wfx_event) */
+    bn_wfx_event(&g.wfx, g.world, &e);
+}
+
 /* После тика: переход через стену-портал (камера без рывка), события для звука и HUD. */
 static void after_local_tick(int32_t sec0)
 {
@@ -2166,6 +2239,8 @@ static void after_local_tick(int32_t sec0)
         player_camera(&lc);
         bn_ui_tick_events(&g.ui, &g.sim, g.me, &lc);
         bn_ui_tick_steps(&g.ui, &g.sim, g.me, &lc);  /* шаги — по движению после тика (DEVLOG #045) */
+        if (!g.args.headless) bn_wfx_tick(&g.wfx, &g.sim, g.noclip ? -1 : g.sim.players[g.me].body);   /* M15.4 */
+        if (!g.args.headless && g.args.fx_stand) fx_stand_tick(g.noclip ? &g.cam : &lc);
     }
 }
 
@@ -2299,6 +2374,7 @@ static void reload_content(void)
             printf("[bn] F5: tiles: %s\n", err);
         if (load_voxels()) printf("[bn] F5: voxels failed\n");
         bn_gpu_tiles_changed(g.gpu);                 /* M9: атлас GPU — заново */
+        bn_wfx_init(&g.wfx, &g.tiles);               /* M15.4: кадры оформления — из нового набора */
     }
     bn_scripts *old = g.scripts;
     const int same = same_layout(old, sc);
@@ -3143,6 +3219,12 @@ static void bn_frame(void)
         int32_t w, h;
         bn_fps_meter_frame(&g.fpsm, now);
         render_frame();
+        if (g.args.dump_frame && g.args.dump_every && g.sim.world && !g.gpu_overlay && g.sim.tick >= g.dump_next) {
+            char path[600];
+            snprintf(path, sizeof path, "%s_%06u.ppm", g.args.dump_frame, (unsigned)g.sim.tick);
+            dump_sw8_frame(path);
+            g.dump_next = g.sim.tick + g.args.dump_every;
+        }
         if (g.fps_overlay) draw_fps_overlay();
         if (bn_menu_is_open(&g.menu)) draw_menu();
         sync_palette();
@@ -3312,6 +3394,8 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--seconds") && v)      { a->seconds = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--expect-tps") && v)   { a->expect_tps = (uint32_t)strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(s, "--dump-frame") && v)   { a->dump_frame = v; ++i; }
+        else if (!strcmp(s, "--dump-every") && v)   { a->dump_every = (uint32_t)atoi(v); ++i; }
+        else if (!strcmp(s, "--fx-stand"))           a->fx_stand = 1;
         else if (!strcmp(s, "--screenshot") && v)   { a->screenshot = v; ++i; }
         else if (!strcmp(s, "--map") && v)          { a->map_path = v; ++i; }
         else if (!strcmp(s, "--testmap") && v)      { a->testmap = v; ++i; }
@@ -3435,6 +3519,7 @@ static int session_start(void)
     }
     g.renderer = bn_sw8_renderer_create(&g.tiles, g.paldata);
     if (!g.renderer) return 1;
+    bn_wfx_init(&g.wfx, &g.tiles);                 /* M15.4: кадры оформления — из контента (без него — искры) */
     if (bn_ui_init(&g.ui, !g.args.headless)) fprintf(stderr, "[bn] sound bank failed (no sound)\n");
     if (g.content_dir[0] && g.ui.bank_ok) {       /* ADR-0019: звуки и музыка базового контента */
         for (int32_t i = 0; i < g.ncontent; ++i) if (g.content_files[i].kind == CF_MUSIC) g.ui.mixer.music_files = 1;

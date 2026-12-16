@@ -415,6 +415,17 @@ static void collect_sprites(bn_sw8_renderer *r)
             v->sprite = j;
             to_cam_q8(r, bn_shl64(sp->x, 8), bn_shl64(sp->y, 8), &v->f, &v->r);
         }
+        /* M15.4: спрайты-добавки сектора (частицы, следы) — так же, как его спрайты */
+        if (r->xs && s < BN_MAXSECTORS)
+            for (int32_t k = r->xs->head[s]; k >= 0; k = r->xs->next[k]) {
+                const bn_sprite *sp = &r->xs->spr[k];
+                if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
+                if (!bn_vis_beyond_clip(&r->vis, sp->x, sp->y)) continue;
+                if (r->nvspr >= BN_SW8_MAXVSPR) { r->stats.overflow = 1; break; }
+                bn_sw8_vspr *v = &r->vspr[r->nvspr++];
+                v->sprite = BN_XSPR_BASE + k;
+                to_cam_q8(r, bn_shl64(sp->x, 8), bn_shl64(sp->y, 8), &v->f, &v->r);
+            }
     }
     /* своё тело у свободной камеры — только во вложенных видах (зеркало, портал), если его сектор в обходе */
     if (r->self >= 0 && r->self_has_at && r->depth > 0) {

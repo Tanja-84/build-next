@@ -122,6 +122,7 @@ struct bn_gpu {
     /* своё тело (зеркала): подмена положения у свободной камеры (DEVLOG #048) */
     int32_t   self, self_has_at;
     bn_sprite self_at;
+    const bn_xsprites *xs;               /* M15.4: спрайты-добавки (оформление) */
     bn_sw8_visibility *vis;
     GLuint    prog_own, vao_e, fbo_o;
     GLint     uo_runs, uo_size;
@@ -1099,7 +1100,7 @@ static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int
         int32_t cnt = 0;
         for (int32_t k = vi->spr0; k < vi->spr0 + vi->nspr; ++k) {
             const int32_t j = vs->sprites[k];
-            if (!bn_sprite_is_used(w, j)) continue;
+            if (j < BN_XSPR_BASE ? !bn_sprite_is_used(w, j) : (!g->xs || j - BN_XSPR_BASE >= g->xs->n)) continue;
             const bn_sprite *sp = gspr(g, w, j);
             if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
             if (sp->sectnum < 0 || sp->sectnum >= w->numsectors) continue;
@@ -2013,7 +2014,15 @@ void bn_gpu_set_self(bn_gpu *g, int32_t sprite, const bn_sprite *at)
 /* Спрайт j для рисования: своё тело у свободной камеры — подмена, иначе спрайт мира. */
 static const bn_sprite *gspr(const bn_gpu *g, const bn_world *w, int32_t j)
 {
+    if (j >= BN_XSPR_BASE) return &g->xs->spr[j - BN_XSPR_BASE];
     return (j == g->self && g->self_has_at) ? &g->self_at : &w->sprites[j];
+}
+
+void bn_gpu_set_extra(bn_gpu *g, const bn_xsprites *x)
+{
+    if (!g) return;
+    g->xs = x;
+    bn_sw8_set_extra(g->oracle, x);                    /* списки спрайтов видов — от оракула */
 }
 
 void bn_gpu_set_fov(bn_gpu *g, int32_t fov)

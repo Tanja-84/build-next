@@ -94,13 +94,26 @@ enum {
 #define BN_WPN_MAX 8
 enum { BN_WPN_PISTOL = 0, BN_WPN_LAUNCHER = 1, BN_WPN_GRENADE = 2 };   /* слоты встроенных сценариев */
 
-/* ---- события (выход для приложения: звук, сообщения) ---- */
-enum { BN_EV_SOUND = 1, BN_EV_MESSAGE = 2 };
+/* ---- события (выход для приложения: звук, сообщения, оформление) ---- */
+enum { BN_EV_SOUND = 1, BN_EV_MESSAGE = 2, BN_EV_FX = 3 };
+/* M15.4: BN_EV_FX — что случилось для оформления (частицы, следы рисует приложение; на симуляцию не влияет) */
+enum { BN_FX_BULLET = 1,      /* пуля попала: материал, точка, поверхность, направление выстрела */
+       BN_FX_MELEE,           /* удар ногой или рукой достал тело: where — 0 пинок, 1 толчок */
+       BN_FX_DEATH };         /* враг погиб: точка — ноги, направление — от убийцы */
+/* материал попадания (из тайла поверхности или вида тела) */
+enum { BN_MAT_CONCRETE = 0, BN_MAT_BRICK, BN_MAT_TILE, BN_MAT_DIRT, BN_MAT_METAL, BN_MAT_WOOD, BN_MAT_GLASS,
+       BN_MAT_FLESH, BN_MAT_WATER, BN_MAT_COUNT };
+enum { BN_SURF_NONE = 0, BN_SURF_WALL, BN_SURF_FLOOR, BN_SURF_CEIL, BN_SURF_SPRITE };
 typedef struct {
-    uint16_t type, id;       /* BN_EV_*, номер звука (bn_sounds.h) или сообщения */
-    int32_t  x, y, z;        /* где (звук) */
-    int32_t  sprite;         /* источник (−1) — звук «следует» за ним */
+    uint16_t type, id;       /* BN_EV_*, номер звука (bn_sounds.h), сообщения или BN_FX_* */
+    int32_t  x, y, z;        /* где (звук, попадание) */
+    int32_t  sprite;         /* источник (−1) — звук «следует» за ним; у BN_EV_FX — тело-цель */
     int32_t  player;         /* кому (сообщение), −1 — всем */
+    /* BN_EV_FX */
+    uint8_t  mat, surf;      /* BN_MAT_*, BN_SURF_* */
+    uint32_t ang;            /* направление выстрела или удара (bn_angle) */
+    int32_t  vz;             /* его наклон: Z на 16384 по XY (как у луча) */
+    int32_t  where;          /* стена (BN_SURF_WALL) или сектор (пол, потолок); у BN_FX_MELEE — вид удара */
 } bn_event;
 
 /* ---- лимиты ---- */

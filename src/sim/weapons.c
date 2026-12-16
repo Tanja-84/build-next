@@ -186,7 +186,7 @@ static void reload_begin(bn_pgame *pg, int32_t w)
 
 /* Удар ногой или руками: все тела в конусе перед глазами ближе range (+ радиус цели), видимые с глаз.
  * Урон — как пуля (будит, боль, смерть); враг отлетает от игрока со скоростью push. 1 — кого-то задел. */
-static int melee_strike(bn_sim_state *s, int32_t p, const bn_melee_def *m)
+static int melee_strike(bn_sim_state *s, int32_t p, const bn_melee_def *m, int32_t kind)
 {
     bn_game *g = G(s);
     bn_world *w = s->world;
@@ -226,6 +226,12 @@ static int melee_strike(bn_sim_state *s, int32_t p, const bn_melee_def *m)
             bn_act_push(s, ai, dx * v / d, dy * v / d);
         }
         bn_g_sound_sprite(g, w, m->snd_hit, j);
+        /* M15.4: оформление — кровь (у механизма искры) туда, куда бил: пинок — в корпус, толчок — выше */
+        const bn_enemy_def *ed = ai >= 0 ? bn_act_def(s, &g->actors[ai]) : NULL;
+        const int32_t hgt = ed ? ed->height : Z16(64);
+        bn_g_fx(g, BN_FX_MELEE, sp->x - (int32_t)(dx * 24 / d), sp->y - (int32_t)(dy * 24 / d),
+                sp->z - hgt * (kind ? 3 : 2) / 4 + (kind ? 0 : hgt / 8), bn_act_material(s, j), BN_SURF_SPRITE, kind, j,
+                pl->ang, 0);
         bn_g_damage_sprite(s, j, m->damage, pl->body);
     }
     if (nh) bn_act_noise(s, ex, ey, 1024, p);
@@ -268,7 +274,7 @@ static void action_tick(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapo
         len = m->len;
         if (t == 0) player_sound(s, p, m->snd_swing);
         if (t == 0) pg->melee_hit = 0;
-        if (t >= m->hit_from && t <= m->hit_to && !pg->melee_hit && melee_strike(s, p, m)) pg->melee_hit = 1;
+        if (t >= m->hit_from && t <= m->hit_to && !pg->melee_hit && melee_strike(s, p, m, pg->action == BN_HA_KICK ? 0 : 1)) pg->melee_hit = 1;
         if (t + 1 >= len && pg->fire_timer < m->cooldown) pg->fire_timer = m->cooldown;
         break;
     }

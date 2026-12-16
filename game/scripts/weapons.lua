@@ -26,6 +26,7 @@ local PISTOL = bn.weapon {
   reload = 103, reload_at = 48,                 -- магазин вставлен на 0,80 с
   reload_empty = 127, reload_empty_at = 35,     -- на 0,59 с; затвор — на 1,37 с
   equip = 30, inspect = 180,
+  muzzle = { 200, 143 },                        -- M15.4: дуло в покое и при выстреле (кадр 426×240: 253, 172) — дымок
   anim = {
     equip        = { pic = P + 0,   n = 10, len = 30 },
     idle         = { pic = P + 10,  n = 8,  len = 198 },

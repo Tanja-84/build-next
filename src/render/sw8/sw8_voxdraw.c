@@ -22,7 +22,7 @@ static inline int64_t min64(int64_t a, int64_t b) { return a < b ? a : b; }
 void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxmodel *m)
 {
     const bn_world *w = r->w;
-    const bn_sprite *sp = &w->sprites[vs->sprite];
+    const bn_sprite *sp = bn_sw8i_sprite(r, vs->sprite);
     const bn_view *vw = &r->view;
     const bn_camera *cam = r->cam;
     const int64_t ca = bn_cos_lerp(sp->ang), sa = bn_sin_lerp(sp->ang);    /* Q30 */

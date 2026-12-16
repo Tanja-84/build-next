@@ -592,7 +592,7 @@ static void check_pic_free(lua_State *L, const bn_scripts *sc, int32_t pic)
         if (sc->items[i].pic == pic) fail(L, "tile %d is already an item", (int)pic);
 }
 
-/* bn.actor{ name, pic, health, radius, height, rep, step?, lift?, flies?, falls?,
+/* bn.actor{ name, pic, health, radius, height, rep, step?, lift?, flies?, falls?, machine?,
  *           frames = { die, die_count }, sounds = { die }, think, wake?, pain?, die? } → номер */
 static int r_actor(lua_State *L)
 {
@@ -612,6 +612,7 @@ static int r_actor(lua_State *L)
     d.repeat = get_int(L, 1, "rep", 0, 32, 1, 255);
     d.flies = get_bool(L, 1, "flies");
     d.falls = get_bool(L, 1, "falls");
+    d.machine = get_bool(L, 1, "machine");
     d.step = get_int(L, 1, "step", 0, d.flies ? Z16(16) : Z16(64), 0, Z16(1024));
     d.lift = get_int(L, 1, "lift", 0, 0, 0, Z16(8192));
     const int fr = sub_table(L, 1, "frames");
@@ -713,6 +714,15 @@ static int r_weapon(lua_State *L)
         d.reload_empty = get_int(L, 1, "reload_empty", 0, d.reload, 1, 1200);
         d.reload_empty_at = get_int(L, 1, "reload_empty_at", 0, d.reload_empty / 2, 0, d.reload_empty - 1);
     }
+    if (lua_getfield(L, 1, "muzzle") == LUA_TTABLE) {               /* M15.4: { x, y } — дуло на экране */
+        lua_geti(L, -1, 1); lua_geti(L, -2, 2);
+        if (!lua_isinteger(L, -2) || !lua_isinteger(L, -1)) fail(L, "'muzzle' = {x, y} (virtual 320x200)");
+        d.muzzle_x = (int32_t)lua_tointeger(L, -2);
+        d.muzzle_y = (int32_t)lua_tointeger(L, -1);
+        if (d.muzzle_x < 0 || d.muzzle_x > 320 || d.muzzle_y < 0 || d.muzzle_y > 200) fail(L, "'muzzle' lies outside 320x200");
+        lua_pop(L, 2);
+    }
+    lua_pop(L, 1);
     const int an = sub_table(L, 1, "anim");
     if (an) {
         static const char *const names[BN_WA_COUNT] = { "idle", "idle_empty", "equip", "fire", "fire2", "fire3",

@@ -390,6 +390,22 @@ static void draw_view(bn_frame8 *f, const bn_tileset *ts, const bn_paldata *pd, 
     bn_sw8_rotatesprite(f, &src, pd, (160 + bx) << 16, vy_q16, vs, 0, 0, 0, 0, NULL);
 }
 
+/* M15.4: дымок из ствола после выстрела (кадры пака gun_smoke): поднимается от дула и тает ~0,7 с. Только у
+ * оружия с дулом (muzzle) и кадрами в руках; в перезарядке и осмотре — нет. */
+static void draw_gunsmoke(bn_frame8 *f, const bn_tileset *ts, const bn_paldata *pd, const bn_sim_state *s,
+                          const bn_pgame *pg, int32_t bx, int32_t by)
+{
+    const bn_weapon_def *d = bn_scripts_weapon(s->scripts, pg->weapon);
+    const int32_t t = pg->shot_t;
+    if (!d || !d->muzzle_x || t >= 42 || pg->action != BN_HA_NONE || !anim_ok(ts, &d->anim[BN_WA_IDLE])) return;
+    const int32_t pic = BN_PIC_FX_GUNSMOKE + t / 6;
+    if (pic >= ts->count || ts->tiles[pic].data == ts->tiles[BN_PIC_TEST_F].data) return;
+    const bn_sw8_src src = bn_sw8_src_tile(bn_tileset_get(ts, pic));
+    const uint32_t fl = BN_RS_TRANS | (t >= 18 ? BN_RS_TRANS_REV : 0u) | ((pg->shots & 1) ? BN_RS_XFLIP : 0u);
+    bn_sw8_rotatesprite(f, &src, pd, (d->muzzle_x + bx + t / 8) << 16, (d->muzzle_y + by - 10 - t * 16 / 42) << 16, 49152, 0,
+                        0, 0, fl, NULL);
+}
+
 void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_paldata *pd,
                     const bn_sim_state *s, int32_t me, int64_t t_q16)
 {
@@ -412,6 +428,7 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
         int32_t by = (int32_t)(((int64_t)bn_cos_lerp(ph * 2) * amp) >> 31);
         if (by < 0) by = -by;
         if (pic >= 0 && drop < 200) draw_view(f, ts, pd, pic, bx, by + drop);
+        if (pic >= 0 && drop == 0) draw_gunsmoke(f, ts, pd, s, pg, bx, by);
         if (mpic >= 0) draw_view(f, ts, pd, mpic, 0, by);
         const bn_sw8_src cross = bn_sw8_src_tile(bn_tileset_get(ts, BN_PIC_CROSSHAIR));
         bn_sw8_rotatesprite(f, &cross, pd, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);

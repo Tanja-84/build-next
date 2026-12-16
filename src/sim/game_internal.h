@@ -68,6 +68,11 @@ void    bn_g_event(bn_game *g, uint16_t type, uint16_t id, int32_t x, int32_t y,
 void    bn_g_sound_at(bn_game *g, uint16_t snd, int32_t x, int32_t y, int32_t z);
 void    bn_g_sound_sprite(bn_game *g, const bn_world *w, uint16_t snd, int32_t sprite);
 void    bn_g_message(bn_game *g, uint16_t msg, int32_t player);
+/* M15.4: событие оформления (BN_EV_FX) */
+void    bn_g_fx(bn_game *g, uint16_t fx, int32_t x, int32_t y, int32_t z, uint8_t mat, uint8_t surf, int32_t where,
+                int32_t sprite, uint32_t ang, int32_t vz);
+/* материал тела или предмета под пулей (BN_MAT_*) */
+uint8_t bn_act_material(const struct bn_sim_state *s, int32_t sprite);
 void    bn_g_lerp_add(bn_game *g, uint8_t kind, int32_t index, int32_t old);
 void    bn_g_lerp_forget_sprite(bn_game *g, int32_t sprite);
 int32_t bn_g_rand(struct bn_sim_state *s, int32_t lo, int32_t hi);   /* [lo, hi] */

@@ -36,6 +36,7 @@ typedef struct {
     int32_t lift;             /* на карте у пола — поднять на столько (летающие) */
     int32_t flies;            /* не падает, «на земле» не бывает */
     int32_t falls;            /* гибель: падает и взрывается; иначе — труп */
+    int32_t machine;          /* M15.4: механизм — от попаданий искры, а не кровь */
     int32_t die_pic, die_count;
     int32_t snd_die;
     int     hook_think, hook_wake, hook_pain, hook_die;   /* ссылки VM, 0 — нет */
@@ -76,6 +77,7 @@ typedef struct {
     int32_t nsnd[3];          /* звуки действий: 0 — RELOAD, 1 — RELOAD_EMPTY, 2 — EQUIP */
     bn_wsnd snd[3][BN_WSND_MAX];
     uint16_t snd_dry;         /* щелчок: огонь при пустом магазине */
+    int32_t muzzle_x, muzzle_y;   /* M15.4: дуло на экране (виртуальные 320×200) — оттуда дымок после выстрелов; 0 — нет */
     bn_wanim anim[BN_WA_COUNT];   /* HUD; n = 0 — нет (вместо неё — view/view_fire) */
     int     hook_fire;
 } bn_weapon_def;

@@ -13,6 +13,25 @@ void bn_sw8_set_self(bn_sw8_renderer *r, int32_t sprite, const bn_sprite *at)
     if (r->self_has_at) r->self_at = *at;
 }
 
+void bn_xspr_link(bn_xsprites *x, int32_t numsectors)
+{
+    if (numsectors > BN_MAXSECTORS) numsectors = BN_MAXSECTORS;
+    for (int32_t s = 0; s < numsectors; ++s) x->head[s] = -1;
+    if (x->n > BN_XSPR_MAX) x->n = BN_XSPR_MAX;
+    for (int32_t k = x->n - 1; k >= 0; --k) {           /* с конца: в секторе — по возрастанию номера */
+        const int32_t s = x->spr[k].sectnum;
+        x->next[k] = -1;
+        if (s < 0 || s >= numsectors) continue;
+        x->next[k] = x->head[s];
+        x->head[s] = (int16_t)k;
+    }
+}
+
+void bn_sw8_set_extra(bn_sw8_renderer *r, const bn_xsprites *x)
+{
+    r->xs = x;
+}
+
 bn_sw8_renderer *bn_sw8_renderer_create(const bn_tileset *ts, const bn_paldata *pd)
 {
     bn_sw8_renderer *r = (bn_sw8_renderer *)calloc(1, sizeof(*r));

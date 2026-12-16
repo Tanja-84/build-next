@@ -338,6 +338,14 @@ static void enemy_die(bn_sim_state *s, int32_t ai, int32_t attacker)
     if (sp->statnum != BN_STAT_ACTOR) bn_sprite_change_stat(w, a->sprite, BN_STAT_ACTOR);
     const bn_enemy_def *d = edef(s, a);
     if (d->snd_die) bn_g_sound_sprite(g, w, (uint16_t)d->snd_die, a->sprite);
+    /* M15.4: оформление гибели (лужа, ошмётки — у механизма искры): направление — от убившего */
+    uint32_t ang = sp->ang;
+    if (attacker >= 0 && attacker < BN_MAXSPRITES && bn_sprite_is_used(w, attacker)) {
+        const int32_t dx = sp->x - w->sprites[attacker].x, dy = sp->y - w->sprites[attacker].y;
+        if (dx || dy) ang = bn_atan2(dy, dx);
+    }
+    bn_g_fx(g, BN_FX_DEATH, sp->x, sp->y, sp->z, d->machine ? BN_MAT_METAL : BN_MAT_FLESH, BN_SURF_SPRITE, sp->sectnum,
+            a->sprite, ang, 0);
     const int32_t p = bn_act_player_of_sprite(s, attacker);
     if (p >= 0) g->pl[p].kills++;
     bn_sc_die(s, ai);                                  /* сценарий: что уронить и т. п. */
@@ -413,44 +421,71 @@ void bn_act_noise(bn_sim_state *s, int32_t x, int32_t y, int32_t radius, int32_t
 
 /* ---- выстрелы и взрывы ---- */
 
-static void spawn_puff(bn_sim_state *s, const bn_rayhit *h, int32_t vx, int32_t vy, int32_t vz)
+/* M15.4: материал по тайлу поверхности (звук попадания и оформление). Неизвестные тайлы (моды) — бетон. */
+static uint8_t pic_material(int32_t pic)
 {
-    const int64_t l = isq((int64_t)vx * vx + (int64_t)vy * vy);
-    if (l <= 0 || h->sector < 0) return;
-    const int32_t x = (int32_t)(h->x - bn_muldiv64(vx, 8, l)), y = (int32_t)(h->y - bn_muldiv64(vy, 8, l));
-    const int32_t z = (int32_t)(h->z - bn_muldiv64(vz, 8, l));
-    int32_t sect = bn_updatesector(s->world, x, y, h->sector);
-    if (sect < 0) sect = h->sector;
-    spawn_fx(s, BN_ACT_PUFF, BN_PIC_PUFF, x, y, z, sect, 10, 10);
+    switch (pic) {
+    case BN_PIC_WATER: return BN_MAT_WATER;
+    case BN_PIC_GLASS: case BN_PIC_MIRROR: return BN_MAT_GLASS;
+    case BN_PIC_PLANKS: case BN_PIC_TREE: return BN_MAT_WOOD;
+    case BN_PIC_BRICK: return BN_MAT_BRICK;
+    case BN_PIC_FLOOR_TILE: case BN_PIC_CEIL_PANEL: return BN_MAT_TILE;
+    case BN_PIC_METAL: case BN_PIC_HAZARD: case BN_PIC_GRATE: case BN_PIC_CONVEYOR: case BN_PIC_TELEPAD:
+    case BN_PIC_DOOR: case BN_PIC_DOOR_RED: case BN_PIC_DOOR_BLUE: case BN_PIC_SWITCH_OFF: case BN_PIC_SWITCH_ON:
+    case BN_PIC_BARREL: case BN_PIC_LAMP: case BN_PIC_LAMP_BROKEN: case BN_PIC_PORTAL:
+        return BN_MAT_METAL;
+    default: return BN_MAT_CONCRETE;
+    }
+}
+
+uint8_t bn_act_material(const bn_sim_state *s, int32_t sprite)
+{
+    const int32_t ai = sprite >= 0 ? G(s)->actor_of[sprite] : -1;
+    if (ai >= 0) {
+        const bn_actor *a = &G(s)->actors[ai];
+        if (a->kind == BN_ACT_PLAYER) return BN_MAT_FLESH;
+        if (bn_act_is_enemy(a->kind)) { const bn_enemy_def *d = edef(s, a); return d && d->machine ? BN_MAT_METAL : BN_MAT_FLESH; }
+        if (a->kind == BN_ACT_BARREL || a->kind == BN_ACT_LAMP) return BN_MAT_METAL;
+    }
+    return sprite >= 0 ? pic_material(s->world->sprites[sprite].picnum) : BN_MAT_CONCRETE;
+}
+
+/* Что под пулей: материал, поверхность (стена, пол, потолок, спрайт) и её номер. */
+static uint8_t impact_mat(const bn_sim_state *s, const bn_rayhit *h, uint8_t *surf, int32_t *where)
+{
+    const bn_world *w = s->world;
+    *surf = BN_SURF_NONE;
+    *where = -1;
+    if (h->type == BN_HIT_SPRITE) {
+        *surf = BN_SURF_SPRITE;
+        *where = h->sprite;
+        return bn_act_material(s, h->sprite);
+    }
+    if (h->type == BN_HIT_WALL && h->wall >= 0) {
+        const bn_wall *wl = &w->walls[h->wall];
+        *surf = BN_SURF_WALL;
+        *where = h->wall;
+        return pic_material((wl->cstat & BN_WALL_MASKED) ? wl->overpicnum : wl->picnum);
+    }
+    if (h->sector >= 0) {
+        const bn_sector *sc = &w->sectors[h->sector];
+        *surf = h->plane == BN_PLANE_CEIL ? BN_SURF_CEIL : BN_SURF_FLOOR;
+        *where = h->sector;
+        if (h->plane == BN_PLANE_FLOOR && sc->lotag == BN_ST_WATER_SURFACE) return BN_MAT_WATER;
+        return pic_material(h->plane == BN_PLANE_CEIL ? sc->ceiling.picnum : sc->floor.picnum);
+    }
+    return BN_MAT_CONCRETE;
 }
 
 /* DEVLOG #050: звук попадания пули по материалу (вариант звука выбирает приложение). */
-static uint16_t impact_sound(const bn_sim_state *s, const bn_rayhit *h)
+static uint16_t mat_sound(uint8_t mat)
 {
-    const bn_world *w = s->world;
-    int32_t pic = -1;
-    if (h->type == BN_HIT_SPRITE) {
-        const int32_t ai = G(s)->actor_of[h->sprite];
-        const uint8_t k = ai >= 0 ? G(s)->actors[ai].kind : 0;
-        if (ai >= 0 && bn_act_is_body(k)) return BN_SND_IMPACT_FLESH;
-        if (ai >= 0 && (k == BN_ACT_BARREL || k == BN_ACT_LAMP)) return BN_SND_IMPACT_METAL;
-        pic = w->sprites[h->sprite].picnum;
-    } else if (h->type == BN_HIT_WALL && h->wall >= 0) {
-        const bn_wall *wl = &w->walls[h->wall];
-        pic = (wl->cstat & BN_WALL_MASKED) ? wl->overpicnum : wl->picnum;
-    } else if (h->sector >= 0) {
-        const bn_sector *sc = &w->sectors[h->sector];
-        if (h->plane == BN_PLANE_FLOOR && sc->lotag == BN_ST_WATER_SURFACE) return BN_SND_IMPACT_WATER;
-        pic = h->plane == BN_PLANE_CEIL ? sc->ceiling.picnum : sc->floor.picnum;
-    }
-    switch (pic) {
-    case BN_PIC_WATER: return BN_SND_IMPACT_WATER;
-    case BN_PIC_GLASS: case BN_PIC_MIRROR: return BN_SND_IMPACT_GLASS;
-    case BN_PIC_PLANKS: return BN_SND_IMPACT_WOOD;
-    case BN_PIC_METAL: case BN_PIC_HAZARD: case BN_PIC_GRATE: case BN_PIC_CONVEYOR: case BN_PIC_TELEPAD:
-    case BN_PIC_DOOR: case BN_PIC_DOOR_RED: case BN_PIC_DOOR_BLUE: case BN_PIC_SWITCH_OFF: case BN_PIC_SWITCH_ON:
-    case BN_PIC_BARREL: case BN_PIC_LAMP:
-        return BN_SND_IMPACT_METAL;
+    switch (mat) {
+    case BN_MAT_FLESH: return BN_SND_IMPACT_FLESH;
+    case BN_MAT_METAL: return BN_SND_IMPACT_METAL;
+    case BN_MAT_WOOD:  return BN_SND_IMPACT_WOOD;
+    case BN_MAT_GLASS: return BN_SND_IMPACT_GLASS;
+    case BN_MAT_WATER: return BN_SND_IMPACT_WATER;
     default: return BN_SND_IMPACT;
     }
 }
@@ -488,15 +523,21 @@ int32_t bn_g_shoot_hitscan(bn_sim_state *s, int32_t shooter, int32_t x, int32_t 
     bn_rayhit h;
     bn_hitscan_ex(s->world, x, y, z, sect, vx, vy, vz, BN_RAY_SPRITES | BN_RAY_MASKED, 16384, shooter, &h);
     whiz_by(s, shooter, x, y, z, &h, vx, vy, vz);
+    /* M15.4: попадание — событие оформления (осколки, пыль, искры, кровь, след рисует приложение); искры-спрайты
+     * мира, как было до #057, не создаются */
+    uint8_t surf;
+    int32_t where;
     if (h.type == BN_HIT_SPRITE) {
-        bn_g_sound_at(G(s), impact_sound(s, &h), h.x, h.y, h.z);
+        const uint8_t mat = impact_mat(s, &h, &surf, &where);
+        bn_g_sound_at(G(s), mat_sound(mat), h.x, h.y, h.z);
+        bn_g_fx(G(s), BN_FX_BULLET, h.x, h.y, h.z, mat, surf, where, h.sprite, ang, vz);
         bn_g_damage_sprite(s, h.sprite, damage, shooter);
-        spawn_puff(s, &h, vx, vy, vz);
         return h.sprite;
     }
     if (h.type != BN_HIT_NONE && !h.sky) {
-        spawn_puff(s, &h, vx, vy, vz);
-        const uint16_t snd = impact_sound(s, &h);
+        const uint8_t mat = impact_mat(s, &h, &surf, &where);
+        const uint16_t snd = mat_sound(mat);
+        bn_g_fx(G(s), BN_FX_BULLET, h.x, h.y, h.z, mat, surf, where, -1, ang, vz);
         bn_g_sound_at(G(s), snd, h.x, h.y, h.z);
         /* рикошет — только от твёрдого (жребий тянется всегда: поток случайных чисел симуляции прежний) */
         if (bn_g_rand(s, 0, 2) == 0 && (snd == BN_SND_IMPACT || snd == BN_SND_IMPACT_METAL))

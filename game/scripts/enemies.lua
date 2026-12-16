@@ -175,6 +175,7 @@ enemy {
   weapon = "projectile", projectile = bn.proj.PLASMA, shot_speed = 900, cooldown = { 70, 140 },
   frames = { idle = bn.pic.DRONE, fire = bn.pic.DRONE_FIRE, pain = bn.pic.DRONE, die = bn.pic.DRONE_DIE, die_count = 3 },
   falls = true,                          -- гибнет: падает и взрывается
+  machine = true,                        -- M15.4: от попаданий искры, а не кровь
   sounds = { alert = bn.snd.DRONE_ALERT, pain = bn.snd.TROOPER_PAIN, die = bn.snd.DRONE_DIE, shot = bn.snd.DRONE_SHOT },
 }
 

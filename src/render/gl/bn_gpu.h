@@ -22,6 +22,7 @@
 #include "render/sw8/sw8.h"
 #include "render/sw8/sw8_tiles.h"
 #include "render/sw8/sw8_pal.h"
+#include "render/sw8/sw8_render.h"     /* bn_xsprites (M15.4) */
 #include "world/bn_world.h"
 
 typedef struct bn_gpu bn_gpu;
@@ -46,6 +47,8 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd);
 void    bn_gpu_set_fov(bn_gpu *g, int32_t fov);
 /* Своё тело (зеркала): как bn_sw8_set_self — в основном виде нет, в зеркалах и порталах видно; at — подмена положения. */
 void    bn_gpu_set_self(bn_gpu *g, int32_t sprite, const bn_sprite *at);
+/* M15.4: спрайты-добавки (оформление) — как bn_sw8_set_extra, и у оракула видимости */
+void    bn_gpu_set_extra(bn_gpu *g, const bn_xsprites *x);
 void    bn_gpu_destroy(bn_gpu *g);
 /* Набор тайлов сменился (пакет мода, F5) — заново собрать атлас перед следующим кадром. */
 void    bn_gpu_tiles_changed(bn_gpu *g);

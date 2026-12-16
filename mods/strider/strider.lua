@@ -95,6 +95,7 @@ bn.actor {
   name = "strider",
   pic = WALK_A,
   health = 90, radius = 112, height = 768 * 16, rep = 48,
+  machine = true,                        -- шагоход — механизм: от попаданий искры, а не кровь (M15.4)
   frames = { die = DIE, die_count = 3 },
   sounds = { die = bn.snd.DRONE_DIE },
   think = think,

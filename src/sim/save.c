@@ -21,7 +21,7 @@ BN_SAVE_SIZE(bn_actor, 112);
 BN_SAVE_SIZE(bn_fx, 100);
 BN_SAVE_SIZE(bn_anim, 20);
 BN_SAVE_SIZE(bn_mvert, 12);
-BN_SAVE_SIZE(bn_game, 755992);
+BN_SAVE_SIZE(bn_game, 760088);   /* M15.4: события длиннее (BN_EV_FX) — выход тика, в сохранение не входит */
 BN_SAVE_SIZE(bn_plane, 24);
 BN_SAVE_SIZE(bn_sector, 68);
 BN_SAVE_SIZE(bn_wall, 52);

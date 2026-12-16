@@ -65,6 +65,21 @@ void             bn_sw8_renderer_destroy(bn_sw8_renderer *r);
  * свободной камеры; мир не меняется). sprite < 0 — выключить. Действует до следующего вызова. */
 void             bn_sw8_set_self(bn_sw8_renderer *r, int32_t sprite, const bn_sprite *at);
 
+/* M15.4: спрайты-добавки — оформление вне мира (частицы, следы попаданий, кровь): рисуются, как спрайты своих
+ * секторов, мир и симуляцию не трогают. В списках видов (GPU) спрайт-добавка k — номер BN_XSPR_BASE + k. */
+#define BN_XSPR_MAX  1024
+#define BN_XSPR_BASE BN_MAXSPRITES
+typedef struct {
+    int32_t   n;
+    bn_sprite spr[BN_XSPR_MAX];
+    int16_t   next[BN_XSPR_MAX];                 /* следующая в том же секторе, −1 */
+    int16_t   head[BN_MAXSECTORS];               /* первая в секторе, −1 (заполняет bn_xspr_link) */
+} bn_xsprites;
+/* Списки по секторам для spr[0..n) (сектора — из sectnum; вне 0..numsectors — не рисуются). */
+void             bn_xspr_link(bn_xsprites *x, int32_t numsectors);
+/* Добавки для следующих кадров (NULL — нет); память — у вызывающего, жить ей до сброса. */
+void             bn_sw8_set_extra(bn_sw8_renderer *r, const bn_xsprites *x);
+
 /* Нарисовать вид из камеры. cam->sector — сектор камеры (−1: кадр только заливается).
  * Размер кадра — до BN_SW8_MAXW × BN_SW8_MAXH. opts и stats могут быть NULL. */
 void bn_sw8_render_view(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w,
