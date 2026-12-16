@@ -54,8 +54,8 @@ void bn_sw8_rotatesprite(bn_frame8 *dst, const bn_sw8_src *src, const bn_paldata
     /* опорный тексель: угол или центр (+ смещения тайла) */
     int64_t pu = 0, pv = 0;
     if (!(flags & BN_RS_TOPLEFT)) {
-        pu = ((int64_t)src->w << 15) + ((int64_t)src->xoff << 16);
-        pv = ((int64_t)src->h << 15) + ((int64_t)src->yoff << 16);
+        pu = ((int64_t)src->w << 15) + bn_shl64(src->xoff, 16);     /* смещения бывают < 0 (DEVLOG #056) */
+        pv = ((int64_t)src->h << 15) + bn_shl64(src->yoff, 16);
     }
     /* высота пикселя относительно ширины на экране 4:3: a = 3W / 4H (1,2 для 640×400); у широкого
      * кадра пиксель квадратный */
