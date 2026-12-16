@@ -145,7 +145,8 @@ for name, first in SEQS:
         fn = '%04d_%s_%02d.tga' % (pic, name, k)
         tile.save(art + '/' + fn, compression='tga_rle')
         total += Wt * H
-        lines.append('%d art/roofrun/%s xoff=%d%s' % (pic, fn, xoff, ' fullbright' if fl else ''))
+        # hud — кадр только для HUD: GPU не кладёт его в атлас (DEVLOG #058)
+        lines.append('%d art/roofrun/%s hud xoff=%d%s' % (pic, fn, xoff, ' fullbright' if fl else ''))
 open(CONTENT + '/roofrun.tiles', 'w').write('\n'.join(lines) + '\n')
 print('[tiles] %d tiles, %.2f MB of pixels' % (len(lines) - 3, total / 1e6))
 

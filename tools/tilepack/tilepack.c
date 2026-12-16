@@ -9,7 +9,7 @@
  *   tilepack quantize <in.tga> <out.tga> [fullbright]   картинку → в палитру Build-Next
  *
  * Манифест — текст, строка на тайл (пути — от каталога манифеста, # — комментарий):
- *   <номер> <файл.tga> [sprite] [rot5|rot8] [mirror] [fullbright] [xoff=N] [yoff=N]
+ *   <номер> <файл.tga> [sprite] [rot5|rot8] [mirror] [hud] [fullbright] [xoff=N] [yoff=N]
  *     sprite     — дополнить прозрачным до степени двойки (низ и середина на месте);
  *                  без него стороны текстуры обязаны быть степенями двойки
  *     rot5/rot8  — тайл и следующие 4/7 — кадры «8 направлений»
@@ -87,6 +87,7 @@ static int cmd_build(const char *out, const char *manifest, uint32_t pflags)
             else if (strcmp(tok[k], "rot5") == 0) flags |= BN_TILE_ROT5;
             else if (strcmp(tok[k], "rot8") == 0) flags |= BN_TILE_ROT8;
             else if (strcmp(tok[k], "mirror") == 0) flags |= BN_TILE_MIRROR;
+            else if (strcmp(tok[k], "hud") == 0) flags |= BN_TILE_HUD;
             else if (strcmp(tok[k], "fullbright") == 0) limit = BN_PAL_TRANSPARENT;
             else if (strncmp(tok[k], "xoff=", 5) == 0) xoff = strtol(tok[k] + 5, NULL, 10);
             else if (strncmp(tok[k], "yoff=", 5) == 0) yoff = strtol(tok[k] + 5, NULL, 10);
@@ -156,8 +157,8 @@ static int load_pack(const char *path, bn_tileset *ts, int32_t *first, int32_t *
 
 static void flag_names(uint16_t f, char *out, size_t cap)
 {
-    snprintf(out, cap, "%s%s%s%s", f & BN_TILE_ROT5 ? " rot5" : "", f & BN_TILE_ROT8 ? " rot8" : "",
-             f & BN_TILE_MIRROR ? " mirror" : "", f & BN_TILE_MASKED ? " masked" : "");
+    snprintf(out, cap, "%s%s%s%s%s", f & BN_TILE_ROT5 ? " rot5" : "", f & BN_TILE_ROT8 ? " rot8" : "",
+             f & BN_TILE_MIRROR ? " mirror" : "", f & BN_TILE_MASKED ? " masked" : "", f & BN_TILE_HUD ? " hud" : "");
 }
 
 static int cmd_list(const char *path)

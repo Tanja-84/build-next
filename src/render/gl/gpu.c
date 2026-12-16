@@ -279,6 +279,7 @@ static void put_tile(bn_gpu *g, int32_t pic)
     const bn_tile *t = &g->ts->tiles[pic];
     if (!t->data) return;
     const float *e = g->tile_info + 4 * pic;
+    if (e[0] < 0.0f) return;                          /* не в атласе (кадр HUD или не влез) */
     const int32_t tw = 1 << t->wlog, th = 1 << t->hlog;
     uint8_t *buf = (uint8_t *)malloc((size_t)tw * (size_t)th);
     if (!buf) return;
@@ -299,9 +300,15 @@ static void upload_tiles(bn_gpu *g)
     if (!order || !g->tile_info) { free(order); return; }
     float *info = g->tile_info;
     memset(info, 0, (size_t)TEXW * 4 * sizeof(float));
-    /* полки: тайлы по убыванию высоты, затем по номеру — раскладка одинакова везде */
+    /* полки: тайлы по убыванию высоты, затем по номеру — раскладка одинакова везде. Кадры HUD (BN_TILE_HUD: оружие в
+     * руках — его рисует слой HUD поверх кадра GPU) в атлас не идут: DEVLOG #058, иначе кадры стволов пака раздували
+     * атлас выше предела текстуры (WebGL — 4096…8192) и GPU рисовал мусор */
     int32_t m = 0;
-    for (int32_t i = 0; i < n; ++i) if (ts->tiles[i].data) order[m++] = i;
+    for (int32_t i = 0; i < n; ++i) {
+        if (!ts->tiles[i].data) continue;
+        if (ts->tiles[i].flags & BN_TILE_HUD) { if (i < TEXW) info[4 * i] = -1.0f; continue; }
+        order[m++] = i;
+    }
     for (int32_t i = 1; i < m; ++i) {
         const int32_t t = order[i];
         int32_t j = i - 1;
@@ -309,22 +316,30 @@ static void upload_tiles(bn_gpu *g)
                           (ts->tiles[order[j]].hlog == ts->tiles[t].hlog && order[j] > t))) { order[j + 1] = order[j]; --j; }
         order[j + 1] = t;
     }
-    int32_t aw = 2048, ah = 0;
+    GLint maxsz = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxsz);
+    if (maxsz < 2048) maxsz = 2048;
+    int32_t aw = 2048, ah = 0, lost = 0;
     for (int pass = 0; pass < 2; ++pass) {
         int32_t x = 0, y = 0, shelf = 0;
+        lost = 0;
         for (int32_t k = 0; k < m; ++k) {
             const bn_tile *t = &ts->tiles[order[k]];
             const int32_t tw = 1 << t->wlog, th = 1 << t->hlog;
             if (x + tw > aw) { x = 0; y += shelf; shelf = 0; }
             float *e = info + 4 * order[k];
+            if (y + th > maxsz) { e[0] = -1.0f; ++lost; continue; }      /* выше предела текстуры — не рисуется */
             e[0] = (float)x; e[1] = (float)y; e[2] = (float)t->wlog; e[3] = (float)t->hlog;
             x += tw;
             if (th > shelf) shelf = th;
         }
         ah = y + shelf;
-        if (ah <= 4096 || aw == 4096) break;
+        if ((ah <= 4096 && !lost) || aw == 4096 || maxsz < 4096) break;
         aw = 4096;                                    /* не влезло в 2048×4096 — шире */
     }
+    if (ah > maxsz) ah = maxsz;
+    if (lost) fprintf(stderr, "[bn] gpu: tile atlas %dx%d is full (texture limit %d): %d tile(s) not drawn\n", (int)aw, (int)ah,
+                      (int)maxsz, (int)lost);
     if (ah < 1) ah = 1;
     glBindTexture(GL_TEXTURE_2D, g->tex_atlas);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);

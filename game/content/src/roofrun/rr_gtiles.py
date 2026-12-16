@@ -153,7 +153,7 @@ for gun, first, seqs, fscale in GUNS:
             fn = '%04d_%s_%s_%02d.tga' % (pic, gun, name, k)
             tile.save(art + '/' + fn, compression='tga_rle')
             total += Wt * H
-            lines.append('%d art/roofrun/guns/%s xoff=%d%s' % (pic, fn, xoff, ' fullbright' if fl else ''))
+            lines.append('%d art/roofrun/guns/%s hud xoff=%d%s' % (pic, fn, xoff, ' fullbright' if fl else ''))   # hud: не в атлас GPU
             pic += 1
     assert pic <= min(first + 96, END), gun
 man = CONTENT + '/roofrun.tiles'

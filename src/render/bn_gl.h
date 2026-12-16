@@ -44,6 +44,7 @@
   #define GL_TRIANGLES             0x0004
   #define GL_UNSIGNED_BYTE         0x1401
   #define GL_TEXTURE_2D            0x0DE1
+  #define GL_MAX_TEXTURE_SIZE      0x0D33
   #define GL_UNPACK_ALIGNMENT      0x0CF5
   #define GL_COLOR_BUFFER_BIT      0x00004000
   #define GL_NEAREST               0x2600
@@ -121,6 +122,7 @@
     X(void,           glClear,             (GLbitfield mask)) \
     X(GLenum,         glGetError,          (void)) \
     X(const GLubyte*, glGetString,         (GLenum name)) \
+    X(void,           glGetIntegerv,       (GLenum pname, GLint *out)) \
     X(void,           glPixelStorei,       (GLenum pname, GLint param)) \
     X(void,           glGenTextures,       (GLsizei n, GLuint *tex)) \
     X(void,           glDeleteTextures,    (GLsizei n, const GLuint *tex)) \
@@ -197,6 +199,7 @@
   #define glClear              bn_glClear
   #define glGetError           bn_glGetError
   #define glGetString          bn_glGetString
+  #define glGetIntegerv        bn_glGetIntegerv
   #define glPixelStorei        bn_glPixelStorei
   #define glGenTextures        bn_glGenTextures
   #define glDeleteTextures     bn_glDeleteTextures

@@ -54,6 +54,7 @@ static void test_pack(void)
     t[0].yoff = 5;
     t[8].data = NULL;
     t[9].wlog = 2; t[9].hlog = 2;
+    t[9].flags = BN_TILE_HUD;                                  /* DEVLOG #058: кадр только для HUD */
     bn_wbuf b;
     bn_wbuf_init(&b);
     BN_CHECK(bn_tilepack_write(t, 200, 10, &b) == 0);
@@ -65,6 +66,7 @@ static void test_pack(void)
     BN_CHECK_EQ_I64(g_ts.tiles[200].xoff, -3);
     BN_CHECK_EQ_I64(g_ts.tiles[200].yoff, 5);
     BN_CHECK_EQ_I64(g_ts.tiles[209].wlog, 2);
+    BN_CHECK_EQ_I64(g_ts.tiles[209].flags, BN_TILE_HUD);
     /* пропуски — «нет арта» (буква F) */
     BN_CHECK(g_ts.tiles[150].data == g_ts.tiles[BN_PIC_TEST_F].data);
     BN_CHECK(g_ts.tiles[208].data == g_ts.tiles[BN_PIC_TEST_F].data);

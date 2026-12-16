@@ -27,7 +27,7 @@
 #define PACK_VERSION 1u
 #define HEADER_BYTES 24u
 #define ENTRY_BYTES  8u
-#define KNOWN_FLAGS  (BN_TILE_ROT5 | BN_TILE_MIRROR | BN_TILE_MASKED | BN_TILE_ROT8)
+#define KNOWN_FLAGS  (BN_TILE_ROT5 | BN_TILE_MIRROR | BN_TILE_MASKED | BN_TILE_ROT8 | BN_TILE_HUD)
 
 static const uint8_t k_magic[8] = { 'B', 'N', 'T', 'I', 'L', 'E', 'S', 0 };
 
