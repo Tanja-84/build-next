@@ -16,6 +16,9 @@
 | `content.txt` | состав контента для игры: `tiles`/`sounds`/`music` ФАЙЛ (`docs/formats/BNSOUNDS.md`) |
 | `sources_tiles.tsv`, `sources_sounds.tsv` | откуда в складе каждый тайл и звук |
 | `src/make_content.py`, `src/make_sounds.py` | скрипт подготовки: склад → картинки, WAV, пакеты музыки и манифесты |
+| `art/roofrun/*.tga`, `roofrun.tiles` | кадры пака автора **ROOFRUN** (ADR-0023, DEVLOG #056): пистолет в руках, пинок, толчок, зомби; тайлы 2048…2370 |
+| `sounds/roofrun/*.wav`, `roofrun.sounds` | звуки ROOFRUN: выстрелы ×6, магазин, затвор, сухой щелчок, пинок, толчок, голоса зомби |
+| `src/roofrun/` | конвейер ROOFRUN: модели и клипы пака → кадры пиксель-арта (Blender `bpy`), звуки → WAV (`src/roofrun/README.md`) |
 
 ## Сборка
 
@@ -24,6 +27,8 @@
 ```
 tilepack build  <build>/content/base.bntiles  game/content/base.tiles      # BNTILES, 95 тайлов, ~0,5 МБ
 soundpack build <build>/content/base.bnsounds game/content/base.sounds     # BNSOUNDS, 84 звука, ~1,2 МБ
+tilepack build  <build>/content/roofrun.bntiles game/content/roofrun.tiles --rle   # 225 тайлов, ~1,3 МБ (без --rle — 6 МБ)
+soundpack build <build>/content/roofrun.bnsounds game/content/roofrun.sounds        # 51 звук, ~0,8 МБ
 ```
 
 `content.txt` и `musicN.bnsounds` копируются туда же как есть (6 дорожек, ~4,3 МБ).
@@ -72,6 +77,13 @@ soundpack build <build>/content/base.bnsounds game/content/base.sounds     # BNS
   | 3 | «Зоопарк» | «rocky musicloop» — johndekale, 0:51 |
   | 4 | ловушки | «Psycho Punch» — Kilua Boy, 0:24 |
   | 5 | прочие тестовые карты | «Dark Sci-Fi — airy» — srg774, 1:03 |
+
+## ROOFRUN (пак автора, DEVLOG #056)
+
+Пакеты `roofrun.*` грузятся после базовых (`content.txt`) и добавляют тайлы с 2048 (своих номеров базы не трогают)
+и заменяют звуки пистолета пака. Пистолет в руках — из кадров пака; если пакета нет (`--content none`, мод без него),
+игра рисует прежний процедурный пистолет и звучит синтезом. Происхождение — `assets/library/author-roofrun/SOURCE.txt`,
+`THIRD-PARTY.md`.
 
 ## Как поменять ассет
 

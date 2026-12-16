@@ -9,6 +9,11 @@ DEVLOG #055). Unity не нужен: префаб и клипы Unity читаю
 | `rr_render.py` | сцена в Blender: руки `SK_RoofrunArms_Manny.fbx` (скиннинг в numpy: поза привязки — из FBX, движение — из клипа), детали оружия жёстко по своим Transform; затвор и магазин следуют за затвором и магазином пака, как `PackRigAdapter`; камера |
 | `rr_pixel.py` | рендер 4× → разрешение игры (усреднение 4×4), жёсткая альфа, общая палитра набора (median cut, без дизеринга), тёмный контур по краю силуэта |
 | `rr_pistol.py` | пистолет: достать, покой, выстрел, последний выстрел, перезарядка пустая и тактическая, осмотр → `px_*.png` и `frames.json` |
+| `rr_game.py` | **кадры для игры** (M15, DEVLOG #056): пистолет — все последовательности (достать, покой, покой с пустым магазином, выстрел ×3, последний выстрел, перезарядка тактическая и пустая, осмотр) с гильзой в рендере; пинок (нога `KickAbility`), толчок руками (`GrabEscape`) → `raw_*.png`, `meta_*.json` (дуло, окно выброса, вспышка) |
+| `rr_tiles.py` | рендер `rr_game.py` → тайлы HUD 2048… (`bn_pics.h`): вспышка из `muzzle_atlas` пака у дула, палитра игры (ближайший цвет в Lab), обрезка с привязкой к низу кадра, `xoff`, `fullbright` у кадров со вспышкой → `art/roofrun/*.tga` и `roofrun.tiles` |
+| `rr_zombie.py` | зомби (Tripo + клипы ARDY `z_*`, перенос по мировым поворотам костей) → 5 ракурсов ROT5, ортокамера 8° сверху: ходьба, удар, боль, крик, гибель |
+| `rr_ztiles.py` | рендер `rr_zombie.py` → тайлы-спрайты 128×128 с 2304 (`BN_PIC_ZOMBIE`), дописывает `roofrun.tiles` |
+| `rr_sounds.py` | звуки пака → `sounds/roofrun/*.wav` и `roofrun.sounds` (выстрелы ×6, магазин, затвор, сухой щелчок, достать, пинок, толчок, голоса зомби) |
 
 ## Запуск
 
@@ -22,6 +27,17 @@ python3 -m venv /tmp/bpyenv && /tmp/bpyenv/bin/pip install bpy==5.3.1 pillow
 
 Пак (архив автора, ~1 ГБ распакованным) в репозиторий не кладётся: конвейер читает его с диска.
 
+Кадры и звуки игры (M15) пересобираются так (`P` — `…/Assets/RoofrunArena/`, `PAL` — палитра игры 256×RGB в
+JSON, её даёт `palgen`; результат — в `game/content/`, его собирает CMake: `tilepack build … --rle`, `soundpack`):
+
+```
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_game.py $P /tmp/rr_raw          # ~25 мин на CPU
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_tiles.py /tmp/rr_raw $P $PAL game/content
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_zombie.py $P Office /tmp/rr_z
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z $PAL game/content 2304
+python3 game/content/src/roofrun/rr_sounds.py $P game/content                           # нужен ffmpeg
+```
+
 ## Как устроен кадр
 - Камера: глаз рига (голова Manny — начало координат префаба), взгляд вдоль +Z Unity **без наклона**: в покое
   ствол смотрит прямо вперёд (±2°), поэтому сходится в прицел; угол обзора 48° (в Unity у видовой модели 60°),
@@ -33,7 +49,8 @@ python3 -m venv /tmp/bpyenv && /tmp/bpyenv/bin/pip install bpy==5.3.1 pillow
   они — на 0–3°), и кожа у запястья перекручивается. Скрутка кисти от позы привязки делится между ними по месту на
   предплечье (`Rig.fix_twist`), как делит её `PackRigAdapter` после IK.
 - Свет: три солнца (ключевой сверху справа, мягкий слева, контровой) и слабый фон; Cycles, 32 сэмпла.
-- Рендер 1704×960 → 426×240 (кадр игры, ADR-0012); 40 цветов на весь набор оружия; контур — 45 % темнее.
+- Рендер 1704×960 → 426×240 (кадр игры, ADR-0012); контур — 45 % темнее. Для игры (`rr_tiles.py`) цвета
+  переводятся прямо в палитру игры, ближайший в Lab: промежуточные 40 цветов съедали латунь гильзы и рукава.
 - Пистолет — корпус из `pistol_v2.fbx` без глушителя, как `pistol_body_nocan` в Unity: детали сетки дальше
   `MuzzleBare` удаляются целиком (срез плоскостью оставлял торец глушителя — «колпачок» на дуле).
 
