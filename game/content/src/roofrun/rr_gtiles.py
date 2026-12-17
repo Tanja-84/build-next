@@ -15,6 +15,7 @@ import rr_pixel as PX
 
 RAW, R, PALF, CONTENT = sys.argv[1:5]
 PREVIEW = sys.argv[sys.argv.index('--preview') + 1] if '--preview' in sys.argv else None
+AIM_RAW = sys.argv[sys.argv.index('--aim') + 1] if '--aim' in sys.argv else None
 PAL = np.array(json.load(open(PALF)), np.float64)
 FIRST, END = 2560, 3200
 
@@ -28,6 +29,13 @@ GUNS = [
     ('shotgun', 3040, ['equip', 'idle', 'fire', 'reload_start', 'reload_insert', 'reload_end', 'pump'], 1.5),
     ('grenade', 3136, ['equip', 'idle', 'fire'], 0.0),           # руки с гранатой (rr_grenade.py), до 3199
 ]
+
+# DEVLOG #060: прицеливание — к глазу (4), у глаза (4), выстрел у глаза (rr_guns.py, у пистолета — rr_game.py: кадры
+# пистолета переименованы в raw_pistol_*) — тайлы за 4095 (BN_PIC_HUD_AIM_*, по 32 на ствол), каталог --aim
+AIM_FIRST, AIM_END = 4096, 4320
+AIM = [('pistol', 4096, 1.0), ('smg', 4128, 0.9), ('rifle', 4160, 1.1), ('kr47', 4192, 1.2), ('sniper', 4224, 1.35),
+       ('p19', 4256, 0.85), ('shotgun', 4288, 1.5)]
+AIM_SEQ = ['aim_in', 'aim', 'aim_fire']
 
 atlas = Image.open(R + 'Kit/Art/FX/Muzzle/muzzle_atlas.png').convert('RGBA')
 
@@ -114,18 +122,22 @@ art = CONTENT + '/art/roofrun/guns'
 os.makedirs(art, exist_ok=True)
 for f in glob.glob(art + '/*.tga'):
     os.remove(f)
-lines = ['# стволы пака в руках (M15.8, DEVLOG #058): rr_gtiles.py из рендера rr_guns.py и rr_grenade.py; номера — BN_PIC_HUD_SMG…GRENADE']
+lines = ['# стволы пака в руках (M15.8, DEVLOG #058): rr_gtiles.py из рендера rr_guns.py и rr_grenade.py; номера — BN_PIC_HUD_SMG…GRENADE',
+         '# DEVLOG #060: прицеливание (aim_in, aim, aim_fire) — BN_PIC_HUD_AIM_PISTOL…SHOTGUN, с 4096']
 layout = {}
 total, sheets = 0, {}
-for gun, first, seqs, fscale in GUNS:
+JOBS = [(gun, first, seqs, fscale, RAW, min(first + 96, END)) for gun, first, seqs, fscale in GUNS]
+if AIM_RAW:
+    JOBS += [(gun, first, AIM_SEQ, fscale, AIM_RAW, first + 32) for gun, first, fscale in AIM]
+for gun, first, seqs, fscale, raw, limit in JOBS:
     pic = first
-    layout[gun] = {}
+    layout.setdefault(gun, {})
     for name in seqs:
-        fs = sorted(glob.glob(RAW + '/raw_%s_%s_[0-9][0-9].png' % (gun, name)))
-        meta = json.load(open(RAW + '/meta_%s_%s.json' % (gun, name)))
+        fs = sorted(glob.glob(raw + '/raw_%s_%s_[0-9][0-9].png' % (gun, name)))
+        meta = json.load(open(raw + '/meta_%s_%s.json' % (gun, name)))
         assert len(fs) == len(meta) and fs, (gun, name)
         frames = PX.stylize([PX.down4(Image.open(f)) for f in fs], colors=0)
-        layout[gun][name] = (pic - first, len(fs))
+        layout[gun][name] = (pic, len(fs)) if raw is AIM_RAW else (pic - first, len(fs))
         sheets[(gun, name)] = []
         for k, (img, m) in enumerate(zip(frames, meta)):
             fl = m.get('flash', 0)
@@ -155,14 +167,14 @@ for gun, first, seqs, fscale in GUNS:
             total += Wt * H
             lines.append('%d art/roofrun/guns/%s hud xoff=%d%s' % (pic, fn, xoff, ' fullbright' if fl else ''))   # hud: не в атлас GPU
             pic += 1
-    assert pic <= min(first + 96, END), gun
+    assert pic <= limit, gun
 man = CONTENT + '/roofrun.tiles'
 keep = []
 for ln in open(man).read().splitlines():
     t = ln.split()
-    if ln.startswith('# стволы пака в руках'):
+    if ln.startswith('# стволы пака в руках') or ln.startswith('# DEVLOG #060: прицеливание'):
         continue
-    if t and t[0].isdigit() and FIRST <= int(t[0]) < END:
+    if t and t[0].isdigit() and (FIRST <= int(t[0]) < END or (AIM_RAW and AIM_FIRST <= int(t[0]) < AIM_END)):
         continue
     keep.append(ln)
 open(man, 'w').write('\n'.join(keep + lines) + '\n')
