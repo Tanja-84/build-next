@@ -509,7 +509,7 @@ if(BN_BUILD_TESTS)
       PASS_REGULAR_EXPRESSION "map ZOO: music track 3.*content: music3.bnsounds: sounds [0-9]+, music tracks 4")
     add_test(NAME app_mod_strider COMMAND build_next --headless --seconds 1 --mod "${BN_MOD_OUT}")
     set_tests_properties(app_mod_strider PROPERTIES
-      PASS_REGULAR_EXPRESSION "enemies: 19 total, trooper 7, drone 5, zombie 4, strider 3"
+      PASS_REGULAR_EXPRESSION "enemies: 20 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, strider 3"
       FAIL_REGULAR_EXPRESSION "cannot|ERROR|\\[lua\\]")
     # M10.2: 4 игрока в одном процессе (боты), сеть-имитатор с задержкой и потерями, свой узел — клиент:
     # без рассинхронизации; нарочная порча состояния — рассинхронизация на ближайшей сверке и дампы.
