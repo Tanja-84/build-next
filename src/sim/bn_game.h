@@ -153,6 +153,7 @@ typedef struct {
     int32_t  cooldown;        /* до следующей атаки, тиков */
     int32_t  unseen;          /* тиков без прямой видимости цели */
     int32_t  wander, wander_ang;   /* обход препятствия: тиков и направление (BAM) */
+    int32_t  timer3, mode;    /* DEVLOG #059: свободные поля сценария (рывок, бег, «отброшен» и т. п.) */
 } bn_actor;
 
 /* ---- действия с оружием в руках (M15, ADR-0023): bn_pgame.action (BN_HA_*) ---- */
@@ -198,6 +199,14 @@ typedef struct {
     int32_t  swim, swim_t;    /* вода SE 7: BN_SWIM_* и тики (effects.c, DEVLOG #050) */
     int32_t  kills, secrets;
     uint32_t prev_buttons;
+    /* DEVLOG #059: захват (зомби держит и кусает; отбиться — E, огонь или пинок, как GrabStruggle пака) */
+    int32_t  grab_by;         /* актёр + 1, который держит; 0 — свободен */
+    int32_t  grab_spr;        /* его спрайт (сверка: слот актёра мог освободиться) */
+    int32_t  grab_t;          /* тиков захвата */
+    int32_t  grab_need, grab_prog;   /* сколько толчков нужно и сколько набрано, Q8 (набранное тает) */
+    int32_t  grab_bite;       /* урон укуса */
+    int32_t  grab_push;       /* тиков с последнего толчка (HUD: руки отталкивают), до 255 */
+    uint32_t grab_free;       /* тик, с которого можно схватить снова */
 } bn_pgame;
 
 /* ---- эффект: дверь, лифт, свет, вращение, поезд… ---- */
@@ -263,6 +272,12 @@ typedef struct {
     bn_lerp   lerp[BN_GAME_MAX_LERP];
     int32_t   lerp_cur[BN_GAME_MAX_LERP];      /* текущие значения на время подмены */
     int32_t   lerp_applied;
+    /* M15.7 (DEVLOG #059): вид тел игроков (bn.body). Размер спрайта тела — для столкновений и попаданий (repeat
+     * под тайл 64, как у всех спрайтов симуляции); кадры героя — тайлы 128, им нужен свой repeat: lerp_apply
+     * ставит body_rep на время кадра, lerp_restore возвращает. body_spr — спрайт тела + 1 (0 — нет). */
+    int32_t   body_spr[BN_MAX_PLAYERS];
+    int32_t   body_rep;
+    uint8_t   body_keep[BN_MAX_PLAYERS][2];
 } bn_game;
 
 /* ---- жизненный цикл (вызывает bn_sim) ---- */

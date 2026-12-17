@@ -208,6 +208,7 @@ void bn_act_init(bn_sim_state *s)
         sp->ang = pl->ang;
         g->actors[g->actor_of[j]].target = (int32_t)p;
         pl->body = j;
+        if (bn_scripts_body(s->scripts)) bn_act_player_body(s, (int32_t)p);   /* M15.7: кадр героя сразу */
     }
 }
 
@@ -216,6 +217,35 @@ void bn_act_init(bn_sim_state *s)
 void bn_act_player_bodies(bn_sim_state *s)
 {
     for (uint32_t p = 0; p < s->nplayers; ++p) bn_act_player_body(s, (int32_t)p);
+}
+
+/* M15.7 (DEVLOG #059): кадр тела по состоянию игрока (bn.body): гибель, пинок, в воздухе, присел, идёт (фаза — по
+ * тикам, быстрее на бегу), стреляет, стоит; семейство — по оружию в руках (bn.weapon.body), без оружия, с гранатой,
+ * в захвате и при толчке руками — «none». Кадры ROT5: ракурс выбирает рендер по углу спрайта. */
+static void body_frame(const bn_sim_state *s, int32_t p, bn_sprite *sp, const bn_body_def *bd)
+{
+    const bn_player *pl = &s->players[p];
+    const bn_pgame *pg = &s->game.pl[p];
+    if (pg->dead) {
+        const int32_t f = (pg->dead - 1) / 8;
+        sp->picnum = bd->pic + bd->die + (f < bd->die_count ? f : bd->die_count - 1);
+        return;
+    }
+    if (pg->action == BN_HA_KICK) { sp->picnum = bd->pic + bd->kick; return; }
+    const bn_weapon_def *wd = bn_scripts_weapon(s->scripts, pg->weapon);
+    int32_t fam = wd && (pg->weapons & (1u << pg->weapon)) ? wd->body : BN_BODY_NONE;
+    if ((wd && wd->hide_empty && pg->ammo[pg->weapon] <= 0) || pg->action == BN_HA_SHOVE || pg->grab_by)
+        fam = BN_BODY_NONE;
+    const int64_t v2 = pl->vx_q8 * pl->vx_q8 + pl->vy_q8 * pl->vy_q8;
+    const int64_t walk = s->tuning.walk;                 /* Q8 за тик */
+    int32_t off = bd->stand;
+    if (!(pl->flags & BN_PL_ON_GROUND) && !(pl->flags & BN_PL_IN_WATER)) off = bd->air;
+    else if (pl->flags & BN_PL_CROUCH) off = bd->crouch;
+    else if (v2 * 16 > walk * walk && !pg->grab_by) {
+        const uint32_t step = v2 * 25 > walk * walk * 36 ? 7u : 10u;     /* быстрее 1,2 ходьбы — бег */
+        off = bd->move + 5 * (int32_t)((s->game.tick / step) % (uint32_t)bd->move_frames);
+    } else if (pg->shot_t < 14 || (pg->fire_anim > 0 && pg->action == BN_HA_NONE)) off = bd->fire;
+    sp->picnum = bd->pic + fam * bd->family + off;
 }
 
 void bn_act_player_body(bn_sim_state *s, int32_t p)
@@ -229,7 +259,13 @@ void bn_act_player_body(bn_sim_state *s, int32_t p)
     sp->y = (bn_coord)(pl->y_q8 >> 8);
     sp->z = (bn_coord)(pl->z_q8 >> 8);
     sp->ang = pl->ang;
-    sp->yrepeat = (uint8_t)(pl->height / 256);
+    const bn_body_def *bd = bn_scripts_body(s->scripts);
+    sp->yrepeat = (uint8_t)(pl->height / 256);           /* столкновения и попадания — по росту (тайл 64) */
+    if (bd) {
+        body_frame(s, p, sp, bd);
+        G(s)->body_spr[p] = pl->body + 1;                /* рендер — в размере кадров героя (lerp_apply) */
+        G(s)->body_rep = bd->repeat;
+    }
     const int dead = G(s)->pl[p].dead != 0;
     sp->cstat = dead ? 0 : (uint16_t)(BN_SPR_BLOCK | BN_SPR_HITSCAN);
 }
@@ -1037,6 +1073,10 @@ uint64_t bn_act_hash(uint64_t h, const bn_game *g)
         h = bn_hash_u32(h, (uint32_t)a->unseen);
         h = bn_hash_u32(h, (uint32_t)a->wander);
         h = bn_hash_u32(h, (uint32_t)a->wander_ang);
+        if (a->timer3 | a->mode) {                       /* DEVLOG #059: поля сценария — только если заняты */
+            h = bn_hash_u32(h, (uint32_t)a->timer3);
+            h = bn_hash_u32(h, (uint32_t)a->mode);
+        }
     }
     return h;
 }

@@ -1,9 +1,14 @@
 """rr_ztiles.py — зомби ROOFRUN (рендер rr_zombie.py) → тайлы-спрайты 128×128: ROT5 (5 ракурсов подряд, первый —
-с флагом rot5) для ходьбы, удара, боли и крика; гибель — по одному кадру. Пиксель-арт как у оружия (rr_pixel, палитра
-игры в Lab), ноги — у нижнего края тайла (общий сдвиг по самому низкому кадру ходьбы), корень — по центру.
+с флагом rot5) для ходьбы, удара, боли, крика, бега, захвата и «отброшен»; гибель — по одному кадру. Пиксель-арт как
+у оружия (rr_pixel, палитра игры в Lab), ноги — у нижнего края тайла (общий сдвиг по самому низкому кадру ходьбы),
+корень — по центру.
 
-Аргументы: каталог рендера, палитра (JSON), каталог game/content, первый тайл, [--preview DIR].
-Дописывает строки в roofrun.tiles (после строк rr_tiles.py) и кладёт TGA в art/roofrun/."""
+Раскладка (DEVLOG #059): первые 67 (ходьба 30, удар 20, боль 5, крик 5, гибель 7) — с первого тайла, остальные 55
+(бег 30, захват 15, «отброшен» 10) — с --ext (по умолчанию сразу за ними). У Office (BN_PIC_ZOMBIE = 2304) первые 67
+— прежние номера, остальные — BN_PIC_ZOMBIE_EXT (3264): с 2400 заняты эффекты.
+
+Аргументы: каталог рендера, палитра (JSON), каталог game/content, первый тайл, [--ext N] [--name имя] [--preview DIR].
+Заменяет в roofrun.tiles строки своих номеров (запускать после rr_tiles.py) и кладёт TGA в art/roofrun/."""
 import sys, os, json, glob
 import numpy as np
 from PIL import Image
@@ -12,9 +17,12 @@ import rr_pixel as PX
 
 RAW, PALF, CONTENT, FIRST = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 PREVIEW = sys.argv[sys.argv.index('--preview') + 1] if '--preview' in sys.argv else None
+EXT = int(sys.argv[sys.argv.index('--ext') + 1]) if '--ext' in sys.argv else FIRST + 67
+NAME = sys.argv[sys.argv.index('--name') + 1] if '--name' in sys.argv else 'zombie'
 PAL = np.array(json.load(open(PALF)), np.float64)
 meta = json.load(open(RAW + '/zmeta.json'))
-ORDER = ['walk', 'attack', 'pain', 'alert', 'die']
+ORDER = ['walk', 'attack', 'pain', 'alert', 'die', 'run', 'grab', 'shoved']
+BASE67 = ('walk', 'attack', 'pain', 'alert', 'die')
 
 
 def lab(rgb):
@@ -51,23 +59,36 @@ imgs = [to_palette(i) for i in sty]
 low = max(np.nonzero(np.asarray(im)[..., 3])[0].max() for (n, k, r, _), im in zip(frames, imgs) if n == 'walk')
 shift = 127 - low
 art = CONTENT + '/art/roofrun'
-lines, pic, layout = [], FIRST, {}
+lines, layout, pics = [], {}, set()
+pic_a, pic_b = FIRST, EXT
 for (n, k, r, _), im in zip(frames, imgs):
+    if n in BASE67:
+        pic = pic_a; pic_a += 1
+    else:
+        pic = pic_b; pic_b += 1
     if r == 0 and n not in layout: layout[n] = pic
     t = Image.new('RGBA', (128, 128), (0, 0, 0, 0)); t.alpha_composite(im, (0, shift))
-    fn = '%04d_zombie_%s_%02d_%d.tga' % (pic, n, k, r)
+    fn = '%04d_%s_%s_%02d_%d.tga' % (pic, NAME, n, k, r)
     t.save(art + '/' + fn, compression='tga_rle')
     rot = meta[n]['rot'] > 1
     lines.append('%d art/roofrun/%s sprite%s' % (pic, fn, ' rot5' if rot and r == 0 else ''))
-    pic += 1
-with open(CONTENT + '/roofrun.tiles', 'a') as f:
-    f.write('# зомби (Office, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; %s\n' %
-            ', '.join('%s %d' % (n, p) for n, p in layout.items()))
-    f.write('\n'.join(lines) + '\n')
-print('[ztiles] %d tiles from %d: %s, feet shift %d' % (len(lines), FIRST, layout, shift))
+    pics.add(pic)
+man = CONTENT + '/roofrun.tiles'
+head = '# %s (%s, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; ' % (NAME, meta[ORDER[0]]['clip'])
+keep = []
+for ln in open(man, encoding='utf-8').read().splitlines():
+    t = ln.split()
+    if ln.startswith('# %s (' % NAME):
+        continue
+    if t and t[0].isdigit() and int(t[0]) in pics:
+        continue
+    keep.append(ln)
+keep.append(head + ', '.join('%s %d' % (n, p) for n, p in layout.items()))
+open(man, 'w', encoding='utf-8').write('\n'.join(keep + lines) + '\n')
+print('[ztiles] %s: %d tiles (%d, %d): %s, feet shift %d' % (NAME, len(lines), FIRST, EXT, layout, shift))
 if PREVIEW:
     os.makedirs(PREVIEW, exist_ok=True)
     sh = Image.new('RGBA', (128 * 10, 128 * ((len(imgs) + 9) // 10)), (60, 66, 74, 255))
     for i, im in enumerate(imgs):
         sh.alpha_composite(im, ((i % 10) * 128, (i // 10) * 128 + 0))
-    sh.save(PREVIEW + '/sheet_zombie.png')
+    sh.save(PREVIEW + '/sheet_%s.png' % NAME)

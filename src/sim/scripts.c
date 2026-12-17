@@ -43,6 +43,8 @@ struct bn_scripts {
     bn_item_def    items[BN_MAX_ITEM_DEFS];
     int32_t        has_melee;                 /* M15.3: bn.melee описан */
     bn_melee_def   melee[BN_MELEE_COUNT];
+    int32_t        has_body;                  /* M15.7: bn.body описан */
+    bn_body_def    body;
     uint64_t       hash;
     uint32_t       errors;
     char           err[256];
@@ -64,7 +66,8 @@ static const named k_pics[] = {
     PIC(AMMO_PISTOL), PIC(AMMO_ROCKETS), PIC(AMMO_GRENADES), PIC(WEAPON_LAUNCHER), PIC(WEAPON_GRENADES),
     PIC(KEY_RED), PIC(KEY_BLUE), PIC(VIEW_PISTOL), PIC(VIEW_PISTOL_FIRE), PIC(VIEW_LAUNCHER),
     PIC(VIEW_LAUNCHER_FIRE), PIC(VIEW_GRENADE), PIC(VIEW_GRENADE_THROW), PIC(PORTAL), PIC(COUNT), PIC(HUD_PISTOL), PIC(HUD_KICK),
-    PIC(HUD_SHOVE), PIC(ZOMBIE), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
+    PIC(HUD_SHOVE), PIC(ZOMBIE), PIC(ZOMBIE_EXT), PIC(ZOMBIE_RUNNER), PIC(ZOMBIE_SPRINTER), PIC(ZOMBIE_SOLDIER),
+    PIC(ZOMBIE_BRUTE), PIC(HERO), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
     PIC(HUD_GRENADE), PIC(ITEM_SHOTGUN), PIC(ITEM_SMG), PIC(ITEM_AR), PIC(ITEM_KR), PIC(ITEM_SNIPER), PIC(ITEM_P19),
     PIC(AMMO_SHELLS), PIC(AMMO_SMG), PIC(AMMO_AR), PIC(AMMO_KR), PIC(AMMO_SNIPER), PIC(AMMO_P19), { NULL, 0 }
 };
@@ -208,11 +211,11 @@ static lua_Integer value_range(lua_State *L, const char *field, lua_Integer lo, 
 /* поля актёра: до AF_STATE — только чтение */
 enum { AF_ID, AF_DEF, AF_SPRITE, AF_X, AF_Y, AF_Z, AF_SECTOR,
        AF_STATE, AF_TIMER, AF_TIMER2, AF_COOLDOWN, AF_UNSEEN, AF_WANDER, AF_WANDER_ANG, AF_GX, AF_GY,
-       AF_FLAGS, AF_TARGET, AF_HEALTH, AF_PIC, AF_ANG, AF_COUNT };
+       AF_FLAGS, AF_TARGET, AF_HEALTH, AF_PIC, AF_TIMER3, AF_MODE, AF_ANG, AF_COUNT };
 static const char *const k_afield[AF_COUNT] = {
     "id", "def", "sprite", "x", "y", "z", "sector",
     "state", "timer", "timer2", "cooldown", "unseen", "wander", "wander_ang", "gx", "gy",
-    "flags", "target", "health", "pic", "ang"
+    "flags", "target", "health", "pic", "timer3", "mode", "ang"
 };
 
 static int actor_index(lua_State *L)
@@ -243,6 +246,8 @@ static int actor_index(lua_State *L)
     case AF_TARGET:     v = a->target; break;
     case AF_HEALTH:     v = a->health; break;
     case AF_PIC:        v = sp->picnum; break;
+    case AF_TIMER3:     v = a->timer3; break;
+    case AF_MODE:       v = a->mode; break;
     default:            v = sp->ang; break;
     }
     lua_pushinteger(L, v);
@@ -276,6 +281,8 @@ static int actor_newindex(lua_State *L)
     case AF_TARGET:     a->target = (int32_t)value_range(L, name, -1, (lua_Integer)s->nplayers - 1); break;
     case AF_HEALTH:     a->health = (int32_t)value_range(L, name, INT32_MIN, INT32_MAX); break;
     case AF_PIC:        sp->picnum = (int32_t)value_range(L, name, 0, 32767); break;
+    case AF_TIMER3:     a->timer3 = (int32_t)value_range(L, name, INT32_MIN, INT32_MAX); break;
+    case AF_MODE:       a->mode = (int32_t)value_range(L, name, INT32_MIN, INT32_MAX); break;
     default:            sp->ang = (bn_angle)(uint32_t)value_range(L, name, INT32_MIN, UINT32_MAX); break;
     }
     return 0;
@@ -531,6 +538,33 @@ static int s_max_ammo(lua_State *L)
     return 1;
 }
 
+/* DEVLOG #059: bn.grab(a, p, shoves, bite) — враг хватает игрока p: отбиться — shoves толчков (E, огонь, пинок),
+ * укус — bite урона. true — схватил (игрок жив, на земле, не в воде, не схвачен, прошла пауза после прошлого). */
+static int s_grab(lua_State *L)
+{
+    bn_sim_state *s;
+    int32_t ai;
+    check_actor(L, 1, &s, &ai);
+    const int32_t p = arg_player_no(L, 2, s);
+    const int32_t shoves = (int32_t)arg_range(L, 3, 1, 100);
+    const int32_t bite = (int32_t)arg_range(L, 4, 0, 100000);
+    lua_pushboolean(L, bn_grab_begin(s, ai, p, shoves, bite));
+    return 1;
+}
+
+/* bn.grabbing(a) → игрок и тиков захвата, если a держит игрока; иначе nil */
+static int s_grabbing(lua_State *L)
+{
+    bn_sim_state *s;
+    int32_t ai;
+    check_actor(L, 1, &s, &ai);
+    const int32_t p = bn_grab_holder_of(s, ai);
+    if (p < 0) { lua_pushnil(L); return 1; }
+    lua_pushinteger(L, p);
+    lua_pushinteger(L, s->game.pl[p].grab_t);
+    return 2;
+}
+
 /* ---- регистрация описаний (только при загрузке) ---- */
 
 static void check_loading(lua_State *L, const char *fn)
@@ -639,6 +673,7 @@ static int r_actor(lua_State *L)
     d.hook_wake = get_hook(L, 1, "wake", 0);
     d.hook_pain = get_hook(L, 1, "pain", 0);
     d.hook_die = get_hook(L, 1, "die", 0);
+    d.hook_release = get_hook(L, 1, "release", 0);
     lua_pushvalue(L, 1);
     bn_vm_ref(sc->vm);                     /* описание целиком — в хэш окружения */
     sc->enemies[sc->nenemies] = d;
@@ -779,6 +814,18 @@ static int r_weapon(lua_State *L)
         d.snd_dry = (uint16_t)get_int(L, so, "dry", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1);
         lua_pop(L, 1);
     }
+    d.body = d.throw_len || d.hide_empty ? BN_BODY_NONE : BN_BODY_RIFLE;     /* M15.7: как держит тело */
+    const int bt = lua_getfield(L, 1, "body");
+    if (bt == LUA_TSTRING) {
+        static const char *const fams[BN_BODY_FAMILIES] = { "rifle", "pistol", "none" };
+        const char *b = lua_tostring(L, -1);
+        d.body = -1;
+        for (int32_t k = 0; k < BN_BODY_FAMILIES; ++k) if (strcmp(b, fams[k]) == 0) d.body = k;
+        if (d.body < 0) fail(L, "'body' must be \"rifle\", \"pistol\" or \"none\"");
+    } else if (bt != LUA_TNIL) {
+        fail(L, "'body' must be a string");
+    }
+    lua_pop(L, 1);
     d.hook_fire = get_hook(L, 1, "fire", 1);
     lua_pushvalue(L, 1);
     bn_vm_ref(sc->vm);
@@ -820,6 +867,37 @@ static int r_melee(lua_State *L)
     get_melee(L, 1, "kick", &sc->melee[BN_MELEE_KICK]);
     get_melee(L, 1, "shove", &sc->melee[BN_MELEE_SHOVE]);
     sc->has_melee = 1;
+    lua_pushvalue(L, 1);
+    bn_vm_ref(sc->vm);
+    return 0;
+}
+
+/* M15.7: bn.body{ pic, family, rep?, stand?, move?, move_frames?, crouch?, fire?, air?, kick, die, die_count? } —
+ * кадры тела игрока (bn_body_def) */
+static int r_body(lua_State *L)
+{
+    bn_scripts *sc = sc_of(L);
+    check_loading(L, "bn.body");
+    if (sc->has_body) return fail(L, "bn.body is already defined");
+    bn_body_def b;
+    memset(&b, 0, sizeof b);
+    b.pic = get_int(L, 1, "pic", 1, 0, 0, 32767);
+    b.family = get_int(L, 1, "family", 1, 0, 5, 1000);
+    b.repeat = get_int(L, 1, "rep", 0, 28, 1, 255);
+    b.stand = get_int(L, 1, "stand", 0, 0, 0, b.family - 5);
+    b.move = get_int(L, 1, "move", 0, 5, 0, b.family - 5);
+    b.move_frames = get_int(L, 1, "move_frames", 0, 6, 1, 32);
+    b.crouch = get_int(L, 1, "crouch", 0, b.stand, 0, b.family - 5);
+    b.fire = get_int(L, 1, "fire", 0, b.stand, 0, b.family - 5);
+    b.air = get_int(L, 1, "air", 0, b.stand, 0, b.family - 5);
+    if (b.move + 5 * b.move_frames > b.family) fail(L, "bn.body: 'move' frames run past 'family'");
+    b.kick = get_int(L, 1, "kick", 1, 0, 0, 4000);
+    b.die = get_int(L, 1, "die", 1, 0, 0, 4000);
+    b.die_count = get_int(L, 1, "die_count", 0, 1, 1, 64);
+    if (b.pic + BN_BODY_FAMILIES * b.family > 32768 || b.pic + b.kick + 5 > 32768 || b.pic + b.die + b.die_count > 32768)
+        fail(L, "bn.body: tiles out of range");
+    sc->body = b;
+    sc->has_body = 1;
     lua_pushvalue(L, 1);
     bn_vm_ref(sc->vm);
     return 0;
@@ -910,6 +988,20 @@ void bn_sc_wake(bn_sim_state *s, int32_t ai) { enemy_hook(s, ai, 1, "wake", 0); 
 void bn_sc_pain(bn_sim_state *s, int32_t ai, int32_t damage) { enemy_hook(s, ai, 2, "pain", damage); }
 void bn_sc_die(bn_sim_state *s, int32_t ai) { enemy_hook(s, ai, 3, "die", 0); }
 
+void bn_sc_release(bn_sim_state *s, int32_t ai, int shoved)
+{
+    const bn_enemy_def *d = enemy_of(s, ai);
+    hook_call c;
+    if (!d || !hook_begin(&c, s, d->hook_release, d->name, "release")) return;
+    lua_State *L = bn_vm_lua(c.sc->vm);
+    const int32_t prev_actor = c.sc->cur_actor;
+    c.sc->cur_actor = ai;
+    push_actor(L, ai, s->game.actors[ai].sprite);
+    lua_pushboolean(L, shoved);
+    hook_end(&c, 2, 0);
+    c.sc->cur_actor = prev_actor;
+}
+
 void bn_sc_fire(bn_sim_state *s, int32_t p, bn_angle ang, int32_t slope)
 {
     const bn_weapon_def *d = bn_scripts_weapon(s->scripts, s->game.pl[p].weapon);
@@ -970,7 +1062,8 @@ static void open_api(bn_scripts *sc)
     lua_State *L = bn_vm_lua(vm);
     bn_vm_set_user(vm, sc);
     static const struct { const char *name; bn_vm_cfunc fn; } fns[] = {
-        { "actor", r_actor }, { "weapon", r_weapon }, { "item", r_item }, { "melee", r_melee },
+        { "actor", r_actor }, { "weapon", r_weapon }, { "item", r_item }, { "melee", r_melee }, { "body", r_body },
+        { "grab", s_grab }, { "grabbing", s_grabbing },
         { "tick", s_tick }, { "rand", s_rand }, { "target", s_target }, { "sees", s_sees }, { "player", s_player },
         { "eye", s_eye }, { "move", s_move }, { "fall", s_fall }, { "hover", s_hover },
         { "sound", s_sound }, { "shoot", s_shoot }, { "projectile", s_projectile }, { "drop", s_drop },
@@ -1073,6 +1166,7 @@ int32_t bn_scripts_item_by_pic(const bn_scripts *sc, int32_t pic)
     for (int32_t i = 0; sc && i < sc->nitems; ++i) if (sc->items[i].pic == pic) return i;
     return -1;
 }
+const bn_body_def *bn_scripts_body(const bn_scripts *sc) { return sc && sc->has_body ? &sc->body : NULL; }
 uint64_t bn_scripts_hash(const bn_scripts *sc) { return sc ? sc->hash : 0; }
 int bn_scripts_check(bn_scripts *sc) { return sc ? bn_vm_check(sc->vm) : 0; }
 uint32_t bn_scripts_errors(const bn_scripts *sc) { return sc ? sc->errors : 0; }

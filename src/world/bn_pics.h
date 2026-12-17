@@ -141,7 +141,20 @@ enum {
     BN_PIC_FX_FIREBALL = 3216,      /* шар остывает в дым: 8 кадров */
     BN_PIC_FX_SMOKE = 3224,         /* клуб дыма растёт: 8 кадров */
     BN_PIC_FX_SCORCH = 3232,        /* копоть на полу: 4 */
-    BN_PIC_FX2_END = 3236
+    BN_PIC_FX2_END = 3236,
+
+    /* DEVLOG #059: зомби пака с бегом и захватом (rr_zombie.py, rr_ztiles.py) — по 122 кадра: ходьба 30, удар 20, боль 5,
+     * крик 5, гибель 7 (как у ZOMBIE), бег 30, захват 15, «отброшен» 10; у ZOMBIE (Office) бег, захват и «отброшен» —
+     * в ZOMBIE_EXT. Раскладка — game/scripts/enemies.lua */
+    BN_PIC_ZOMBIE_EXT = 3264,       /* Office: бег, захват, «отброшен» (55) */
+    BN_PIC_ZOMBIE_RUNNER = 3328,    /* Paramedic: бегун */
+    BN_PIC_ZOMBIE_SPRINTER = 3456,  /* YoungWoman: бегунья (рывками, руки вразлёт) */
+    BN_PIC_ZOMBIE_SOLDIER = 3584,   /* Soldier: идёт, заметив — бежит; крепкий */
+    BN_PIC_ZOMBIE_BRUTE = 3712,     /* Brute: тяжёлый, бросается в рывки, бьёт сверху */
+    /* M15.7 (DEVLOG #059): герой пака — тело игрока (зеркало, другие игроки): rr_hero.py, rr_htiles.py; раскладка —
+     * bn.body в game/scripts/weapons.lua */
+    BN_PIC_HERO = 3840,
+    BN_PIC_HERO_END = 4002
 };
 
 #define BN_PORTAL_FRAMES 4

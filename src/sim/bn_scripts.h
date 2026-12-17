@@ -40,6 +40,7 @@ typedef struct {
     int32_t die_pic, die_count;
     int32_t snd_die;
     int     hook_think, hook_wake, hook_pain, hook_die;   /* ссылки VM, 0 — нет */
+    int     hook_release;     /* DEVLOG #059: захват кончился (release(a, shoved): отбросили — true) */
 } bn_enemy_def;
 
 /* M15 (ADR-0023): анимация «в руках» — подряд идущие тайлы pic … pic + n − 1. Кадр k начинается на тике
@@ -90,8 +91,19 @@ typedef struct {
     uint16_t snd_dry;         /* щелчок: огонь при пустом магазине */
     int32_t muzzle_x, muzzle_y;   /* M15.4: дуло на экране (виртуальные 320×200) — оттуда дымок после выстрелов; 0 — нет */
     bn_wanim anim[BN_WA_COUNT];   /* HUD; n = 0 — нет (вместо неё — view/view_fire) */
+    int32_t body;             /* M15.7: как держит тело игрока (BN_BODY_*: «rifle», «pistol», «none») */
     int     hook_fire;
 } bn_weapon_def;
+enum { BN_BODY_RIFLE = 0, BN_BODY_PISTOL, BN_BODY_NONE, BN_BODY_FAMILIES };
+
+/* M15.7 (DEVLOG #059): тело игрока (bn.body) — кадры ROT5 от pic: семейства rifle, pistol, none подряд по family
+ * номеров, в каждом — stand, move (move_frames поз), crouch, fire, air; пинок (kick) и гибель (die, die_count
+ * кадров, один ракурс) — от pic. Нет описания — тело как раньше (BN_PIC_SENTRY, растянутое по росту). */
+typedef struct {
+    int32_t pic, family, repeat;
+    int32_t stand, move, move_frames, crouch, fire, air;
+    int32_t kick, die, die_count;
+} bn_body_def;
 
 /* M15.3: ближний бой (bn.melee) — пинок и толчок руками; один на набор сценариев. */
 typedef struct {
@@ -135,6 +147,8 @@ const bn_weapon_def *bn_scripts_weapon(const bn_scripts *sc, int32_t slot);
 /* M15.3: пинок и толчок (bn.melee); NULL — не описаны (сценарии без ближнего боя) */
 const bn_melee_def  *bn_scripts_melee(const bn_scripts *sc, int32_t kind);
 int32_t              bn_scripts_item_by_pic(const bn_scripts *sc, int32_t pic);    /* −1 — нет */
+/* M15.7: тело игрока (bn.body); NULL — не описано */
+const bn_body_def   *bn_scripts_body(const bn_scripts *sc);
 
 /* Хэш исходников набора (сверка содержимого у участников сетевой игры). */
 uint64_t    bn_scripts_hash(const bn_scripts *sc);

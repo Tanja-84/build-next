@@ -386,6 +386,15 @@ static int32_t view_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_p
 static int32_t melee_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_pgame *pg, int32_t *drop)
 {
     *drop = 0;
+    if (pg->grab_by) {
+        /* DEVLOG #059: держит зомби — оружие опущено, руки упёрлись ему в грудь (середина толчка); каждый толчок —
+         * кадры толчка заново, быстрее вдвое */
+        const bn_melee_def *m = bn_scripts_melee(s->scripts, BN_MELEE_SHOVE);
+        *drop = 240;
+        if (!m || !anim_ok(ts, &m->anim)) return -1;
+        const int32_t mid = m->anim.at[m->anim.n / 2], t2 = pg->grab_push * 2;
+        return anim_frame(&m->anim, t2 < mid ? mid / 2 + t2 / 2 : (t2 < m->anim.len ? t2 : mid));
+    }
     if (pg->action != BN_HA_KICK && pg->action != BN_HA_SHOVE) return -1;
     const bn_melee_def *m = bn_scripts_melee(s->scripts, pg->action == BN_HA_KICK ? BN_MELEE_KICK : BN_MELEE_SHOVE);
     if (!m) return -1;
@@ -499,6 +508,19 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
     if (ui->msg_ticks > 0 && ui->msg[0]) text_center(f, Y400(40), k, gold, ui->msg);
     /* M11.4: субтитры звуков — внизу, на тёмной подложке */
     if (ui->subtitles) bn_captions_draw(&ui->caps, f, k, bn_pal_index(BN_RAMP_GRAY, 1), white);
+
+    /* DEVLOG #059: захват — подсказка и полоса «отбиться» (набранные толчки тают) */
+    if (pg->grab_by && !pg->dead) {
+        static const char prompt[] = "ОТБИВАЙСЯ!  E / ОГОНЬ / F";
+        const int32_t w7 = bn_sw8_text7_len(prompt) * BN_FONT7_ADV, x7 = (f->width - w7) / 2, y7 = Y400(250);
+        bn_sw8_text7(f, x7 + 1, y7 + 1, BN_TC_BLACK, prompt);
+        bn_sw8_text7(f, x7, y7, (g->tick / 8) & 1 ? red : white, prompt);
+        const int32_t bw = 80 * k, bx0 = (f->width - bw) / 2, by0 = y7 + BN_FONT7_LINE + 2;
+        const int32_t fill = pg->grab_need > 0 ? (int32_t)((int64_t)bw * bn_min32(pg->grab_prog, pg->grab_need) / pg->grab_need) : 0;
+        bn_sw8_fill_rect(f, bx0 - 1, by0 - 1, bw + 2, 3 * k + 2, BN_TC_BLACK);
+        bn_sw8_fill_rect(f, bx0, by0, bw, 3 * k, bn_pal_index(BN_RAMP_GRAY, 4));
+        if (fill > 0) bn_sw8_fill_rect(f, bx0, by0, fill, 3 * k, gold);
+    }
 
     /* смерть и конец уровня */
     if (pg->dead) {

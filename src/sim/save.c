@@ -16,12 +16,12 @@
 #define BN_SAVE_SIZE(t, n) _Static_assert(sizeof(t) == (n), "state changed: update save.c and BN_SAVE_SIM_VERSION")
 BN_SAVE_SIZE(bn_player_tuning, 136);
 BN_SAVE_SIZE(bn_player, 104);   /* DEVLOG #050: water_dz занял выравнивание — размер тот же */
-BN_SAVE_SIZE(bn_pgame, 196);   /* M15: mag, action, action_t, shot_t, shots, melee_hit; M15.8: 12 слотов, заряжание */
-BN_SAVE_SIZE(bn_actor, 112);
+BN_SAVE_SIZE(bn_pgame, 228);   /* M15: mag, action, action_t, shot_t, shots, melee_hit; M15.8: 12 слотов, заряжание; #059: захват */
+BN_SAVE_SIZE(bn_actor, 120);   /* DEVLOG #059: timer3, mode */
 BN_SAVE_SIZE(bn_fx, 100);
 BN_SAVE_SIZE(bn_anim, 20);
 BN_SAVE_SIZE(bn_mvert, 12);
-BN_SAVE_SIZE(bn_game, 760408);   /* M15.4: события длиннее (BN_EV_FX) — выход тика, в сохранение не входит; M15.8: bn_pgame длиннее */
+BN_SAVE_SIZE(bn_game, 777104);   /* M15.4: события длиннее (BN_EV_FX) — выход тика, в сохранение не входит; M15.8, #059: bn_pgame, bn_actor длиннее */
 BN_SAVE_SIZE(bn_plane, 24);
 BN_SAVE_SIZE(bn_sector, 68);
 BN_SAVE_SIZE(bn_wall, 52);
@@ -91,6 +91,9 @@ static void io_pgame(sio *io, bn_pgame *g)
     for (int k = 0; k < BN_WPN_MAX; ++k) fi32(io, &g->mag[k]);     /* M15 (sim 3): магазин и действия рук */
     fi32(io, &g->action); fi32(io, &g->action_t); fi32(io, &g->shot_t); fi32(io, &g->shots); fi32(io, &g->melee_hit);
     fi32(io, &g->shell_stop); fi32(io, &g->shell_pump);              /* M15.8 (sim 4) */
+    fi32(io, &g->grab_by); fi32(io, &g->grab_spr); fi32(io, &g->grab_t);   /* DEVLOG #059 (sim 5): захват */
+    fi32(io, &g->grab_need); fi32(io, &g->grab_prog); fi32(io, &g->grab_bite); fi32(io, &g->grab_push);
+    fu32(io, &g->grab_free);
 }
 
 static void io_actor(sio *io, bn_actor *a)
@@ -101,6 +104,7 @@ static void io_actor(sio *io, bn_actor *a)
     fi64(io, &a->vx_q8); fi64(io, &a->vy_q8); fi64(io, &a->vz_q8);
     fu32(io, &a->born); fi32(io, &a->gx); fi32(io, &a->gy); fi32(io, &a->cooldown); fi32(io, &a->unseen);
     fi32(io, &a->wander); fi32(io, &a->wander_ang);
+    fi32(io, &a->timer3); fi32(io, &a->mode);                         /* DEVLOG #059 (sim 5) */
 }
 
 static void io_fx(sio *io, bn_fx *f)

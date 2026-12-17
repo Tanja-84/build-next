@@ -159,74 +159,6 @@
 2214 art/roofrun/2214_shove_06.tga hud xoff=0
 2215 art/roofrun/2215_shove_07.tga hud xoff=4
 2216 art/roofrun/2216_shove_08.tga hud xoff=1
-# зомби (Office, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; walk 2304, attack 2334, pain 2354, alert 2359, die 2364
-2304 art/roofrun/2304_zombie_walk_00_0.tga sprite rot5
-2305 art/roofrun/2305_zombie_walk_00_1.tga sprite
-2306 art/roofrun/2306_zombie_walk_00_2.tga sprite
-2307 art/roofrun/2307_zombie_walk_00_3.tga sprite
-2308 art/roofrun/2308_zombie_walk_00_4.tga sprite
-2309 art/roofrun/2309_zombie_walk_01_0.tga sprite rot5
-2310 art/roofrun/2310_zombie_walk_01_1.tga sprite
-2311 art/roofrun/2311_zombie_walk_01_2.tga sprite
-2312 art/roofrun/2312_zombie_walk_01_3.tga sprite
-2313 art/roofrun/2313_zombie_walk_01_4.tga sprite
-2314 art/roofrun/2314_zombie_walk_02_0.tga sprite rot5
-2315 art/roofrun/2315_zombie_walk_02_1.tga sprite
-2316 art/roofrun/2316_zombie_walk_02_2.tga sprite
-2317 art/roofrun/2317_zombie_walk_02_3.tga sprite
-2318 art/roofrun/2318_zombie_walk_02_4.tga sprite
-2319 art/roofrun/2319_zombie_walk_03_0.tga sprite rot5
-2320 art/roofrun/2320_zombie_walk_03_1.tga sprite
-2321 art/roofrun/2321_zombie_walk_03_2.tga sprite
-2322 art/roofrun/2322_zombie_walk_03_3.tga sprite
-2323 art/roofrun/2323_zombie_walk_03_4.tga sprite
-2324 art/roofrun/2324_zombie_walk_04_0.tga sprite rot5
-2325 art/roofrun/2325_zombie_walk_04_1.tga sprite
-2326 art/roofrun/2326_zombie_walk_04_2.tga sprite
-2327 art/roofrun/2327_zombie_walk_04_3.tga sprite
-2328 art/roofrun/2328_zombie_walk_04_4.tga sprite
-2329 art/roofrun/2329_zombie_walk_05_0.tga sprite rot5
-2330 art/roofrun/2330_zombie_walk_05_1.tga sprite
-2331 art/roofrun/2331_zombie_walk_05_2.tga sprite
-2332 art/roofrun/2332_zombie_walk_05_3.tga sprite
-2333 art/roofrun/2333_zombie_walk_05_4.tga sprite
-2334 art/roofrun/2334_zombie_attack_00_0.tga sprite rot5
-2335 art/roofrun/2335_zombie_attack_00_1.tga sprite
-2336 art/roofrun/2336_zombie_attack_00_2.tga sprite
-2337 art/roofrun/2337_zombie_attack_00_3.tga sprite
-2338 art/roofrun/2338_zombie_attack_00_4.tga sprite
-2339 art/roofrun/2339_zombie_attack_01_0.tga sprite rot5
-2340 art/roofrun/2340_zombie_attack_01_1.tga sprite
-2341 art/roofrun/2341_zombie_attack_01_2.tga sprite
-2342 art/roofrun/2342_zombie_attack_01_3.tga sprite
-2343 art/roofrun/2343_zombie_attack_01_4.tga sprite
-2344 art/roofrun/2344_zombie_attack_02_0.tga sprite rot5
-2345 art/roofrun/2345_zombie_attack_02_1.tga sprite
-2346 art/roofrun/2346_zombie_attack_02_2.tga sprite
-2347 art/roofrun/2347_zombie_attack_02_3.tga sprite
-2348 art/roofrun/2348_zombie_attack_02_4.tga sprite
-2349 art/roofrun/2349_zombie_attack_03_0.tga sprite rot5
-2350 art/roofrun/2350_zombie_attack_03_1.tga sprite
-2351 art/roofrun/2351_zombie_attack_03_2.tga sprite
-2352 art/roofrun/2352_zombie_attack_03_3.tga sprite
-2353 art/roofrun/2353_zombie_attack_03_4.tga sprite
-2354 art/roofrun/2354_zombie_pain_00_0.tga sprite rot5
-2355 art/roofrun/2355_zombie_pain_00_1.tga sprite
-2356 art/roofrun/2356_zombie_pain_00_2.tga sprite
-2357 art/roofrun/2357_zombie_pain_00_3.tga sprite
-2358 art/roofrun/2358_zombie_pain_00_4.tga sprite
-2359 art/roofrun/2359_zombie_alert_00_0.tga sprite rot5
-2360 art/roofrun/2360_zombie_alert_00_1.tga sprite
-2361 art/roofrun/2361_zombie_alert_00_2.tga sprite
-2362 art/roofrun/2362_zombie_alert_00_3.tga sprite
-2363 art/roofrun/2363_zombie_alert_00_4.tga sprite
-2364 art/roofrun/2364_zombie_die_00_0.tga sprite
-2365 art/roofrun/2365_zombie_die_01_0.tga sprite
-2366 art/roofrun/2366_zombie_die_02_0.tga sprite
-2367 art/roofrun/2367_zombie_die_03_0.tga sprite
-2368 art/roofrun/2368_zombie_die_04_0.tga sprite
-2369 art/roofrun/2369_zombie_die_05_0.tga sprite
-2370 art/roofrun/2370_zombie_die_06_0.tga sprite
 # оформление попаданий и крови (M15.4, DEVLOG #057): rr_fx.py из Kit/Art/FX пака; номера — BN_PIC_FX_* (bn_pics.h)
 2400 art/roofrun/fx_2400_dust.tga
 2401 art/roofrun/fx_2401_dust.tga
@@ -919,3 +851,781 @@
 3233 art/roofrun/boom/3233_scorch1.tga sprite
 3234 art/roofrun/boom/3234_scorch2.tga sprite
 3235 art/roofrun/boom/3235_scorch3.tga sprite
+# zombie (z_shamble_hunched, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; walk 2304, attack 2334, pain 2354, alert 2359, die 2364, run 3264, grab 3294, shoved 3309
+2304 art/roofrun/2304_zombie_walk_00_0.tga sprite rot5
+2305 art/roofrun/2305_zombie_walk_00_1.tga sprite
+2306 art/roofrun/2306_zombie_walk_00_2.tga sprite
+2307 art/roofrun/2307_zombie_walk_00_3.tga sprite
+2308 art/roofrun/2308_zombie_walk_00_4.tga sprite
+2309 art/roofrun/2309_zombie_walk_01_0.tga sprite rot5
+2310 art/roofrun/2310_zombie_walk_01_1.tga sprite
+2311 art/roofrun/2311_zombie_walk_01_2.tga sprite
+2312 art/roofrun/2312_zombie_walk_01_3.tga sprite
+2313 art/roofrun/2313_zombie_walk_01_4.tga sprite
+2314 art/roofrun/2314_zombie_walk_02_0.tga sprite rot5
+2315 art/roofrun/2315_zombie_walk_02_1.tga sprite
+2316 art/roofrun/2316_zombie_walk_02_2.tga sprite
+2317 art/roofrun/2317_zombie_walk_02_3.tga sprite
+2318 art/roofrun/2318_zombie_walk_02_4.tga sprite
+2319 art/roofrun/2319_zombie_walk_03_0.tga sprite rot5
+2320 art/roofrun/2320_zombie_walk_03_1.tga sprite
+2321 art/roofrun/2321_zombie_walk_03_2.tga sprite
+2322 art/roofrun/2322_zombie_walk_03_3.tga sprite
+2323 art/roofrun/2323_zombie_walk_03_4.tga sprite
+2324 art/roofrun/2324_zombie_walk_04_0.tga sprite rot5
+2325 art/roofrun/2325_zombie_walk_04_1.tga sprite
+2326 art/roofrun/2326_zombie_walk_04_2.tga sprite
+2327 art/roofrun/2327_zombie_walk_04_3.tga sprite
+2328 art/roofrun/2328_zombie_walk_04_4.tga sprite
+2329 art/roofrun/2329_zombie_walk_05_0.tga sprite rot5
+2330 art/roofrun/2330_zombie_walk_05_1.tga sprite
+2331 art/roofrun/2331_zombie_walk_05_2.tga sprite
+2332 art/roofrun/2332_zombie_walk_05_3.tga sprite
+2333 art/roofrun/2333_zombie_walk_05_4.tga sprite
+2334 art/roofrun/2334_zombie_attack_00_0.tga sprite rot5
+2335 art/roofrun/2335_zombie_attack_00_1.tga sprite
+2336 art/roofrun/2336_zombie_attack_00_2.tga sprite
+2337 art/roofrun/2337_zombie_attack_00_3.tga sprite
+2338 art/roofrun/2338_zombie_attack_00_4.tga sprite
+2339 art/roofrun/2339_zombie_attack_01_0.tga sprite rot5
+2340 art/roofrun/2340_zombie_attack_01_1.tga sprite
+2341 art/roofrun/2341_zombie_attack_01_2.tga sprite
+2342 art/roofrun/2342_zombie_attack_01_3.tga sprite
+2343 art/roofrun/2343_zombie_attack_01_4.tga sprite
+2344 art/roofrun/2344_zombie_attack_02_0.tga sprite rot5
+2345 art/roofrun/2345_zombie_attack_02_1.tga sprite
+2346 art/roofrun/2346_zombie_attack_02_2.tga sprite
+2347 art/roofrun/2347_zombie_attack_02_3.tga sprite
+2348 art/roofrun/2348_zombie_attack_02_4.tga sprite
+2349 art/roofrun/2349_zombie_attack_03_0.tga sprite rot5
+2350 art/roofrun/2350_zombie_attack_03_1.tga sprite
+2351 art/roofrun/2351_zombie_attack_03_2.tga sprite
+2352 art/roofrun/2352_zombie_attack_03_3.tga sprite
+2353 art/roofrun/2353_zombie_attack_03_4.tga sprite
+2354 art/roofrun/2354_zombie_pain_00_0.tga sprite rot5
+2355 art/roofrun/2355_zombie_pain_00_1.tga sprite
+2356 art/roofrun/2356_zombie_pain_00_2.tga sprite
+2357 art/roofrun/2357_zombie_pain_00_3.tga sprite
+2358 art/roofrun/2358_zombie_pain_00_4.tga sprite
+2359 art/roofrun/2359_zombie_alert_00_0.tga sprite rot5
+2360 art/roofrun/2360_zombie_alert_00_1.tga sprite
+2361 art/roofrun/2361_zombie_alert_00_2.tga sprite
+2362 art/roofrun/2362_zombie_alert_00_3.tga sprite
+2363 art/roofrun/2363_zombie_alert_00_4.tga sprite
+2364 art/roofrun/2364_zombie_die_00_0.tga sprite
+2365 art/roofrun/2365_zombie_die_01_0.tga sprite
+2366 art/roofrun/2366_zombie_die_02_0.tga sprite
+2367 art/roofrun/2367_zombie_die_03_0.tga sprite
+2368 art/roofrun/2368_zombie_die_04_0.tga sprite
+2369 art/roofrun/2369_zombie_die_05_0.tga sprite
+2370 art/roofrun/2370_zombie_die_06_0.tga sprite
+3264 art/roofrun/3264_zombie_run_00_0.tga sprite rot5
+3265 art/roofrun/3265_zombie_run_00_1.tga sprite
+3266 art/roofrun/3266_zombie_run_00_2.tga sprite
+3267 art/roofrun/3267_zombie_run_00_3.tga sprite
+3268 art/roofrun/3268_zombie_run_00_4.tga sprite
+3269 art/roofrun/3269_zombie_run_01_0.tga sprite rot5
+3270 art/roofrun/3270_zombie_run_01_1.tga sprite
+3271 art/roofrun/3271_zombie_run_01_2.tga sprite
+3272 art/roofrun/3272_zombie_run_01_3.tga sprite
+3273 art/roofrun/3273_zombie_run_01_4.tga sprite
+3274 art/roofrun/3274_zombie_run_02_0.tga sprite rot5
+3275 art/roofrun/3275_zombie_run_02_1.tga sprite
+3276 art/roofrun/3276_zombie_run_02_2.tga sprite
+3277 art/roofrun/3277_zombie_run_02_3.tga sprite
+3278 art/roofrun/3278_zombie_run_02_4.tga sprite
+3279 art/roofrun/3279_zombie_run_03_0.tga sprite rot5
+3280 art/roofrun/3280_zombie_run_03_1.tga sprite
+3281 art/roofrun/3281_zombie_run_03_2.tga sprite
+3282 art/roofrun/3282_zombie_run_03_3.tga sprite
+3283 art/roofrun/3283_zombie_run_03_4.tga sprite
+3284 art/roofrun/3284_zombie_run_04_0.tga sprite rot5
+3285 art/roofrun/3285_zombie_run_04_1.tga sprite
+3286 art/roofrun/3286_zombie_run_04_2.tga sprite
+3287 art/roofrun/3287_zombie_run_04_3.tga sprite
+3288 art/roofrun/3288_zombie_run_04_4.tga sprite
+3289 art/roofrun/3289_zombie_run_05_0.tga sprite rot5
+3290 art/roofrun/3290_zombie_run_05_1.tga sprite
+3291 art/roofrun/3291_zombie_run_05_2.tga sprite
+3292 art/roofrun/3292_zombie_run_05_3.tga sprite
+3293 art/roofrun/3293_zombie_run_05_4.tga sprite
+3294 art/roofrun/3294_zombie_grab_00_0.tga sprite rot5
+3295 art/roofrun/3295_zombie_grab_00_1.tga sprite
+3296 art/roofrun/3296_zombie_grab_00_2.tga sprite
+3297 art/roofrun/3297_zombie_grab_00_3.tga sprite
+3298 art/roofrun/3298_zombie_grab_00_4.tga sprite
+3299 art/roofrun/3299_zombie_grab_01_0.tga sprite rot5
+3300 art/roofrun/3300_zombie_grab_01_1.tga sprite
+3301 art/roofrun/3301_zombie_grab_01_2.tga sprite
+3302 art/roofrun/3302_zombie_grab_01_3.tga sprite
+3303 art/roofrun/3303_zombie_grab_01_4.tga sprite
+3304 art/roofrun/3304_zombie_grab_02_0.tga sprite rot5
+3305 art/roofrun/3305_zombie_grab_02_1.tga sprite
+3306 art/roofrun/3306_zombie_grab_02_2.tga sprite
+3307 art/roofrun/3307_zombie_grab_02_3.tga sprite
+3308 art/roofrun/3308_zombie_grab_02_4.tga sprite
+3309 art/roofrun/3309_zombie_shoved_00_0.tga sprite rot5
+3310 art/roofrun/3310_zombie_shoved_00_1.tga sprite
+3311 art/roofrun/3311_zombie_shoved_00_2.tga sprite
+3312 art/roofrun/3312_zombie_shoved_00_3.tga sprite
+3313 art/roofrun/3313_zombie_shoved_00_4.tga sprite
+3314 art/roofrun/3314_zombie_shoved_01_0.tga sprite rot5
+3315 art/roofrun/3315_zombie_shoved_01_1.tga sprite
+3316 art/roofrun/3316_zombie_shoved_01_2.tga sprite
+3317 art/roofrun/3317_zombie_shoved_01_3.tga sprite
+3318 art/roofrun/3318_zombie_shoved_01_4.tga sprite
+# paramedic (z_shamble_hunched, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; walk 3328, attack 3358, pain 3378, alert 3383, die 3388, run 3395, grab 3425, shoved 3440
+3328 art/roofrun/3328_paramedic_walk_00_0.tga sprite rot5
+3329 art/roofrun/3329_paramedic_walk_00_1.tga sprite
+3330 art/roofrun/3330_paramedic_walk_00_2.tga sprite
+3331 art/roofrun/3331_paramedic_walk_00_3.tga sprite
+3332 art/roofrun/3332_paramedic_walk_00_4.tga sprite
+3333 art/roofrun/3333_paramedic_walk_01_0.tga sprite rot5
+3334 art/roofrun/3334_paramedic_walk_01_1.tga sprite
+3335 art/roofrun/3335_paramedic_walk_01_2.tga sprite
+3336 art/roofrun/3336_paramedic_walk_01_3.tga sprite
+3337 art/roofrun/3337_paramedic_walk_01_4.tga sprite
+3338 art/roofrun/3338_paramedic_walk_02_0.tga sprite rot5
+3339 art/roofrun/3339_paramedic_walk_02_1.tga sprite
+3340 art/roofrun/3340_paramedic_walk_02_2.tga sprite
+3341 art/roofrun/3341_paramedic_walk_02_3.tga sprite
+3342 art/roofrun/3342_paramedic_walk_02_4.tga sprite
+3343 art/roofrun/3343_paramedic_walk_03_0.tga sprite rot5
+3344 art/roofrun/3344_paramedic_walk_03_1.tga sprite
+3345 art/roofrun/3345_paramedic_walk_03_2.tga sprite
+3346 art/roofrun/3346_paramedic_walk_03_3.tga sprite
+3347 art/roofrun/3347_paramedic_walk_03_4.tga sprite
+3348 art/roofrun/3348_paramedic_walk_04_0.tga sprite rot5
+3349 art/roofrun/3349_paramedic_walk_04_1.tga sprite
+3350 art/roofrun/3350_paramedic_walk_04_2.tga sprite
+3351 art/roofrun/3351_paramedic_walk_04_3.tga sprite
+3352 art/roofrun/3352_paramedic_walk_04_4.tga sprite
+3353 art/roofrun/3353_paramedic_walk_05_0.tga sprite rot5
+3354 art/roofrun/3354_paramedic_walk_05_1.tga sprite
+3355 art/roofrun/3355_paramedic_walk_05_2.tga sprite
+3356 art/roofrun/3356_paramedic_walk_05_3.tga sprite
+3357 art/roofrun/3357_paramedic_walk_05_4.tga sprite
+3358 art/roofrun/3358_paramedic_attack_00_0.tga sprite rot5
+3359 art/roofrun/3359_paramedic_attack_00_1.tga sprite
+3360 art/roofrun/3360_paramedic_attack_00_2.tga sprite
+3361 art/roofrun/3361_paramedic_attack_00_3.tga sprite
+3362 art/roofrun/3362_paramedic_attack_00_4.tga sprite
+3363 art/roofrun/3363_paramedic_attack_01_0.tga sprite rot5
+3364 art/roofrun/3364_paramedic_attack_01_1.tga sprite
+3365 art/roofrun/3365_paramedic_attack_01_2.tga sprite
+3366 art/roofrun/3366_paramedic_attack_01_3.tga sprite
+3367 art/roofrun/3367_paramedic_attack_01_4.tga sprite
+3368 art/roofrun/3368_paramedic_attack_02_0.tga sprite rot5
+3369 art/roofrun/3369_paramedic_attack_02_1.tga sprite
+3370 art/roofrun/3370_paramedic_attack_02_2.tga sprite
+3371 art/roofrun/3371_paramedic_attack_02_3.tga sprite
+3372 art/roofrun/3372_paramedic_attack_02_4.tga sprite
+3373 art/roofrun/3373_paramedic_attack_03_0.tga sprite rot5
+3374 art/roofrun/3374_paramedic_attack_03_1.tga sprite
+3375 art/roofrun/3375_paramedic_attack_03_2.tga sprite
+3376 art/roofrun/3376_paramedic_attack_03_3.tga sprite
+3377 art/roofrun/3377_paramedic_attack_03_4.tga sprite
+3378 art/roofrun/3378_paramedic_pain_00_0.tga sprite rot5
+3379 art/roofrun/3379_paramedic_pain_00_1.tga sprite
+3380 art/roofrun/3380_paramedic_pain_00_2.tga sprite
+3381 art/roofrun/3381_paramedic_pain_00_3.tga sprite
+3382 art/roofrun/3382_paramedic_pain_00_4.tga sprite
+3383 art/roofrun/3383_paramedic_alert_00_0.tga sprite rot5
+3384 art/roofrun/3384_paramedic_alert_00_1.tga sprite
+3385 art/roofrun/3385_paramedic_alert_00_2.tga sprite
+3386 art/roofrun/3386_paramedic_alert_00_3.tga sprite
+3387 art/roofrun/3387_paramedic_alert_00_4.tga sprite
+3388 art/roofrun/3388_paramedic_die_00_0.tga sprite
+3389 art/roofrun/3389_paramedic_die_01_0.tga sprite
+3390 art/roofrun/3390_paramedic_die_02_0.tga sprite
+3391 art/roofrun/3391_paramedic_die_03_0.tga sprite
+3392 art/roofrun/3392_paramedic_die_04_0.tga sprite
+3393 art/roofrun/3393_paramedic_die_05_0.tga sprite
+3394 art/roofrun/3394_paramedic_die_06_0.tga sprite
+3395 art/roofrun/3395_paramedic_run_00_0.tga sprite rot5
+3396 art/roofrun/3396_paramedic_run_00_1.tga sprite
+3397 art/roofrun/3397_paramedic_run_00_2.tga sprite
+3398 art/roofrun/3398_paramedic_run_00_3.tga sprite
+3399 art/roofrun/3399_paramedic_run_00_4.tga sprite
+3400 art/roofrun/3400_paramedic_run_01_0.tga sprite rot5
+3401 art/roofrun/3401_paramedic_run_01_1.tga sprite
+3402 art/roofrun/3402_paramedic_run_01_2.tga sprite
+3403 art/roofrun/3403_paramedic_run_01_3.tga sprite
+3404 art/roofrun/3404_paramedic_run_01_4.tga sprite
+3405 art/roofrun/3405_paramedic_run_02_0.tga sprite rot5
+3406 art/roofrun/3406_paramedic_run_02_1.tga sprite
+3407 art/roofrun/3407_paramedic_run_02_2.tga sprite
+3408 art/roofrun/3408_paramedic_run_02_3.tga sprite
+3409 art/roofrun/3409_paramedic_run_02_4.tga sprite
+3410 art/roofrun/3410_paramedic_run_03_0.tga sprite rot5
+3411 art/roofrun/3411_paramedic_run_03_1.tga sprite
+3412 art/roofrun/3412_paramedic_run_03_2.tga sprite
+3413 art/roofrun/3413_paramedic_run_03_3.tga sprite
+3414 art/roofrun/3414_paramedic_run_03_4.tga sprite
+3415 art/roofrun/3415_paramedic_run_04_0.tga sprite rot5
+3416 art/roofrun/3416_paramedic_run_04_1.tga sprite
+3417 art/roofrun/3417_paramedic_run_04_2.tga sprite
+3418 art/roofrun/3418_paramedic_run_04_3.tga sprite
+3419 art/roofrun/3419_paramedic_run_04_4.tga sprite
+3420 art/roofrun/3420_paramedic_run_05_0.tga sprite rot5
+3421 art/roofrun/3421_paramedic_run_05_1.tga sprite
+3422 art/roofrun/3422_paramedic_run_05_2.tga sprite
+3423 art/roofrun/3423_paramedic_run_05_3.tga sprite
+3424 art/roofrun/3424_paramedic_run_05_4.tga sprite
+3425 art/roofrun/3425_paramedic_grab_00_0.tga sprite rot5
+3426 art/roofrun/3426_paramedic_grab_00_1.tga sprite
+3427 art/roofrun/3427_paramedic_grab_00_2.tga sprite
+3428 art/roofrun/3428_paramedic_grab_00_3.tga sprite
+3429 art/roofrun/3429_paramedic_grab_00_4.tga sprite
+3430 art/roofrun/3430_paramedic_grab_01_0.tga sprite rot5
+3431 art/roofrun/3431_paramedic_grab_01_1.tga sprite
+3432 art/roofrun/3432_paramedic_grab_01_2.tga sprite
+3433 art/roofrun/3433_paramedic_grab_01_3.tga sprite
+3434 art/roofrun/3434_paramedic_grab_01_4.tga sprite
+3435 art/roofrun/3435_paramedic_grab_02_0.tga sprite rot5
+3436 art/roofrun/3436_paramedic_grab_02_1.tga sprite
+3437 art/roofrun/3437_paramedic_grab_02_2.tga sprite
+3438 art/roofrun/3438_paramedic_grab_02_3.tga sprite
+3439 art/roofrun/3439_paramedic_grab_02_4.tga sprite
+3440 art/roofrun/3440_paramedic_shoved_00_0.tga sprite rot5
+3441 art/roofrun/3441_paramedic_shoved_00_1.tga sprite
+3442 art/roofrun/3442_paramedic_shoved_00_2.tga sprite
+3443 art/roofrun/3443_paramedic_shoved_00_3.tga sprite
+3444 art/roofrun/3444_paramedic_shoved_00_4.tga sprite
+3445 art/roofrun/3445_paramedic_shoved_01_0.tga sprite rot5
+3446 art/roofrun/3446_paramedic_shoved_01_1.tga sprite
+3447 art/roofrun/3447_paramedic_shoved_01_2.tga sprite
+3448 art/roofrun/3448_paramedic_shoved_01_3.tga sprite
+3449 art/roofrun/3449_paramedic_shoved_01_4.tga sprite
+# youngwoman (z_shamble_stiff_b, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; walk 3456, attack 3486, pain 3506, alert 3511, die 3516, run 3523, grab 3553, shoved 3568
+3456 art/roofrun/3456_youngwoman_walk_00_0.tga sprite rot5
+3457 art/roofrun/3457_youngwoman_walk_00_1.tga sprite
+3458 art/roofrun/3458_youngwoman_walk_00_2.tga sprite
+3459 art/roofrun/3459_youngwoman_walk_00_3.tga sprite
+3460 art/roofrun/3460_youngwoman_walk_00_4.tga sprite
+3461 art/roofrun/3461_youngwoman_walk_01_0.tga sprite rot5
+3462 art/roofrun/3462_youngwoman_walk_01_1.tga sprite
+3463 art/roofrun/3463_youngwoman_walk_01_2.tga sprite
+3464 art/roofrun/3464_youngwoman_walk_01_3.tga sprite
+3465 art/roofrun/3465_youngwoman_walk_01_4.tga sprite
+3466 art/roofrun/3466_youngwoman_walk_02_0.tga sprite rot5
+3467 art/roofrun/3467_youngwoman_walk_02_1.tga sprite
+3468 art/roofrun/3468_youngwoman_walk_02_2.tga sprite
+3469 art/roofrun/3469_youngwoman_walk_02_3.tga sprite
+3470 art/roofrun/3470_youngwoman_walk_02_4.tga sprite
+3471 art/roofrun/3471_youngwoman_walk_03_0.tga sprite rot5
+3472 art/roofrun/3472_youngwoman_walk_03_1.tga sprite
+3473 art/roofrun/3473_youngwoman_walk_03_2.tga sprite
+3474 art/roofrun/3474_youngwoman_walk_03_3.tga sprite
+3475 art/roofrun/3475_youngwoman_walk_03_4.tga sprite
+3476 art/roofrun/3476_youngwoman_walk_04_0.tga sprite rot5
+3477 art/roofrun/3477_youngwoman_walk_04_1.tga sprite
+3478 art/roofrun/3478_youngwoman_walk_04_2.tga sprite
+3479 art/roofrun/3479_youngwoman_walk_04_3.tga sprite
+3480 art/roofrun/3480_youngwoman_walk_04_4.tga sprite
+3481 art/roofrun/3481_youngwoman_walk_05_0.tga sprite rot5
+3482 art/roofrun/3482_youngwoman_walk_05_1.tga sprite
+3483 art/roofrun/3483_youngwoman_walk_05_2.tga sprite
+3484 art/roofrun/3484_youngwoman_walk_05_3.tga sprite
+3485 art/roofrun/3485_youngwoman_walk_05_4.tga sprite
+3486 art/roofrun/3486_youngwoman_attack_00_0.tga sprite rot5
+3487 art/roofrun/3487_youngwoman_attack_00_1.tga sprite
+3488 art/roofrun/3488_youngwoman_attack_00_2.tga sprite
+3489 art/roofrun/3489_youngwoman_attack_00_3.tga sprite
+3490 art/roofrun/3490_youngwoman_attack_00_4.tga sprite
+3491 art/roofrun/3491_youngwoman_attack_01_0.tga sprite rot5
+3492 art/roofrun/3492_youngwoman_attack_01_1.tga sprite
+3493 art/roofrun/3493_youngwoman_attack_01_2.tga sprite
+3494 art/roofrun/3494_youngwoman_attack_01_3.tga sprite
+3495 art/roofrun/3495_youngwoman_attack_01_4.tga sprite
+3496 art/roofrun/3496_youngwoman_attack_02_0.tga sprite rot5
+3497 art/roofrun/3497_youngwoman_attack_02_1.tga sprite
+3498 art/roofrun/3498_youngwoman_attack_02_2.tga sprite
+3499 art/roofrun/3499_youngwoman_attack_02_3.tga sprite
+3500 art/roofrun/3500_youngwoman_attack_02_4.tga sprite
+3501 art/roofrun/3501_youngwoman_attack_03_0.tga sprite rot5
+3502 art/roofrun/3502_youngwoman_attack_03_1.tga sprite
+3503 art/roofrun/3503_youngwoman_attack_03_2.tga sprite
+3504 art/roofrun/3504_youngwoman_attack_03_3.tga sprite
+3505 art/roofrun/3505_youngwoman_attack_03_4.tga sprite
+3506 art/roofrun/3506_youngwoman_pain_00_0.tga sprite rot5
+3507 art/roofrun/3507_youngwoman_pain_00_1.tga sprite
+3508 art/roofrun/3508_youngwoman_pain_00_2.tga sprite
+3509 art/roofrun/3509_youngwoman_pain_00_3.tga sprite
+3510 art/roofrun/3510_youngwoman_pain_00_4.tga sprite
+3511 art/roofrun/3511_youngwoman_alert_00_0.tga sprite rot5
+3512 art/roofrun/3512_youngwoman_alert_00_1.tga sprite
+3513 art/roofrun/3513_youngwoman_alert_00_2.tga sprite
+3514 art/roofrun/3514_youngwoman_alert_00_3.tga sprite
+3515 art/roofrun/3515_youngwoman_alert_00_4.tga sprite
+3516 art/roofrun/3516_youngwoman_die_00_0.tga sprite
+3517 art/roofrun/3517_youngwoman_die_01_0.tga sprite
+3518 art/roofrun/3518_youngwoman_die_02_0.tga sprite
+3519 art/roofrun/3519_youngwoman_die_03_0.tga sprite
+3520 art/roofrun/3520_youngwoman_die_04_0.tga sprite
+3521 art/roofrun/3521_youngwoman_die_05_0.tga sprite
+3522 art/roofrun/3522_youngwoman_die_06_0.tga sprite
+3523 art/roofrun/3523_youngwoman_run_00_0.tga sprite rot5
+3524 art/roofrun/3524_youngwoman_run_00_1.tga sprite
+3525 art/roofrun/3525_youngwoman_run_00_2.tga sprite
+3526 art/roofrun/3526_youngwoman_run_00_3.tga sprite
+3527 art/roofrun/3527_youngwoman_run_00_4.tga sprite
+3528 art/roofrun/3528_youngwoman_run_01_0.tga sprite rot5
+3529 art/roofrun/3529_youngwoman_run_01_1.tga sprite
+3530 art/roofrun/3530_youngwoman_run_01_2.tga sprite
+3531 art/roofrun/3531_youngwoman_run_01_3.tga sprite
+3532 art/roofrun/3532_youngwoman_run_01_4.tga sprite
+3533 art/roofrun/3533_youngwoman_run_02_0.tga sprite rot5
+3534 art/roofrun/3534_youngwoman_run_02_1.tga sprite
+3535 art/roofrun/3535_youngwoman_run_02_2.tga sprite
+3536 art/roofrun/3536_youngwoman_run_02_3.tga sprite
+3537 art/roofrun/3537_youngwoman_run_02_4.tga sprite
+3538 art/roofrun/3538_youngwoman_run_03_0.tga sprite rot5
+3539 art/roofrun/3539_youngwoman_run_03_1.tga sprite
+3540 art/roofrun/3540_youngwoman_run_03_2.tga sprite
+3541 art/roofrun/3541_youngwoman_run_03_3.tga sprite
+3542 art/roofrun/3542_youngwoman_run_03_4.tga sprite
+3543 art/roofrun/3543_youngwoman_run_04_0.tga sprite rot5
+3544 art/roofrun/3544_youngwoman_run_04_1.tga sprite
+3545 art/roofrun/3545_youngwoman_run_04_2.tga sprite
+3546 art/roofrun/3546_youngwoman_run_04_3.tga sprite
+3547 art/roofrun/3547_youngwoman_run_04_4.tga sprite
+3548 art/roofrun/3548_youngwoman_run_05_0.tga sprite rot5
+3549 art/roofrun/3549_youngwoman_run_05_1.tga sprite
+3550 art/roofrun/3550_youngwoman_run_05_2.tga sprite
+3551 art/roofrun/3551_youngwoman_run_05_3.tga sprite
+3552 art/roofrun/3552_youngwoman_run_05_4.tga sprite
+3553 art/roofrun/3553_youngwoman_grab_00_0.tga sprite rot5
+3554 art/roofrun/3554_youngwoman_grab_00_1.tga sprite
+3555 art/roofrun/3555_youngwoman_grab_00_2.tga sprite
+3556 art/roofrun/3556_youngwoman_grab_00_3.tga sprite
+3557 art/roofrun/3557_youngwoman_grab_00_4.tga sprite
+3558 art/roofrun/3558_youngwoman_grab_01_0.tga sprite rot5
+3559 art/roofrun/3559_youngwoman_grab_01_1.tga sprite
+3560 art/roofrun/3560_youngwoman_grab_01_2.tga sprite
+3561 art/roofrun/3561_youngwoman_grab_01_3.tga sprite
+3562 art/roofrun/3562_youngwoman_grab_01_4.tga sprite
+3563 art/roofrun/3563_youngwoman_grab_02_0.tga sprite rot5
+3564 art/roofrun/3564_youngwoman_grab_02_1.tga sprite
+3565 art/roofrun/3565_youngwoman_grab_02_2.tga sprite
+3566 art/roofrun/3566_youngwoman_grab_02_3.tga sprite
+3567 art/roofrun/3567_youngwoman_grab_02_4.tga sprite
+3568 art/roofrun/3568_youngwoman_shoved_00_0.tga sprite rot5
+3569 art/roofrun/3569_youngwoman_shoved_00_1.tga sprite
+3570 art/roofrun/3570_youngwoman_shoved_00_2.tga sprite
+3571 art/roofrun/3571_youngwoman_shoved_00_3.tga sprite
+3572 art/roofrun/3572_youngwoman_shoved_00_4.tga sprite
+3573 art/roofrun/3573_youngwoman_shoved_01_0.tga sprite rot5
+3574 art/roofrun/3574_youngwoman_shoved_01_1.tga sprite
+3575 art/roofrun/3575_youngwoman_shoved_01_2.tga sprite
+3576 art/roofrun/3576_youngwoman_shoved_01_3.tga sprite
+3577 art/roofrun/3577_youngwoman_shoved_01_4.tga sprite
+# soldier (z_shamble_drag, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; walk 3584, attack 3614, pain 3634, alert 3639, die 3644, run 3651, grab 3681, shoved 3696
+3584 art/roofrun/3584_soldier_walk_00_0.tga sprite rot5
+3585 art/roofrun/3585_soldier_walk_00_1.tga sprite
+3586 art/roofrun/3586_soldier_walk_00_2.tga sprite
+3587 art/roofrun/3587_soldier_walk_00_3.tga sprite
+3588 art/roofrun/3588_soldier_walk_00_4.tga sprite
+3589 art/roofrun/3589_soldier_walk_01_0.tga sprite rot5
+3590 art/roofrun/3590_soldier_walk_01_1.tga sprite
+3591 art/roofrun/3591_soldier_walk_01_2.tga sprite
+3592 art/roofrun/3592_soldier_walk_01_3.tga sprite
+3593 art/roofrun/3593_soldier_walk_01_4.tga sprite
+3594 art/roofrun/3594_soldier_walk_02_0.tga sprite rot5
+3595 art/roofrun/3595_soldier_walk_02_1.tga sprite
+3596 art/roofrun/3596_soldier_walk_02_2.tga sprite
+3597 art/roofrun/3597_soldier_walk_02_3.tga sprite
+3598 art/roofrun/3598_soldier_walk_02_4.tga sprite
+3599 art/roofrun/3599_soldier_walk_03_0.tga sprite rot5
+3600 art/roofrun/3600_soldier_walk_03_1.tga sprite
+3601 art/roofrun/3601_soldier_walk_03_2.tga sprite
+3602 art/roofrun/3602_soldier_walk_03_3.tga sprite
+3603 art/roofrun/3603_soldier_walk_03_4.tga sprite
+3604 art/roofrun/3604_soldier_walk_04_0.tga sprite rot5
+3605 art/roofrun/3605_soldier_walk_04_1.tga sprite
+3606 art/roofrun/3606_soldier_walk_04_2.tga sprite
+3607 art/roofrun/3607_soldier_walk_04_3.tga sprite
+3608 art/roofrun/3608_soldier_walk_04_4.tga sprite
+3609 art/roofrun/3609_soldier_walk_05_0.tga sprite rot5
+3610 art/roofrun/3610_soldier_walk_05_1.tga sprite
+3611 art/roofrun/3611_soldier_walk_05_2.tga sprite
+3612 art/roofrun/3612_soldier_walk_05_3.tga sprite
+3613 art/roofrun/3613_soldier_walk_05_4.tga sprite
+3614 art/roofrun/3614_soldier_attack_00_0.tga sprite rot5
+3615 art/roofrun/3615_soldier_attack_00_1.tga sprite
+3616 art/roofrun/3616_soldier_attack_00_2.tga sprite
+3617 art/roofrun/3617_soldier_attack_00_3.tga sprite
+3618 art/roofrun/3618_soldier_attack_00_4.tga sprite
+3619 art/roofrun/3619_soldier_attack_01_0.tga sprite rot5
+3620 art/roofrun/3620_soldier_attack_01_1.tga sprite
+3621 art/roofrun/3621_soldier_attack_01_2.tga sprite
+3622 art/roofrun/3622_soldier_attack_01_3.tga sprite
+3623 art/roofrun/3623_soldier_attack_01_4.tga sprite
+3624 art/roofrun/3624_soldier_attack_02_0.tga sprite rot5
+3625 art/roofrun/3625_soldier_attack_02_1.tga sprite
+3626 art/roofrun/3626_soldier_attack_02_2.tga sprite
+3627 art/roofrun/3627_soldier_attack_02_3.tga sprite
+3628 art/roofrun/3628_soldier_attack_02_4.tga sprite
+3629 art/roofrun/3629_soldier_attack_03_0.tga sprite rot5
+3630 art/roofrun/3630_soldier_attack_03_1.tga sprite
+3631 art/roofrun/3631_soldier_attack_03_2.tga sprite
+3632 art/roofrun/3632_soldier_attack_03_3.tga sprite
+3633 art/roofrun/3633_soldier_attack_03_4.tga sprite
+3634 art/roofrun/3634_soldier_pain_00_0.tga sprite rot5
+3635 art/roofrun/3635_soldier_pain_00_1.tga sprite
+3636 art/roofrun/3636_soldier_pain_00_2.tga sprite
+3637 art/roofrun/3637_soldier_pain_00_3.tga sprite
+3638 art/roofrun/3638_soldier_pain_00_4.tga sprite
+3639 art/roofrun/3639_soldier_alert_00_0.tga sprite rot5
+3640 art/roofrun/3640_soldier_alert_00_1.tga sprite
+3641 art/roofrun/3641_soldier_alert_00_2.tga sprite
+3642 art/roofrun/3642_soldier_alert_00_3.tga sprite
+3643 art/roofrun/3643_soldier_alert_00_4.tga sprite
+3644 art/roofrun/3644_soldier_die_00_0.tga sprite
+3645 art/roofrun/3645_soldier_die_01_0.tga sprite
+3646 art/roofrun/3646_soldier_die_02_0.tga sprite
+3647 art/roofrun/3647_soldier_die_03_0.tga sprite
+3648 art/roofrun/3648_soldier_die_04_0.tga sprite
+3649 art/roofrun/3649_soldier_die_05_0.tga sprite
+3650 art/roofrun/3650_soldier_die_06_0.tga sprite
+3651 art/roofrun/3651_soldier_run_00_0.tga sprite rot5
+3652 art/roofrun/3652_soldier_run_00_1.tga sprite
+3653 art/roofrun/3653_soldier_run_00_2.tga sprite
+3654 art/roofrun/3654_soldier_run_00_3.tga sprite
+3655 art/roofrun/3655_soldier_run_00_4.tga sprite
+3656 art/roofrun/3656_soldier_run_01_0.tga sprite rot5
+3657 art/roofrun/3657_soldier_run_01_1.tga sprite
+3658 art/roofrun/3658_soldier_run_01_2.tga sprite
+3659 art/roofrun/3659_soldier_run_01_3.tga sprite
+3660 art/roofrun/3660_soldier_run_01_4.tga sprite
+3661 art/roofrun/3661_soldier_run_02_0.tga sprite rot5
+3662 art/roofrun/3662_soldier_run_02_1.tga sprite
+3663 art/roofrun/3663_soldier_run_02_2.tga sprite
+3664 art/roofrun/3664_soldier_run_02_3.tga sprite
+3665 art/roofrun/3665_soldier_run_02_4.tga sprite
+3666 art/roofrun/3666_soldier_run_03_0.tga sprite rot5
+3667 art/roofrun/3667_soldier_run_03_1.tga sprite
+3668 art/roofrun/3668_soldier_run_03_2.tga sprite
+3669 art/roofrun/3669_soldier_run_03_3.tga sprite
+3670 art/roofrun/3670_soldier_run_03_4.tga sprite
+3671 art/roofrun/3671_soldier_run_04_0.tga sprite rot5
+3672 art/roofrun/3672_soldier_run_04_1.tga sprite
+3673 art/roofrun/3673_soldier_run_04_2.tga sprite
+3674 art/roofrun/3674_soldier_run_04_3.tga sprite
+3675 art/roofrun/3675_soldier_run_04_4.tga sprite
+3676 art/roofrun/3676_soldier_run_05_0.tga sprite rot5
+3677 art/roofrun/3677_soldier_run_05_1.tga sprite
+3678 art/roofrun/3678_soldier_run_05_2.tga sprite
+3679 art/roofrun/3679_soldier_run_05_3.tga sprite
+3680 art/roofrun/3680_soldier_run_05_4.tga sprite
+3681 art/roofrun/3681_soldier_grab_00_0.tga sprite rot5
+3682 art/roofrun/3682_soldier_grab_00_1.tga sprite
+3683 art/roofrun/3683_soldier_grab_00_2.tga sprite
+3684 art/roofrun/3684_soldier_grab_00_3.tga sprite
+3685 art/roofrun/3685_soldier_grab_00_4.tga sprite
+3686 art/roofrun/3686_soldier_grab_01_0.tga sprite rot5
+3687 art/roofrun/3687_soldier_grab_01_1.tga sprite
+3688 art/roofrun/3688_soldier_grab_01_2.tga sprite
+3689 art/roofrun/3689_soldier_grab_01_3.tga sprite
+3690 art/roofrun/3690_soldier_grab_01_4.tga sprite
+3691 art/roofrun/3691_soldier_grab_02_0.tga sprite rot5
+3692 art/roofrun/3692_soldier_grab_02_1.tga sprite
+3693 art/roofrun/3693_soldier_grab_02_2.tga sprite
+3694 art/roofrun/3694_soldier_grab_02_3.tga sprite
+3695 art/roofrun/3695_soldier_grab_02_4.tga sprite
+3696 art/roofrun/3696_soldier_shoved_00_0.tga sprite rot5
+3697 art/roofrun/3697_soldier_shoved_00_1.tga sprite
+3698 art/roofrun/3698_soldier_shoved_00_2.tga sprite
+3699 art/roofrun/3699_soldier_shoved_00_3.tga sprite
+3700 art/roofrun/3700_soldier_shoved_00_4.tga sprite
+3701 art/roofrun/3701_soldier_shoved_01_0.tga sprite rot5
+3702 art/roofrun/3702_soldier_shoved_01_1.tga sprite
+3703 art/roofrun/3703_soldier_shoved_01_2.tga sprite
+3704 art/roofrun/3704_soldier_shoved_01_3.tga sprite
+3705 art/roofrun/3705_soldier_shoved_01_4.tga sprite
+# brute (z_shamble_stiff_b, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; walk 3712, attack 3742, pain 3762, alert 3767, die 3772, run 3779, grab 3809, shoved 3824
+3712 art/roofrun/3712_brute_walk_00_0.tga sprite rot5
+3713 art/roofrun/3713_brute_walk_00_1.tga sprite
+3714 art/roofrun/3714_brute_walk_00_2.tga sprite
+3715 art/roofrun/3715_brute_walk_00_3.tga sprite
+3716 art/roofrun/3716_brute_walk_00_4.tga sprite
+3717 art/roofrun/3717_brute_walk_01_0.tga sprite rot5
+3718 art/roofrun/3718_brute_walk_01_1.tga sprite
+3719 art/roofrun/3719_brute_walk_01_2.tga sprite
+3720 art/roofrun/3720_brute_walk_01_3.tga sprite
+3721 art/roofrun/3721_brute_walk_01_4.tga sprite
+3722 art/roofrun/3722_brute_walk_02_0.tga sprite rot5
+3723 art/roofrun/3723_brute_walk_02_1.tga sprite
+3724 art/roofrun/3724_brute_walk_02_2.tga sprite
+3725 art/roofrun/3725_brute_walk_02_3.tga sprite
+3726 art/roofrun/3726_brute_walk_02_4.tga sprite
+3727 art/roofrun/3727_brute_walk_03_0.tga sprite rot5
+3728 art/roofrun/3728_brute_walk_03_1.tga sprite
+3729 art/roofrun/3729_brute_walk_03_2.tga sprite
+3730 art/roofrun/3730_brute_walk_03_3.tga sprite
+3731 art/roofrun/3731_brute_walk_03_4.tga sprite
+3732 art/roofrun/3732_brute_walk_04_0.tga sprite rot5
+3733 art/roofrun/3733_brute_walk_04_1.tga sprite
+3734 art/roofrun/3734_brute_walk_04_2.tga sprite
+3735 art/roofrun/3735_brute_walk_04_3.tga sprite
+3736 art/roofrun/3736_brute_walk_04_4.tga sprite
+3737 art/roofrun/3737_brute_walk_05_0.tga sprite rot5
+3738 art/roofrun/3738_brute_walk_05_1.tga sprite
+3739 art/roofrun/3739_brute_walk_05_2.tga sprite
+3740 art/roofrun/3740_brute_walk_05_3.tga sprite
+3741 art/roofrun/3741_brute_walk_05_4.tga sprite
+3742 art/roofrun/3742_brute_attack_00_0.tga sprite rot5
+3743 art/roofrun/3743_brute_attack_00_1.tga sprite
+3744 art/roofrun/3744_brute_attack_00_2.tga sprite
+3745 art/roofrun/3745_brute_attack_00_3.tga sprite
+3746 art/roofrun/3746_brute_attack_00_4.tga sprite
+3747 art/roofrun/3747_brute_attack_01_0.tga sprite rot5
+3748 art/roofrun/3748_brute_attack_01_1.tga sprite
+3749 art/roofrun/3749_brute_attack_01_2.tga sprite
+3750 art/roofrun/3750_brute_attack_01_3.tga sprite
+3751 art/roofrun/3751_brute_attack_01_4.tga sprite
+3752 art/roofrun/3752_brute_attack_02_0.tga sprite rot5
+3753 art/roofrun/3753_brute_attack_02_1.tga sprite
+3754 art/roofrun/3754_brute_attack_02_2.tga sprite
+3755 art/roofrun/3755_brute_attack_02_3.tga sprite
+3756 art/roofrun/3756_brute_attack_02_4.tga sprite
+3757 art/roofrun/3757_brute_attack_03_0.tga sprite rot5
+3758 art/roofrun/3758_brute_attack_03_1.tga sprite
+3759 art/roofrun/3759_brute_attack_03_2.tga sprite
+3760 art/roofrun/3760_brute_attack_03_3.tga sprite
+3761 art/roofrun/3761_brute_attack_03_4.tga sprite
+3762 art/roofrun/3762_brute_pain_00_0.tga sprite rot5
+3763 art/roofrun/3763_brute_pain_00_1.tga sprite
+3764 art/roofrun/3764_brute_pain_00_2.tga sprite
+3765 art/roofrun/3765_brute_pain_00_3.tga sprite
+3766 art/roofrun/3766_brute_pain_00_4.tga sprite
+3767 art/roofrun/3767_brute_alert_00_0.tga sprite rot5
+3768 art/roofrun/3768_brute_alert_00_1.tga sprite
+3769 art/roofrun/3769_brute_alert_00_2.tga sprite
+3770 art/roofrun/3770_brute_alert_00_3.tga sprite
+3771 art/roofrun/3771_brute_alert_00_4.tga sprite
+3772 art/roofrun/3772_brute_die_00_0.tga sprite
+3773 art/roofrun/3773_brute_die_01_0.tga sprite
+3774 art/roofrun/3774_brute_die_02_0.tga sprite
+3775 art/roofrun/3775_brute_die_03_0.tga sprite
+3776 art/roofrun/3776_brute_die_04_0.tga sprite
+3777 art/roofrun/3777_brute_die_05_0.tga sprite
+3778 art/roofrun/3778_brute_die_06_0.tga sprite
+3779 art/roofrun/3779_brute_run_00_0.tga sprite rot5
+3780 art/roofrun/3780_brute_run_00_1.tga sprite
+3781 art/roofrun/3781_brute_run_00_2.tga sprite
+3782 art/roofrun/3782_brute_run_00_3.tga sprite
+3783 art/roofrun/3783_brute_run_00_4.tga sprite
+3784 art/roofrun/3784_brute_run_01_0.tga sprite rot5
+3785 art/roofrun/3785_brute_run_01_1.tga sprite
+3786 art/roofrun/3786_brute_run_01_2.tga sprite
+3787 art/roofrun/3787_brute_run_01_3.tga sprite
+3788 art/roofrun/3788_brute_run_01_4.tga sprite
+3789 art/roofrun/3789_brute_run_02_0.tga sprite rot5
+3790 art/roofrun/3790_brute_run_02_1.tga sprite
+3791 art/roofrun/3791_brute_run_02_2.tga sprite
+3792 art/roofrun/3792_brute_run_02_3.tga sprite
+3793 art/roofrun/3793_brute_run_02_4.tga sprite
+3794 art/roofrun/3794_brute_run_03_0.tga sprite rot5
+3795 art/roofrun/3795_brute_run_03_1.tga sprite
+3796 art/roofrun/3796_brute_run_03_2.tga sprite
+3797 art/roofrun/3797_brute_run_03_3.tga sprite
+3798 art/roofrun/3798_brute_run_03_4.tga sprite
+3799 art/roofrun/3799_brute_run_04_0.tga sprite rot5
+3800 art/roofrun/3800_brute_run_04_1.tga sprite
+3801 art/roofrun/3801_brute_run_04_2.tga sprite
+3802 art/roofrun/3802_brute_run_04_3.tga sprite
+3803 art/roofrun/3803_brute_run_04_4.tga sprite
+3804 art/roofrun/3804_brute_run_05_0.tga sprite rot5
+3805 art/roofrun/3805_brute_run_05_1.tga sprite
+3806 art/roofrun/3806_brute_run_05_2.tga sprite
+3807 art/roofrun/3807_brute_run_05_3.tga sprite
+3808 art/roofrun/3808_brute_run_05_4.tga sprite
+3809 art/roofrun/3809_brute_grab_00_0.tga sprite rot5
+3810 art/roofrun/3810_brute_grab_00_1.tga sprite
+3811 art/roofrun/3811_brute_grab_00_2.tga sprite
+3812 art/roofrun/3812_brute_grab_00_3.tga sprite
+3813 art/roofrun/3813_brute_grab_00_4.tga sprite
+3814 art/roofrun/3814_brute_grab_01_0.tga sprite rot5
+3815 art/roofrun/3815_brute_grab_01_1.tga sprite
+3816 art/roofrun/3816_brute_grab_01_2.tga sprite
+3817 art/roofrun/3817_brute_grab_01_3.tga sprite
+3818 art/roofrun/3818_brute_grab_01_4.tga sprite
+3819 art/roofrun/3819_brute_grab_02_0.tga sprite rot5
+3820 art/roofrun/3820_brute_grab_02_1.tga sprite
+3821 art/roofrun/3821_brute_grab_02_2.tga sprite
+3822 art/roofrun/3822_brute_grab_02_3.tga sprite
+3823 art/roofrun/3823_brute_grab_02_4.tga sprite
+3824 art/roofrun/3824_brute_shoved_00_0.tga sprite rot5
+3825 art/roofrun/3825_brute_shoved_00_1.tga sprite
+3826 art/roofrun/3826_brute_shoved_00_2.tga sprite
+3827 art/roofrun/3827_brute_shoved_00_3.tga sprite
+3828 art/roofrun/3828_brute_shoved_00_4.tga sprite
+3829 art/roofrun/3829_brute_shoved_01_0.tga sprite rot5
+3830 art/roofrun/3830_brute_shoved_01_1.tga sprite
+3831 art/roofrun/3831_brute_shoved_01_2.tga sprite
+3832 art/roofrun/3832_brute_shoved_01_3.tga sprite
+3833 art/roofrun/3833_brute_shoved_01_4.tga sprite
+# герой пака (M15.7, DEVLOG #059): rr_htiles.py из рендера rr_hero.py; тело игрока — bn.body (weapons.lua), с BN_PIC_HERO 3840: rifle, pistol, none по 50 (стоит, бег ×6, присел, огонь, в воздухе), пинок 3990, гибель 3995
+3840 art/roofrun/hero/3840_hero_rifle_stand_00_0.tga sprite rot5
+3841 art/roofrun/hero/3841_hero_rifle_stand_00_1.tga sprite
+3842 art/roofrun/hero/3842_hero_rifle_stand_00_2.tga sprite
+3843 art/roofrun/hero/3843_hero_rifle_stand_00_3.tga sprite
+3844 art/roofrun/hero/3844_hero_rifle_stand_00_4.tga sprite
+3845 art/roofrun/hero/3845_hero_rifle_move_00_0.tga sprite rot5
+3846 art/roofrun/hero/3846_hero_rifle_move_00_1.tga sprite
+3847 art/roofrun/hero/3847_hero_rifle_move_00_2.tga sprite
+3848 art/roofrun/hero/3848_hero_rifle_move_00_3.tga sprite
+3849 art/roofrun/hero/3849_hero_rifle_move_00_4.tga sprite
+3850 art/roofrun/hero/3850_hero_rifle_move_01_0.tga sprite rot5
+3851 art/roofrun/hero/3851_hero_rifle_move_01_1.tga sprite
+3852 art/roofrun/hero/3852_hero_rifle_move_01_2.tga sprite
+3853 art/roofrun/hero/3853_hero_rifle_move_01_3.tga sprite
+3854 art/roofrun/hero/3854_hero_rifle_move_01_4.tga sprite
+3855 art/roofrun/hero/3855_hero_rifle_move_02_0.tga sprite rot5
+3856 art/roofrun/hero/3856_hero_rifle_move_02_1.tga sprite
+3857 art/roofrun/hero/3857_hero_rifle_move_02_2.tga sprite
+3858 art/roofrun/hero/3858_hero_rifle_move_02_3.tga sprite
+3859 art/roofrun/hero/3859_hero_rifle_move_02_4.tga sprite
+3860 art/roofrun/hero/3860_hero_rifle_move_03_0.tga sprite rot5
+3861 art/roofrun/hero/3861_hero_rifle_move_03_1.tga sprite
+3862 art/roofrun/hero/3862_hero_rifle_move_03_2.tga sprite
+3863 art/roofrun/hero/3863_hero_rifle_move_03_3.tga sprite
+3864 art/roofrun/hero/3864_hero_rifle_move_03_4.tga sprite
+3865 art/roofrun/hero/3865_hero_rifle_move_04_0.tga sprite rot5
+3866 art/roofrun/hero/3866_hero_rifle_move_04_1.tga sprite
+3867 art/roofrun/hero/3867_hero_rifle_move_04_2.tga sprite
+3868 art/roofrun/hero/3868_hero_rifle_move_04_3.tga sprite
+3869 art/roofrun/hero/3869_hero_rifle_move_04_4.tga sprite
+3870 art/roofrun/hero/3870_hero_rifle_move_05_0.tga sprite rot5
+3871 art/roofrun/hero/3871_hero_rifle_move_05_1.tga sprite
+3872 art/roofrun/hero/3872_hero_rifle_move_05_2.tga sprite
+3873 art/roofrun/hero/3873_hero_rifle_move_05_3.tga sprite
+3874 art/roofrun/hero/3874_hero_rifle_move_05_4.tga sprite
+3875 art/roofrun/hero/3875_hero_rifle_crouch_00_0.tga sprite rot5
+3876 art/roofrun/hero/3876_hero_rifle_crouch_00_1.tga sprite
+3877 art/roofrun/hero/3877_hero_rifle_crouch_00_2.tga sprite
+3878 art/roofrun/hero/3878_hero_rifle_crouch_00_3.tga sprite
+3879 art/roofrun/hero/3879_hero_rifle_crouch_00_4.tga sprite
+3880 art/roofrun/hero/3880_hero_rifle_fire_00_0.tga sprite rot5
+3881 art/roofrun/hero/3881_hero_rifle_fire_00_1.tga sprite
+3882 art/roofrun/hero/3882_hero_rifle_fire_00_2.tga sprite
+3883 art/roofrun/hero/3883_hero_rifle_fire_00_3.tga sprite
+3884 art/roofrun/hero/3884_hero_rifle_fire_00_4.tga sprite
+3885 art/roofrun/hero/3885_hero_rifle_air_00_0.tga sprite rot5
+3886 art/roofrun/hero/3886_hero_rifle_air_00_1.tga sprite
+3887 art/roofrun/hero/3887_hero_rifle_air_00_2.tga sprite
+3888 art/roofrun/hero/3888_hero_rifle_air_00_3.tga sprite
+3889 art/roofrun/hero/3889_hero_rifle_air_00_4.tga sprite
+3890 art/roofrun/hero/3890_hero_pistol_stand_00_0.tga sprite rot5
+3891 art/roofrun/hero/3891_hero_pistol_stand_00_1.tga sprite
+3892 art/roofrun/hero/3892_hero_pistol_stand_00_2.tga sprite
+3893 art/roofrun/hero/3893_hero_pistol_stand_00_3.tga sprite
+3894 art/roofrun/hero/3894_hero_pistol_stand_00_4.tga sprite
+3895 art/roofrun/hero/3895_hero_pistol_move_00_0.tga sprite rot5
+3896 art/roofrun/hero/3896_hero_pistol_move_00_1.tga sprite
+3897 art/roofrun/hero/3897_hero_pistol_move_00_2.tga sprite
+3898 art/roofrun/hero/3898_hero_pistol_move_00_3.tga sprite
+3899 art/roofrun/hero/3899_hero_pistol_move_00_4.tga sprite
+3900 art/roofrun/hero/3900_hero_pistol_move_01_0.tga sprite rot5
+3901 art/roofrun/hero/3901_hero_pistol_move_01_1.tga sprite
+3902 art/roofrun/hero/3902_hero_pistol_move_01_2.tga sprite
+3903 art/roofrun/hero/3903_hero_pistol_move_01_3.tga sprite
+3904 art/roofrun/hero/3904_hero_pistol_move_01_4.tga sprite
+3905 art/roofrun/hero/3905_hero_pistol_move_02_0.tga sprite rot5
+3906 art/roofrun/hero/3906_hero_pistol_move_02_1.tga sprite
+3907 art/roofrun/hero/3907_hero_pistol_move_02_2.tga sprite
+3908 art/roofrun/hero/3908_hero_pistol_move_02_3.tga sprite
+3909 art/roofrun/hero/3909_hero_pistol_move_02_4.tga sprite
+3910 art/roofrun/hero/3910_hero_pistol_move_03_0.tga sprite rot5
+3911 art/roofrun/hero/3911_hero_pistol_move_03_1.tga sprite
+3912 art/roofrun/hero/3912_hero_pistol_move_03_2.tga sprite
+3913 art/roofrun/hero/3913_hero_pistol_move_03_3.tga sprite
+3914 art/roofrun/hero/3914_hero_pistol_move_03_4.tga sprite
+3915 art/roofrun/hero/3915_hero_pistol_move_04_0.tga sprite rot5
+3916 art/roofrun/hero/3916_hero_pistol_move_04_1.tga sprite
+3917 art/roofrun/hero/3917_hero_pistol_move_04_2.tga sprite
+3918 art/roofrun/hero/3918_hero_pistol_move_04_3.tga sprite
+3919 art/roofrun/hero/3919_hero_pistol_move_04_4.tga sprite
+3920 art/roofrun/hero/3920_hero_pistol_move_05_0.tga sprite rot5
+3921 art/roofrun/hero/3921_hero_pistol_move_05_1.tga sprite
+3922 art/roofrun/hero/3922_hero_pistol_move_05_2.tga sprite
+3923 art/roofrun/hero/3923_hero_pistol_move_05_3.tga sprite
+3924 art/roofrun/hero/3924_hero_pistol_move_05_4.tga sprite
+3925 art/roofrun/hero/3925_hero_pistol_crouch_00_0.tga sprite rot5
+3926 art/roofrun/hero/3926_hero_pistol_crouch_00_1.tga sprite
+3927 art/roofrun/hero/3927_hero_pistol_crouch_00_2.tga sprite
+3928 art/roofrun/hero/3928_hero_pistol_crouch_00_3.tga sprite
+3929 art/roofrun/hero/3929_hero_pistol_crouch_00_4.tga sprite
+3930 art/roofrun/hero/3930_hero_pistol_fire_00_0.tga sprite rot5
+3931 art/roofrun/hero/3931_hero_pistol_fire_00_1.tga sprite
+3932 art/roofrun/hero/3932_hero_pistol_fire_00_2.tga sprite
+3933 art/roofrun/hero/3933_hero_pistol_fire_00_3.tga sprite
+3934 art/roofrun/hero/3934_hero_pistol_fire_00_4.tga sprite
+3935 art/roofrun/hero/3935_hero_pistol_air_00_0.tga sprite rot5
+3936 art/roofrun/hero/3936_hero_pistol_air_00_1.tga sprite
+3937 art/roofrun/hero/3937_hero_pistol_air_00_2.tga sprite
+3938 art/roofrun/hero/3938_hero_pistol_air_00_3.tga sprite
+3939 art/roofrun/hero/3939_hero_pistol_air_00_4.tga sprite
+3940 art/roofrun/hero/3940_hero_none_stand_00_0.tga sprite rot5
+3941 art/roofrun/hero/3941_hero_none_stand_00_1.tga sprite
+3942 art/roofrun/hero/3942_hero_none_stand_00_2.tga sprite
+3943 art/roofrun/hero/3943_hero_none_stand_00_3.tga sprite
+3944 art/roofrun/hero/3944_hero_none_stand_00_4.tga sprite
+3945 art/roofrun/hero/3945_hero_none_move_00_0.tga sprite rot5
+3946 art/roofrun/hero/3946_hero_none_move_00_1.tga sprite
+3947 art/roofrun/hero/3947_hero_none_move_00_2.tga sprite
+3948 art/roofrun/hero/3948_hero_none_move_00_3.tga sprite
+3949 art/roofrun/hero/3949_hero_none_move_00_4.tga sprite
+3950 art/roofrun/hero/3950_hero_none_move_01_0.tga sprite rot5
+3951 art/roofrun/hero/3951_hero_none_move_01_1.tga sprite
+3952 art/roofrun/hero/3952_hero_none_move_01_2.tga sprite
+3953 art/roofrun/hero/3953_hero_none_move_01_3.tga sprite
+3954 art/roofrun/hero/3954_hero_none_move_01_4.tga sprite
+3955 art/roofrun/hero/3955_hero_none_move_02_0.tga sprite rot5
+3956 art/roofrun/hero/3956_hero_none_move_02_1.tga sprite
+3957 art/roofrun/hero/3957_hero_none_move_02_2.tga sprite
+3958 art/roofrun/hero/3958_hero_none_move_02_3.tga sprite
+3959 art/roofrun/hero/3959_hero_none_move_02_4.tga sprite
+3960 art/roofrun/hero/3960_hero_none_move_03_0.tga sprite rot5
+3961 art/roofrun/hero/3961_hero_none_move_03_1.tga sprite
+3962 art/roofrun/hero/3962_hero_none_move_03_2.tga sprite
+3963 art/roofrun/hero/3963_hero_none_move_03_3.tga sprite
+3964 art/roofrun/hero/3964_hero_none_move_03_4.tga sprite
+3965 art/roofrun/hero/3965_hero_none_move_04_0.tga sprite rot5
+3966 art/roofrun/hero/3966_hero_none_move_04_1.tga sprite
+3967 art/roofrun/hero/3967_hero_none_move_04_2.tga sprite
+3968 art/roofrun/hero/3968_hero_none_move_04_3.tga sprite
+3969 art/roofrun/hero/3969_hero_none_move_04_4.tga sprite
+3970 art/roofrun/hero/3970_hero_none_move_05_0.tga sprite rot5
+3971 art/roofrun/hero/3971_hero_none_move_05_1.tga sprite
+3972 art/roofrun/hero/3972_hero_none_move_05_2.tga sprite
+3973 art/roofrun/hero/3973_hero_none_move_05_3.tga sprite
+3974 art/roofrun/hero/3974_hero_none_move_05_4.tga sprite
+3975 art/roofrun/hero/3975_hero_none_crouch_00_0.tga sprite rot5
+3976 art/roofrun/hero/3976_hero_none_crouch_00_1.tga sprite
+3977 art/roofrun/hero/3977_hero_none_crouch_00_2.tga sprite
+3978 art/roofrun/hero/3978_hero_none_crouch_00_3.tga sprite
+3979 art/roofrun/hero/3979_hero_none_crouch_00_4.tga sprite
+3980 art/roofrun/hero/3980_hero_none_fire_00_0.tga sprite rot5
+3981 art/roofrun/hero/3981_hero_none_fire_00_1.tga sprite
+3982 art/roofrun/hero/3982_hero_none_fire_00_2.tga sprite
+3983 art/roofrun/hero/3983_hero_none_fire_00_3.tga sprite
+3984 art/roofrun/hero/3984_hero_none_fire_00_4.tga sprite
+3985 art/roofrun/hero/3985_hero_none_air_00_0.tga sprite rot5
+3986 art/roofrun/hero/3986_hero_none_air_00_1.tga sprite
+3987 art/roofrun/hero/3987_hero_none_air_00_2.tga sprite
+3988 art/roofrun/hero/3988_hero_none_air_00_3.tga sprite
+3989 art/roofrun/hero/3989_hero_none_air_00_4.tga sprite
+3990 art/roofrun/hero/3990_hero_kick_00_0.tga sprite rot5
+3991 art/roofrun/hero/3991_hero_kick_00_1.tga sprite
+3992 art/roofrun/hero/3992_hero_kick_00_2.tga sprite
+3993 art/roofrun/hero/3993_hero_kick_00_3.tga sprite
+3994 art/roofrun/hero/3994_hero_kick_00_4.tga sprite
+3995 art/roofrun/hero/3995_hero_die_00_0.tga sprite
+3996 art/roofrun/hero/3996_hero_die_01_0.tga sprite
+3997 art/roofrun/hero/3997_hero_die_02_0.tga sprite
+3998 art/roofrun/hero/3998_hero_die_03_0.tga sprite
+3999 art/roofrun/hero/3999_hero_die_04_0.tga sprite
+4000 art/roofrun/hero/4000_hero_die_05_0.tga sprite
+4001 art/roofrun/hero/4001_hero_die_06_0.tga sprite

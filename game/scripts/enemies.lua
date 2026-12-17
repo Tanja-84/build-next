@@ -179,19 +179,53 @@ enemy {
   sounds = { alert = bn.snd.DRONE_ALERT, pain = bn.snd.TROOPER_PAIN, die = bn.snd.DRONE_DIE, shot = bn.snd.DRONE_SHOT },
 }
 
--- M15.6 (ADR-0023, DEVLOG #056): зомби из пака автора ROOFRUN — модель Tripo «Office», клипы ARDY: ковыляет
--- (z_shamble_hunched, 6 поз), бьёт когтями вплотную (z_attack_claw, 4 позы: замах, удар на 3-й), вздрагивает
--- (z_hit_front), кричит, проснувшись (z_alert_scream), падает навзничь (z_death_backward, 7 кадров). Кадры ROT5
--- (5 ракурсов + отражение) — пакет контента roofrun.tiles с ZOMBIE; голоса — из ZombieVoices пака. Медленный, но
--- живучий; пинок и толчок отбрасывают его (движок), стрелять не умеет — только догнать.
-local Z = bn.pic.ZOMBIE
-local ZW, ZA, ZP, ZS, ZD = Z, Z + 30, Z + 50, Z + 55, Z + 60     -- ходьба, удар, боль, крик, гибель
+-- M15.6 (ADR-0023, DEVLOG #056): зомби из пака автора ROOFRUN — модели Tripo, клипы ARDY (z_*). Кадры ROT5 (5 ракурсов
+-- + отражение) — пакет контента roofrun.tiles; голоса — из ZombieVoices пака. Стрелять не умеют — только догнать.
+-- DEVLOG #059: пять видов — Office (идёт), Paramedic и YoungWoman (бегут, заметив), Soldier (крепкий, бежит, заметив),
+-- Brute (тяжёлый: идёт и бросается в рывки вблизи, бьёт сверху). Любой может схватить (часть ударов — захват, как
+-- GrabStruggle пака): держит и кусает в шею, отбиться — E, огонь или пинок (grab.c); отбился — зомби отлетает.
+--
+-- Кадры вида (rr_ztiles.py): от base — ходьба 0 (6 поз × 5 ракурсов), удар 30 (4 × 5; когти — на 3-й), боль 50,
+-- крик 55, гибель 60 (7 кадров, один ракурс), бег 67 (6 × 5), захват 97 (3 × 5: держит, тянет, кусает),
+-- «отброшен» 112 (2 × 5); у Office бег, захват и «отброшен» — в ZOMBIE_EXT (его первые 67 — прежние, с 2304).
 local CLAW_RANGE = 230                                             -- от центра до центра, с радиусами
+local CHARGE_RANGE = 3400                                          -- тяжёлый бросается в рывок ближе ~9 м
+local M_WALK, M_RUN, M_CHARGE, M_GRAB, M_SHOVED = 0, 1, 2, 3, 4    -- a.mode
+
+local function zframes(base, ext)
+  ext = ext or base + 67
+  return { walk = base, attack = base + 30, pain = base + 50, alert = base + 55, die = base + 60,
+           run = ext, grab = ext + 30, shoved = ext + 45 }
+end
 
 local function zombie_think(a, def)
+  local F = def.f
   if a.cooldown > 0 then a.cooldown = a.cooldown - 1 end
+  -- захват: держит и кусает (укусы, толчки игрока и конец — движок, grab.c; release — ниже)
+  if a.mode == M_GRAB then
+    local p, t = bn.grabbing(a)
+    if not p then                        -- захват кончился без хука (игрок возродился)
+      a.mode = M_WALK
+      a.state = S.CHASE
+      a.cooldown = 60
+    else
+      local tx, ty = bn.player(p)
+      a.ang = bn.atan2(ty - a.y, tx - a.x)
+      local u = (t + 11) % 54             -- укус — при u = 0 (тик 43, затем каждые 54)
+      a.pic = F.grab + 5 * (u < 14 and 2 or (u < 34 and 0 or 1))
+      bn.fall(a)
+      return
+    end
+  end
+  if a.mode == M_SHOVED then              -- отбросили: отлетает назад (движок), спотыкается
+    a.timer3 = a.timer3 - 1
+    a.pic = F.shoved + (a.timer3 > 18 and 0 or 5)
+    bn.fall(a)
+    if a.timer3 <= 0 then a.mode = M_WALK; a.timer3 = 0 end
+    return
+  end
   if a.state == S.PAIN then
-    a.pic = ZP
+    a.pic = F.pain
     a.timer = a.timer - 1
     if a.timer <= 0 then a.state = S.CHASE end
     return
@@ -208,7 +242,7 @@ local function zombie_think(a, def)
   local seen = (a.flags & SEEN) ~= 0
   if not seen then
     a.unseen = a.unseen + 1
-    if a.unseen > SLEEP_AFTER then a.state = S.SLEEP; a.pic = ZW; return end
+    if a.unseen > SLEEP_AFTER then a.state = S.SLEEP; a.mode = M_WALK; a.timer3 = 0; a.pic = F.walk; return end
   end
   local dx, dy
   if seen then dx, dy = tx - mx, ty - my else dx, dy = a.gx - mx, a.gy - my end
@@ -218,15 +252,24 @@ local function zombie_think(a, def)
   if a.timer2 > 0 then
     a.timer2 = a.timer2 - 1
     a.ang = bn.atan2(ty - my, tx - mx)
-    a.pic = ZS
+    a.pic = F.alert
     bn.fall(a)
     return
   end
   if a.state == S.ATTACK then
     a.ang = bn.atan2(ty - my, tx - mx)
     -- 32 тика: позы удара по 8 тиков; когти — на 16-м (3-я поза)
-    a.pic = ZA + 5 * ((32 - a.timer) // 8)
+    a.pic = F.attack + 5 * ((32 - a.timer) // 8)
     if a.timer == 16 and seen and dist <= CLAW_RANGE + 40 then
+      local g = def.grab
+      local roll = bn.rand(0, 99)
+      if g and roll < g[1] and bn.grab(a, p, g[2], g[3]) then
+        a.state = S.CHASE                -- держит: дальше — ветка захвата
+        a.mode = M_GRAB
+        a.pic = F.grab
+        bn.sound(a, bn.snd.ZOMBIE_ATTACK)
+        return
+      end
       local _, _, pz, peye, pheight = bn.player(p)
       bn.sound(a, bn.snd.ZOMBIE_BITE)
       bn.shoot(a, a.ang, bn.i32(bn.muldiv(pz - pheight * 5 // 8 - bn.eye(a), 16384, dist + 1)), bn.rand(def.damage[1], def.damage[2]))
@@ -239,10 +282,29 @@ local function zombie_think(a, def)
   if seen and a.cooldown == 0 and dist < CLAW_RANGE then
     a.state = S.ATTACK
     a.timer = 32
+    if a.mode == M_CHARGE then a.mode = M_WALK; a.timer3 = -def.charge[2] end   -- рывок кончился ударом
     bn.sound(a, bn.snd.ZOMBIE_ATTACK)
     return
   end
   if bn.rand(0, 600) == 0 then bn.sound(a, bn.snd.ZOMBIE_IDLE) end   -- хрип на ходу
+
+  -- походка: бегун, заметив, бежит; тяжёлый вблизи бросается в рывок (timer3 — тики рывка, после — отдых < 0)
+  if def.runner then
+    a.mode = seen and M_RUN or M_WALK
+  elseif def.charge then
+    if a.mode == M_CHARGE then
+      a.timer3 = a.timer3 - 1
+      if a.timer3 <= 0 then a.mode = M_WALK; a.timer3 = -def.charge[2] end
+    else
+      if a.timer3 < 0 then a.timer3 = a.timer3 + 1 end
+      if seen and a.timer3 == 0 and dist < CHARGE_RANGE and dist > CLAW_RANGE * 2 then
+        a.mode = M_CHARGE
+        a.timer3 = def.charge[1]
+        bn.sound(a, bn.snd.ZOMBIE_ALERT)
+      end
+    end
+  end
+  local running = a.mode == M_RUN or a.mode == M_CHARGE
 
   local want, mang = false, bn.atan2(dy, dx)
   if a.wander > 0 then
@@ -253,7 +315,7 @@ local function zombie_think(a, def)
     want = true
   end
   if want then
-    local hit = bn.move(a, mang, def.speed)
+    local hit = bn.move(a, mang, running and def.run_speed or def.speed)
     if hit and a.wander == 0 then
       a.wander = bn.rand(20, 45)
       local side = (bn.rand(0, 1) ~= 0) and 0x40000000 or 0xC0000000
@@ -263,33 +325,80 @@ local function zombie_think(a, def)
   end
   bn.fall(a)
   a.ang = seen and bn.atan2(ty - my, tx - mx) or mang
-  -- шаг: 6 поз по 9 тиков (у каждого — свой сдвиг), стоит — первая
-  a.pic = want and (ZW + 5 * (((bn.tick() + a.id * 7) // 9) % 6)) or ZW
-end
-
-local ZOMBIE = {
-  name = "zombie",
-  pic = Z,                               -- спрайт с этим тайлом на карте — зомби
-  health = 44, radius = 80, height = 560 * 16, speed = 250, rep = 26,
-  damage = { 7, 11 }, cooldown = { 20, 45 },
-  frames = { die = ZD, die_count = 7 },
-  sounds = { die = bn.snd.ZOMBIE_DIE },
-}
-ZOMBIE.think = function(a) zombie_think(a, ZOMBIE) end
-ZOMBIE.wake = function(a)
-  a.cooldown = bn.rand(10, 30)
-  a.timer2 = 40                          -- крик
-  bn.sound(a, bn.snd.ZOMBIE_ALERT)
-end
-ZOMBIE.pain = function(a, damage)
-  if damage >= 5 and bn.rand(0, 9) < 7 then
-    a.state = S.PAIN
-    a.timer = 12
-    a.timer2 = 0
-    bn.sound(a, bn.snd.ZOMBIE_PAIN)
+  -- шаг: 6 поз по 9 тиков (бег — по 5), у каждого — свой сдвиг; стоит — первая поза ходьбы
+  if want and running then
+    a.pic = F.run + 5 * (((bn.tick() + a.id * 7) // 5) % 6)
+  elseif want then
+    a.pic = F.walk + 5 * (((bn.tick() + a.id * 7) // 9) % 6)
+  else
+    a.pic = F.walk
   end
 end
-ZOMBIE.die = function(a)
-  if bn.rand(0, 2) == 0 then bn.drop(a, bn.pic.AMMO_PISTOL) end
+
+local function zombie(def)
+  def.frames = { die = def.f.die, die_count = 7 }
+  def.sounds = { die = bn.snd.ZOMBIE_DIE }
+  def.think = function(a) zombie_think(a, def) end
+  def.wake = function(a)
+    a.cooldown = bn.rand(10, 30)
+    a.timer2 = def.runner and 28 or 40   -- крик
+    bn.sound(a, bn.snd.ZOMBIE_ALERT)
+  end
+  def.pain = function(a, damage)
+    if a.mode == M_GRAB or a.mode == M_SHOVED then return end      -- держит или летит — не вздрагивает
+    if damage >= (def.stagger or 5) and bn.rand(0, 9) < 7 then
+      a.state = S.PAIN
+      a.timer = def.charge and 8 or 12
+      a.timer2 = 0
+      if a.mode == M_CHARGE then a.mode = M_WALK; a.timer3 = -def.charge[2] end
+      bn.sound(a, bn.snd.ZOMBIE_PAIN)
+    end
+  end
+  def.release = function(a, shoved)
+    a.state = S.CHASE
+    if shoved then
+      a.mode = M_SHOVED
+      a.timer3 = 36
+      a.cooldown = 90
+      bn.sound(a, bn.snd.ZOMBIE_PAIN)
+    else
+      a.mode = M_WALK
+      a.timer3 = 0
+      a.cooldown = 60
+    end
+  end
+  def.die = function(a)
+    local roll = bn.rand(0, 2)
+    if def.charge then bn.drop(a, bn.pic.HEALTH)
+    elseif roll == 0 then bn.drop(a, bn.pic.AMMO_PISTOL) end
+  end
+  bn.actor(def)
 end
-bn.actor(ZOMBIE)
+
+-- grab = { доля ударов в захват, %, толчков отбиться, урон укуса }; charge = { тиков рывка, тиков отдыха }
+zombie {                                 -- Office: идёт, живучий
+  name = "zombie", pic = bn.pic.ZOMBIE, f = zframes(bn.pic.ZOMBIE, bn.pic.ZOMBIE_EXT),
+  health = 44, radius = 80, height = 560 * 16, speed = 250, rep = 26,
+  damage = { 7, 11 }, cooldown = { 20, 45 }, grab = { 30, 6, 5 },
+}
+zombie {                                 -- Paramedic: заметив — бежит
+  name = "runner", pic = bn.pic.ZOMBIE_RUNNER, f = zframes(bn.pic.ZOMBIE_RUNNER),
+  health = 34, radius = 80, height = 560 * 16, speed = 250, run_speed = 1100, runner = true, rep = 26,
+  damage = { 5, 8 }, cooldown = { 25, 50 }, grab = { 30, 6, 4 },
+}
+zombie {                                 -- YoungWoman: самая быстрая, руки вразлёт
+  name = "sprinter", pic = bn.pic.ZOMBIE_SPRINTER, f = zframes(bn.pic.ZOMBIE_SPRINTER),
+  health = 28, radius = 76, height = 540 * 16, speed = 260, run_speed = 1250, runner = true, rep = 26,
+  damage = { 4, 7 }, cooldown = { 15, 35 }, grab = { 35, 5, 4 },
+}
+zombie {                                 -- Soldier: крепкий, заметив — бежит
+  name = "soldier", pic = bn.pic.ZOMBIE_SOLDIER, f = zframes(bn.pic.ZOMBIE_SOLDIER),
+  health = 80, radius = 80, height = 570 * 16, speed = 230, run_speed = 950, runner = true, rep = 26, stagger = 9,
+  damage = { 8, 12 }, cooldown = { 25, 50 }, grab = { 30, 7, 5 },
+}
+zombie {                                 -- Brute: тяжёлый, рывки вблизи, бьёт сверху; отбиться — 10 толчков
+  name = "brute", pic = bn.pic.ZOMBIE_BRUTE, f = zframes(bn.pic.ZOMBIE_BRUTE),
+  health = 170, radius = 96, height = 620 * 16, speed = 210, run_speed = 1150, charge = { 132, 270 }, rep = 26,
+  stagger = 16, damage = { 14, 20 }, cooldown = { 35, 60 }, grab = { 25, 10, 8 },
+}
+

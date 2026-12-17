@@ -20,7 +20,7 @@ local P = bn.pic.HUD_PISTOL
 local FIRE_AT = { 0, 1, 2, 3, 5, 7, 10, 15, 21, 30 }     -- кадры отдачи: 0; 0,017; 0,033 … 0,5 с клипа пака
 
 local PISTOL = bn.weapon {
-  name = "PISTOL", interval = 12, max_ammo = 200, start = 48,   -- 5 выстрелов в секунду
+  name = "PISTOL", body = "pistol", interval = 12, max_ammo = 200, start = 48,   -- 5 выстрелов в секунду
   view = bn.pic.VIEW_PISTOL, view_fire = bn.pic.VIEW_PISTOL_FIRE, fire_time = 4,
   mag = 15, chamber = true,
   reload = 103, reload_at = 48,                 -- магазин вставлен на 0,80 с
@@ -222,7 +222,7 @@ local SNIPER = bn.weapon {       -- LONGSHOT: затворная, раз в се
 }
 
 local P19 = bn.weapon {          -- P-19: пистолет пака, 17 + патрон, затвор на задержке после последнего
-  name = "P-19", interval = 8, max_ammo = 170,
+  name = "P-19", body = "pistol", interval = 8, max_ammo = 170,
   view = bn.pic.VIEW_PISTOL, view_fire = bn.pic.VIEW_PISTOL_FIRE, fire_time = 4,
   mag = 17, chamber = true,
   reload = 102, reload_at = 62, reload_empty = 126, reload_empty_at = 89,
@@ -310,4 +310,14 @@ bn.melee {
     swing = bn.snd.SHOVE, hit_sound = bn.snd.SHOVE_HIT,
     anim = { pic = bn.pic.HUD_SHOVE, n = 9, len = 27 },
   },
+}
+
+-- M15.7 (DEVLOG #059): тело игрока — герой пака (Tripo hero_commando, клипы ARDY h_*; rr_hero.py, rr_htiles.py). Его
+-- видно в зеркалах, сквозь порталы и другим игрокам. Кадры ROT5 от HERO: семейства по стволу в руках (body оружия:
+-- «rifle» — длинные, «pistol», «none» — граната, без оружия, в захвате) по 50 номеров — стоит 0, бег 5 (6 поз),
+-- присел 35, огонь 40, в воздухе 45; пинок 150, гибель 155 (7 кадров).
+bn.body {
+  pic = bn.pic.HERO, family = 50, rep = 28,
+  stand = 0, move = 5, move_frames = 6, crouch = 35, fire = 40, air = 45,
+  kick = 150, die = 155, die_count = 7,
 }

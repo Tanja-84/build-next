@@ -95,7 +95,7 @@ set(BN_GAME_SCRIPTS
 bn_embed_scripts("${BN_GEN_DIR}/bn_game_scripts.c" ${BN_GAME_SCRIPTS})
 
 add_library(bn_sim STATIC src/sim/bn_sim.c src/sim/bn_player.c src/sim/bn_demo.c
-            src/sim/game.c src/sim/effects.c src/sim/actors.c src/sim/weapons.c src/sim/bn_walk.c
+            src/sim/game.c src/sim/effects.c src/sim/actors.c src/sim/weapons.c src/sim/grab.c src/sim/bn_walk.c
             src/sim/scripts.c src/sim/save.c "${BN_GEN_DIR}/bn_game_scripts.c")
 target_link_libraries(bn_sim PUBLIC bn_world bn_script bn_core)
 bn_apply_flags(bn_sim)
@@ -279,9 +279,11 @@ add_custom_command(
 # M15 (ADR-0023, DEVLOG #056): пак автора ROOFRUN — кадры (пистолет в руках, нога пинка, руки толчка, зомби) и
 # звуки, подготовленные game/content/src/roofrun/ (rr_game.py, rr_tiles.py, rr_sounds.py); грузятся после базы.
 # DEVLOG #058: стволы пака (art/roofrun/guns, rr_guns.py + rr_gtiles.py) и их предметы (art/roofrun/items, rr_items.py);
-# пакет сжат LZ (--lz: 6,9 → ~2,6 МБ)
+# пакет сжат LZ (--lz: 6,9 → ~2,6 МБ); взрыв — art/roofrun/boom (rr_boom.py). DEVLOG #059: герой (art/roofrun/hero,
+# rr_hero.py + rr_htiles.py), зомби пяти видов (art/roofrun, rr_zombie.py + rr_ztiles.py)
 file(GLOB bn_roofrun_art CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/art/roofrun/*.tga" "${BN_CONTENT_SRC}/art/roofrun/guns/*.tga"
-     "${BN_CONTENT_SRC}/art/roofrun/items/*.tga")
+     "${BN_CONTENT_SRC}/art/roofrun/items/*.tga" "${BN_CONTENT_SRC}/art/roofrun/boom/*.tga"
+     "${BN_CONTENT_SRC}/art/roofrun/hero/*.tga")
 file(GLOB bn_roofrun_wav CONFIGURE_DEPENDS "${BN_CONTENT_SRC}/sounds/roofrun/*.wav")
 add_custom_command(
   OUTPUT "${BN_CONTENT_OUT}/roofrun.bntiles"

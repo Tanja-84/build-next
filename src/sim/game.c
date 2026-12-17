@@ -136,12 +136,26 @@ void bn_game_lerp_apply(bn_game *g, bn_world *w, int32_t alpha_q16)
         g->lerp_cur[i] = cur;
         *f = (int32_t)(g->lerp[i].old + ((((int64_t)cur - g->lerp[i].old) * alpha_q16) >> 16));
     }
+    for (int32_t p = 0; p < BN_MAX_PLAYERS; ++p) {      /* M15.7: тела-герои — в размере кадров 128 */
+        const int32_t j = g->body_spr[p] - 1;
+        if (j < 0 || !g->body_rep || !bn_sprite_is_used(w, j)) continue;
+        bn_sprite *sp = &w->sprites[j];
+        g->body_keep[p][0] = sp->xrepeat;
+        g->body_keep[p][1] = sp->yrepeat;
+        sp->xrepeat = sp->yrepeat = (uint8_t)g->body_rep;
+    }
     g->lerp_applied = 1;
 }
 
 void bn_game_lerp_restore(bn_game *g, bn_world *w)
 {
     if (!g->lerp_applied) return;
+    for (int32_t p = BN_MAX_PLAYERS - 1; p >= 0; --p) {
+        const int32_t j = g->body_spr[p] - 1;
+        if (j < 0 || !g->body_rep || !bn_sprite_is_used(w, j)) continue;
+        w->sprites[j].xrepeat = g->body_keep[p][0];
+        w->sprites[j].yrepeat = g->body_keep[p][1];
+    }
     for (int32_t i = g->nlerp - 1; i >= 0; --i) {
         int32_t *f = lerp_field(w, &g->lerp[i]);
         if (f) *f = g->lerp_cur[i];
@@ -263,6 +277,18 @@ void bn_game_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS])
             bn_wpn_dead_tick(s, (int32_t)p, &inputs[p], pressed);
             continue;
         }
+        /* DEVLOG #059: держит зомби — ввод принадлежит борьбе (grab.c): стоит, смотреть можно, руки отталкивают */
+        if (pg->grab_by && bn_grab_tick(s, (int32_t)p, pressed)) {
+            bn_input in = inputs[p];
+            in.fvel = in.svel = 0;
+            in.buttons = 0;
+            bn_player_tick(pl, w, &s->tuning, &in);
+            bn_act_player_body(s, (int32_t)p);
+            bn_fx_player_sectors(s, (int32_t)p, 0, 0);
+            pg->last_sector = pl->sector;
+            continue;
+        }
+        if (pg->dead) continue;                 /* погиб от укуса */
         bn_player_tick(pl, w, &s->tuning, &inputs[p]);
         bn_act_player_body(s, (int32_t)p);      /* следующий игрок видит тело уже здесь */
         bn_fx_player_sectors(s, (int32_t)p, pressed, btn);
@@ -306,6 +332,16 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
         h = bn_hash_u32(h, (uint32_t)pg->shot_t);
         h = bn_hash_u32(h, (uint32_t)pg->shots);
         h = bn_hash_u32(h, (uint32_t)pg->melee_hit);
+        if (pg->grab_by || pg->grab_free) {               /* DEVLOG #059: только после захвата — прежние свёртки те же */
+            h = bn_hash_u32(h, (uint32_t)pg->grab_by);
+            h = bn_hash_u32(h, (uint32_t)pg->grab_spr);
+            h = bn_hash_u32(h, (uint32_t)pg->grab_t);
+            h = bn_hash_u32(h, (uint32_t)pg->grab_need);
+            h = bn_hash_u32(h, (uint32_t)pg->grab_prog);
+            h = bn_hash_u32(h, (uint32_t)pg->grab_bite);
+            h = bn_hash_u32(h, (uint32_t)pg->grab_push);
+            h = bn_hash_u32(h, pg->grab_free);
+        }
     }
     h = bn_act_hash(h, g);
     h = bn_fx_hash(h, g);

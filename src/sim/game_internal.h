@@ -159,6 +159,15 @@ void    bn_sc_pain(struct bn_sim_state *s, int32_t ai, int32_t damage);
 void    bn_sc_die(struct bn_sim_state *s, int32_t ai);
 void    bn_sc_fire(struct bn_sim_state *s, int32_t p, bn_angle ang, int32_t slope);
 int     bn_sc_pickup(struct bn_sim_state *s, int32_t p, int32_t item, uint16_t *msg, uint16_t *snd);   /* 1 — подобран */
+void    bn_sc_release(struct bn_sim_state *s, int32_t ai, int shoved);   /* DEVLOG #059: захват кончился */
+
+/* ---- grab.c: захват игрока врагом (DEVLOG #059) ---- */
+int     bn_grab_begin(struct bn_sim_state *s, int32_t ai, int32_t p, int32_t shoves, int32_t bite);   /* 1 — схватил */
+int32_t bn_grab_holder_of(const struct bn_sim_state *s, int32_t ai);   /* кого держит актёр ai (−1) */
+/* Тик борьбы (до движения игрока): толчки, укусы, конец. 1 — игрока всё ещё держат. */
+int     bn_grab_tick(struct bn_sim_state *s, int32_t p, uint32_t pressed);
+/* Отпустить без толчка (игрок погиб, перезапуск); hook — сказать сценарию. */
+void    bn_grab_release(struct bn_sim_state *s, int32_t p, int hook);
 
 /* ---- weapons.c ---- */
 void    bn_wpn_player_init(const struct bn_sim_state *s, bn_pgame *pg);

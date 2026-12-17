@@ -3,7 +3,11 @@
 ракурс (гибель). Ортокамера чуть сверху (8°), свет — от камеры (у спрайта освещение не зависит от поворота),
 кадр 512×512 → тайл 128×128 (rr_tiles: down4), ноги у нижнего края, корень — по центру.
 
-Аргументы: корень RoofrunArena/, вид (Office…), выход, [--only имя,…] [--test].
+Виды (DEVLOG #059): у каждого свои клипы ходьбы, бега, удара, крика и гибели (KINDS); бег, захват (держит и кусает
+в шею) и «отброшен» — у всех; у тяжёлого (Brute) — клипы *_heavy. Клипы vid_* пака (видеозахват, лицензия только
+некоммерческая) не берутся.
+
+Аргументы: корень RoofrunArena/, вид (Office, Paramedic, YoungWoman, Soldier, Brute), выход, [--only имя,…] [--test].
 Вывод: zraw_<poza>_<kk>_<r>.png (r — ракурс 0…4) и zmeta.json."""
 import sys, os, math, json
 import bpy, mathutils
@@ -132,16 +136,40 @@ def frames_of(name, n, start_frac=0.0, end_frac=1.0):
     return [f0 + (f1 - f0) * (start_frac + (end_frac - start_frac) * k / n) for k in range(n)]
 
 
+def frames_at(name, fracs):
+    f0, f1 = action(name).frame_range
+    return [f0 + (f1 - f0) * x for x in fracs]
+
+
+# клипы вида: ходьба, бег, удар (окно клипа для 4 поз: удар — на 3-й), крик, гибель, захват, «отброшен»
+KINDS = {
+    'Office':     dict(walk='z_shamble_hunched', run='z_sprint_hunched', attack=('z_attack_claw', 0.15, 0.75),
+                       alert='z_alert_scream', die='z_death_backward', grab='z_grab_hold_neckbite', shoved='z_grab_shoved_off'),
+    'Paramedic':  dict(walk='z_shamble_hunched', run='z_sprint_hunched', attack=('z_attack_lunge', 0.1, 0.7),
+                       alert='z_alert_scream', die='z_death_forward', grab='z_grab_hold_neckbite', shoved='z_grab_shoved_off'),
+    'YoungWoman': dict(walk='z_shamble_stiff_b', run='z_sprint_flail', attack=('z_attack_claw', 0.15, 0.75),
+                       alert='z_alert_scream', die='z_death_knees', grab='z_grab_hold_neckbite', shoved='z_grab_shoved_off'),
+    'Soldier':    dict(walk='z_shamble_drag', run='z_sprint_hunched', attack=('z_attack_claw', 0.15, 0.75),
+                       alert='z_alert_rage', die='z_death_backward_b', grab='z_grab_hold_neckbite', shoved='z_grab_shoved_off'),
+    'Brute':      dict(walk='z_shamble_stiff_b', run='z_sprint_hunched', attack=('z_attack_smash', 0.1, 0.7),
+                       alert='z_alert_rage', die='z_death_forward_heavy', grab='z_grab_hold_neckbite_heavy',
+                       shoved='z_grab_shoved_off_heavy'),
+}
+K = KINDS[KIND]
+atk, a0, a1 = K['attack']
 PLAN = [
-    ('walk', 'z_shamble_hunched', frames_of('z_shamble_hunched', 6), 5, True),
-    ('attack', 'z_attack_claw', frames_of('z_attack_claw', 4, 0.15, 0.75), 5, True),
+    ('walk', K['walk'], frames_of(K['walk'], 6), 5, True),
+    ('attack', atk, frames_of(atk, 4, a0, a1), 5, True),
     ('pain', 'z_hit_front', frames_of('z_hit_front', 1, 0.3, 0.3), 5, True),
-    ('alert', 'z_alert_scream', frames_of('z_alert_scream', 1, 0.45, 0.45), 5, True),
-    ('die', 'z_death_backward', frames_of('z_death_backward', 6, 0.05, 1.0) + [action('z_death_backward').frame_range[1]], 1, True),
+    ('alert', K['alert'], frames_of(K['alert'], 1, 0.45, 0.45), 5, True),
+    ('die', K['die'], frames_of(K['die'], 6, 0.05, 1.0) + [action(K['die']).frame_range[1]], 1, True),
+    # DEVLOG #059: бег (6 поз цикла), захват — вцепился, тянется, кусает (3 позы), «отброшен» — 2 позы
+    ('run', K['run'], frames_of(K['run'], 6), 5, True),
+    ('grab', K['grab'], frames_at(K['grab'], [0.12, 0.38, 0.62]), 5, True),
+    ('shoved', K['shoved'], frames_at(K['shoved'], [0.22, 0.55]), 5, True),
 ]
 if TEST:
-    PLAN = [('walk', 'z_shamble_hunched', frames_of('z_shamble_hunched', 2), 5, True),
-            ('die', 'z_death_backward', frames_of('z_death_backward', 3), 1, False)]
+    PLAN = [(n, c, f[:1] if n != 'grab' else f, r, ce) for n, c, f, r, ce in PLAN if n in ('walk', 'run', 'grab', 'shoved')]
 
 meta = {}
 for name, clip, frs, nrot, center in PLAN:

@@ -58,6 +58,7 @@ void bn_g_damage_player(bn_sim_state *s, int32_t p, int32_t damage, int32_t atta
     if (pg->health <= 0) {
         pg->health = 0;
         pg->dead = 1;
+        bn_grab_release(s, p, 1);                                      /* DEVLOG #059: мёртвого не держат */
         if (pl->body >= 0) s->world->sprites[pl->body].cstat = 0;   /* сразу: не мешает и не принимает попаданий */
         bn_g_sound_at(g, BN_SND_PLAYER_DIE, (int32_t)(pl->x_q8 >> 8), (int32_t)(pl->y_q8 >> 8), bn_player_eye_z(pl));
         bn_g_message(g, BN_MSG_DIED, p);
