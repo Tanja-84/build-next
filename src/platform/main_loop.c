@@ -46,9 +46,9 @@
  *   --walkthrough          уровень проходит бот (срез; на --testmap portals — экскурсия)
  *   --takeover             вместе с --walkthrough: режим показа — бот ведёт (маршрут без выхода —
  *                          по кругу), игровая клавиша, колесо или мышь — управление игроку
- *   --autoplay N           DEVLOG #066: N секунд не трогали клавиатуру (последние 5 — отсчёт на экране) —
- *                          дальше играет осторожный бот «среза» с места игрока; клавиша или кнопка мыши — управление
- *                          снова вам
+ *   --autoplay N           DEVLOG #066: N секунд не трогали клавиатуру и мышь (последние 5 — отсчёт на экране) —
+ *                          дальше играет осторожный бот «среза» с места игрока; клавиша, кнопка или движение мыши —
+ *                          управление снова вам
  *   --renderer sw8|gpu|truecolor  3D-вид: SW8 (эталон, по умолчанию; меньшее разрешение — кадр SW8),
  *                          GPU «Millennium» палитрой (M9) или true color (M9.5: тень без ступенек, цветной
  *                          свет, свечение; большее разрешение — кадр ×--gpu-scale); F4 — меньшее ↔ большее
@@ -180,7 +180,7 @@ typedef struct {
     const char *play;           /* --play */
     int32_t     walkthrough;    /* --walkthrough: уровень проходит бот (приёмка M5, видно в окне) */
     int32_t     takeover;       /* --takeover: бот ведёт, пока игрок не нажмёт клавишу (режим показа) */
-    int32_t     autoplay;       /* --autoplay N (DEVLOG #066): N с не трогали клавиатуру — играет бот (последние 5 — отсчёт) */
+    int32_t     autoplay;       /* --autoplay N (DEVLOG #066): N с не трогали клавиатуру и мышь — играет бот (последние 5 — отсчёт) */
     int32_t     gpu;            /* --renderer: 0 — sw8, 1 — gpu (палитра), 2 — truecolor (M9.5); F4 — sw8 ↔ truecolor */
     int32_t     gpu_scale;      /* --gpu-scale N: true color — в N раз крупнее кадра SW8 (по умолчанию 3) */
     int32_t     tc_fx;          /* --tc-fx: биты TC_FX_* (по умолчанию все) */
@@ -1455,10 +1455,10 @@ static int bot_driving(void)
     return (g.args.walkthrough && !g.taken) || g.auto_bot;
 }
 
-/* ---- DEVLOG #066: --autoplay N — N секунд никто не трогает клавиатуру (мышь не в счёт), и дальше играет осторожный
- * бот маршрута с того места, где стоит игрок; последние 5 из этих секунд на экране отсчёт. Клавиша или кнопка мыши —
- * управление снова игроку, и счёт заново. Бот убит — сам начинает уровень заново; уровень пройден — управление
- * игроку. ---- */
+/* ---- DEVLOG #066: --autoplay N — N секунд никто не трогает ни клавиатуру, ни мышь (DEVLOG #067: движение и кнопки
+ * мыши тоже сбрасывают счёт — играют одной мышью), и дальше играет осторожный бот маршрута с того места, где стоит
+ * игрок; последние 5 из этих секунд на экране отсчёт. Клавиша, кнопка или движение мыши — управление снова игроку,
+ * и счёт заново. Бот убит — сам начинает уровень заново; уровень пройден — управление игроку. ---- */
 #define AUTOPLAY_COUNT 5
 
 static int keyboard_active(const bn_plat_events *ev)
@@ -1471,7 +1471,18 @@ static int keyboard_active(const bn_plat_events *ev)
 static int mouse_button_active(const bn_plat_events *ev)
 {
     for (int32_t k = BN_K_MOUSE1; k < BN_K_COUNT; ++k) if (bn_keyset_has(ev->held, k)) return 1;
-    return ev->wheel != 0;
+    return ev->wheel != 0 || ev->nbuttons > 0;          /* DEVLOG #067: и первый щелчок, ещё до захвата мыши */
+}
+
+/* DEVLOG #067: мышь двигали — захваченную (поворот взгляда) или указатель над окном */
+static int mouse_moved(const bn_plat_events *ev)
+{
+    static int32_t lx = -1, ly = -1;
+    const int moved = ev->mouse_dx != 0 || ev->mouse_dy != 0 ||
+                      (ev->ptr_x >= 0 && lx >= 0 && (ev->ptr_x != lx || ev->ptr_y != ly));
+    lx = ev->ptr_x;
+    ly = ev->ptr_y;
+    return moved;
 }
 
 static void autoplay_start(void)
@@ -1481,7 +1492,7 @@ static void autoplay_start(void)
     bn_walker_init(&g.walker, route, n);
     bn_walker_resume(&g.walker, &g.sim, g.me);
     g.auto_bot = 1;
-    printf("[bn] autoplay: nobody touched the keyboard for %d s - the bot plays from route step %d at tick %u\n",
+    printf("[bn] autoplay: nobody touched the keyboard or the mouse for %d s - the bot plays from route step %d at tick %u\n",
            (int)g.args.autoplay, (int)g.walker.cur, g.sim.tick);
     fflush(stdout);
 }
@@ -3025,18 +3036,20 @@ static void draw_menu(void)
     c.value = bn_pal_nearest(p, 150, 200, 240, BN_PAL_TRANSPARENT);
     c.note = bn_pal_nearest(p, 240, 170, 60, BN_PAL_TRANSPARENT);
     c.shadow = bn_pal_nearest(p, 0, 0, 0, BN_PAL_TRANSPARENT);
-    /* DEVLOG #066: название «PLAY THE LEVEL STRIDER» плавно пульсирует белым ↔ красным (треугольник 1,6 с; плавность —
-     * по ближайшим цветам палитры на каждом шаге) */
-    {
-        const uint32_t ms = (uint32_t)(bn_plat_time_ns() / 1000000u) % 1600u;
-        const int32_t k = (int32_t)(ms < 800u ? ms : 1600u - ms);       /* 0 — белый, 800 — красный */
-        c.pulse = bn_pal_nearest(p, 255, 255 - k * 215 / 800, 255 - k * 215 / 800, BN_PAL_TRANSPARENT);
-    }
+    c.pulse = bn_app_pulse_color(p);     /* DEVLOG #066–#067: PLAY THE LEVEL STRIDER, Games, Main menu */
     bn_menu_layout(&g.menu, g.frame.width, g.frame.height, ui_scale());
     bn_menu_draw(&g.menu, &g.frame, &c);
 }
 
 int32_t bn_app_menu_open(void) { return bn_menu_is_open(&g.menu); }
+
+/* DEVLOG #066: плавно белый ↔ красный (треугольник 1,6 с; плавность — по ближайшим цветам палитры на каждом шаге) */
+uint8_t bn_app_pulse_color(const bn_palette *p)
+{
+    const uint32_t ms = (uint32_t)(bn_plat_time_ns() / 1000000u) % 1600u;
+    const int32_t k = (int32_t)(ms < 800u ? ms : 1600u - ms);           /* 0 — белый, 800 — красный */
+    return bn_pal_nearest(p, 255, (uint8_t)(255 - k * 215 / 800), (uint8_t)(255 - k * 215 / 800), BN_PAL_TRANSPARENT);
+}
 
 #if defined(__EMSCRIPTEN__)
 EM_JS(void, bn_js_main_menu, (void), {
@@ -3279,11 +3292,12 @@ static void bn_frame(void)
     if (g.args.autoplay > 0 && g.sim.world && !g.editing && !g.net.active && !g.args.walkthrough && !g.args.play) {
         const uint64_t tnow = bn_plat_time_ns();
         const int kbd = keyboard_active(&ev);
+        const int mbtn = !in_menu && mouse_button_active(&ev), mmove = !in_menu && mouse_moved(&ev);
         if (!g.kbd_ns) g.kbd_ns = tnow;
         if (g.auto_bot) {
-            if (kbd || (!in_menu && mouse_button_active(&ev))) autoplay_stop(kbd ? "a key" : "a mouse button");
-        } else if (kbd || in_menu || g.noclip || g.sim.game.level_done) {
-            g.kbd_ns = tnow;                              /* трогают клавиатуру, меню, свободная камера, уровень пройден */
+            if (kbd || mbtn || mmove) autoplay_stop(kbd ? "a key" : mbtn ? "a mouse button" : "the mouse");
+        } else if (kbd || mbtn || mmove || in_menu || g.noclip || g.sim.game.level_done) {
+            g.kbd_ns = tnow;              /* клавиатура, мышь (DEVLOG #067), меню, свободная камера, уровень пройден */
         } else if (tnow - g.kbd_ns >= (uint64_t)g.args.autoplay * NS_PER_SEC) {
             autoplay_start();
         }

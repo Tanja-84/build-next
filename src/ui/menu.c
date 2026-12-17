@@ -52,6 +52,7 @@ static int32_t items(const bn_menu *m, item *it)
     case BN_MENU_TITLE:                                       /* DEVLOG #052: главное меню */
         add(it, &n, IT_GAMES, "Games", NULL, NULL);
         it[n - 1].desc = "levels, tours, mods, network, the workshop and the level editor";
+        it[n - 1].pulse = 1;                                  /* DEVLOG #067: белый ↔ красный, как PLAY THE LEVEL STRIDER */
         add(it, &n, IT_SETTINGS, "Settings", NULL, NULL);
         add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
         if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
@@ -79,7 +80,10 @@ static int32_t items(const bn_menu *m, item *it)
         add(it, &n, IT_BACK, "Back", NULL, NULL);
         break;
     case BN_MENU_MAIN:
-        if (!m->env.title) add(it, &n, IT_MAINMENU, "Main menu", NULL, NULL);   /* DEVLOG #052: всегда первым */
+        if (!m->env.title) {                                  /* DEVLOG #052: всегда первым */
+            add(it, &n, IT_MAINMENU, "Main menu", NULL, NULL);
+            it[n - 1].pulse = 1;                              /* DEVLOG #067: пульсирует белый ↔ красный */
+        }
         if (m->env.editor) {                                   /* F10 в редакторе: без сохранений игры */
             add(it, &n, IT_CONTINUE, "Back to the editor", NULL, NULL);
             add(it, &n, IT_SETTINGS, "Settings", NULL, NULL);

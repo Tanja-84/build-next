@@ -9,7 +9,7 @@
 #include <string.h>
 
 static const bn_game_mode k_modes[] = {
-    { "strider", "PLAY THE LEVEL STRIDER", "the slice with strider robots - 10 s without the keyboard: the bot plays",
+    { "strider", "PLAY THE LEVEL STRIDER", "the slice with strider robots - 10 s without keys or mouse: the bot plays",
       "--mod @/mods/strider --autoplay 10", "--mod /mods/strider --autoplay 10", 1 },
     { "slice", "Bot plays the level", "the bot walks the vertical slice and fights - press a key to take over",
       "--walkthrough --takeover", "--walkthrough --takeover", 0 },

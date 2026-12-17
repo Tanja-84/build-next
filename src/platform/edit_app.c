@@ -6,6 +6,7 @@
  * зажатой правой кнопкой. Клавиши — bn_edui (раскладка — docs/editor.md).
  */
 #include "edit_app.h"
+#include "bn_app.h"
 #include "bn_file.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -306,10 +307,23 @@ void bn_edapp_tick(uint32_t keys)
     if (h & ~BN_UI_HOLD_FAST) bn_edui_hold(E.ui, h);
 }
 
+/* DEVLOG #067 (автор: «где бы мы там бы ни были, всегда… внизу… подсказка Main Menu - F10»): в любом виде редактора —
+ * 2D, 3D, браузер тайлов, справка F1, «Мастерская», «уровень строит себя» — внизу справа, в строке подсказок,
+ * «MAIN MENU - F10» пульсирует белым ↔ красным, как пункты меню. Рисуется после всего, поверх. */
+static void draw_main_menu_hint(bn_frame8 *f)
+{
+    static const char s[] = "MAIN MENU - F10";
+    const bn_palette *p = bn_edapp_palette();
+    const int32_t w = (int32_t)(sizeof s - 1) * 4, x = f->width - w - 8, y = f->height - 9;
+    bn_sw8_fill_rect(f, x - 4, y - 2, w + 8, 10, bn_pal_nearest(p, 14, 16, 22, BN_PAL_TRANSPARENT));
+    bn_sw8_text(f, x, y, 1, bn_app_pulse_color(p), s);
+}
+
 void bn_edapp_render(void)
 {
     if (E.ui) bn_edui_draw(E.ui, E.cfg.frame, E.cfg.renderer, E.cfg.paldata);
     if (E.tut) bn_tutor_draw(E.tut, E.cfg.frame);
+    if (E.ui) draw_main_menu_hint(E.cfg.frame);
 }
 
 const bn_palette *bn_edapp_palette(void)

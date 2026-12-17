@@ -3,6 +3,7 @@
 #define BN_APP_H
 
 #include <stdint.h>
+#include "render/palette.h"
 
 typedef struct {
     uint32_t tick;        /* выполнено шагов симуляции */
@@ -41,6 +42,9 @@ int32_t  bn_app_set_fps_overlay(int32_t on);
 uint32_t bn_app_net_tick(void);
 /* M11.3: открыто меню игры (браузер: щелчок тогда не захватывает мышь). */
 int32_t  bn_app_menu_open(void);
+/* DEVLOG #066–#067: цвет «пульса» белый ↔ красный (треугольник 1,6 с по часам платформы) — ближайший в палитре p:
+ * PLAY THE LEVEL STRIDER, Games, Main menu, подсказка редактора «MAIN MENU - F10». */
+uint8_t  bn_app_pulse_color(const bn_palette *p);
 /* DEVLOG #048: страница уходит в своё главное меню — остановить движок и освободить видеокарту, звук и
  * обработчики событий (в браузере потом зовётся Module.onMainMenu). Native — ничего. */
 void     bn_app_main_menu(void);

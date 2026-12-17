@@ -85,7 +85,7 @@ function serve() {
 /* Эталон replay M4 — тот же, что BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c. */
 const REPLAY_TRAPS_FNV = '0x2c34e4b34469eb4d';
 /* Эталон приёмки M5 — тот же, что BN_SLICE_FNV в tests/unit/test_slice.c. */
-const SLICE_FNV = '0xcf2727c13dfe0cd6';
+const SLICE_FNV = '0xbb313e5e2685a461';
 /* Эталон приёмки M7 — тот же, что BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c. */
 const EDMACRO_WORLD_FNV = '0x1ab5614b1cd7180b';
 /* Эталон приёмки M8 — тот же, что BN_TOUR_PORTALS_FNV в tests/unit/test_portal.c. */

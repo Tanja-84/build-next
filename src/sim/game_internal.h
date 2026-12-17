@@ -104,6 +104,8 @@ void    bn_fx_activate(struct bn_sim_state *s, int32_t channel, int32_t player);
 int     bn_fx_operate_sector(struct bn_sim_state *s, int32_t sector, int32_t player, int check_key);
 /* DEVLOG #066: E сейчас закроет открытую дверь или ворота (бот такое не нажимает) */
 int     bn_fx_use_closes(const struct bn_sim_state *s, int32_t p);
+/* DEVLOG #067: E откроет закрытую дверь (саму, не рычагом) — бот проходит её осторожно. */
+int     bn_fx_use_opens_door(const struct bn_sim_state *s, int32_t p);
 void    bn_fx_player_sectors(struct bn_sim_state *s, int32_t p, uint32_t pressed, uint32_t buttons);
 void    bn_fx_explosion(struct bn_sim_state *s, int32_t x, int32_t y, int32_t z, int32_t radius);
 void    bn_fx_lamp_broken(struct bn_sim_state *s, int32_t channel);

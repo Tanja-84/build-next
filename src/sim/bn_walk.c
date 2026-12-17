@@ -249,20 +249,25 @@ static int find_foe(const bn_sim_state *s, int32_t p, foe_t *f)
     return f->spr >= 0;
 }
 
-/* Бодрствующих врагов ближе r (видно их или нет) — «рядом кто-то есть, идти тише». */
-static int32_t awake_near(const bn_sim_state *s, int32_t p, int32_t r)
+/* DEVLOG #067: знает ли бот о враге — видит его (n_seen — видимых в пределах 6000), слышит проснувшегося (охотится,
+ * стреляет — ближе 3000, за стеной тоже) или спящий совсем рядом (ближе 1200, за углом). Не знает — в округе чисто:
+ * быстро, бегом, без осторожности (автор: «расстрелял в комнате всех… быстренько проходил и нажимал там рычаг… назад
+ * возвращался быстренько… а потом уже опять осторожность включал, когда видит или знает, что там враг»). */
+static int foe_known(const bn_sim_state *s, int32_t p, int32_t n_seen)
 {
+    if (n_seen > 0) return 1;
     const bn_world *w = s->world;
     const bn_player *pl = &s->players[p];
     const int64_t px = pl->x_q8 >> 8, py = pl->y_q8 >> 8;
-    int32_t n = 0;
     for (int32_t j = w->head_stat[BN_STAT_ACTOR]; j >= 0; j = w->next_stat[j]) {
         const bn_sprite *sp = &w->sprites[j];
         if (!(sp->cstat & BN_SPR_HITSCAN)) continue;
-        const int64_t dx = sp->x - px, dy = sp->y - py;
-        if (dx * dx + dy * dy < (int64_t)r * r) n++;
+        const int64_t dx = sp->x - px, dy = sp->y - py, d2 = dx * dx + dy * dy;
+        const int32_t ai = s->game.actor_of[j];
+        const int awake = ai >= 0 && s->game.actors[ai].state != BN_ES_SLEEP;
+        if (d2 < (int64_t)1200 * 1200 || (awake && d2 < (int64_t)3000 * 3000)) return 1;
     }
-    return n;
+    return 0;
 }
 
 /* Можно ли стрелять из оружия k на расстояние d: есть, с патронами, не холодное; ракетница — только издали (взрыв),
@@ -367,6 +372,35 @@ static int clear_path(const bn_world *w, const bn_player *pl, int32_t x1, int32_
         if (as < 0 || !bn_cansee(w, ax, ay, knee, as, x1 + k * ox, y1 + k * oy, knee, sx)) return 0;
     }
     return 1;
+}
+
+/* DEVLOG #067: точка перед проёмом (двусторонней стеной своего сектора), через который идёт прямая к цели — упёрся бегом
+ * в угол двери: отойти на 160 от середины проёма внутрь своего сектора, оттуда — прямо через середину. 0 — прямая не
+ * выходит через проём. */
+static int opening_toward(const bn_world *w, int32_t sec, int32_t px, int32_t py, int32_t tx, int32_t ty, int32_t *mx, int32_t *my)
+{
+    if (sec < 0 || sec >= w->numsectors) return 0;
+    const bn_sector *sc = &w->sectors[sec];
+    const int64_t rx = (int64_t)tx - px, ry = (int64_t)ty - py;
+    for (int32_t i = sc->wallptr; i < sc->wallptr + sc->wallnum; ++i) {
+        const bn_wall *a = &w->walls[i], *b = &w->walls[a->point2];
+        if (a->nextsector < 0) continue;
+        const int64_t sx = (int64_t)b->x - a->x, sy = (int64_t)b->y - a->y;
+        const int64_t den = rx * sy - ry * sx;
+        if (den == 0) continue;
+        const int64_t qx = (int64_t)a->x - px, qy = (int64_t)a->y - py;
+        const int64_t t = qx * sy - qy * sx, u = qx * ry - qy * rx;     /* точка: p + r·t/den = a + s·u/den */
+        if (den > 0 ? (t < 0 || t > den || u < 0 || u > den) : (t > 0 || t < den || u > 0 || u < den)) continue;
+        const int32_t cx = (a->x + b->x) / 2, cy = (a->y + b->y) / 2;
+        const int64_t len = (int64_t)bn_isqrt64((uint64_t)(sx * sx + sy * sy)) + 1;
+        int64_t nx = -sy * 160 / len, ny = sx * 160 / len;                  /* поперёк стены, внутрь сектора — к игроку */
+        if (nx * ((int64_t)px - cx) + ny * ((int64_t)py - cy) < 0) { nx = -nx; ny = -ny; }
+        *mx = cx + (int32_t)nx;
+        *my = cy + (int32_t)ny;
+        if (!bn_inside(w, *mx, *my, sec)) { *mx = cx; *my = cy; }
+        return 1;
+    }
+    return 0;
 }
 
 /* Шаг назад (от взгляда ang) на 192 единицы — по твёрдому полу? */
@@ -501,6 +535,9 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
     const int special = st->op == BN_WALK_DIVE || st->op == BN_WALK_SURFACE || in_water;
     /* видит врага, а стрелять есть из чего (без патронов — дальше по маршруту, не стоять перед ним) */
     const int seen = !special && find_foe(s, p, &f) && f.d <= ENGAGE && choose_weapon(wk, s, pg, f.d, 0) >= 0;
+    if (wk->door_t > 0) wk->door_t--;
+    /* DEVLOG #067: не знает о враге — в округе чисто, бегом; только что открыл дверь — за ней неизвестное, осторожно */
+    const int known = seen || pg->grab_by || wk->door_t > 0 || foe_known(s, p, f.n);
 
     if (pg->grab_by && !pg->grab_leg) {                  /* DEVLOG #059: схватил зомби — отталкивать (E через тик) */
         if (s->tick & 1) btn |= BN_BTN_USE;
@@ -539,7 +576,7 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
         /* только что был бой: постоять, осмотреться туда, где был враг; ранен, а рядом кто-то не спит — ждать дольше,
          * пусть выйдет сам (не выглядывать снова и снова под огонь) */
         const int32_t hold = 45;
-        if (wk->quiet < hold && (st->op == BN_WALK_GOTO || st->op == BN_WALK_GOTO_TP)) {
+        if (wk->quiet < hold && known && (st->op == BN_WALK_GOTO || st->op == BN_WALK_GOTO_TP)) {
             want_a = bn_atan2((int64_t)wk->look_y - py, (int64_t)wk->look_x - px);
         } else {
             /* затишье: в руках — новое оружие; магазин наполовину пуст — перезарядить */
@@ -573,8 +610,9 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
                     wk->ret_y = (int32_t)py;
                 }
             }
-            const int alert = awake_near(s, p, 3000) > 0 || wk->quiet < 240;
-            const int32_t cruise = alert ? BN_INPUT_MAX / 2 : BN_INPUT_MAX * 3 / 4;
+            /* знает о враге — тихо, вполшага; в округе чисто — бегом (DEVLOG #067) */
+            const int32_t cruise = known ? BN_INPUT_MAX / 2 : BN_INPUT_MAX;
+            if (!known && !in_water) btn |= BN_BTN_RUN;
             if (wk->item >= 0) {
                 const bn_sprite *it = &w->sprites[wk->item];
                 want_a = bn_atan2(bn_shl64(it->y, 8) - pl->y_q8, bn_shl64(it->x, 8) - pl->x_q8);
@@ -605,13 +643,14 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
                         for (int32_t i = wk->cur - 1; i >= 0; --i) {
                             const bn_walk_step *pv = &wk->steps[i];
                             if (pv->op != BN_WALK_GOTO && pv->op != BN_WALK_GOTO_TP) continue;
-                            if (clear_path(w, pl, pv->x, pv->y)) { wk->back = 1; wk->back_x = pv->x; wk->back_y = pv->y; }
+                            if (clear_path(w, pl, pv->x, pv->y)) { wk->back = 1; wk->back_x = pv->x; wk->back_y = pv->y; wk->back_t = 0; }
                             break;
                         }
                     }
                     if (wk->back) {
                         const int64_t bx = wk->back_x - px, by = wk->back_y - py;
-                        if (bx * bx + by * by < 64 * 64 || clear_path(w, pl, st->x, st->y)) wk->back = 0;
+                        if (bx * bx + by * by < 64 * 64 || ++wk->back_t > 180 || (wk->back == 1 && clear_path(w, pl, st->x, st->y)))
+                            wk->back = 0;
                     }
                     const int32_t gx = wk->back ? wk->back_x : st->x, gy = wk->back ? wk->back_y : st->y;
                     want_a = bn_atan2(bn_shl64(gy, 8) - pl->y_q8, bn_shl64(gx, 8) - pl->x_q8);
@@ -625,6 +664,7 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
                     want_a = bn_angle_from_build(st->arg);
                     const int32_t e = bn_angle_diff(want_a, pl->ang);
                     if (wk->timer < 100 && ((e < DEG(2) && e > -DEG(2)) || wk->timer > 60)) {
+                        if (bn_fx_use_opens_door(s, p)) wk->door_t = 240;
                         if (!bn_fx_use_closes(s, p)) btn |= BN_BTN_USE;   /* открыто игроком — не закрывать */
                         wk->timer = 100;
                     }
@@ -652,6 +692,7 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
             const int32_t e = bn_angle_diff(want_a, pl->ang), ae = e < 0 ? -e : e;
             if (ae > DEG(20)) fvel = 0;                                   /* сначала повернуться, потом идти: без дуг */
             else if (ae > DEG(8) && fvel > BN_INPUT_MAX / 4) fvel = BN_INPUT_MAX / 4;
+            if (fvel <= 0) btn &= ~BN_BTN_RUN;
             /* застрял: полсекунды почти на месте при ходьбе — шаг в сторону; за предметом — бросить его */
             if (fvel > BN_INPUT_MAX / 4 && wk->speed > BN_INPUT_MAX / 4) {
                 if ((s->tick & 31) == 0) {
@@ -662,6 +703,15 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
                     if (wk->stuck_ticks >= 64) {
                         wk->strafe = 24;
                         if (!bn_fx_use_closes(s, p)) btn |= BN_BTN_USE;   /* как игрок: упёрся — E (дверь закрылась сама) */
+                        int32_t ox, oy;                                    /* DEVLOG #067: в угол проёма — через середину */
+                        if (wk->item < 0 && !wk->ret && (st->op == BN_WALK_GOTO || st->op == BN_WALK_GOTO_TP) &&
+                            opening_toward(w, pl->sector, (int32_t)px, (int32_t)py, st->x, st->y, &ox, &oy)) {
+                            wk->back = 2;
+                            wk->back_x = ox;
+                            wk->back_y = oy;
+                            wk->back_t = 0;
+                            wk->strafe = 0;
+                        }
                         if (wk->item >= 0 && wk->nskip < (int32_t)(sizeof wk->skip / sizeof wk->skip[0])) {
                             wk->skip[wk->nskip++] = wk->item;
                             wk->item = -1;
@@ -685,7 +735,9 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
         if (side) out->svel = (int16_t)(side * BN_INPUT_MAX);
     }
     /* плавно: поворот (в бою — быстрее), наклон, разгон и торможение */
-    const bn_angle a = fast ? turn_toward(pl->ang, want_a, 4, DEG(6), DEG10(3)) : turn_toward(pl->ang, want_a, 6, DEG(4), DEG10(2));
+    /* в округе чисто — поворот и разгон живее (DEVLOG #067) */
+    const bn_angle a = fast ? turn_toward(pl->ang, want_a, 4, DEG(6), DEG10(3))
+                     : !known ? turn_toward(pl->ang, want_a, 4, DEG(8), DEG10(3)) : turn_toward(pl->ang, want_a, 6, DEG(4), DEG10(2));
     const int32_t h = ease_horiz(pl->horiz, want_h);
     if (fight) {
         /* огонь — только когда прицел лёг на цель: в сторону — не дальше половины её ширины, по высоте — ±2 */
@@ -699,8 +751,8 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
         else if (pg->grab_leg && lat <= f.radius && h == want_h)        /* ползун у ног: наклон упёрся — всё равно огонь */
             btn |= BN_BTN_FIRE;
     }
-    const int32_t dv = fvel - wk->speed;
-    wk->speed += dv > 10 ? 10 : dv < -16 ? -16 : dv;
+    const int32_t dv = fvel - wk->speed, up = known ? 10 : 20;
+    wk->speed += dv > up ? up : dv < -16 ? -16 : dv;
     out->ang = (uint16_t)(a >> 16);
     out->horiz = (int16_t)h;
     out->fvel = (int16_t)wk->speed;

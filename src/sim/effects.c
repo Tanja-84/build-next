@@ -984,7 +984,9 @@ int bn_fx_operate_sector(bn_sim_state *s, int32_t sector, int32_t player, int ch
 
 /* DEVLOG #066: E сейчас закроет уже открытую дверь или ворота (выключатель тех, что открыты)? Для бота, который
  * подхватил игру с середины уровня: дверь, открытую игроком, он не закрывает. Лифты и прочее — 0 (нажимать). */
-int bn_fx_use_closes(const bn_sim_state *s, int32_t p)
+/* E на этом тике: 0 — не дверь (или рычаг, лифт, выход); 1 — сама дверь, закрыта (откроется); 2 — дверь (своя или
+ * по рычагу) открыта или открывается (E её закроет). */
+static int use_door_state(const bn_sim_state *s, int32_t p)
 {
     const bn_world *w = s->world;
     const bn_player *pl = &s->players[p];
@@ -1004,10 +1006,16 @@ int bn_fx_use_closes(const bn_sim_state *s, int32_t p)
         if (f->type != BN_FX_DOOR && f->type != BN_FX_SWING && f->type != BN_FX_SLIDE) continue;
         if (channel ? f->channel != channel : f->sector != sector) continue;
         if (f->sector >= 0 && is_lift(w->sectors[f->sector].lotag)) return 0;
-        return f->state == BN_DS_OPEN || f->state == BN_DS_OPENING;
+        if (f->state == BN_DS_OPEN || f->state == BN_DS_OPENING) return 2;
+        return channel ? 0 : 1;
     }
     return 0;
 }
+
+int bn_fx_use_closes(const bn_sim_state *s, int32_t p) { return use_door_state(s, p) == 2; }
+
+/* DEVLOG #067: E откроет закрытую дверь (саму дверь, не по рычагу) — за ней неизвестное */
+int bn_fx_use_opens_door(const bn_sim_state *s, int32_t p) { return use_door_state(s, p) == 1; }
 
 void bn_fx_activate(bn_sim_state *s, int32_t channel, int32_t player)
 {
