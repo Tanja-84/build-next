@@ -48,8 +48,12 @@ void bn_g_damage_player(bn_sim_state *s, int32_t p, int32_t damage, int32_t atta
 {
     bn_game *g = G(s);
     bn_pgame *pg = &g->pl[p];
-    (void)attacker;
     if (pg->dead || damage <= 0) return;
+    if (bn_wpn_block(s, p, attacker)) {                               /* DEVLOG #061: удар в блок — часть урона */
+        const bn_weapon_def *d = bn_scripts_weapon(s->scripts, pg->weapon);
+        damage = (damage * d->block + 50) / 100;
+        if (damage <= 0) return;
+    }
     const int32_t absorbed = pg->armor > 0 ? (damage / 2 < pg->armor ? damage / 2 : pg->armor) : 0;
     pg->armor -= absorbed;
     pg->health -= damage - absorbed;
@@ -163,6 +167,7 @@ void bn_wpn_select(bn_sim_state *s, bn_pgame *pg, int32_t w)
 {
     if (w == pg->weapon) return;
     pg->weapon = w;
+    pg->queued = 0;
     const bn_weapon_def *d = bn_scripts_weapon(s->scripts, w);
     if (pg->action == BN_HA_KICK || pg->action == BN_HA_SHOVE) return;
     if (d && d->equip > 0) {
@@ -179,6 +184,7 @@ static void select_weapon(bn_sim_state *s, bn_pgame *pg, int32_t w)
     if (pg->action == BN_HA_KICK || pg->action == BN_HA_SHOVE) return;   /* нога или руки заняты */
     pg->weapon = w;
     pg->aim_t = 0;                                                  /* DEVLOG #060: новый ствол — от бедра */
+    pg->queued = 0;                                                 /* DEVLOG #061: серия ударов — заново */
     const bn_weapon_def *d = bn_scripts_weapon(s->scripts, w);
     if (d && d->equip > 0) {
         act_begin(pg, BN_HA_EQUIP);
@@ -216,17 +222,20 @@ static int shell_room(const bn_weapon_def *d, const bn_pgame *pg, int32_t w)
 
 /* Удар ногой или руками: все тела в конусе перед глазами ближе range (+ радиус цели), видимые с глаз.
  * Урон — как пуля (будит, боль, смерть); враг отлетает от игрока со скоростью push. 1 — кого-то задел. */
-static int melee_strike(bn_sim_state *s, int32_t p, const bn_melee_def *m, int32_t kind)
+typedef struct { int32_t range, cone, damage, push, targets; uint16_t snd_hit; } strike;
+
+static int melee_strike(bn_sim_state *s, int32_t p, const strike *m, int32_t kind)
 {
     bn_game *g = G(s);
     bn_world *w = s->world;
     const bn_player *pl = &s->players[p];
     const int32_t ex = (int32_t)(pl->x_q8 >> 8), ey = (int32_t)(pl->y_q8 >> 8), ez = bn_player_eye_z(pl);
     const int32_t feet = (int32_t)(pl->z_q8 >> 8);
-    int32_t hits[4], nh = 0;
+    int32_t hits[8], nh = 0;
+    int64_t hd2[8];
     static const int16_t lists[3] = { BN_STAT_ACTOR, BN_STAT_SLEEP, BN_STAT_DECOR };
     for (int32_t li = 0; li < 3; ++li)
-        for (int32_t j = w->head_stat[lists[li]]; j >= 0 && nh < 4; j = w->next_stat[j]) {
+        for (int32_t j = w->head_stat[lists[li]]; j >= 0 && nh < 8; j = w->next_stat[j]) {
             const bn_sprite *sp = &w->sprites[j];
             const int32_t ai = g->actor_of[j];
             if (ai < 0 || !(sp->cstat & BN_SPR_HITSCAN)) continue;
@@ -244,8 +253,16 @@ static int melee_strike(bn_sim_state *s, int32_t p, const bn_melee_def *m, int32
             if (d2 > (int64_t)rad * rad * 4 && (da > m->cone || da < -m->cone)) continue;   /* вплотную — любой угол */
             const int32_t cz = sp->z - hgt / 2;
             if (!bn_cansee(w, ex, ey, ez, pl->sector, sp->x, sp->y, cz, sp->sectnum)) continue;
+            hd2[nh] = d2;
             hits[nh++] = j;
         }
+    /* DEVLOG #061: целей больше, чем задевает удар, — ближайшие (по порядку списков при равных) */
+    for (int32_t a = 1; a < nh; ++a)
+        for (int32_t b = a; b > 0 && hd2[b] < hd2[b - 1]; --b) {
+            const int64_t td = hd2[b]; hd2[b] = hd2[b - 1]; hd2[b - 1] = td;
+            const int32_t tj = hits[b]; hits[b] = hits[b - 1]; hits[b - 1] = tj;
+        }
+    if (nh > m->targets) nh = m->targets;
     for (int32_t k = 0; k < nh; ++k) {
         const int32_t j = hits[k], ai = g->actor_of[j];
         const bn_sprite *sp = &w->sprites[j];
@@ -256,16 +273,29 @@ static int melee_strike(bn_sim_state *s, int32_t p, const bn_melee_def *m, int32
             bn_act_push(s, ai, dx * v / d, dy * v / d);
         }
         bn_g_sound_sprite(g, w, m->snd_hit, j);
-        /* M15.4: оформление — кровь (у механизма искры) туда, куда бил: пинок — в корпус, толчок — выше */
+        /* M15.4: оформление — кровь (у механизма искры) туда, куда бил: пинок — в корпус, толчок — выше; DEVLOG #061:
+         * клинок (kind 2) — по высоте взгляда, в пределах тела */
         const bn_enemy_def *ed = ai >= 0 ? bn_act_def(s, &g->actors[ai]) : NULL;
         const int32_t hgt = ed ? ed->height : Z16(64);
-        bn_g_fx(g, BN_FX_MELEE, sp->x - (int32_t)(dx * 24 / d), sp->y - (int32_t)(dy * 24 / d),
-                sp->z - hgt * (kind ? 3 : 2) / 4 + (kind ? 0 : hgt / 8), bn_act_material(s, j), BN_SURF_SPRITE, kind, j,
-                pl->ang, 0);
+        const int32_t hz = kind == 2 ? bn_clamp32(ez, sp->z - hgt * 7 / 8, sp->z - hgt / 4)
+                                     : sp->z - hgt * (kind ? 3 : 2) / 4 + (kind ? 0 : hgt / 8);
+        bn_g_fx(g, BN_FX_MELEE, sp->x - (int32_t)(dx * 24 / d), sp->y - (int32_t)(dy * 24 / d), hz,
+                bn_act_material(s, j), BN_SURF_SPRITE, kind == 2 ? 2 : kind, j, pl->ang, 0);
         bn_g_damage_sprite(s, j, m->damage, pl->body);
     }
     if (nh) bn_act_noise(s, ex, ey, 1024, p);
     return nh > 0;
+}
+
+/* DEVLOG #061: клинок никого не задел — луч от глаз на дальность удара: стена (или пол, потолок) ближе — искры и стук
+ * о неё (событие оформления, как у пули) */
+#define BN_MELEE_HOLD_MAX 120
+static void blade_wall(bn_sim_state *s, int32_t p, int32_t range)
+{
+    const bn_player *pl = &s->players[p];
+    const int32_t ex = (int32_t)(pl->x_q8 >> 8), ey = (int32_t)(pl->y_q8 >> 8), ez = bn_player_eye_z(pl);
+    const int32_t vz = (int32_t)(-(int64_t)pl->horiz * 16 * 16384 / 320);
+    bn_g_melee_wall(s, pl->body, ex, ey, ez, pl->sector, pl->ang, vz, range);
 }
 
 static void fire(bn_sim_state *s, int32_t p);
@@ -344,10 +374,42 @@ static void action_tick(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapo
         len = m->len;
         if (t == 0) player_sound(s, p, m->snd_swing);
         if (t == 0) pg->melee_hit = 0;
-        if (t >= m->hit_from && t <= m->hit_to && !pg->melee_hit && melee_strike(s, p, m, pg->action == BN_HA_KICK ? 0 : 1)) pg->melee_hit = 1;
+        const strike st = { m->range, m->cone, m->damage, m->push, 4, m->snd_hit };
+        if (t >= m->hit_from && t <= m->hit_to && !pg->melee_hit && melee_strike(s, p, &st, pg->action == BN_HA_KICK ? 0 : 1)) pg->melee_hit = 1;
         if (t + 1 >= len && pg->fire_timer < m->cooldown) pg->fire_timer = m->cooldown;
         break;
     }
+    case BN_HA_SWING:
+    case BN_HA_HEAVY: {
+        /* DEVLOG #061: удар холодным оружием — свист перед окном удара, в окне — первые цели (до targets); промах у
+         * стены — искры о неё; после тяжёлого — пауза interval */
+        const int heavy = pg->action == BN_HA_HEAVY;
+        const bn_blow *b = !d || !d->melee ? NULL : heavy ? &d->heavy : &d->blow[pg->combo % d->nblows];
+        if (!b || b->len <= 0) { pg->action = BN_HA_NONE; return; }
+        len = b->len;
+        if (t == 0) pg->melee_hit = 0;
+        if (t == (b->hit_from > 3 ? b->hit_from - 3 : 0)) player_sound(s, p, heavy ? d->snd_heavy : d->snd_swing);
+        if (t >= b->hit_from && t <= b->hit_to && !pg->melee_hit) {
+            const strike st = { b->range, b->cone, b->damage, b->push, b->targets, d->snd_hit };
+            if (melee_strike(s, p, &st, 2)) pg->melee_hit = 1;
+            else if (t == b->hit_to) blade_wall(s, p, b->range);
+        }
+        if (t + 1 >= len && heavy && pg->fire_timer < d->interval) pg->fire_timer = d->interval;
+        break;
+    }
+    case BN_HA_WIND:
+        /* замах тяжёлого: отпустил огонь на замахе — удар сразу в конце, держит — держит замах */
+        if (!d || !d->melee) { pg->action = BN_HA_NONE; return; }
+        if (t + 1 >= d->wind) act_begin(pg, pg->queued == 2 ? BN_HA_HEAVY : BN_HA_HOLD);
+        if (pg->action == BN_HA_HEAVY) pg->queued = 0;
+        return;
+    case BN_HA_HOLD:
+        if (!d || !d->melee) { pg->action = BN_HA_NONE; return; }
+        if (t + 1 >= BN_MELEE_HOLD_MAX) act_begin(pg, BN_HA_HEAVY);      /* дольше двух секунд не держат — бьёт сам */
+        return;
+    case BN_HA_BLOCK_HIT:
+        len = d && d->anim[BN_WA_BLOCK_HIT].len > 0 ? d->anim[BN_WA_BLOCK_HIT].len : 16;
+        break;
     default:
         break;
     }
@@ -407,6 +469,105 @@ static void fire(bn_sim_state *s, int32_t p)
     bn_sc_fire(s, p, pl->ang, vz);                         /* сценарий: луч, снаряд, разброс, урон */
 }
 
+/* ---- DEVLOG #061: холодное оружие (мачете, топор) ---- */
+
+/* V: мачете → топор → (их нет больше) ствол, что был в руках до холодного */
+static void melee_toggle(bn_sim_state *s, bn_pgame *pg)
+{
+    const int32_t nw = nweapons(s);
+    const bn_weapon_def *cur = bn_scripts_weapon(s->scripts, pg->weapon);
+    const int on_melee = cur && cur->melee && (pg->weapons & (1u << pg->weapon));
+    for (int32_t k = on_melee ? pg->weapon + 1 : 0; k < nw; ++k) {
+        const bn_weapon_def *d = bn_scripts_weapon(s->scripts, k);
+        if (!d || !d->melee || !(pg->weapons & (1u << k))) continue;
+        if (!on_melee) pg->gun = pg->weapon + 1;
+        select_weapon(s, pg, k);
+        return;
+    }
+    if (on_melee && pg->gun > 0 && pg->gun - 1 < BN_WPN_MAX && (pg->weapons & (1u << (pg->gun - 1)))) select_weapon(s, pg, pg->gun - 1);
+}
+
+/* следующий лёгкий удар: серия (chain) — следующий по кругу, иначе первый */
+static void light_blow(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapon_def *d, int chain)
+{
+    pg->combo = chain ? (pg->combo + 1) % d->nblows : 0;
+    pg->queued = 0;
+    act_begin(pg, BN_HA_SWING);
+    pg->shots++;
+    bn_act_noise(s, (int32_t)(s->players[p].x_q8 >> 8), (int32_t)(s->players[p].y_q8 >> 8), 768, p);
+    action_tick(s, p, pg, d);
+}
+
+/* Холодное оружие в руках (как MeleeAbility пака): короткое нажатие огня (отпустил раньше melee.hold тиков) — лёгкий
+ * удар; нажал так во время удара (со второй половины пути к окну) — следующий удар серии начнётся с его open; держит
+ * огонь melee.hold тиков — замах тяжёлого, держит замах, пока держит огонь, отпустил — тяжёлый удар. Блок (ПКМ) —
+ * прицеливание движка (aim). */
+static void melee_tick(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapon_def *d, const bn_input *in)
+{
+    const int fire = (in->buttons & BN_BTN_FIRE) != 0;
+    const int32_t was = pg->hold_t;
+    pg->hold_t = fire ? (was < 255 ? was + 1 : 255) : 0;
+    const int tap = !fire && was > 0 && was < d->hold;
+    const int hold = d->heavy.len > 0 && fire && pg->hold_t >= d->hold;
+    switch (pg->action) {
+    case BN_HA_HOLD:
+        if (!fire) act_begin(pg, BN_HA_HEAVY);
+        return;
+    case BN_HA_WIND:
+        if (!fire) pg->queued = 2;                                     /* отпустил на замахе — удар сразу в конце */
+        return;
+    case BN_HA_SWING: {
+        const bn_blow *b = &d->blow[pg->combo % d->nblows];
+        if (tap && pg->action_t >= b->hit_from / 2) pg->queued = 1;
+        if (pg->queued == 1 && pg->action_t >= b->open) light_blow(s, p, pg, d, 1);
+        return;
+    }
+    case BN_HA_NONE:
+        break;
+    default:                                                           /* достаёт, удар в блок, … — нажатие запомнить */
+        if (tap) pg->queued = 1;
+        return;
+    }
+    if (pg->fire_timer > 0) {
+        if (tap) pg->queued = 1;
+        return;
+    }
+    if (hold) {
+        act_begin(pg, BN_HA_WIND);
+        pg->queued = 0;
+        return;
+    }
+    if (tap || pg->queued == 1) light_blow(s, p, pg, d, 0);
+}
+
+/* Блок (холодное оружие у лица, ПКМ): удар того, кто спереди (±70°) и вплотную (до 1200 единиц), — в блок: звон,
+ * отдача в руках, нападавшего отбрасывает. 1 — в блок (урон — melee.block %, захват не удался). */
+int bn_wpn_block(bn_sim_state *s, int32_t p, int32_t attacker)
+{
+    bn_game *g = G(s);
+    bn_pgame *pg = &g->pl[p];
+    const bn_weapon_def *d = bn_scripts_weapon(s->scripts, pg->weapon);
+    if (!d || !d->melee || d->block >= 100 || pg->dead || pg->grab_by || attacker < 0 || attacker >= BN_MAXSPRITES) return 0;
+    if (!(pg->weapons & (1u << pg->weapon)) || pg->aim_t * 2 < d->aim_time) return 0;
+    if (pg->action != BN_HA_NONE && pg->action != BN_HA_BLOCK_HIT) return 0;
+    const bn_player *pl = &s->players[p];
+    const bn_sprite *sp = &s->world->sprites[attacker];
+    if (sp->statnum == BN_STAT_FREE) return 0;
+    const int64_t dx = sp->x - (pl->x_q8 >> 8), dy = sp->y - (pl->y_q8 >> 8);
+    if (dx * dx + dy * dy > (int64_t)1200 * 1200) return 0;
+    const int32_t da = bn_angle_diff(bn_atan2(dy, dx), pl->ang);
+    if (da > 70 * 11930465 || da < -70 * 11930465) return 0;
+    if (pg->action == BN_HA_BLOCK_HIT && pg->action_t == 0) return 1;  /* тот же удар (захват, потом укус) */
+    act_begin(pg, BN_HA_BLOCK_HIT);
+    player_sound(s, p, d->snd_block);
+    const int32_t ai = g->actor_of[attacker];
+    if (ai >= 0 && bn_act_def(s, &g->actors[ai])) {
+        const int64_t dd = (int64_t)bn_isqrt64((uint64_t)(dx * dx + dy * dy)) + 1, v = (int64_t)1800 * 256 / 60;
+        bn_act_push(s, ai, dx * v / dd, dy * v / dd);
+    }
+    return 1;
+}
+
 void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed)
 {
     bn_game *g = G(s);
@@ -421,6 +582,7 @@ void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t
     for (int32_t k = 0; k < 9; ++k)
         if (pressed & k_slot_btn[k]) select_weapon(s, pg, k);
     const int32_t nw = nweapons(s);
+    if (pressed & BN_BTN_MELEE) melee_toggle(s, pg);                  /* DEVLOG #061 */
     if ((pressed & BN_BTN_WEAPON_NEXT) && nw > 0)
         for (int32_t k = 1; k < nw; ++k) {
             const int32_t w = (pg->weapon + k) % nw;
@@ -434,7 +596,7 @@ void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t
     }
     action_tick(s, p, pg, d);
     /* DEVLOG #060: прицеливание (ПКМ) — у оружия с aim, когда руки свободны; отпустил — от глаза вдвое быстрее */
-    if (d && d->aim_time > 0 && pg->action == BN_HA_NONE && (in->buttons & BN_BTN_AIM)) {
+    if (d && d->aim_time > 0 && (pg->action == BN_HA_NONE || pg->action == BN_HA_BLOCK_HIT) && (in->buttons & BN_BTN_AIM)) {
         if (pg->aim_t < d->aim_time) pg->aim_t++;
     } else if (pg->aim_t > 0) {
         pg->aim_t = pg->aim_t > 2 ? pg->aim_t - 2 : 0;
@@ -452,6 +614,7 @@ void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t
         action_tick(s, p, pg, d);
         return;
     }
+    if (d && d->melee) { melee_tick(s, p, pg, d, in); return; }        /* DEVLOG #061: холодное оружие */
     if (pg->action == BN_HA_KICK || pg->action == BN_HA_SHOVE || pg->action == BN_HA_EQUIP) return;
     const int has_mag = d && d->mag > 0;
     /* M15.2: R — перезарядить; магазин полон (или патронов нет) — осмотреть */

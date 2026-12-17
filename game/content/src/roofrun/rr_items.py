@@ -19,6 +19,8 @@ import rr_pixel as PX
 
 R, PALF, CONTENT = sys.argv[1:4]
 PREVIEW = sys.argv[sys.argv.index('--preview') + 1] if '--preview' in sys.argv else None
+# DEVLOG #061: мачете и топор — готовый рендер rr_melee.py --item (у пака нет их текстур: материалы — по частям там)
+MELEE_RAW = sys.argv[sys.argv.index('--melee-raw') + 1] if '--melee-raw' in sys.argv else None
 PAL = np.array(json.load(open(PALF)), np.float64)
 K = 8                                                 # запас рендера
 
@@ -44,6 +46,9 @@ ITEMS = [
     (87, 'ammo_grenades', GREN + 'grenade_frag.fbx', GREN + 'grenade_frag_base.jpg', None, 2, 16),
     (89, 'weapon_grenades', GREN + 'grenade_frag.fbx', GREN + 'grenade_frag_base.jpg', None, 3, 22),
 ]
+if MELEE_RAW:            # номер, имя, рендер, тайл (64×16 и 64×32; ширина предмета — в rr_melee.py --item)
+    ITEMS += [(4002, 'machete', None, MELEE_RAW + '/item_machete.png', None, 1, 34, (0, 0, 0), (64, 16)),
+              (4003, 'fire_axe', None, MELEE_RAW + '/item_fire_axe.png', None, 1, 46, (0, 0, 0), (64, 32))]
 EL = math.radians(14.0)                                 # камера чуть сверху
 
 
@@ -172,14 +177,18 @@ os.makedirs(art, exist_ok=True)
 for f in glob.glob(art + '/*.tga'):
     os.remove(f)
 shadow = int(((lab(np.array([[24.0, 24.0, 28.0]]))[:, None, :] - PAL_LAB[CAND][None]) ** 2).sum(-1).argmin(1)[0])
-lines = ['# предметы стволов пака (M15.8, DEVLOG #058): rr_items.py; номера — BN_PIC_ITEM_SHOTGUN…BN_PIC_AMMO_P19, граната 76, 87, 89']
+lines = ['# предметы стволов пака (M15.8, DEVLOG #058): rr_items.py; номера — BN_PIC_ITEM_SHOTGUN…BN_PIC_AMMO_P19, граната 76, 87, 89;'
+         ' DEVLOG #061: мачете 4002, топор 4003']
 PICS = {it[0] for it in ITEMS}
 tiles = []
 for it in ITEMS:
     pic, name, fbx, tex, part, copies, wpx = it[:7]
     out = raw + '/%s.png' % name
     tw, th = it[8] if len(it) > 8 else (64, 16) if pic >= 3200 and not name.startswith('ammo') else (32, 32)
-    render(fbx, tex, part, copies, wpx, it[7] if len(it) > 7 else (0, 0, 0), tw, th, out)
+    if fbx is None:
+        out = tex                                        # DEVLOG #061: готовый рендер
+    else:
+        render(fbx, tex, part, copies, wpx, it[7] if len(it) > 7 else (0, 0, 0), tw, th, out)
     img = PX.stylize([PX.down4(Image.open(out), K)], colors=0, outline=0.35, sharpen=0.4)[0]
     ind = to_palette(img)
     ys, xs = np.nonzero(ind[:th - 1] != 255)

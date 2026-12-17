@@ -59,6 +59,7 @@ enum {
     BN_WA_RELOAD, BN_WA_RELOAD_EMPTY, BN_WA_INSPECT,
     BN_WA_SHELL_START, BN_WA_SHELL_INSERT, BN_WA_SHELL_END, BN_WA_PUMP,      /* M15.8: заряжание по патрону */
     BN_WA_AIM_IN, BN_WA_AIM, BN_WA_AIM_FIRE,                                   /* DEVLOG #060: к глазу, у глаза, выстрел */
+    BN_WA_HEAVY_WIND, BN_WA_HEAVY_HOLD, BN_WA_HEAVY, BN_WA_BLOCK_HIT,          /* DEVLOG #061: холодное оружие */
     BN_WA_COUNT
 };
 /* звуки действий по тикам: перезарядки, достать, выстрел (тики после выстрела: накачка, затвор), заряжание */
@@ -67,6 +68,14 @@ enum { BN_WS_RELOAD = 0, BN_WS_RELOAD_EMPTY, BN_WS_EQUIP, BN_WS_FIRE, BN_WS_SHEL
 /* звук действия на тике действия (перезарядка: магазин вынут, вставлен, затвор) */
 #define BN_WSND_MAX 6
 typedef struct { int16_t tick; uint16_t snd; } bn_wsnd;
+
+/* DEVLOG #061: удар холодным оружием (melee.light[k], melee.heavy): длина, окно удара (тики), с какого тика может
+ * начаться следующий удар серии (open), дальность от глаз, полуугол конуса (BAM), урон, отброс цели (единиц в секунду),
+ * сколько целей задевает */
+typedef struct {
+    int32_t len, hit_from, hit_to, open, range, cone, damage, push, targets;
+} bn_blow;
+#define BN_BLOWS_MAX 4
 
 /* Описание оружия (bn.weapon): номер слота — порядок регистрации. */
 typedef struct {
@@ -101,6 +110,14 @@ typedef struct {
      * ×zoom/100 (угол обзора приложения), шаг — move % от обычного, scope — оптика (приложение рисует прицел вместо
      * ствола) */
     int32_t aim_time, aim_zoom, aim_move, aim_scope;
+    /* DEVLOG #061: холодное оружие (melee = { light = {удар, …}, heavy = удар, hold, wind, block, звуки }): патронов
+     * не тратит; короткое нажатие огня — лёгкие удары серии по очереди (нажал во время удара — следующий с его open),
+     * держать огонь hold тиков — замах (wind тиков), отпустил — тяжёлый удар; ПКМ (aim) — блок: урон спереди —
+     * block % */
+    int32_t melee, nblows;
+    bn_blow blow[BN_BLOWS_MAX], heavy;
+    int32_t hold, wind, block;
+    uint16_t snd_swing, snd_heavy, snd_hit, snd_block;
     int     hook_fire;
 } bn_weapon_def;
 enum { BN_BODY_RIFLE = 0, BN_BODY_PISTOL, BN_BODY_NONE, BN_BODY_FAMILIES };

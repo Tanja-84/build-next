@@ -249,7 +249,8 @@ static void body_frame(const bn_sim_state *s, int32_t p, bn_sprite *sp, const bn
     else if (v2 * 16 > walk * walk && !pg->grab_by) {
         const uint32_t step = v2 * 25 > walk * walk * 36 ? 7u : 10u;     /* быстрее 1,2 ходьбы — бег */
         off = bd->move + 5 * (int32_t)((s->game.tick / step) % (uint32_t)bd->move_frames);
-    } else if (pg->shot_t < 14 || pg->aim_t > 0 || (pg->fire_anim > 0 && pg->action == BN_HA_NONE)) off = bd->fire;   /* #060: целится — тоже */
+    } else if (pg->shot_t < 14 || pg->aim_t > 0 || (pg->fire_anim > 0 && pg->action == BN_HA_NONE) ||
+               (pg->action >= BN_HA_SWING && pg->action <= BN_HA_BLOCK_HIT)) off = bd->fire;   /* #060: целится; #061: рубит */
     sp->picnum = bd->pic + fam * bd->family + off;
 }
 
@@ -603,6 +604,22 @@ int32_t bn_g_shoot_hitscan(bn_sim_state *s, int32_t shooter, int32_t x, int32_t 
             bn_g_sound_at(G(s), BN_SND_RICOCHET, h.x, h.y, h.z);
     }
     return -1;
+}
+
+void bn_g_melee_wall(bn_sim_state *s, int32_t shooter, int32_t x, int32_t y, int32_t z, int32_t sect,
+                     bn_angle ang, int32_t vz, int32_t range)
+{
+    const int32_t vx = bn_cos_lerp(ang) >> 16, vy = bn_sin_lerp(ang) >> 16;
+    bn_rayhit h;
+    bn_hitscan_ex(s->world, x, y, z, sect, vx, vy, vz, BN_RAY_MASKED, 16384, shooter, &h);
+    if (h.type == BN_HIT_NONE || h.type == BN_HIT_SPRITE || h.sky) return;
+    const int64_t dx = (int64_t)h.x - x, dy = (int64_t)h.y - y;
+    if (dx * dx + dy * dy > (int64_t)range * range) return;
+    uint8_t surf;
+    int32_t where;
+    const uint8_t mat = impact_mat(s, &h, &surf, &where);
+    bn_g_fx(G(s), BN_FX_MELEE, h.x, h.y, h.z, mat, surf, where, -1, ang, vz);
+    bn_g_sound_at(G(s), mat_sound(mat), h.x, h.y, h.z);
 }
 
 /* Центр тела (для урона и прицела). */

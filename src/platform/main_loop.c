@@ -1492,6 +1492,7 @@ static void player_input(uint32_t keys, bn_input *in)
     if (keys & BN_KEY_RELOAD) in->buttons |= BN_BTN_RELOAD;       /* M15.2 */
     if (keys & BN_KEY_KICK) in->buttons |= BN_BTN_KICK;           /* M15.3 */
     if (keys & BN_KEY_AIM) in->buttons |= BN_BTN_AIM;             /* DEVLOG #060 */
+    if (keys & BN_KEY_MELEE) in->buttons |= BN_BTN_MELEE;         /* DEVLOG #061 */
 }
 
 static void update_view_player(void);
@@ -2689,7 +2690,7 @@ static uint32_t keys_of(uint64_t ctl, uint64_t ctl_no_wheel)
         { BN_CTL_WEAPON_RELOAD, BN_KEY_RELOAD }, { BN_CTL_KICK, BN_KEY_KICK },
         { BN_CTL_WEAPON4, BN_KEY_4 }, { BN_CTL_WEAPON5, BN_KEY_5 }, { BN_CTL_WEAPON6, BN_KEY_6 },
         { BN_CTL_WEAPON7, BN_KEY_7 }, { BN_CTL_WEAPON8, BN_KEY_8 }, { BN_CTL_WEAPON9, BN_KEY_9 },
-        { BN_CTL_AIM, BN_KEY_AIM },
+        { BN_CTL_AIM, BN_KEY_AIM }, { BN_CTL_MELEE, BN_KEY_MELEE },
     };
     uint32_t k = 0;
     for (size_t i = 0; i < sizeof map / sizeof map[0]; ++i)

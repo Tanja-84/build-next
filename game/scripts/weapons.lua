@@ -275,6 +275,65 @@ local P19 = bn.weapon {          -- P-19: пистолет пака, 17 + пат
   fire = bullet(bn.snd.GUN_P19, 4, 64, 9, 13, 0, 8),
 }
 
+-- DEVLOG #061: холодное оружие пака ROOFRUN (MeleeAbility, Player_Arena.prefab: oneHand — мачете, twoHand — пожарный
+-- топор) — слоты 9 и 10, клавиша V (мачете → топор → ствол, что был в руках). Короткое нажатие огня — лёгкий удар (три
+-- по кругу: справа, слева, сверху; нажал во время удара — следующий с его open), держать огонь дольше 0,22 с — замах,
+-- держит замах, отпустил — тяжёлый удар; ПКМ — блок: удар зомби спереди — пятая часть урона, схватить не может.
+-- Тайминги — пака (lightLen, lightHit, comboOpen, heavy*, block*; 60 тиков = 1 с), урон — в масштабе здешних врагов (как
+-- пистолет пака 30 → наш 9…14: мачете 40/110 → 16/44, топор 65/170 → 26/68), дальность — 1,7 и 2 м (как пинок: 600
+-- единиц — 1,7 м). Кадры — rr_melee.py, rr_gtiles.py --melee: по 64 номера с HUD_MACHETE и HUD_AXE.
+local function melee_anim(P, L)
+  return {
+    equip      = { pic = P + 0,  n = 6,  len = L.equip },
+    idle       = { pic = P + 6,  n = 6,  len = 120 },
+    fire       = { pic = P + 12, n = 9,  len = L.light[1] },
+    fire2      = { pic = P + 21, n = 9,  len = L.light[2] },
+    fire3      = { pic = P + 30, n = 10, len = L.light[3] },
+    heavy_wind = { pic = P + 40, n = 4,  len = L.wind },
+    heavy_hold = { pic = P + 44, n = 2,  len = 30 },
+    heavy      = { pic = P + 46, n = 8,  len = L.heavy },
+    aim_in     = { pic = P + 54, n = 2,  len = 9 },          -- блок: к лицу, держит, принял удар
+    aim        = { pic = P + 56, n = 2,  len = 60 },
+    block_hit  = { pic = P + 58, n = 4,  len = 18 },
+  }
+end
+
+local MACHETE = bn.weapon {
+  name = "MACHETE", body = "pistol", interval = 6, max_ammo = 1,
+  view = bn.pic.VIEW_PISTOL, equip = 21,
+  aim = { time = 9, zoom = 100, move = 70 },
+  melee = {
+    light = {
+      { len = 33, hit = { 10, 14 }, open = 15, range = 600, cone = 30, damage = 16, push = 600, targets = 2 },
+      { len = 33, hit = { 10, 14 }, open = 15, range = 600, cone = 30, damage = 16, push = 600, targets = 2 },
+      { len = 42, hit = { 16, 20 }, open = 20, range = 600, cone = 26, damage = 20, push = 900, targets = 1 },
+    },
+    heavy = { len = 36, hit = { 6, 10 }, range = 660, cone = 36, damage = 44, push = 2400, targets = 3 },
+    hold = 13, wind = 18, block = 20,
+    swing = bn.snd.BLADE_SWING, heavy_swing = bn.snd.BLADE_HEAVY, hit_sound = bn.snd.MACHETE_HIT, block_sound = bn.snd.BLOCK,
+  },
+  anim = melee_anim(bn.pic.HUD_MACHETE, { equip = 21, light = { 33, 33, 42 }, wind = 18, heavy = 36 }),
+  sounds = { equip = { { 0, bn.snd.EQUIP } } },
+}
+
+local AXE = bn.weapon {
+  name = "FIRE AXE", body = "rifle", interval = 8, max_ammo = 1,
+  view = bn.pic.VIEW_PISTOL, equip = 24,
+  aim = { time = 9, zoom = 100, move = 65 },
+  melee = {
+    light = {
+      { len = 45, hit = { 15, 20 }, open = 22, range = 700, cone = 33, damage = 26, push = 900, targets = 2 },
+      { len = 45, hit = { 15, 20 }, open = 22, range = 700, cone = 33, damage = 26, push = 900, targets = 2 },
+      { len = 54, hit = { 22, 27 }, open = 28, range = 700, cone = 28, damage = 32, push = 1400, targets = 1 },
+    },
+    heavy = { len = 42, hit = { 8, 12 }, range = 770, cone = 40, damage = 68, push = 4000, targets = 3 },
+    hold = 13, wind = 24, block = 20,
+    swing = bn.snd.BLADE_SWING, heavy_swing = bn.snd.BLADE_HEAVY, hit_sound = bn.snd.AXE_HIT, block_sound = bn.snd.BLOCK,
+  },
+  anim = melee_anim(bn.pic.HUD_AXE, { equip = 24, light = { 45, 45, 54 }, wind = 24, heavy = 42 }),
+  sounds = { equip = { { 0, bn.snd.EQUIP } } },
+}
+
 -- Патроны: не берутся, если запас полон; bn.set_ammo сам ограничивает запас max_ammo.
 local function ammo(pic, slot, n, msg, gives_weapon)
   bn.item {
@@ -305,6 +364,19 @@ local function weapon(pic, slot, n, msg)
   }
 end
 
+-- DEVLOG #061: холодное оружие — берётся один раз, в руки само не идёт (V)
+local function blade(pic, slot, msg)
+  bn.item {
+    pic = pic,
+    pickup = function(p)
+      if (p.weapons & (1 << slot)) ~= 0 then return false end
+      bn.set_ammo(p, slot, 1)
+      p.weapons = p.weapons | (1 << slot)
+      return true, msg, bn.snd.PICKUP_WEAPON
+    end,
+  }
+end
+
 ammo(bn.pic.AMMO_PISTOL, PISTOL, 20, bn.msg.AMMO_PISTOL)
 ammo(bn.pic.AMMO_ROCKETS, LAUNCHER, 5, bn.msg.AMMO_ROCKETS)
 ammo(bn.pic.AMMO_GRENADES, GRENADES, 3, bn.msg.AMMO_GRENADES, true)   -- гранаты — сами себе оружие
@@ -323,6 +395,8 @@ weapon(bn.pic.ITEM_AR, AR, 60, bn.msg.AR)
 weapon(bn.pic.ITEM_KR, KR, 60, bn.msg.KR)
 weapon(bn.pic.ITEM_SNIPER, SNIPER, 10, bn.msg.SNIPER)
 weapon(bn.pic.ITEM_P19, P19, 34, bn.msg.P19)
+blade(bn.pic.ITEM_MACHETE, MACHETE, bn.msg.MACHETE)
+blade(bn.pic.ITEM_AXE, AXE, bn.msg.AXE)
 
 -- M15.3: ближний бой (пак ROOFRUN, KickAbility и GrabArms). Пинок — F: 0,62 с, удар на 0,19…0,38 с, 1,7 м;
 -- толчок руками — огонь, когда патронов нет ни у одного оружия: 0,45 с. Цель отлетает от игрока (push, единиц в

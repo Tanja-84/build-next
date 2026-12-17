@@ -19,10 +19,11 @@ DEVLOG #055). Unity не нужен: префаб и клипы Unity читаю
 | `rr_gun.py` | M15.8 (DEVLOG #058): **риг любого ствола пака** (`<ствол>_FPSMC.prefab`, у дробовика `shotgun_ufps_kit.prefab`): руки Manny на клипах пака и наш ствол; перенос `PackRigAdapter` — магазин, помпа, затвор, «повторители», левая рука на цевьё двухзвенным IK, дорожки касаний (кадр — функция состояния и времени, как `Preview()` в Unity) |
 | `rr_guns.py` | кадры одного ствола (`smg`, `rifle`, `kr47`, `sniper`, `p19`, `shotgun`): достать, покой, выстрел, перезарядки, осмотр (у дробовика — начало, вставка патрона, конец, накачка; у P-19 — покой и выстрел с пустым) → `raw_<ствол>_*.png`, `meta_*.json`; гильзы в рендере; DEVLOG #060: прицеливание `aim_in`, `aim`, `aim_fire` (`--only aim_in,aim,aim_fire`): риг поворачивается вокруг гнезда прицела пака (`aimSocket`) к линии взгляда в `aimEyeDistance` перед глазом, камера — в глаз с углом `aimViewModelFov` (как ADS пака); у пистолета то же в `rr_game.py` |
 | `rr_grenade.py` | руки с гранатой (`GrenadeRig_Own.prefab`): клипы Start (чека — в левую руку на 0,3 с), Idle, Throw (граната уходит на 0,2 с) |
-| `rr_gtiles.py` | рендер `rr_guns.py` и `rr_grenade.py` → тайлы HUD 2560…3199 (`BN_PIC_HUD_SMG…GRENADE`), 8-битные TGA с палитрой игры, вспышка пака по размеру ствола; печатает раскладку для `weapons.lua`; `--aim DIR` — ещё кадры прицеливания всех стволов и пистолета (его рендер переименован в `raw_pistol_*`) → 4096…4319 (`BN_PIC_HUD_AIM_*`, по 32 на ствол) |
-| `rr_items.py` | предметы в мире: стволы (тайлы 64×16), патроны к ним (магазины, ящик `ammo_can`, гильзы `shell12`), гранаты (снаряд 76, ящики 87 и 89 — поверх базовых) → 3200…3211 |
+| `rr_gtiles.py` | рендер `rr_guns.py` и `rr_grenade.py` → тайлы HUD 2560…3199 (`BN_PIC_HUD_SMG…GRENADE`), 8-битные TGA с палитрой игры, вспышка пака по размеру ствола; печатает раскладку для `weapons.lua`; `--aim DIR` — ещё кадры прицеливания всех стволов и пистолета (его рендер переименован в `raw_pistol_*`) → 4096…4319 (`BN_PIC_HUD_AIM_*`, по 32 на ствол); `--melee DIR` — мачете и топор (`rr_melee.py`) → 4320…4447 (`BN_PIC_HUD_MACHETE`, `HUD_AXE`, по 64) |
+| `rr_melee.py` | DEVLOG #061: **мачете и пожарный топор** в руках (`MeleeRig_machete`, `MeleeRig_fire_axe` из `Player_Arena.prefab`: руки Manny под `ViewModel`, оружие — в правой кисти), клипы `Demo/WeaponRigs/Melee/<оружие>/`: достать, покой, три лёгких удара, замах, держит, тяжёлый удар, блок (к лицу, держит, принял удар) — 62 кадра; длины — `MeleeAbility` пака; угол камеры 60° (`viewModelFov`). Текстур оружия в паке нет — материалы по частям (по узлам префаба: рукоять мачете — резина, головка топора от `HeadCenter` — красная, лезвие у `BladeStart…BladeEnd` — сталь, топорище — жёлтое); `--item файл,tw,th,ширина` — предмет на карте (оружие плашмя, ортокамера) |
+| `rr_items.py` | предметы в мире: стволы (тайлы 64×16), патроны к ним (магазины, ящик `ammo_can`, гильзы `shell12`), гранаты (снаряд 76, ящики 87 и 89 — поверх базовых) → 3200…3211; `--melee-raw DIR` — ещё мачете (64×16) и топор (64×32) из рендера `rr_melee.py --item` → 4002, 4003 |
 | `rr_boom.py` | взрыв пака (`Explosion_Grenade`): огненный шар 77…80 (поверх базового), остывающий шар, дым, копоть → 3216…3235 (`BN_PIC_FX_FIREBALL…SCORCH`); атласы пака — данные шейдера (альфа, плотность, температура), цвет — как в шейдере (чёрное тело) |
-| `rr_sounds.py` | звуки пака → `sounds/roofrun/*.wav` и `roofrun.sounds` (выстрелы ×6, магазин, затвор, сухой щелчок, достать, пинок, толчок, голоса зомби; M15.8 — выстрелы шести стволов, их магазины, затворы, помпа, патрон, чека гранаты) |
+| `rr_sounds.py` | звуки пака → `sounds/roofrun/*.wav` и `roofrun.sounds` (выстрелы ×6, магазин, затвор, сухой щелчок, достать, пинок, толчок, голоса зомби; M15.8 — выстрелы шести стволов, их магазины, затворы, помпа, патрон, чека гранаты; DEVLOG #061 — свист клинка ×4, тяжёлый замах, удары мачете и топора по телу ×4, блок ×2) |
 
 ## Запуск
 
@@ -57,8 +58,12 @@ for g in smg rifle kr47 sniper p19 shotgun; do                                  
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_grenade.py $P /tmp/rr_guns
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_game.py $P /tmp/rr_paim --only aim_in,aim,aim_fire   # прицел пистолета
 for f in /tmp/rr_paim/*; do b=$(basename $f); cp $f /tmp/rr_guns/${b%%_*}_pistol_${b#*_}; done
-/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_gtiles.py /tmp/rr_guns $P $PAL game/content --aim /tmp/rr_guns
-/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_items.py $P $PAL game/content
+for k in machete fire_axe; do                                                            # мачете и топор: ~10 мин
+  /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_melee.py $P $k /tmp/rr_melee; done
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_melee.py $P machete /tmp/rr_melee --item /tmp/rr_melee/item_machete.png,64,16,34
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_melee.py $P fire_axe /tmp/rr_melee --item /tmp/rr_melee/item_fire_axe.png,64,32,46
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_gtiles.py /tmp/rr_guns $P $PAL game/content --aim /tmp/rr_guns --melee /tmp/rr_melee
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_items.py $P $PAL game/content --melee-raw /tmp/rr_melee
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_boom.py $P $PAL game/content
 python3 game/content/src/roofrun/rr_sounds.py $P game/content                           # нужен ffmpeg
 ```

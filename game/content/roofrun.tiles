@@ -307,22 +307,6 @@
 2549 art/roofrun/fx_2549_gunsmoke.tga
 2550 art/roofrun/fx_2550_gunsmoke.tga
 2551 art/roofrun/fx_2551_gunsmoke.tga
-# предметы стволов пака (M15.8, DEVLOG #058): rr_items.py; номера — BN_PIC_ITEM_SHOTGUN…BN_PIC_AMMO_P19, граната 76, 87, 89
-3200 art/roofrun/items/3200_shotgun.tga sprite
-3201 art/roofrun/items/3201_smg.tga sprite
-3202 art/roofrun/items/3202_rifle.tga sprite
-3203 art/roofrun/items/3203_kr47.tga sprite
-3204 art/roofrun/items/3204_sniper.tga sprite
-3205 art/roofrun/items/3205_p19.tga sprite
-3206 art/roofrun/items/3206_ammo_shells.tga sprite
-3207 art/roofrun/items/3207_ammo_smg.tga sprite
-3208 art/roofrun/items/3208_ammo_ar.tga sprite
-3209 art/roofrun/items/3209_ammo_kr.tga sprite
-3210 art/roofrun/items/3210_ammo_sniper.tga sprite
-3211 art/roofrun/items/3211_ammo_p19.tga sprite
-76 art/roofrun/items/0076_grenade.tga sprite
-87 art/roofrun/items/0087_ammo_grenades.tga sprite
-89 art/roofrun/items/0089_weapon_grenades.tga sprite
 # взрыв пака (M15.8, DEVLOG #058): rr_boom.py; 77…80 — поверх базовых, BN_PIC_FX_FIREBALL…SCORCH
 77 art/roofrun/boom/0077_explosion0.tga sprite fullbright
 78 art/roofrun/boom/0078_explosion1.tga sprite fullbright
@@ -1128,6 +1112,7 @@
 4001 art/roofrun/hero/4001_hero_die_06_0.tga sprite
 # стволы пака в руках (M15.8, DEVLOG #058): rr_gtiles.py из рендера rr_guns.py и rr_grenade.py; номера — BN_PIC_HUD_SMG…GRENADE
 # DEVLOG #060: прицеливание (aim_in, aim, aim_fire) — BN_PIC_HUD_AIM_PISTOL…SHOTGUN, с 4096
+# DEVLOG #061: мачете и топор в руках (rr_melee.py) — BN_PIC_HUD_MACHETE, HUD_AXE, с 4320
 2560 art/roofrun/guns/2560_smg_equip_00.tga hud xoff=1
 2561 art/roofrun/guns/2561_smg_equip_01.tga hud xoff=22
 2562 art/roofrun/guns/2562_smg_equip_02.tga hud xoff=0
@@ -1753,3 +1738,145 @@
 4310 art/roofrun/guns/4310_shotgun_aim_fire_14.tga hud xoff=0
 4311 art/roofrun/guns/4311_shotgun_aim_fire_15.tga hud xoff=0
 4312 art/roofrun/guns/4312_shotgun_aim_fire_16.tga hud xoff=0
+4320 art/roofrun/guns/4320_machete_equip_00.tga hud xoff=-70
+4321 art/roofrun/guns/4321_machete_equip_01.tga hud xoff=-71
+4322 art/roofrun/guns/4322_machete_equip_02.tga hud xoff=-56
+4323 art/roofrun/guns/4323_machete_equip_03.tga hud xoff=-35
+4324 art/roofrun/guns/4324_machete_equip_04.tga hud xoff=-74
+4325 art/roofrun/guns/4325_machete_equip_05.tga hud xoff=-85
+4326 art/roofrun/guns/4326_machete_idle_00.tga hud xoff=-85
+4327 art/roofrun/guns/4327_machete_idle_01.tga hud xoff=-85
+4328 art/roofrun/guns/4328_machete_idle_02.tga hud xoff=-85
+4329 art/roofrun/guns/4329_machete_idle_03.tga hud xoff=-85
+4330 art/roofrun/guns/4330_machete_idle_04.tga hud xoff=-85
+4331 art/roofrun/guns/4331_machete_idle_05.tga hud xoff=-85
+4332 art/roofrun/guns/4332_machete_light1_00.tga hud xoff=-85
+4333 art/roofrun/guns/4333_machete_light1_01.tga hud xoff=-85
+4334 art/roofrun/guns/4334_machete_light1_02.tga hud xoff=-85
+4335 art/roofrun/guns/4335_machete_light1_03.tga hud xoff=-6
+4336 art/roofrun/guns/4336_machete_light1_04.tga hud xoff=42
+4337 art/roofrun/guns/4337_machete_light1_05.tga hud xoff=0
+4338 art/roofrun/guns/4338_machete_light1_06.tga hud xoff=0
+4339 art/roofrun/guns/4339_machete_light1_07.tga hud xoff=-72
+4340 art/roofrun/guns/4340_machete_light1_08.tga hud xoff=-85
+4341 art/roofrun/guns/4341_machete_light2_00.tga hud xoff=-85
+4342 art/roofrun/guns/4342_machete_light2_01.tga hud xoff=0
+4343 art/roofrun/guns/4343_machete_light2_02.tga hud xoff=0
+4344 art/roofrun/guns/4344_machete_light2_03.tga hud xoff=-73
+4345 art/roofrun/guns/4345_machete_light2_04.tga hud xoff=-85
+4346 art/roofrun/guns/4346_machete_light2_05.tga hud xoff=-85
+4347 art/roofrun/guns/4347_machete_light2_06.tga hud xoff=-85
+4348 art/roofrun/guns/4348_machete_light2_07.tga hud xoff=-85
+4349 art/roofrun/guns/4349_machete_light2_08.tga hud xoff=-85
+4350 art/roofrun/guns/4350_machete_light3_00.tga hud xoff=-85
+4351 art/roofrun/guns/4351_machete_light3_01.tga hud xoff=-85
+4352 art/roofrun/guns/4352_machete_light3_02.tga hud xoff=-85
+4353 art/roofrun/guns/4353_machete_light3_03.tga hud xoff=-85
+4354 art/roofrun/guns/4354_machete_light3_04.tga hud xoff=-52
+4355 art/roofrun/guns/4355_machete_light3_05.tga hud xoff=-4
+4356 art/roofrun/guns/4356_machete_light3_06.tga hud xoff=-23
+4357 art/roofrun/guns/4357_machete_light3_07.tga hud xoff=-57
+4358 art/roofrun/guns/4358_machete_light3_08.tga hud xoff=-85
+4359 art/roofrun/guns/4359_machete_light3_09.tga hud xoff=-85
+4360 art/roofrun/guns/4360_machete_heavy_wind_00.tga hud xoff=-85
+4361 art/roofrun/guns/4361_machete_heavy_wind_01.tga hud xoff=-85
+4362 art/roofrun/guns/4362_machete_heavy_wind_02.tga hud xoff=-85
+4363 art/roofrun/guns/4363_machete_heavy_wind_03.tga hud xoff=-85
+4364 art/roofrun/guns/4364_machete_heavy_hold_00.tga hud xoff=-85
+4365 art/roofrun/guns/4365_machete_heavy_hold_01.tga hud xoff=-85
+4366 art/roofrun/guns/4366_machete_heavy_00.tga hud xoff=-85
+4367 art/roofrun/guns/4367_machete_heavy_01.tga hud xoff=-85
+4368 art/roofrun/guns/4368_machete_heavy_02.tga hud xoff=72
+4369 art/roofrun/guns/4369_machete_heavy_03.tga hud xoff=30
+4370 art/roofrun/guns/4370_machete_heavy_04.tga hud xoff=0
+4371 art/roofrun/guns/4371_machete_heavy_05.tga hud xoff=-7
+4372 art/roofrun/guns/4372_machete_heavy_06.tga hud xoff=-73
+4373 art/roofrun/guns/4373_machete_heavy_07.tga hud xoff=-85
+4374 art/roofrun/guns/4374_machete_block_in_00.tga hud xoff=0
+4375 art/roofrun/guns/4375_machete_block_in_01.tga hud xoff=0
+4376 art/roofrun/guns/4376_machete_block_00.tga hud xoff=0
+4377 art/roofrun/guns/4377_machete_block_01.tga hud xoff=0
+4378 art/roofrun/guns/4378_machete_block_hit_00.tga hud xoff=0
+4379 art/roofrun/guns/4379_machete_block_hit_01.tga hud xoff=0
+4380 art/roofrun/guns/4380_machete_block_hit_02.tga hud xoff=0
+4381 art/roofrun/guns/4381_machete_block_hit_03.tga hud xoff=0
+4384 art/roofrun/guns/4384_fire_axe_equip_00.tga hud xoff=-61
+4385 art/roofrun/guns/4385_fire_axe_equip_01.tga hud xoff=-65
+4386 art/roofrun/guns/4386_fire_axe_equip_02.tga hud xoff=-76
+4387 art/roofrun/guns/4387_fire_axe_equip_03.tga hud xoff=-90
+4388 art/roofrun/guns/4388_fire_axe_equip_04.tga hud xoff=-27
+4389 art/roofrun/guns/4389_fire_axe_equip_05.tga hud xoff=-55
+4390 art/roofrun/guns/4390_fire_axe_idle_00.tga hud xoff=-56
+4391 art/roofrun/guns/4391_fire_axe_idle_01.tga hud xoff=-58
+4392 art/roofrun/guns/4392_fire_axe_idle_02.tga hud xoff=-54
+4393 art/roofrun/guns/4393_fire_axe_idle_03.tga hud xoff=-57
+4394 art/roofrun/guns/4394_fire_axe_idle_04.tga hud xoff=-53
+4395 art/roofrun/guns/4395_fire_axe_idle_05.tga hud xoff=-49
+4396 art/roofrun/guns/4396_fire_axe_light1_00.tga hud xoff=-55
+4397 art/roofrun/guns/4397_fire_axe_light1_01.tga hud xoff=-85
+4398 art/roofrun/guns/4398_fire_axe_light1_02.tga hud xoff=0
+4399 art/roofrun/guns/4399_fire_axe_light1_03.tga hud xoff=-24
+4400 art/roofrun/guns/4400_fire_axe_light1_04.tga hud xoff=0
+4401 art/roofrun/guns/4401_fire_axe_light1_05.tga hud xoff=17
+4402 art/roofrun/guns/4402_fire_axe_light1_06.tga hud xoff=-18
+4403 art/roofrun/guns/4403_fire_axe_light1_07.tga hud xoff=-44
+4404 art/roofrun/guns/4404_fire_axe_light1_08.tga hud xoff=-55
+4405 art/roofrun/guns/4405_fire_axe_light2_00.tga hud xoff=-55
+4406 art/roofrun/guns/4406_fire_axe_light2_01.tga hud xoff=0
+4407 art/roofrun/guns/4407_fire_axe_light2_02.tga hud xoff=0
+4408 art/roofrun/guns/4408_fire_axe_light2_03.tga hud xoff=-20
+4409 art/roofrun/guns/4409_fire_axe_light2_04.tga hud xoff=0
+4410 art/roofrun/guns/4410_fire_axe_light2_05.tga hud xoff=0
+4411 art/roofrun/guns/4411_fire_axe_light2_06.tga hud xoff=-85
+4412 art/roofrun/guns/4412_fire_axe_light2_07.tga hud xoff=-74
+4413 art/roofrun/guns/4413_fire_axe_light2_08.tga hud xoff=-55
+4414 art/roofrun/guns/4414_fire_axe_light3_00.tga hud xoff=-55
+4415 art/roofrun/guns/4415_fire_axe_light3_01.tga hud xoff=-85
+4416 art/roofrun/guns/4416_fire_axe_light3_02.tga hud xoff=0
+4417 art/roofrun/guns/4417_fire_axe_light3_03.tga hud xoff=0
+4418 art/roofrun/guns/4418_fire_axe_light3_04.tga hud xoff=-21
+4419 art/roofrun/guns/4419_fire_axe_light3_05.tga hud xoff=0
+4420 art/roofrun/guns/4420_fire_axe_light3_06.tga hud xoff=-1
+4421 art/roofrun/guns/4421_fire_axe_light3_07.tga hud xoff=-22
+4422 art/roofrun/guns/4422_fire_axe_light3_08.tga hud xoff=-44
+4423 art/roofrun/guns/4423_fire_axe_light3_09.tga hud xoff=-55
+4424 art/roofrun/guns/4424_fire_axe_heavy_wind_00.tga hud xoff=-55
+4425 art/roofrun/guns/4425_fire_axe_heavy_wind_01.tga hud xoff=-85
+4426 art/roofrun/guns/4426_fire_axe_heavy_wind_02.tga hud xoff=-85
+4427 art/roofrun/guns/4427_fire_axe_heavy_wind_03.tga hud xoff=0
+4428 art/roofrun/guns/4428_fire_axe_heavy_hold_00.tga hud xoff=0
+4429 art/roofrun/guns/4429_fire_axe_heavy_hold_01.tga hud xoff=0
+4430 art/roofrun/guns/4430_fire_axe_heavy_00.tga hud xoff=0
+4431 art/roofrun/guns/4431_fire_axe_heavy_01.tga hud xoff=-85
+4432 art/roofrun/guns/4432_fire_axe_heavy_02.tga hud xoff=0
+4433 art/roofrun/guns/4433_fire_axe_heavy_03.tga hud xoff=0
+4434 art/roofrun/guns/4434_fire_axe_heavy_04.tga hud xoff=-47
+4435 art/roofrun/guns/4435_fire_axe_heavy_05.tga hud xoff=-13
+4436 art/roofrun/guns/4436_fire_axe_heavy_06.tga hud xoff=-41
+4437 art/roofrun/guns/4437_fire_axe_heavy_07.tga hud xoff=-55
+4438 art/roofrun/guns/4438_fire_axe_block_in_00.tga hud xoff=-55
+4439 art/roofrun/guns/4439_fire_axe_block_in_01.tga hud xoff=0
+4440 art/roofrun/guns/4440_fire_axe_block_00.tga hud xoff=0
+4441 art/roofrun/guns/4441_fire_axe_block_01.tga hud xoff=0
+4442 art/roofrun/guns/4442_fire_axe_block_hit_00.tga hud xoff=0
+4443 art/roofrun/guns/4443_fire_axe_block_hit_01.tga hud xoff=0
+4444 art/roofrun/guns/4444_fire_axe_block_hit_02.tga hud xoff=0
+4445 art/roofrun/guns/4445_fire_axe_block_hit_03.tga hud xoff=0
+# предметы стволов пака (M15.8, DEVLOG #058): rr_items.py; номера — BN_PIC_ITEM_SHOTGUN…BN_PIC_AMMO_P19, граната 76, 87, 89; DEVLOG #061: мачете 4002, топор 4003
+3200 art/roofrun/items/3200_shotgun.tga sprite
+3201 art/roofrun/items/3201_smg.tga sprite
+3202 art/roofrun/items/3202_rifle.tga sprite
+3203 art/roofrun/items/3203_kr47.tga sprite
+3204 art/roofrun/items/3204_sniper.tga sprite
+3205 art/roofrun/items/3205_p19.tga sprite
+3206 art/roofrun/items/3206_ammo_shells.tga sprite
+3207 art/roofrun/items/3207_ammo_smg.tga sprite
+3208 art/roofrun/items/3208_ammo_ar.tga sprite
+3209 art/roofrun/items/3209_ammo_kr.tga sprite
+3210 art/roofrun/items/3210_ammo_sniper.tga sprite
+3211 art/roofrun/items/3211_ammo_p19.tga sprite
+76 art/roofrun/items/0076_grenade.tga sprite
+87 art/roofrun/items/0087_ammo_grenades.tga sprite
+89 art/roofrun/items/0089_weapon_grenades.tga sprite
+4002 art/roofrun/items/4002_machete.tga sprite
+4003 art/roofrun/items/4003_fire_axe.tga sprite

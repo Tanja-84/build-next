@@ -155,6 +155,10 @@ enum {
      * bn.body в game/scripts/weapons.lua */
     BN_PIC_HERO = 3840,
     BN_PIC_HERO_END = 4002,
+    /* DEVLOG #061: мачете и пожарный топор на карте (rr_melee.py --item, rr_items.py) */
+    BN_PIC_ITEM_MACHETE = 4002,
+    BN_PIC_ITEM_AXE = 4003,
+    BN_PIC_MELEE_ITEMS_END = 4004,
     /* DEVLOG #060: прицеливание — кадры HUD «к глазу» (4), «у глаза» (4), «выстрел у глаза» (8…17); номера за 4095
      * (BN_TILES_MAX 8192): кадры HUD в атлас GPU не идут, номеров мира они не занимают */
     BN_PIC_HUD_AIM_PISTOL = 4096,
@@ -164,7 +168,12 @@ enum {
     BN_PIC_HUD_AIM_SNIPER = 4224,
     BN_PIC_HUD_AIM_P19 = 4256,
     BN_PIC_HUD_AIM_SHOTGUN = 4288,
-    BN_PIC_HUD_AIM_END = 4320
+    BN_PIC_HUD_AIM_END = 4320,
+    /* DEVLOG #061: мачете и топор в руках (rr_melee.py, rr_gtiles.py --melee) — по 64: достать, покой, три лёгких удара,
+     * замах, держит замах, тяжёлый удар, блок (к лицу, держит, принял удар); раскладка — game/scripts/weapons.lua */
+    BN_PIC_HUD_MACHETE = 4320,
+    BN_PIC_HUD_AXE = 4384,
+    BN_PIC_HUD_MELEE_END = 4448
 };
 
 #define BN_PORTAL_FRAMES 4

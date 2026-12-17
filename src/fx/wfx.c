@@ -488,13 +488,14 @@ static void on_event(bn_wfx *fx, const bn_world *w, const bn_event *e)
         if (mat != BN_MAT_FLESH) { sparks(fx, w, x, y, z, sect, d, n, rrange(fx, 8, 12)); break; }
         if (!fx->blood) break;
         {
+            /* where: 0 — пинок, 1 — толчок, 2 — клинок (DEVLOG #061: рубленая рана — больше струй и капель) */
             const uint8_t rep = (uint8_t)rrange(fx, 18, 24);
-            const int32_t jets = e->where == 0 ? rrange(fx, 2, 3) : 1;
-            const int32_t drops = e->where == 0 ? rrange(fx, 10, 16) : rrange(fx, 5, 8);
+            const int32_t jets = e->where == 2 ? rrange(fx, 3, 4) : e->where == 0 ? rrange(fx, 2, 3) : 1;
+            const int32_t drops = e->where == 2 ? rrange(fx, 14, 20) : e->where == 0 ? rrange(fx, 10, 16) : rrange(fx, 5, 8);
             blood_spray(fx, w, x, y, z, sect, d, e->ang, rep, jets, drops);
         }
-        if (e->where == 0) chunks(fx, w, x, y, z, sect, d, rrange(fx, 2, 4));
-        blood_behind(fx, w, x, y, z, sect, d, e->where == 0);
+        if (e->where != 1) chunks(fx, w, x, y, z, sect, d, e->where == 2 ? rrange(fx, 1, 3) : rrange(fx, 2, 4));
+        blood_behind(fx, w, x, y, z, sect, d, e->where != 1);
         break;
     case BN_FX_EXPLOSION:
         explosion(fx, w, e, sect);

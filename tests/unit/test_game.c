@@ -614,6 +614,81 @@ static void test_weapon_aim(void)
     BN_CHECK_EQ_I64(pg()->aim_t, 0);
 }
 
+/* DEVLOG #061: мачете (слот 9) и пожарный топор (10). V — мачете → топор → ствол, что был в руках; короткое нажатие
+ * огня — лёгкий удар (мачете — 16), нажал во время удара — следующий серии; держать — замах, отпустил — тяжёлый (44);
+ * ПКМ — блок: зомби спереди не схватит, укус — пятая часть. */
+static void test_melee_weapons(void)
+{
+    reset_map();
+    const int32_t z = add_spr(g_w, BN_PIC_ZOMBIE, 960, 512, 0, 0);
+    start(512, 512, 0);
+    face_point(960, 512);
+    pg()->weapons |= (1u << 9) | (1u << 10);
+    pg()->ammo[9] = pg()->ammo[10] = 1;
+    const int32_t gun = pg()->weapon;
+    tick(0, BN_BTN_MELEE);
+    BN_CHECK_EQ_I64(pg()->weapon, 9);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_EQUIP);
+    idle(30);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_NONE);
+    const int32_t h0 = actor_of(z)->health;
+    tick(0, BN_BTN_FIRE);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_NONE);                       /* удар — когда отпустил (коротко) */
+    tick(0, 0);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_SWING);
+    BN_CHECK_EQ_I64(pg()->combo, 0);
+    idle(8);
+    tick(0, BN_BTN_FIRE);
+    tick(0, 0);
+    BN_CHECK_EQ_I64(pg()->queued, 1);                                /* следующий — с open (15) */
+    idle(6);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_SWING);
+    BN_CHECK_EQ_I64(pg()->combo, 1);
+    idle(34);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_NONE);
+    const int32_t h1 = actor_of(z)->health;
+    printf("machete: zombie %d -> %d after two light blows\n", (int)h0, (int)h1);
+    BN_CHECK_EQ_I64(h1, h0 - 32);
+    BN_CHECK(g_snd[BN_SND_BLADE_SWING] == 2 && g_snd[BN_SND_MACHETE_HIT] == 2);
+    face_point(actor_of(z)->x_q8 >> 8, actor_of(z)->y_q8 >> 8);
+    for (int i = 0; i < 13; ++i) tick(0, BN_BTN_FIRE);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_WIND);                       /* держит — замах */
+    for (int i = 0; i < 30; ++i) tick(0, BN_BTN_FIRE);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_HOLD);
+    tick(0, 0);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_HEAVY);
+    idle(14);
+    BN_CHECK(actor_of(z) == NULL || actor_of(z)->state == BN_ES_DYING);   /* 12 − 44 */
+    BN_CHECK_EQ_I64(g_snd[BN_SND_BLADE_HEAVY], 1);
+    idle(30);
+    tick(0, BN_BTN_MELEE);
+    BN_CHECK_EQ_I64(pg()->weapon, 10);                               /* топор */
+    idle(2);
+    tick(0, BN_BTN_MELEE);
+    BN_CHECK_EQ_I64(pg()->weapon, gun);                              /* и обратно к стволу */
+    BN_CHECK_EQ_I64(pg()->ammo[9], 1);                               /* холодное патронов не тратит */
+
+    /* блок: зомби вплотную не хватает, укусы — пятая часть */
+    reset_map();
+    add_spr(g_w, BN_PIC_ZOMBIE, 720, 512, 0, 0);
+    start(512, 512, 0);
+    face_point(720, 512);
+    pg()->weapons |= 1u << 9;
+    pg()->ammo[9] = 1;
+    tick(0, BN_BTN_MELEE);
+    idle(30);
+    const int32_t hp0 = pg()->health;
+    int32_t grabbed = 0;
+    for (int i = 0; i < 1800; ++i) {
+        tick(0, BN_BTN_AIM);
+        grabbed |= pg()->grab_by != 0;
+    }
+    printf("block: %d blocked, health %d -> %d, grabbed %d\n", (int)g_snd[BN_SND_BLOCK], (int)hp0, (int)pg()->health, (int)grabbed);
+    BN_CHECK_EQ_I64(grabbed, 0);
+    BN_CHECK(g_snd[BN_SND_BLOCK] >= 3);
+    BN_CHECK(hp0 - pg()->health <= g_snd[BN_SND_BLOCK] * 2);
+}
+
 static void test_battle_determinism(void)
 {
     int32_t k1 = 0, k2 = 0;
@@ -643,6 +718,7 @@ int main(void)
     BN_RUN(test_zombie_grab);
     BN_RUN(test_zombie_hitbox);
     BN_RUN(test_weapon_aim);
+    BN_RUN(test_melee_weapons);
     BN_RUN(test_zoo_lamp_and_demolish);
     bn_world_destroy(g_w);
     bn_world_destroy(g_map);

@@ -16,12 +16,12 @@
 #define BN_SAVE_SIZE(t, n) _Static_assert(sizeof(t) == (n), "state changed: update save.c and BN_SAVE_SIM_VERSION")
 BN_SAVE_SIZE(bn_player_tuning, 136);
 BN_SAVE_SIZE(bn_player, 104);   /* DEVLOG #050: water_dz занял выравнивание — размер тот же */
-BN_SAVE_SIZE(bn_pgame, 232);   /* M15: mag, action, action_t, shot_t, shots, melee_hit; M15.8: 12 слотов, заряжание; #059: захват; #060: aim_t */
+BN_SAVE_SIZE(bn_pgame, 248);   /* M15: mag, action, action_t, shot_t, shots, melee_hit; M15.8: 12 слотов, заряжание; #059: захват; #060: aim_t; #061: холодное оружие */
 BN_SAVE_SIZE(bn_actor, 120);   /* DEVLOG #059: timer3, mode */
 BN_SAVE_SIZE(bn_fx, 100);
 BN_SAVE_SIZE(bn_anim, 20);
 BN_SAVE_SIZE(bn_mvert, 12);
-BN_SAVE_SIZE(bn_game, 779184);   /* M15.4: события длиннее (BN_EV_FX) — выход тика, в сохранение не входит; M15.8, #059: bn_pgame, bn_actor длиннее; #060: act_keep — выход кадра */
+BN_SAVE_SIZE(bn_game, 779312);   /* M15.4: события длиннее (BN_EV_FX) — выход тика, в сохранение не входит; M15.8, #059: bn_pgame, bn_actor длиннее; #060: act_keep — выход кадра */
 BN_SAVE_SIZE(bn_plane, 24);
 BN_SAVE_SIZE(bn_sector, 68);
 BN_SAVE_SIZE(bn_wall, 52);
@@ -95,6 +95,8 @@ static void io_pgame(sio *io, bn_pgame *g)
     fi32(io, &g->grab_need); fi32(io, &g->grab_prog); fi32(io, &g->grab_bite); fi32(io, &g->grab_push);
     fu32(io, &g->grab_free);
     fi32(io, &g->aim_t);                                                    /* DEVLOG #060 (sim 6): прицеливание */
+    fi32(io, &g->hold_t); fi32(io, &g->combo); fi32(io, &g->queued);        /* DEVLOG #061 (sim 7): холодное оружие */
+    fi32(io, &g->gun);
 }
 
 static void io_actor(sio *io, bn_actor *a)

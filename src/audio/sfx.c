@@ -211,6 +211,23 @@ static const sfx_def k_sfx[BN_SND_COUNT] = {
     [BN_SND_BRUTE_PAIN2] = { 525, 200, { L(W_SAW, E_EXP, 0, 12, 500, 122, 74, 15000, 0, 4), L(W_NOISE, E_EXP, 0, 12, 400, 0, 0, 8000, 1156, 0), NONE, NONE } },
     [BN_SND_BRUTE_DIE] = { 1250, 210, { L(W_SAW, E_LIN, 0, 62, 1187, 88, 37, 16000, 0, 3), L(W_NOISE, E_LIN, 0, 62, 1125, 0, 0, 9000, 816, 0), NONE, NONE } },
     [BN_SND_BRUTE_DIE2] = { 1375, 210, { L(W_SAW, E_LIN, 0, 75, 1312, 81, 34, 16000, 0, 4), L(W_NOISE, E_LIN, 0, 75, 1250, 0, 0, 9000, 748, 0), NONE, NONE } },
+    /* DEVLOG #061: холодное оружие — свист (шум, полоса выше/ниже), тяжёлый замах, удар по телу (глухой удар и «мокрый»
+     * шум), топор — ниже и тяжелее, блок — металлический звон */
+    [BN_SND_BLADE_SWING]  = { 220, 150, { L(W_NOISE, E_LIN, 0, 90, 200, 0, 0, 14000, 7000, 0), NONE, NONE, NONE } },
+    [BN_SND_BLADE_SWING2] = { 210, 150, { L(W_NOISE, E_LIN, 0, 80, 190, 0, 0, 14000, 8000, 0), NONE, NONE, NONE } },
+    [BN_SND_BLADE_SWING3] = { 240, 150, { L(W_NOISE, E_LIN, 0, 100, 220, 0, 0, 14000, 6200, 0), NONE, NONE, NONE } },
+    [BN_SND_BLADE_SWING4] = { 200, 150, { L(W_NOISE, E_LIN, 0, 70, 180, 0, 0, 14000, 8800, 0), NONE, NONE, NONE } },
+    [BN_SND_BLADE_HEAVY]  = { 330, 180, { L(W_NOISE, E_LIN, 0, 160, 310, 0, 0, 18000, 4200, 0), NONE, NONE, NONE } },
+    [BN_SND_MACHETE_HIT]  = { 200, 220, { L(W_NOISE, E_EXP, 0, 1, 170, 0, 0, 28000, 4200, 0), L(W_SINE, E_EXP, 0, 1, 110, 170, 90, 18000, 0, 0), NONE, NONE } },
+    [BN_SND_MACHETE_HIT2] = { 210, 220, { L(W_NOISE, E_EXP, 0, 1, 180, 0, 0, 28000, 3800, 0), L(W_SINE, E_EXP, 0, 1, 120, 160, 85, 18000, 0, 0), NONE, NONE } },
+    [BN_SND_MACHETE_HIT3] = { 190, 220, { L(W_NOISE, E_EXP, 0, 1, 160, 0, 0, 28000, 4600, 0), L(W_SINE, E_EXP, 0, 1, 100, 180, 95, 18000, 0, 0), NONE, NONE } },
+    [BN_SND_MACHETE_HIT4] = { 220, 220, { L(W_NOISE, E_EXP, 0, 1, 190, 0, 0, 28000, 3500, 0), L(W_SINE, E_EXP, 0, 1, 130, 150, 80, 18000, 0, 0), NONE, NONE } },
+    [BN_SND_AXE_HIT]      = { 280, 240, { L(W_NOISE, E_EXP, 0, 1, 230, 0, 0, 30000, 2600, 0), L(W_SINE, E_EXP, 0, 1, 180, 110, 55, 26000, 0, 0), NONE, NONE } },
+    [BN_SND_AXE_HIT2]     = { 290, 240, { L(W_NOISE, E_EXP, 0, 1, 240, 0, 0, 30000, 2300, 0), L(W_SINE, E_EXP, 0, 1, 190, 100, 50, 26000, 0, 0), NONE, NONE } },
+    [BN_SND_AXE_HIT3]     = { 270, 240, { L(W_NOISE, E_EXP, 0, 1, 220, 0, 0, 30000, 2900, 0), L(W_SINE, E_EXP, 0, 1, 170, 120, 60, 26000, 0, 0), NONE, NONE } },
+    [BN_SND_AXE_HIT4]     = { 300, 240, { L(W_NOISE, E_EXP, 0, 1, 250, 0, 0, 30000, 2100, 0), L(W_SINE, E_EXP, 0, 1, 200, 95, 48, 26000, 0, 0), NONE, NONE } },
+    [BN_SND_BLOCK]        = { 420, 200, { L(W_NOISE, E_EXP, 0, 1, 60, 0, 0, 22000, 16000, 0), L(W_SINE, E_EXP, 0, 1, 400, 1450, 1420, 15000, 0, 0), L(W_SINE, E_EXP, 0, 1, 300, 3700, 3650, 7000, 0, 0), NONE } },
+    [BN_SND_BLOCK2]       = { 400, 200, { L(W_NOISE, E_EXP, 0, 1, 60, 0, 0, 22000, 15000, 0), L(W_SINE, E_EXP, 0, 1, 380, 1250, 1230, 15000, 0, 0), L(W_SINE, E_EXP, 0, 1, 280, 3300, 3270, 7000, 0, 0), NONE } },
     [BN_SND_HUM]          = { 1600, 160, { L(W_SINE, E_HOLD, 0, 400, 1580, 60, 60, 16000, 0, 1), L(W_SINE, E_HOLD, 0, 400, 1580, 120, 121, 9000, 0, 0), L(W_NOISE, E_HOLD, 0, 400, 1580, 0, 0, 4000, 900, 0), NONE } },
 };
 

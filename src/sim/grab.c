@@ -41,6 +41,7 @@ int bn_grab_begin(bn_sim_state *s, int32_t ai, int32_t p, int32_t shoves, int32_
     if (pg->dead || pg->grab_by || (int32_t)(g->tick - pg->grab_free) < 0 || pl->body < 0) return 0;
     if (!(pl->flags & BN_PL_ON_GROUND) || (pl->flags & BN_PL_IN_WATER) || pg->swim) return 0;
     if (!bn_act_is_enemy(a->kind) || a->state == BN_ES_DYING || bn_grab_holder_of(s, ai) >= 0) return 0;
+    if (bn_wpn_block(s, p, a->sprite)) return 0;                        /* DEVLOG #061: клинок у лица — не схватить */
     pg->grab_by = ai + 1;
     pg->grab_spr = a->sprite;
     pg->grab_t = 0;

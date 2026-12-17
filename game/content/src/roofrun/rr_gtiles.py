@@ -16,6 +16,7 @@ import rr_pixel as PX
 RAW, R, PALF, CONTENT = sys.argv[1:5]
 PREVIEW = sys.argv[sys.argv.index('--preview') + 1] if '--preview' in sys.argv else None
 AIM_RAW = sys.argv[sys.argv.index('--aim') + 1] if '--aim' in sys.argv else None
+MELEE_RAW = sys.argv[sys.argv.index('--melee') + 1] if '--melee' in sys.argv else None
 PAL = np.array(json.load(open(PALF)), np.float64)
 FIRST, END = 2560, 3200
 
@@ -36,6 +37,12 @@ AIM_FIRST, AIM_END = 4096, 4320
 AIM = [('pistol', 4096, 1.0), ('smg', 4128, 0.9), ('rifle', 4160, 1.1), ('kr47', 4192, 1.2), ('sniper', 4224, 1.35),
        ('p19', 4256, 0.85), ('shotgun', 4288, 1.5)]
 AIM_SEQ = ['aim_in', 'aim', 'aim_fire']
+
+# DEVLOG #061: мачете и топор в руках (rr_melee.py) — 62 кадра с BN_PIC_HUD_MACHETE и HUD_AXE (по 64), каталог --melee
+MELEE_FIRST, MELEE_END = 4320, 4448
+MELEE = [('machete', 4320), ('fire_axe', 4384)]
+MELEE_SEQ = ['equip', 'idle', 'light1', 'light2', 'light3', 'heavy_wind', 'heavy_hold', 'heavy', 'block_in', 'block',
+             'block_hit']
 
 atlas = Image.open(R + 'Kit/Art/FX/Muzzle/muzzle_atlas.png').convert('RGBA')
 
@@ -123,12 +130,15 @@ os.makedirs(art, exist_ok=True)
 for f in glob.glob(art + '/*.tga'):
     os.remove(f)
 lines = ['# стволы пака в руках (M15.8, DEVLOG #058): rr_gtiles.py из рендера rr_guns.py и rr_grenade.py; номера — BN_PIC_HUD_SMG…GRENADE',
-         '# DEVLOG #060: прицеливание (aim_in, aim, aim_fire) — BN_PIC_HUD_AIM_PISTOL…SHOTGUN, с 4096']
+         '# DEVLOG #060: прицеливание (aim_in, aim, aim_fire) — BN_PIC_HUD_AIM_PISTOL…SHOTGUN, с 4096',
+         '# DEVLOG #061: мачете и топор в руках (rr_melee.py) — BN_PIC_HUD_MACHETE, HUD_AXE, с 4320']
 layout = {}
 total, sheets = 0, {}
 JOBS = [(gun, first, seqs, fscale, RAW, min(first + 96, END)) for gun, first, seqs, fscale in GUNS]
 if AIM_RAW:
     JOBS += [(gun, first, AIM_SEQ, fscale, AIM_RAW, first + 32) for gun, first, fscale in AIM]
+if MELEE_RAW:
+    JOBS += [(kind, first, MELEE_SEQ, 0.0, MELEE_RAW, first + 64) for kind, first in MELEE]
 for gun, first, seqs, fscale, raw, limit in JOBS:
     pic = first
     layout.setdefault(gun, {})
@@ -172,9 +182,11 @@ man = CONTENT + '/roofrun.tiles'
 keep = []
 for ln in open(man).read().splitlines():
     t = ln.split()
-    if ln.startswith('# стволы пака в руках') or ln.startswith('# DEVLOG #060: прицеливание'):
+    if ln.startswith('# стволы пака в руках') or ln.startswith('# DEVLOG #060: прицеливание') or \
+            ln.startswith('# DEVLOG #061: мачете и топор в руках'):
         continue
-    if t and t[0].isdigit() and (FIRST <= int(t[0]) < END or (AIM_RAW and AIM_FIRST <= int(t[0]) < AIM_END)):
+    if t and t[0].isdigit() and (FIRST <= int(t[0]) < END or (AIM_RAW and AIM_FIRST <= int(t[0]) < AIM_END) or
+                                 (MELEE_RAW and MELEE_FIRST <= int(t[0]) < MELEE_END)):
         continue
     keep.append(ln)
 open(man, 'w').write('\n'.join(keep + lines) + '\n')

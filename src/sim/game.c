@@ -364,6 +364,12 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
             h = bn_hash_u32(h, pg->grab_free);
         }
         if (pg->aim_t) h = bn_hash_u32(h, (uint32_t)pg->aim_t | 0x41000000u);   /* DEVLOG #060: целится */
+        if (pg->hold_t || pg->combo || pg->queued || pg->gun) {   /* DEVLOG #061: холодное оружие */
+            h = bn_hash_u32(h, (uint32_t)pg->hold_t | 0x61000000u);
+            h = bn_hash_u32(h, (uint32_t)pg->combo);
+            h = bn_hash_u32(h, (uint32_t)pg->queued);
+            h = bn_hash_u32(h, (uint32_t)pg->gun);
+        }
     }
     h = bn_act_hash(h, g);
     h = bn_fx_hash(h, g);

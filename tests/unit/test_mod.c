@@ -177,7 +177,7 @@ static void test_new_enemy(void)
     BN_CHECK_EQ_I64(bn_scripts_enemy_count(sc), 8);         /* пехотинец, дрон, пять зомби (DEVLOG #056, #059) + турель */
     BN_CHECK_EQ_I64(bn_scripts_enemy_by_pic(sc, BN_PIC_SENTRY), 7);
     BN_CHECK(strcmp(bn_scripts_enemy(sc, 7)->name, "turret") == 0);
-    BN_CHECK_EQ_I64(bn_scripts_weapon_count(sc), 9);           /* M15.8: + шесть стволов пака */
+    BN_CHECK_EQ_I64(bn_scripts_weapon_count(sc), 11);          /* M15.8: + шесть стволов пака; #061: мачете, топор */
     BN_CHECK(bn_scripts_hash(sc) != bn_scripts_hash(bn_scripts_builtin()));
     const uint64_t a = turret_fight(sc, 1), b = turret_fight(sc, 0);
     printf("turret fight fold 0x%016llx\n", (unsigned long long)a);
@@ -363,7 +363,8 @@ static void test_builtin(void)
     BN_CHECK(b != NULL);
     BN_CHECK_EQ_I64(bn_scripts_enemy_count(b), 7);           /* пехотинец, дрон, пять зомби (DEVLOG #056, #059) */
     BN_CHECK(bn_scripts_body(b) != NULL && bn_scripts_body(b)->pic == BN_PIC_HERO);   /* M15.7: тело — герой пака */
-    BN_CHECK_EQ_I64(bn_scripts_weapon_count(b), 9);            /* M15.8: три своих + шесть стволов пака */
+    BN_CHECK_EQ_I64(bn_scripts_weapon_count(b), 11);           /* M15.8: три своих + шесть стволов пака; #061: + 2 */
+    BN_CHECK(bn_scripts_weapon(b, 9)->melee && bn_scripts_weapon(b, 10)->melee && bn_scripts_weapon(b, 10)->nblows == 3);
     BN_CHECK(bn_scripts_melee(b, BN_MELEE_KICK) && bn_scripts_melee(b, BN_MELEE_SHOVE));
     BN_CHECK(bn_scripts_item_by_pic(b, BN_PIC_HEALTH) >= 0 && bn_scripts_item_by_pic(b, BN_PIC_KEY_BLUE) >= 0);
     BN_CHECK_EQ_I64(bn_scripts_item_by_pic(b, BN_PIC_BARREL), -1);

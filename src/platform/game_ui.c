@@ -24,6 +24,7 @@ static const char *const k_msg[BN_MSG_COUNT] = {
     "GOT THE BREACH-12 SHOTGUN!", "GOT THE VX-9 SMG!", "GOT THE GRD-7 RIFLE!", "GOT THE KR-47!",
     "GOT THE LONGSHOT RIFLE!", "GOT THE P-19 PISTOL!",
     "SHELLS +8", "SMG CELLS +32", "RIFLE ROUNDS +30", "KR-47 ROUNDS +30", "SNIPER ROUNDS +5", "P-19 ROUNDS +17",
+    "GOT THE MACHETE! PRESS V", "GOT THE FIRE AXE! PRESS V",
 };
 
 int bn_ui_init(bn_ui *ui, int audio)
@@ -111,6 +112,9 @@ static const snd_family k_family[] = {
     { BN_SND_SOLDIER_PAIN, BN_SND_SOLDIER_PAIN2, 1, 0, 0 },  { BN_SND_SOLDIER_DIE, BN_SND_SOLDIER_DIE2, 1, 0, 0 },
     { BN_SND_BRUTE_IDLE, BN_SND_BRUTE_IDLE2, 1, 0, 0 },  { BN_SND_BRUTE_ALERT, BN_SND_BRUTE_ALERT2, 1, 0, 0 },  { BN_SND_BRUTE_ATTACK, BN_SND_BRUTE_ATTACK2, 1, 0, 0 },
     { BN_SND_BRUTE_PAIN, BN_SND_BRUTE_PAIN2, 1, 0, 0 },  { BN_SND_BRUTE_DIE, BN_SND_BRUTE_DIE2, 1, 0, 0 },
+    /* DEVLOG #061: холодное оружие */
+    { BN_SND_BLADE_SWING, BN_SND_BLADE_SWING2, 3, 0, 0 }, { BN_SND_MACHETE_HIT, BN_SND_MACHETE_HIT2, 3, 0, 0 },
+    { BN_SND_AXE_HIT, BN_SND_AXE_HIT2, 3, 0, 0 },         { BN_SND_BLOCK, BN_SND_BLOCK2, 1, 0, 0 },
 };
 
 /* Выстрел слоями (эхо, гильза): пистолет, винтовка врага, стволы пака (M15.8; у VX-9 и дробовика гильзы нет —
@@ -371,6 +375,20 @@ static int32_t view_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_p
         case BN_HA_SHELL_END:    a = &d->anim[BN_WA_SHELL_END]; break;
         case BN_HA_PUMP:         a = &d->anim[BN_WA_PUMP]; break;
         case BN_HA_THROW:        a = &d->anim[BN_WA_FIRE]; break;      /* бросок: кадры выстрела по ходу замаха */
+        /* DEVLOG #061: холодное оружие — удары серии (fire, fire2, fire3 по номеру удара), замах, держит замах (по
+         * кругу), тяжёлый удар, удар в блок */
+        case BN_HA_SWING: {
+            static const int8_t k_blow[3] = { BN_WA_FIRE, BN_WA_FIRE2, BN_WA_FIRE3 };
+            a = &d->anim[k_blow[d->nblows > 0 ? pg->combo % d->nblows % 3 : 0]];
+            break;
+        }
+        case BN_HA_WIND:         a = &d->anim[BN_WA_HEAVY_WIND]; break;
+        case BN_HA_HOLD:
+            a = &d->anim[BN_WA_HEAVY_HOLD];
+            if (a->len > 0) t %= a->len;
+            break;
+        case BN_HA_HEAVY:        a = &d->anim[BN_WA_HEAVY]; break;
+        case BN_HA_BLOCK_HIT:    a = &d->anim[BN_WA_BLOCK_HIT]; break;
         default: break;
         }
         if (a && anim_ok(ts, a)) return anim_frame(a, t);
@@ -550,7 +568,9 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
     text(f, 46 * k, y - 6 * k, 1, white, "ARMOR");
     text(f, 46 * k, y, num, white, line);
     const bn_weapon_def *wd = bn_scripts_weapon(s->scripts, pg->weapon);
-    if (wd) {
+    if (wd && wd->melee) {                                             /* DEVLOG #061: холодное — без патронов */
+        text(f, f->width - 56 * k, y - 6 * k, 1, white, wd->name);
+    } else if (wd) {
         if (wd->mag > 0)                                               /* M15.2: в магазине / в запасе */
             snprintf(line, sizeof line, "%d/%d", (int)pg->mag[pg->weapon], (int)(pg->ammo[pg->weapon] - pg->mag[pg->weapon]));
         else
@@ -569,7 +589,9 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
     const int32_t nw = bn_scripts_weapon_count(s->scripts);
     for (int32_t i = 0; i < nw; ++i) {
         if (!(pg->weapons & (1u << i))) continue;
-        snprintf(line, sizeof line, "%d", (int)(i + 1));
+        const bn_weapon_def *iw = bn_scripts_weapon(s->scripts, i);
+        if (iw && iw->melee) snprintf(line, sizeof line, "%c", iw->name[0]);   /* DEVLOG #061: холодное — буква (V) */
+        else snprintf(line, sizeof line, "%d", (int)(i + 1));
         const int32_t xr = nw > 3 ? 4 + (nw - i) * 5 : 20 - i * 5;      /* до трёх — как раньше */
         text(f, f->width - xr * k, y - (nw > 3 ? 13 : 6) * k, 1, i == pg->weapon ? gold : white, line);
     }

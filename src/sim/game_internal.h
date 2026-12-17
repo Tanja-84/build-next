@@ -131,6 +131,9 @@ void    bn_g_explode(struct bn_sim_state *s, int32_t x, int32_t y, int32_t z, in
 /* Выстрел лучом из точки: угол, наклон (Z на 16384 единиц XY), урон. Возвращает спрайт попадания или −1. */
 int32_t bn_g_shoot_hitscan(struct bn_sim_state *s, int32_t shooter, int32_t x, int32_t y, int32_t z, int32_t sect,
                            bn_angle ang, int32_t vz, int32_t damage);
+/* DEVLOG #061: клинок не задел никого — стена, пол или потолок ближе range по лучу: искры и стук (без урона) */
+void    bn_g_melee_wall(struct bn_sim_state *s, int32_t shooter, int32_t x, int32_t y, int32_t z, int32_t sect,
+                        bn_angle ang, int32_t vz, int32_t range);
 int32_t bn_act_spawn_projectile(struct bn_sim_state *s, uint8_t kind, int32_t owner, int32_t x, int32_t y, int32_t z,
                                 int32_t sect, int64_t vx_q8, int64_t vy_q8, int64_t vz_q8);
 void    bn_act_noise(struct bn_sim_state *s, int32_t x, int32_t y, int32_t radius, int32_t player);
@@ -173,6 +176,7 @@ void    bn_grab_release(struct bn_sim_state *s, int32_t p, int hook);
 void    bn_wpn_player_init(const struct bn_sim_state *s, bn_pgame *pg);
 void    bn_wpn_select(struct bn_sim_state *s, bn_pgame *pg, int32_t w);   /* M15.8: из сценария (p.weapon = …) */
 void    bn_wpn_player_tick(struct bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed);
+int     bn_wpn_block(struct bn_sim_state *s, int32_t p, int32_t attacker);   /* DEVLOG #061: 1 — удар в блок */
 void    bn_wpn_dead_tick(struct bn_sim_state *s, int32_t p, const bn_input *in, uint32_t pressed);
 
 #endif /* BN_GAME_INTERNAL_H */

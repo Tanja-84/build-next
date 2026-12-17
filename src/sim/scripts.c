@@ -68,7 +68,8 @@ static const named k_pics[] = {
     PIC(VIEW_LAUNCHER_FIRE), PIC(VIEW_GRENADE), PIC(VIEW_GRENADE_THROW), PIC(PORTAL), PIC(COUNT), PIC(HUD_PISTOL), PIC(HUD_KICK),
     PIC(HUD_SHOVE), PIC(ZOMBIE), PIC(ZOMBIE_EXT), PIC(ZOMBIE_RUNNER), PIC(ZOMBIE_SPRINTER), PIC(ZOMBIE_SOLDIER),
     PIC(ZOMBIE_BRUTE), PIC(HERO), PIC(HUD_AIM_PISTOL), PIC(HUD_AIM_SMG), PIC(HUD_AIM_AR), PIC(HUD_AIM_KR),
-    PIC(HUD_AIM_SNIPER), PIC(HUD_AIM_P19), PIC(HUD_AIM_SHOTGUN), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
+    PIC(HUD_AIM_SNIPER), PIC(HUD_AIM_P19), PIC(HUD_AIM_SHOTGUN),
+    PIC(HUD_MACHETE), PIC(HUD_AXE), PIC(ITEM_MACHETE), PIC(ITEM_AXE), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
     PIC(HUD_GRENADE), PIC(ITEM_SHOTGUN), PIC(ITEM_SMG), PIC(ITEM_AR), PIC(ITEM_KR), PIC(ITEM_SNIPER), PIC(ITEM_P19),
     PIC(AMMO_SHELLS), PIC(AMMO_SMG), PIC(AMMO_AR), PIC(AMMO_KR), PIC(AMMO_SNIPER), PIC(AMMO_P19), { NULL, 0 }
 };
@@ -98,6 +99,7 @@ static const named k_snds[] = {
     SND(SPRINTER_IDLE), SND(SPRINTER_IDLE2), SND(SPRINTER_ALERT), SND(SPRINTER_ALERT2), SND(SPRINTER_ATTACK), SND(SPRINTER_ATTACK2), SND(SPRINTER_PAIN), SND(SPRINTER_PAIN2), SND(SPRINTER_DIE), SND(SPRINTER_DIE2),
     SND(SOLDIER_IDLE), SND(SOLDIER_IDLE2), SND(SOLDIER_ALERT), SND(SOLDIER_ALERT2), SND(SOLDIER_ATTACK), SND(SOLDIER_ATTACK2), SND(SOLDIER_PAIN), SND(SOLDIER_PAIN2), SND(SOLDIER_DIE), SND(SOLDIER_DIE2),
     SND(BRUTE_IDLE), SND(BRUTE_IDLE2), SND(BRUTE_ALERT), SND(BRUTE_ALERT2), SND(BRUTE_ATTACK), SND(BRUTE_ATTACK2), SND(BRUTE_PAIN), SND(BRUTE_PAIN2), SND(BRUTE_DIE), SND(BRUTE_DIE2),
+    SND(BLADE_SWING), SND(BLADE_SWING2), SND(BLADE_SWING3), SND(BLADE_SWING4), SND(BLADE_HEAVY), SND(MACHETE_HIT), SND(MACHETE_HIT2), SND(MACHETE_HIT3), SND(MACHETE_HIT4), SND(AXE_HIT), SND(AXE_HIT2), SND(AXE_HIT3), SND(AXE_HIT4), SND(BLOCK), SND(BLOCK2),
     { NULL, 0 }
 };
 #define MSG(n) { #n, BN_MSG_##n }
@@ -105,7 +107,7 @@ static const named k_msgs[] = {
     MSG(NONE), MSG(LOCKED_RED), MSG(LOCKED_BLUE), MSG(KEY_RED), MSG(KEY_BLUE), MSG(HEALTH), MSG(MEDKIT), MSG(ARMOR),
     MSG(AMMO_PISTOL), MSG(AMMO_ROCKETS), MSG(AMMO_GRENADES), MSG(LAUNCHER), MSG(GRENADES), MSG(SECRET),
     MSG(LEVEL_DONE), MSG(DIED), MSG(NO_AMMO), MSG(TELEPORT_ON), MSG(SHOTGUN), MSG(SMG), MSG(AR), MSG(KR), MSG(SNIPER),
-    MSG(P19), MSG(AMMO_SHELLS), MSG(AMMO_SMG), MSG(AMMO_AR), MSG(AMMO_KR), MSG(AMMO_SNIPER), MSG(AMMO_P19), { NULL, 0 }
+    MSG(P19), MSG(AMMO_SHELLS), MSG(AMMO_SMG), MSG(AMMO_AR), MSG(AMMO_KR), MSG(AMMO_SNIPER), MSG(AMMO_P19), MSG(MACHETE), MSG(AXE), { NULL, 0 }
 };
 static const named k_states[] = {
     { "SLEEP", BN_ES_SLEEP }, { "CHASE", BN_ES_CHASE }, { "ATTACK", BN_ES_ATTACK }, { "PAIN", BN_ES_PAIN },
@@ -760,6 +762,31 @@ static int32_t get_wsnd(lua_State *L, int t, const char *k, bn_wsnd *out, int32_
     return (int32_t)n;
 }
 
+/* окно удара t.hit = { от, до } в пределах [0, len) */
+static void get_window(lua_State *L, int t, const char *k, int32_t len, int32_t *from, int32_t *to)
+{
+    if (lua_getfield(L, t, "hit") != LUA_TTABLE) fail(L, "%s: 'hit' = {from, to} is required", k);
+    lua_geti(L, -1, 1); lua_geti(L, -2, 2);
+    if (!lua_isinteger(L, -2) || !lua_isinteger(L, -1)) fail(L, "%s: 'hit' = {from, to} (ticks)", k);
+    *from = (int32_t)lua_tointeger(L, -2);
+    *to = (int32_t)lua_tointeger(L, -1);
+    if (*from < 0 || *to < *from || *to >= len) fail(L, "%s: 'hit' must lie within [0, len)", k);
+    lua_pop(L, 3);
+}
+
+/* DEVLOG #061: удар холодным оружием { len, hit = {от, до}, open?, range, cone (градусы), damage, push?, targets? } */
+static void get_blow(lua_State *L, int t, const char *k, bn_blow *b)
+{
+    b->len = get_int(L, t, "len", 1, 0, 2, 600);
+    get_window(L, t, k, b->len, &b->hit_from, &b->hit_to);
+    b->open = get_int(L, t, "open", 0, b->len, b->hit_from, b->len);
+    b->range = get_int(L, t, "range", 1, 0, 16, 8192);
+    b->cone = (int32_t)((int64_t)get_int(L, t, "cone", 0, 30, 1, 89) * 11930465);
+    b->damage = get_int(L, t, "damage", 1, 0, 0, 100000);
+    b->push = get_int(L, t, "push", 0, 0, 0, 100000);
+    b->targets = get_int(L, t, "targets", 0, 1, 1, 4);
+}
+
 /* bn.weapon{ name, interval, max_ammo, start?, view, view_fire?, fire_time?, hide_empty?, mag?, chamber?, reload?,
  *            reload_at?, reload_empty?, reload_empty_at?, shells?, pump?, throw?, inspect?, equip?, anim?, sounds?,
  *            fire } → слот
@@ -823,7 +850,8 @@ static int r_weapon(lua_State *L)
         static const char *const names[BN_WA_COUNT] = { "idle", "idle_empty", "equip", "fire", "fire2", "fire3",
                                                         "fire_last", "reload", "reload_empty", "inspect",
                                                         "reload_start", "reload_insert", "reload_end", "pump",
-                                                        "aim_in", "aim", "aim_fire" };
+                                                        "aim_in", "aim", "aim_fire",
+                                                        "heavy_wind", "heavy_hold", "heavy", "block_hit" };
         for (int32_t k = 0; k < BN_WA_COUNT; ++k) get_anim(L, an, names[k], &d.anim[k]);
         if (!d.anim[BN_WA_IDLE].n) fail(L, "anim: 'idle' is required");
         lua_pop(L, 1);
@@ -861,7 +889,36 @@ static int r_weapon(lua_State *L)
         d.aim_scope = get_bool(L, am, "scope");
         lua_pop(L, 1);
     }
-    d.hook_fire = get_hook(L, 1, "fire", 1);
+    const int me = sub_table(L, 1, "melee");               /* DEVLOG #061: холодное оружие */
+    if (me) {
+        if (d.mag || d.throw_len) fail(L, "'melee' is for weapons without 'mag' and 'throw'");
+        d.melee = 1;
+        const int li = sub_table(L, me, "light");
+        if (!li) fail(L, "melee: 'light' = { blow, ... } is required");
+        const lua_Integer n = luaL_len(L, li);
+        if (n < 1 || n > BN_BLOWS_MAX) fail(L, "melee: 'light' lists 1..%d blows", BN_BLOWS_MAX);
+        for (lua_Integer i = 1; i <= n; ++i) {
+            if (lua_geti(L, li, i) != LUA_TTABLE) fail(L, "melee: 'light' entries are tables");
+            get_blow(L, lua_gettop(L), "light", &d.blow[i - 1]);
+            lua_pop(L, 1);
+        }
+        d.nblows = (int32_t)n;
+        lua_pop(L, 1);
+        const int he = sub_table(L, me, "heavy");
+        if (he) {
+            get_blow(L, he, "heavy", &d.heavy);
+            lua_pop(L, 1);
+        }
+        d.hold = get_int(L, me, "hold", 0, 12, 1, 600);
+        d.wind = get_int(L, me, "wind", 0, 18, 1, 600);
+        d.block = get_int(L, me, "block", 0, 100, 0, 100);
+        d.snd_swing = (uint16_t)get_int(L, me, "swing", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1);
+        d.snd_heavy = (uint16_t)get_int(L, me, "heavy_swing", 0, d.snd_swing, 0, BN_SND_COUNT - 1);
+        d.snd_hit = (uint16_t)get_int(L, me, "hit_sound", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1);
+        d.snd_block = (uint16_t)get_int(L, me, "block_sound", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1);
+        lua_pop(L, 1);
+    }
+    d.hook_fire = get_hook(L, 1, "fire", !d.melee);
     lua_pushvalue(L, 1);
     bn_vm_ref(sc->vm);
     sc->weapons[sc->nweapons] = d;
@@ -876,13 +933,7 @@ static void get_melee(lua_State *L, int t, const char *k, bn_melee_def *m)
     const int mt = sub_table(L, t, k);
     if (!mt) fail(L, "bn.melee: '%s' is required", k);
     m->len = get_int(L, mt, "len", 1, 0, 2, 600);
-    if (lua_getfield(L, mt, "hit") != LUA_TTABLE) fail(L, "bn.melee.%s: 'hit' = {from, to} is required", k);
-    lua_geti(L, -1, 1); lua_geti(L, -2, 2);
-    if (!lua_isinteger(L, -2) || !lua_isinteger(L, -1)) fail(L, "bn.melee.%s: 'hit' = {from, to} (ticks)", k);
-    m->hit_from = (int32_t)lua_tointeger(L, -2);
-    m->hit_to = (int32_t)lua_tointeger(L, -1);
-    if (m->hit_from < 0 || m->hit_to < m->hit_from || m->hit_to >= m->len) fail(L, "bn.melee.%s: 'hit' must lie within [0, len)", k);
-    lua_pop(L, 3);
+    get_window(L, mt, k, m->len, &m->hit_from, &m->hit_to);
     m->range = get_int(L, mt, "range", 1, 0, 16, 8192);
     m->cone = (int32_t)((int64_t)get_int(L, mt, "cone", 0, 30, 1, 89) * 11930465);
     m->damage = get_int(L, mt, "damage", 1, 0, 0, 100000);

@@ -149,6 +149,23 @@ SOUNDS = [
     ('BRUTE_PAIN2',      ZV + 'Brute/hurt_02.ogg', 0.9, 220, False),
     ('BRUTE_DIE',        ZV + 'Brute/death_01.ogg', 1.5, 230, False),
     ('BRUTE_DIE2',       ZV + 'Brute/death_02.ogg', 1.5, 230, False),
+    # DEVLOG #061: мачете и топор — свист клинка (knife_swish пака: те же файлы, что у пинка, но с вариантами),
+    # тяжёлый замах, удар по телу (Own/Gore: knife — мачете, axe — топор), блок — металл о металл
+    ('BLADE_SWING',  KIT + 'Weapons/knife_swish_0.ogg', 0.5, 200, False),
+    ('BLADE_SWING2', KIT + 'Weapons/knife_swish_1.ogg', 0.5, 200, False),
+    ('BLADE_SWING3', KIT + 'Weapons/knife_swish_2.ogg', 0.5, 200, False),
+    ('BLADE_SWING4', KIT + 'Weapons/knife_swish_3.ogg', 0.5, 200, False),
+    ('BLADE_HEAVY',  KIT + 'Weapons/knife_swish_1.ogg', 0.6, 250, False),
+    ('MACHETE_HIT',  OWN + 'Gore/knife_01.ogg', 0.8, 230, False),
+    ('MACHETE_HIT2', OWN + 'Gore/knife_02.ogg', 0.8, 230, False),
+    ('MACHETE_HIT3', OWN + 'Gore/knife_03.ogg', 0.8, 230, False),
+    ('MACHETE_HIT4', OWN + 'Gore/knife_04.ogg', 0.8, 230, False),
+    ('AXE_HIT',      OWN + 'Gore/axe_01.ogg', 0.9, 245, False),
+    ('AXE_HIT2',     OWN + 'Gore/axe_02.ogg', 0.9, 245, False),
+    ('AXE_HIT3',     OWN + 'Gore/axe_03.ogg', 0.9, 245, False),
+    ('AXE_HIT4',     OWN + 'Gore/axe_04.ogg', 0.9, 245, False),
+    ('BLOCK',        KIT + 'Impacts/impactMetal_heavy_000.ogg', 0.6, 220, False),
+    ('BLOCK2',       KIT + 'Impacts/impactMetal_heavy_001.ogg', 0.6, 220, False),
     ('ZOMBIE_BITE',    OWN + 'Gore/bite_01.ogg', 0.8, 220, False),
 ]
 

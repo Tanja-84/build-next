@@ -27,6 +27,7 @@ enum {
     BN_CTL_WEAPON4, BN_CTL_WEAPON5, BN_CTL_WEAPON6,    /* DEVLOG #058: стволы ROOFRUN */
     BN_CTL_WEAPON7, BN_CTL_WEAPON8, BN_CTL_WEAPON9,
     BN_CTL_AIM,                                         /* DEVLOG #060: прицеливание (ПКМ) */
+    BN_CTL_MELEE,                                       /* DEVLOG #061: холодное оружие (V) */
     BN_CTL_LOOK_UP, BN_CTL_LOOK_DOWN, BN_CTL_LOOK_CENTER,
     /* приложение: по нажатию */
     BN_CTL_QUICK_SAVE, BN_CTL_QUICK_LOAD, BN_CTL_RESOLUTION, BN_CTL_FPS, BN_CTL_VIEW, BN_CTL_FREE_CAMERA,
