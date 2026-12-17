@@ -497,6 +497,7 @@ static void careful_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_in
     int32_t want_h = 0, fvel = 0, fast = 0, fight = 0, steep = 0;
     uint32_t btn = 0;
     foe_t f;
+    memset(&f, 0, sizeof f);          /* GCC -O3 и MSVC (C4701): «может быть не задан» — при seen задан всегда */
     const int special = st->op == BN_WALK_DIVE || st->op == BN_WALK_SURFACE || in_water;
     /* видит врага, а стрелять есть из чего (без патронов — дальше по маршруту, не стоять перед ним) */
     const int seen = !special && find_foe(s, p, &f) && f.d <= ENGAGE && choose_weapon(wk, s, pg, f.d, 0) >= 0;
