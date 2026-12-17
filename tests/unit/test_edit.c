@@ -397,10 +397,10 @@ static void test_portals(void)
     /* проход D (до порталов в порядке секторов) делится пополам: индексы стен и секторов
      * после него сдвигаются, порталы — вместе с ними */
     const int32_t d = bn_updatesector_z(g_w, -256, 2560, -100, -1);
-    BN_CHECK(bn_edit_insert_point(ed, wall_of(d, -512, 2304, 0, 2304), -256, 2304) == 0);
+    BN_CHECK(bn_edit_insert_point(ed, wall_of(d, -512, 2176, 0, 2176), -256, 2176) == 0);   /* DEVLOG #063: D — 768 */
     const int32_t d2 = bn_updatesector_z(g_w, -256, 2560, -100, -1);
-    BN_CHECK(bn_edit_insert_point(ed, wall_of(d2, 0, 2816, -512, 2816), -256, 2816) == 0);
-    const bn_point cut[2] = { { -256, 2304 }, { -256, 2816 } };
+    BN_CHECK(bn_edit_insert_point(ed, wall_of(d2, 0, 2944, -512, 2944), -256, 2944) == 0);
+    const bn_point cut[2] = { { -256, 2176 }, { -256, 2944 } };
     BN_CHECK(bn_edit_split_sector(ed, bn_updatesector_z(g_w, -256, 2560, -100, -1), cut, 2) == 0);
     printf("portals map, D split: %d sectors, %d walls, %d portal records, %d references, %d error(s) (%s)\n",
            (int)g_w->numsectors, (int)g_w->numwalls, (int)g_w->numportals, (int)portal_refs(), (int)errors(), bn_edit_error(ed));

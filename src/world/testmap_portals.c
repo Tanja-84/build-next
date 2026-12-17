@@ -2,17 +2,18 @@
  * testmap_portals.c — карта M8 (ADR-0009): порталы в полу и потолке и стеновые порталы.
  * Генерируется кодом, только свои данные (ADR-0001). Y вниз, север — меньшие y.
  *
- *   Зал H (старт)        x −5120…−512, y 0…5120, пол 0, потолок −16384; проход D (x −512…0) — к зданию.
+ *   Зал H (старт)        x −5120…−512, y 0…5120, пол 0, потолок −16384; проход D (x −512…0, 768 в ширину,
+ *                        DEVLOG #063) — к зданию.
  *   Здание (TROR)        x 0…5120, y 0…5120, три этажа друг над другом (одни и те же XY):
  *                        этаж 1 G (пол 0), этаж 2 U (пол −16384), этаж 3 T (пол −32768, небо);
  *                        в центре атриум 2048…3072: Ga ↔ Ua ↔ Ta — пол верхнего — портал в
  *                        потолок нижнего. Проход D ведёт из H в G через западную стену.
- *   Пандусы              R (восток, x 5120…5632): G ↔ U; N (север, y −512…0): U ↔ T. Наклон
+ *   Пандусы              R (восток, x 5120…5888): G ↔ U; N (север, y −768…0): U ↔ T. Наклон
  *                        heinum ±1024 на 4096 единиц (16384 по Z), площадки по краям.
  *   Будка (TARDIS)       колонна 512×512 в зале H (x −2816…−2304, y 1280…1792): её южная грань —
  *                        портал в тамбур V большого зала L далеко на западе (x −16384…−12288),
  *                        с поворотом. Снаружи будка маленькая, внутри — зал 4096×2048.
- *   Петля «три поворота» J (x −1536…−1024, y −512…0) → коридор на север A1 → угол CA → на
+ *   Петля «три поворота» J (x −1856…−1024, y −832…0; коридоры 832 в ширину) → на север A1 → угол CA → на
  *                        восток B1 → угол CB → на юг C1; южная стена C1 — портал в восточную
  *                        стену J с поворотом на 90°: три правых поворота — и снова в J.
  *   Бассейн              комната P (x −4096…−1024, y 5120…7168), в ней воздух над водой Pa (пол —
@@ -113,8 +114,10 @@ static int link_all(bn_world *w)
 int bn_testmap_build_portals(bn_world *w);
 int bn_testmap_build_portals(bn_world *w)
 {
-    static const bn_coord h_right[2] = { 2304, 2816 }, h_top[2] = { -1536, -1024 }, h_bottom[2] = { -3072, -2048 };
-    static const bn_coord g_left[2] = { 2304, 2816 }, g_right[1] = { 4608 };
+    /* DEVLOG #063: проход D и пандусы — 768 в ширину, петля — 832 (были 512). Не 768: дальняя стена J была бы ровно
+     * в 3×256 от стены-портала, и ступень затемнения по глубине приходилась бы точно на шов — кадр «вспыхивал» */
+    static const bn_coord h_right[2] = { 2176, 2944 }, h_top[2] = { -1856, -1024 }, h_bottom[2] = { -3072, -2048 };
+    static const bn_coord g_left[2] = { 2176, 2944 }, g_right[1] = { 4608 };
     static const bn_coord u_right[1] = { 512 }, u_top[1] = { 512 }, t_top[1] = { 4608 };
     static const bn_coord l_top[2] = { -14592, -14080 }, p_top[2] = { -3072, -2048 };
     const splits sh_right = { h_right, 2 }, sh_top = { h_top, 2 }, sh_bottom = { h_bottom, 2 };
@@ -125,19 +128,19 @@ int bn_testmap_build_portals(bn_world *w)
     /* зал H с будкой-колонной; этаж 1 здания; пандус R; петля; бассейн (без воды) */
     const int32_t h = room(w, FL2, FL1, -5120, 0, -512, 5120, sh_top, sh_right, sh_bottom, NO);
     if (h < 0 || bn_mb_add_rect(w, -2816, 1280, -2304, 1792)) return -1;
-    const int32_t d = box(w, FL2, FL1, -512, 2304, 0, 2816);
+    const int32_t d = box(w, FL2, FL1, -512, 2176, 0, 2944);
     const int32_t g = room(w, FL2, FL1, 0, 0, 5120, 5120, NO, sg_right, NO, sg_left);
     if (g < 0 || bn_mb_add_rect(w, 2048, 2048, 3072, 3072)) return -1;
     const int32_t ga = box(w, FL2, FL1, 2048, 2048, 3072, 3072);
-    const int32_t rtop = box(w, FL3, FL2, 5120, 0, 5632, 512);
-    const int32_t rmid = box(w, FL3, FL2, 5120, 512, 5632, 4608);
-    const int32_t rbot = box(w, FL3, FL1, 5120, 4608, 5632, 5120);
-    const int32_t j = box(w, FL2, FL1, -1536, -512, -1024, 0);
-    const int32_t a1 = box(w, FL2, FL1, -1536, -2560, -1024, -512);
-    const int32_t ca = box(w, FL2, FL1, -1536, -3072, -1024, -2560);
-    const int32_t b1 = box(w, FL2, FL1, -1024, -3072, 1024, -2560);
-    const int32_t cb = box(w, FL2, FL1, 1024, -3072, 1536, -2560);
-    const int32_t c1 = box(w, FL2, FL1, 1024, -2560, 1536, -1024);
+    const int32_t rtop = box(w, FL3, FL2, 5120, 0, 5888, 512);
+    const int32_t rmid = box(w, FL3, FL2, 5120, 512, 5888, 4608);
+    const int32_t rbot = box(w, FL3, FL1, 5120, 4608, 5888, 5120);
+    const int32_t j = box(w, FL2, FL1, -1856, -832, -1024, 0);
+    const int32_t a1 = box(w, FL2, FL1, -1856, -2560, -1024, -832);
+    const int32_t ca = box(w, FL2, FL1, -1856, -3392, -1024, -2560);
+    const int32_t b1 = box(w, FL2, FL1, -1024, -3392, 1024, -2560);
+    const int32_t cb = box(w, FL2, FL1, 1024, -3392, 1856, -2560);
+    const int32_t c1 = box(w, FL2, FL1, 1024, -2560, 1856, -1024);
     const int32_t p = room(w, FL2, FL1, -4096, 5120, -1024, 7168, sp_top, NO, NO, NO);
     if (p < 0 || bn_mb_add_rect(w, -3584, 5632, -1536, 6656)) return -1;
     const int32_t pa = box(w, FL2, FL1, -3584, 5632, -1536, 6656);
@@ -148,17 +151,17 @@ int bn_testmap_build_portals(bn_world *w)
     const int32_t u = room(w, FL3, FL2, 0, 0, 5120, 5120, su_top, su_right, NO, NO);
     if (u < 0 || bn_mb_add_rect(w, 2048, 2048, 3072, 3072)) return -1;
     const int32_t ua = box(w, FL3, FL2, 2048, 2048, 3072, 3072);
-    const int32_t nl = box(w, FL3, FL2, 0, -512, 512, 0);
+    const int32_t nl = box(w, FL3, FL2, 0, -768, 512, 0);
     /* середина пандуса N: первая стена — левая сторона снизу вверх (наклон вдоль X) */
     const int32_t nm = bn_mb_begin_sector(w, TOP3, FL2);
-    if (ua < 0 || nl < 0 || nm < 0 || rect_loop(w, 512, -512, 4608, 0, NO, NO, NO, NO, 3)) return -1;
+    if (ua < 0 || nl < 0 || nm < 0 || rect_loop(w, 512, -768, 4608, 0, NO, NO, NO, NO, 3)) return -1;
     if (link_all(w)) return -1;
 
     /* этаж 3: кольцо T и атриум Ta под небом; площадка Nr */
     const int32_t t = room(w, TOP3, FL3, 0, 0, 5120, 5120, st_top, NO, NO, NO);
     if (t < 0 || bn_mb_add_rect(w, 2048, 2048, 3072, 3072)) return -1;
     const int32_t ta = box(w, TOP3, FL3, 2048, 2048, 3072, 3072);
-    const int32_t nr = box(w, TOP3, FL3, 4608, -512, 5120, 0);
+    const int32_t nr = box(w, TOP3, FL3, 4608, -768, 5120, 0);
     if (ta < 0 || nr < 0 || link_all(w)) return -1;
 
     /* зал L с тамбуром V далеко на западе; вода Pw под бассейном */
@@ -181,7 +184,7 @@ int bn_testmap_build_portals(bn_world *w)
 
     /* стеновые порталы: южная грань будки ↔ северная стена тамбура; юг C1 ↔ восток J */
     const int32_t wa = wall_at(w, h, -2816, 1792, -2304, 1792), wb = wall_at(w, v, -14592, -1536, -14080, -1536);
-    const int32_t wc = wall_at(w, c1, 1024, -1024, 1536, -1024), wj = wall_at(w, j, -1024, -512, -1024, 0);
+    const int32_t wc = wall_at(w, c1, 1024, -1024, 1856, -1024), wj = wall_at(w, j, -1024, -832, -1024, 0);
     if (wa < 0 || wb < 0 || wc < 0 || wj < 0) return -1;
     if (bn_mb_link_wall_portal(w, wa, wb, 0) || bn_mb_link_wall_portal(w, wc, wj, 0)) return -1;
     if (bn_world_rebuild_derived(w)) return -1;
@@ -214,7 +217,7 @@ int bn_testmap_build_portals(bn_world *w)
     if (put(w, BN_PIC_LAMP, 1024, 1024, FL1, g, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, 4096, 4096, FL1, g, BN_SPR_BLOCK)) return -1;
     if (put(w, BN_PIC_LAMP, 1024, 4096, FL2, u, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, 4096, 1024, FL3, t, BN_SPR_BLOCK)) return -1;
     if (put(w, BN_PIC_TREE, -15360, 256, FL1, l, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, -13312, 512, FL1, l, BN_SPR_BLOCK)) return -1;
-    if (put(w, BN_PIC_BARREL, -4096, 1024, FL1, h, BN_SPR_BLOCK) || put(w, BN_PIC_LAMP, 0, -3008, FL1, b1, BN_SPR_BLOCK)) return -1;
+    if (put(w, BN_PIC_BARREL, -4096, 1024, FL1, h, BN_SPR_BLOCK) || put(w, BN_PIC_LAMP, 0, -3264, FL1, b1, BN_SPR_BLOCK)) return -1;
 
     w->start.x = -2560;
     w->start.y = 3840;

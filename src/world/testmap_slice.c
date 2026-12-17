@@ -3,7 +3,7 @@
  * старта до выхода. Генерируется кодом (редактор — M7), только свои данные (ADR-0001).
  *
  * Прохождение:
- *   1. Бункер R1 (старт) → дверь D1 (ST 20) → коридор R2 (мерцающий свет, пехотинец; в
+ *   1. Бункер R1 (старт) → дверь D1 (ST 20) → коридор R2 (768 в ширину, мерцающий свет, пехотинец; в
  *      западной стене — трещина SE 13, за ней тайник S2 с бронёй и гранатами).
  *   2. Дверь D2 → зал-хаб R3 (колонна, бочки, двое пехотинцев и дрон, площадка телепорта).
  *   3. На восток → нижний зал L6 → платформа P6 (ST 17) → балкон U6: ракетница, рычаг
@@ -13,13 +13,14 @@
  *      (площадки и порталы над ними появляются, когда взят красный ключ, DEVLOG #054).
  *   5. Красная дверь D35 (ST 20, ключ) → зал выхода R5 (фонарь SE 3, конвейер SE 24 на
  *      север) → выход R8 (lotag −1).
- * Врагов 12 (+ зомби пака, DEVLOG #056, #059, и два ползуна, #062), секрет 1. Координаты прохождения бота —
- * src/sim/bn_walk.c.
+ * Врагов 12 (+ зомби пака, DEVLOG #056, #059, и два ползуна, #062), секрет 1. Двери и ворота — 512 в ширину
+ * (DEVLOG #063). Координаты прохождения бота — src/sim/bn_walk.c.
  */
 #include "bn_testmaps.h"
 #include "bn_map_builder.h"
 #include "bn_geom.h"
 #include "bn_pics.h"
+#include "core/bn_fixed.h"
 #include <string.h>
 
 #define CEIL      (-16384)
@@ -64,8 +65,16 @@ static void face_pics(bn_world *w, int32_t s, int32_t pic)
 {
     const bn_sector *sec = &w->sectors[s];
     for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) {
+        /* DEVLOG #063: повтор по длине стены (8 на 256) — широкая дверь не растягивает створки, а ставит их рядом */
+        const bn_wall *a = &w->walls[i], *b = &w->walls[a->point2];
+        const int32_t len = bn_abs32(b->x - a->x) + bn_abs32(b->y - a->y);
+        const uint8_t rep = (uint8_t)bn_clamp32(len / 32, 1, 255);
         w->walls[i].picnum = pic;
-        if (w->walls[i].nextwall >= 0) w->walls[w->walls[i].nextwall].picnum = pic;
+        w->walls[i].xrepeat = rep;
+        if (w->walls[i].nextwall >= 0) {
+            w->walls[w->walls[i].nextwall].picnum = pic;
+            w->walls[w->walls[i].nextwall].xrepeat = rep;
+        }
     }
 }
 
@@ -124,20 +133,22 @@ static int put_portal(bn_world *w, bn_coord x, bn_coord y)
 int bn_testmap_build_slice(bn_world *w);
 int bn_testmap_build_slice(bn_world *w)
 {
-    static const bn_coord d1[2] = { 896, 1152 }, r2l[2] = { -1920, -1664 }, r3r[2] = { -5120, -4608 }, r3l[2] = { -5120, -4864 };
-    static const bn_coord r3t[2] = { 1408, 1664 }, l6t[2] = { 4224, 4480 }, r5t[2] = { 1280, 1792 };
+    /* DEVLOG #063: двери D1, D2, D35 и ворота G34 — 512 (были 256), коридор R2 — 768 (был 512): игрок не цепляется
+     * за косяки; центры проёмов прежние — маршрут бота тот же */
+    static const bn_coord d1[2] = { 768, 1280 }, r2l[2] = { -1920, -1664 }, r3r[2] = { -5120, -4608 }, r3l[2] = { -5248, -4736 };
+    static const bn_coord r3t[2] = { 1280, 1792 }, l6t[2] = { 4224, 4480 }, r5t[2] = { 1280, 1792 };
     const splits sd1 = { d1, 2 }, sr2l = { r2l, 2 }, sr3r = { r3r, 2 }, sr3l = { r3l, 2 }, sr3t = { r3t, 2 };
     const splits sl6t = { l6t, 2 }, sr5t = { r5t, 2 };
     int32_t s, d1s, d2s, g34, d35, k2, p6, r8;
 
     /* R1 бункер, D1, R2 коридор, трещина K2, тайник S2, D2 */
     if (room(w, CEIL, 0, 0, 0, 2048, 1536, sd1, NO, NO, NO) < 0) return -1;
-    if ((d1s = box_sector(w, 0, 0, 896, -256, 1152, 0)) < 0) return -1;
-    if ((s = room(w, CEIL, 0, 768, -3072, 1280, -256, sd1, NO, sd1, sr2l)) < 0) return -1;
-    if ((k2 = box_sector(w, 0, 0, 512, -1920, 768, -1664)) < 0) return -1;
-    if ((s = room(w, CEIL, 0, -512, -2176, 512, -1408, NO, sr2l, NO, NO)) < 0) return -1;
+    if ((d1s = box_sector(w, 0, 0, 768, -256, 1280, 0)) < 0) return -1;
+    if ((s = room(w, CEIL, 0, 640, -3072, 1408, -256, sd1, NO, sd1, sr2l)) < 0) return -1;
+    if ((k2 = box_sector(w, 0, 0, 384, -1920, 640, -1664)) < 0) return -1;
+    if ((s = room(w, CEIL, 0, -640, -2176, 384, -1408, NO, sr2l, NO, NO)) < 0) return -1;
     w->sectors[s].lotag = 32767;                                        /* секрет */
-    if ((d2s = box_sector(w, 0, 0, 896, -3328, 1152, -3072)) < 0) return -1;
+    if ((d2s = box_sector(w, 0, 0, 768, -3328, 1280, -3072)) < 0) return -1;
 
     /* R3 хаб: колонна (остров без сектора), площадка P3 */
     if ((s = room(w, HIGH, 0, 0, -6400, 3072, -3328, sr3t, sr3r, sd1, sr3l)) < 0) return -1;
@@ -156,7 +167,7 @@ int bn_testmap_build_slice(bn_world *w)
     }
 
     /* запад: ворота G34, зал с бассейном R4 и бассейн W4 */
-    if ((g34 = box_sector(w, -Z16(384), -Z16(384), -256, -5120, 0, -4864)) < 0) return -1;
+    if ((g34 = box_sector(w, -Z16(384), -Z16(384), -256, -5248, 0, -4736)) < 0) return -1;
     w->sectors[g34].lotag = 22;
     w->sectors[g34].hitag = 50;
     w->sectors[g34].extra = 256;                                        /* только рычагом */
@@ -180,7 +191,7 @@ int bn_testmap_build_slice(bn_world *w)
     if (box_sector(w, CEIL, -Z16(16), -1664, -7552, -1408, -7296) < 0) return -1;   /* P7 */
 
     /* красная дверь D35, зал выхода R5 с конвейером B5, выход R8 */
-    if ((d35 = box_sector(w, 0, 0, 1408, -6656, 1664, -6400)) < 0) return -1;
+    if ((d35 = box_sector(w, 0, 0, 1280, -6656, 1792, -6400)) < 0) return -1;
     w->sectors[d35].lotag = 20;
     w->sectors[d35].extra = 1;                                          /* красный ключ */
     if (room(w, CEIL, 0, 512, -9216, 2560, -6656, sr5t, NO, sr3t, NO) < 0) return -1;
@@ -245,7 +256,7 @@ int bn_testmap_build_slice(bn_world *w)
 
     /* эффекторы */
     if (SE(1024, -1000, 4, 0, 0, 0, 12) ||               /* мерцание в коридоре */
-        SE(640, -1792, 13, 0, 0, 640, 0) ||              /* трещина: взрыв рядом */
+        SE(512, -1792, 13, 0, 0, 640, 0) ||              /* трещина: взрыв рядом */
         SE(600, -3800, 2, 50, 0, 0, 150) ||              /* хаб трясёт, когда открываются ворота */
         SE(-1792, -4608, 7, 90, 0, 0, 0) ||              /* бассейн W4 ↔ U4a */
         SE(-7680, -4608, 7, 90, 0, 0, 0) ||

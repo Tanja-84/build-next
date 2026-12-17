@@ -128,7 +128,7 @@ static void test_map(void)
         const bn_portal *p = bn_wall_xportal(g_w, i);
         if (!p) continue;
         if (bn_wall_sector(g_w, i) == h) booth = i;
-        if (g_w->walls[i].x == 1536 && g_w->walls[i].y == -1024) loop = i;
+        if (g_w->walls[i].x == 1856 && g_w->walls[i].y == -1024) loop = i;   /* DEVLOG #063: C1 — 832 */
     }
     BN_CHECK(booth >= 0 && loop >= 0);
     if (booth >= 0 && loop >= 0) {
@@ -235,12 +235,12 @@ static void test_bnmap(void)
  * намеренно и с записью в DEVLOG (CLAUDE.md, п. 7). */
 typedef struct { const char *name; int32_t x, y, z, ang, horiz, views; uint64_t fnv; } pgolden;
 static const pgolden k_golden[] = {
-    { "booth: hall inside a small booth",    -2560,  3200, -10240, 1536,    0, 1, UINT64_C(0x4b719084cc89dd24) },
+    { "booth: hall inside a small booth",    -2560,  3200, -10240, 1536,    0, 1, UINT64_C(0x85c248199e7660e9) },
     { "hall: back through the vestibule",   -14336,   800, -10240, 1536,    0, 2, UINT64_C(0xe514363cd82fbca8) },
-    { "loop J: east wall shows corridor C1",  -1400,  -256, -10240,    0,    0, 1, UINT64_C(0x6045437f010dd1ae) },
-    { "loop C1: south end shows J",            1280, -2400, -10240,  512,    0, 1, UINT64_C(0x1a64550a9bc29ce5) },
-    { "floor 3 looking down two floors",       1600,  2560, -43008,    0, -120, 2, UINT64_C(0x397f467aaed4f610) },
-    { "floor 1 looking up the atrium",         2300,  2560, -10240,    0,  180, 2, UINT64_C(0xf863fd1aa5092fbb) },
+    { "loop J: east wall shows corridor C1",  -1400,  -256, -10240,    0,    0, 1, UINT64_C(0xe2c178193e9230fd) },
+    { "loop C1: south end shows J",            1280, -2400, -10240,  512,    0, 1, UINT64_C(0x327ac5a304157151) },
+    { "floor 3 looking down two floors",       1600,  2560, -43008,    0, -120, 2, UINT64_C(0xd0d7c615aedd6eda) },
+    { "floor 1 looking up the atrium",         2300,  2560, -10240,    0,  180, 2, UINT64_C(0xfb396c9dd971329a) },
     { "pool: water from above",               -2560,  5300,  -9000,  512, -110, 1, UINT64_C(0x44020e3510e586d4) },
     { "under water looking up",               -2560,  6000,   4000,  512,  120, 1, UINT64_C(0x03af53628e0ad6bc) },
 };
@@ -527,9 +527,9 @@ static void test_ai(void)
 
 /* ---- приёмка M8.5: экскурсия и боты ---- */
 
-#define BN_TOUR_PORTALS_FNV   UINT64_C(0xb5b0eae0d7761b95)   /* свёртка хэшей симуляции по тикам */
-#define BN_TOUR_FRAMES_FNV    UINT64_C(0x78f5e7141e76413e)   /* свёртка кадров с камеры игрока */
-#define BN_REPLAY_PORTALS_FNV UINT64_C(0x0252b02d9404aead)   /* боты: 3 игрока, 3 минуты */
+#define BN_TOUR_PORTALS_FNV   UINT64_C(0xdaae59123ba8a942)   /* свёртка хэшей симуляции по тикам */
+#define BN_TOUR_FRAMES_FNV    UINT64_C(0xd5d56efd4cb78dd7)   /* свёртка кадров с камеры игрока */
+#define BN_REPLAY_PORTALS_FNV UINT64_C(0x60da4f5a82aabf60)   /* боты: 3 игрока, 3 минуты */
 #define TOUR_MAX   (60u * 60u * 6u)
 #define BOTS_TICKS (60u * 60u * 3u)
 

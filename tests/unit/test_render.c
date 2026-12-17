@@ -32,7 +32,7 @@
 #define BN_WATER_FNV    UINT64_C(0x8e3491c23f10d023)   /* DEVLOG #054: кадр волны на тайле воды ко времени 100,5 тика */
 /* ADR-0012: широкий кадр 426×240 (квадратный пиксель, Hor+) — свои эталоны */
 #define BN_WIDE_FNV     UINT64_C(0x172d6f0fbcdc103a)
-#define BN_VISMAP_FNV   UINT64_C(0x84ca65d400a7cdcd)   /* M9.4: карты владельцев и виды (ADR-0011) */
+#define BN_VISMAP_FNV   UINT64_C(0xbefc804db87b32dc)   /* M9.4: карты владельцев и виды (ADR-0011) */
 #define BN_VOXMAP_FNV   UINT64_C(0x484c58664ed4dbaa)   /* M9.6: воксели (ADR-0014), 640×400 и 426×240 */
 #define BN_MIRROR_SELF_FNV UINT64_C(0x9d137895198f4b84)                 /* DEVLOG #048: своё тело в зеркале галереи */
 
