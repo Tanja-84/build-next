@@ -1842,7 +1842,8 @@ static void render_3d_view(void)
         if (g.auto_bot) snprintf(at, sizeof at, "THE BOT PLAYS - PRESS ANY KEY TO PLAY");
         else if (left > 0) snprintf(at, sizeof at, "THE BOT PLAYS IN %d - PRESS ANY KEY", (int)left);
         else if (g.auto_back_tick && g.sim.tick - g.auto_back_tick < 180) snprintf(at, sizeof at, "YOU HAVE CONTROL");
-        if (at[0]) hud_text((g.frame.width - 4 * uk * (int32_t)strlen(at)) / 2, 20 * uk, at);
+        /* ниже сообщений игры (подбор — 24, уведомления — 30), чтобы не наползать на них */
+        if (at[0]) hud_text((g.frame.width - 4 * uk * (int32_t)strlen(at)) / 2, 44 * uk, at);
     }
     if (g.notice[0] && (g.notice_frames > 0 || bn_plat_time_ns() < g.notice_until_ns)) {
         hud_text((g.frame.width - 4 * uk * (int32_t)strlen(g.notice)) / 2, 30 * uk, g.notice);
