@@ -11,8 +11,10 @@ DEVLOG #055). Unity не нужен: префаб и клипы Unity читаю
 | `rr_pistol.py` | пистолет: достать, покой, выстрел, последний выстрел, перезарядка пустая и тактическая, осмотр → `px_*.png` и `frames.json` |
 | `rr_game.py` | **кадры для игры** (M15, DEVLOG #056): пистолет — все последовательности (достать, покой, покой с пустым магазином, выстрел ×3, последний выстрел, перезарядка тактическая и пустая, осмотр) с гильзой в рендере; пинок (нога `KickAbility`), толчок руками (`GrabEscape`) → `raw_*.png`, `meta_*.json` (дуло, окно выброса, вспышка) |
 | `rr_tiles.py` | рендер `rr_game.py` → тайлы HUD 2048… (`bn_pics.h`): вспышка из `muzzle_atlas` пака у дула, палитра игры (ближайший цвет в Lab), обрезка с привязкой к низу кадра, `xoff`, `fullbright` у кадров со вспышкой → `art/roofrun/*.tga` и `roofrun.tiles` |
-| `rr_zombie.py` | зомби (Tripo + клипы ARDY `z_*`, перенос по мировым поворотам костей) → 5 ракурсов ROT5, ортокамера 8° сверху: ходьба, удар, боль, крик, гибель |
-| `rr_ztiles.py` | рендер `rr_zombie.py` → тайлы-спрайты 128×128 с 2304 (`BN_PIC_ZOMBIE`), дописывает `roofrun.tiles` |
+| `rr_zombie.py` | зомби (Tripo + клипы ARDY `z_*`, перенос по мировым поворотам костей) → 5 ракурсов ROT5, ортокамера 8° сверху: ходьба, удар, боль, крик, гибель; DEVLOG #059 — пять видов (Office, Paramedic, YoungWoman, Soldier, Brute; у каждого свои клипы ходьбы, бега, удара, крика, гибели) и у всех бег, захват (держит и кусает в шею) и «отброшен»; у Brute — клипы `*_heavy`. Клипы `vid_*` пака (видеозахват, лицензия некоммерческая) не берутся |
+| `rr_ztiles.py` | рендер `rr_zombie.py` → тайлы-спрайты 128×128: первые 67 (ходьба, удар, боль, крик, гибель) — с первого номера, бег, захват и «отброшен» — с `--ext` (у Office — 2304 и 3264, `BN_PIC_ZOMBIE`, `BN_PIC_ZOMBIE_EXT`; остальные — подряд с 3328, 3456, 3584, 3712); заменяет свои строки `roofrun.tiles` |
+| `rr_hero.py` | M15.7 (DEVLOG #059): **герой** — тело игрока (Tripo `hero_commando`, вид A, клипы ARDY героя `h_*`): ноги — из клипа движения, корпус и руки — из клипа оружия (как слои `HeroBody.controller`), ствол пака в правой ладони (`rifle_v2`, `pistol_v2`, точка `GripR`); семейства rifle, pistol, none × стоит, бег ×6, присел, огонь, в воздухе; пинок и гибель — 5 ракурсов ROT5 |
+| `rr_htiles.py` | рендер `rr_hero.py` → тайлы тела игрока 3840…4001 (`BN_PIC_HERO`, `art/roofrun/hero/`), раскладка — `bn.body` в `weapons.lua` |
 | `rr_fx.py` | эффекты пака (`Kit/Art/FX`: атласы попаданий и следов пуль, кровь, ошмётки, пятна, дым ствола) → тайлы оформления 2400…2551 (`BN_PIC_FX_*`, рисует `src/fx/wfx.c`, DEVLOG #057): пиксель-арт, палитра игры в Lab, светящиеся — только искры и блик; осколки — по цветам материалов `ImpactFx.cs` |
 | `rr_gun.py` | M15.8 (DEVLOG #058): **риг любого ствола пака** (`<ствол>_FPSMC.prefab`, у дробовика `shotgun_ufps_kit.prefab`): руки Manny на клипах пака и наш ствол; перенос `PackRigAdapter` — магазин, помпа, затвор, «повторители», левая рука на цевьё двухзвенным IK, дорожки касаний (кадр — функция состояния и времени, как `Preview()` в Unity) |
 | `rr_guns.py` | кадры одного ствола (`smg`, `rifle`, `kr47`, `sniper`, `p19`, `shotgun`): достать, покой, выстрел, перезарядки, осмотр (у дробовика — начало, вставка патрона, конец, накачка; у P-19 — покой и выстрел с пустым) → `raw_<ствол>_*.png`, `meta_*.json`; гильзы в рендере |
@@ -40,8 +42,15 @@ JSON, её даёт `palgen`; результат — в `game/content/`, его 
 ```
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_game.py $P /tmp/rr_raw          # ~25 мин на CPU
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_tiles.py /tmp/rr_raw $P $PAL game/content
-/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_zombie.py $P Office /tmp/rr_z
-/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z $PAL game/content 2304
+for z in Office Paramedic YoungWoman Soldier Brute; do                                  # зомби: ~5 мин на вид
+  /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_zombie.py $P $z /tmp/rr_z_$z; done
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z_Office $PAL game/content 2304 --ext 3264 --name zombie
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z_Paramedic $PAL game/content 3328 --name paramedic
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z_YoungWoman $PAL game/content 3456 --name youngwoman
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z_Soldier $PAL game/content 3584 --name soldier
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_ztiles.py /tmp/rr_z_Brute $PAL game/content 3712 --name brute
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_hero.py $P /tmp/rr_hero                # герой: ~10 мин
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_htiles.py /tmp/rr_hero $PAL game/content
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_fx.py $P $PAL game/content          # эффекты (после rr_ztiles)
 for g in smg rifle kr47 sniper p19 shotgun; do                                            # стволы: ~1 ч на CPU
   /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_guns.py $P $g /tmp/rr_guns; done
@@ -53,7 +62,8 @@ python3 game/content/src/roofrun/rr_sounds.py $P game/content                   
 ```
 
 `rr_tiles.py` пишет `roofrun.tiles` заново, остальные заменяют в нём только свои номера — поэтому порядок такой.
-Пакет `roofrun.bntiles` CMake собирает с `--rle --lz` (2,6 МБ вместо 6,9).
+Пакет `roofrun.bntiles` CMake собирает с `--rle --lz` (2,6 МБ вместо 6,9; с героем и пятью видами зомби, DEVLOG #059,
+— 3,8 МБ).
 
 ## Как устроен кадр
 - Камера: глаз рига (голова Manny — начало координат префаба), взгляд вдоль +Z Unity **без наклона**: в покое

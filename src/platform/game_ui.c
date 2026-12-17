@@ -512,7 +512,7 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
     /* DEVLOG #059: захват — подсказка и полоса «отбиться» (набранные толчки тают) */
     if (pg->grab_by && !pg->dead) {
         static const char prompt[] = "ОТБИВАЙСЯ!  E / ОГОНЬ / F";
-        const int32_t w7 = bn_sw8_text7_len(prompt) * BN_FONT7_ADV, x7 = (f->width - w7) / 2, y7 = Y400(250);
+        const int32_t w7 = bn_sw8_text7_len(prompt) * BN_FONT7_ADV, x7 = (f->width - w7) / 2, y7 = Y400(66);
         bn_sw8_text7(f, x7 + 1, y7 + 1, BN_TC_BLACK, prompt);
         bn_sw8_text7(f, x7, y7, (g->tick / 8) & 1 ? red : white, prompt);
         const int32_t bw = 80 * k, bx0 = (f->width - bw) / 2, by0 = y7 + BN_FONT7_LINE + 2;

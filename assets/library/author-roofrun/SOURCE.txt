@@ -39,5 +39,16 @@
   звуки (DEVLOG #058, ещё 29): Demo/Audio/Own/Guns/Fire (smg, rifle, kr47, sniper, shotgun), Own/Guns/Handling
     (магазин и затвор винтовки, помпа, патрон, щелчок дробовика), Kit/Audio/Weapons (pistol_shot для P-19,
     батарея и взвод VX-9), Own/Grenade/grenade_pin_01.
+  герой и зомби (DEVLOG #059; art/roofrun, art/roofrun/hero — 650 тайлов 2304…2370 и 3264…4001):
+    - герой hero_commando (Demo/Art/Hero/Tripo, вид A — как у Arena/Prefabs/Player_Arena) на клипах ARDY героя
+      (Demo/Art/Hero/Tripo/ArdyClips: h_idle_breathe, h_run, h_land_hard — кадры «Crouched», h_jump — «JumpApex»,
+      h_pistol_lowready, h_pistol_aim, h_rifle_lowready, h_rifle_aim, h_kick_push, h_death_back) со стволами
+      Kit/Art/Weapons/rifle/v2 и pistol/v2 в руке — тело игрока (зеркала, другие игроки);
+    - зомби Paramedic, YoungWoman, Soldier, Brute (и Office заново — те же кадры плюс новые) на клипах ARDY z_*:
+      z_shamble_hunched, z_shamble_stiff_b, z_shamble_drag, z_sprint_hunched, z_sprint_flail, z_attack_claw,
+      z_attack_lunge, z_attack_smash, z_hit_front, z_alert_scream, z_alert_rage, z_death_backward(_b),
+      z_death_forward(_heavy), z_death_knees, z_grab_hold_neckbite(_heavy), z_grab_shoved_off(_heavy).
+      Клипы vid_* по-прежнему не используются.
+    - механика захвата — по описанию Demo/Runtime/GrabStruggle.cs и Zombie.cs (поля и поведение; код свой).
 Обработка:  кадры — рендер Blender (Cycles) 1704×960 или 512×512 → 4× меньше, палитра Build-Next (Lab), тёмный контур;
             звуки — моно 22050 Гц, обрезка тишины, пик −1 дБ (как базовый контент).
