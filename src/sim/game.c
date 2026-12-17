@@ -301,6 +301,11 @@ void bn_game_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS])
         }
         if (pg->dead) continue;                 /* погиб от укуса */
         bn_input in = inputs[p];
+        if (pg->grab_by && pg->grab_leg) {      /* DEVLOG #062: держит за ногу — втрое медленнее, без бега и прыжка */
+            in.fvel = (int16_t)(in.fvel * 30 / 100);
+            in.svel = (int16_t)(in.svel * 30 / 100);
+            in.buttons &= ~(BN_BTN_RUN | BN_BTN_JUMP);
+        }
         if (pg->aim_t > 0) {                    /* DEVLOG #060: целится — шаг медленнее (до aim.move %), без бега */
             const bn_weapon_def *wd = bn_scripts_weapon(s->scripts, pg->weapon);
             if (wd && wd->aim_time > 0) {
@@ -362,6 +367,7 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
             h = bn_hash_u32(h, (uint32_t)pg->grab_bite);
             h = bn_hash_u32(h, (uint32_t)pg->grab_push);
             h = bn_hash_u32(h, pg->grab_free);
+            if (pg->grab_leg) h = bn_hash_u32(h, 0x62000000u | (uint32_t)pg->grab_leg);   /* DEVLOG #062 */
         }
         if (pg->aim_t) h = bn_hash_u32(h, (uint32_t)pg->aim_t | 0x41000000u);   /* DEVLOG #060: целится */
         if (pg->hold_t || pg->combo || pg->queued || pg->gun) {   /* DEVLOG #061: холодное оружие */

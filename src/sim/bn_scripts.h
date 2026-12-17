@@ -45,6 +45,7 @@ typedef struct {
      * высотой height (yrepeat = height/256) и радиусом hit_radius, рисуется он с rep; голова — верхние head Z не дальше
      * head_radius от оси, урон в неё ×head_mult/100 */
     int32_t hit, hit_radius, head, head_radius, head_mult;
+    int32_t low;              /* DEVLOG #062: лежит (ползун): пинок по нему — втрое (сверху ногой), сбивает с ноги */
 } bn_enemy_def;
 
 /* M15 (ADR-0023): анимация «в руках» — подряд идущие тайлы pic … pic + n − 1. Кадр k начинается на тике

@@ -166,6 +166,17 @@ SOUNDS = [
     ('AXE_HIT4',     OWN + 'Gore/axe_04.ogg', 0.9, 245, False),
     ('BLOCK',        KIT + 'Impacts/impactMetal_heavy_000.ogg', 0.6, 220, False),
     ('BLOCK2',       KIT + 'Impacts/impactMetal_heavy_001.ogg', 0.6, 220, False),
+    # DEVLOG #062: голос ползуна — OldWoman пака
+    ('CRAWLER_IDLE',      ZV + 'OldWoman/idle_01.ogg', 2.3, 170, False),
+    ('CRAWLER_IDLE2',     ZV + 'OldWoman/idle_03.ogg', 2.3, 170, False),
+    ('CRAWLER_ALERT',     ZV + 'OldWoman/chase_01.ogg', 1.9, 220, False),
+    ('CRAWLER_ALERT2',    ZV + 'OldWoman/chase_02.ogg', 1.9, 220, False),
+    ('CRAWLER_ATTACK',    ZV + 'OldWoman/attack_01.ogg', 1.0, 230, False),
+    ('CRAWLER_ATTACK2',   ZV + 'OldWoman/attack_02.ogg', 1.0, 230, False),
+    ('CRAWLER_PAIN',      ZV + 'OldWoman/hurt_01.ogg', 0.9, 220, False),
+    ('CRAWLER_PAIN2',     ZV + 'OldWoman/hurt_02.ogg', 0.9, 220, False),
+    ('CRAWLER_DIE',       ZV + 'OldWoman/death_01.ogg', 1.5, 230, False),
+    ('CRAWLER_DIE2',      ZV + 'OldWoman/death_02.ogg', 1.5, 230, False),
     ('ZOMBIE_BITE',    OWN + 'Gore/bite_01.ogg', 0.8, 220, False),
 ]
 

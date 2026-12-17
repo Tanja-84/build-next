@@ -69,7 +69,7 @@ static const named k_pics[] = {
     PIC(HUD_SHOVE), PIC(ZOMBIE), PIC(ZOMBIE_EXT), PIC(ZOMBIE_RUNNER), PIC(ZOMBIE_SPRINTER), PIC(ZOMBIE_SOLDIER),
     PIC(ZOMBIE_BRUTE), PIC(HERO), PIC(HUD_AIM_PISTOL), PIC(HUD_AIM_SMG), PIC(HUD_AIM_AR), PIC(HUD_AIM_KR),
     PIC(HUD_AIM_SNIPER), PIC(HUD_AIM_P19), PIC(HUD_AIM_SHOTGUN),
-    PIC(HUD_MACHETE), PIC(HUD_AXE), PIC(ITEM_MACHETE), PIC(ITEM_AXE), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
+    PIC(HUD_MACHETE), PIC(HUD_AXE), PIC(ITEM_MACHETE), PIC(ITEM_AXE), PIC(ZOMBIE_CRAWLER), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
     PIC(HUD_GRENADE), PIC(ITEM_SHOTGUN), PIC(ITEM_SMG), PIC(ITEM_AR), PIC(ITEM_KR), PIC(ITEM_SNIPER), PIC(ITEM_P19),
     PIC(AMMO_SHELLS), PIC(AMMO_SMG), PIC(AMMO_AR), PIC(AMMO_KR), PIC(AMMO_SNIPER), PIC(AMMO_P19), { NULL, 0 }
 };
@@ -100,6 +100,7 @@ static const named k_snds[] = {
     SND(SOLDIER_IDLE), SND(SOLDIER_IDLE2), SND(SOLDIER_ALERT), SND(SOLDIER_ALERT2), SND(SOLDIER_ATTACK), SND(SOLDIER_ATTACK2), SND(SOLDIER_PAIN), SND(SOLDIER_PAIN2), SND(SOLDIER_DIE), SND(SOLDIER_DIE2),
     SND(BRUTE_IDLE), SND(BRUTE_IDLE2), SND(BRUTE_ALERT), SND(BRUTE_ALERT2), SND(BRUTE_ATTACK), SND(BRUTE_ATTACK2), SND(BRUTE_PAIN), SND(BRUTE_PAIN2), SND(BRUTE_DIE), SND(BRUTE_DIE2),
     SND(BLADE_SWING), SND(BLADE_SWING2), SND(BLADE_SWING3), SND(BLADE_SWING4), SND(BLADE_HEAVY), SND(MACHETE_HIT), SND(MACHETE_HIT2), SND(MACHETE_HIT3), SND(MACHETE_HIT4), SND(AXE_HIT), SND(AXE_HIT2), SND(AXE_HIT3), SND(AXE_HIT4), SND(BLOCK), SND(BLOCK2),
+    SND(CRAWLER_IDLE), SND(CRAWLER_IDLE2), SND(CRAWLER_ALERT), SND(CRAWLER_ALERT2), SND(CRAWLER_ATTACK), SND(CRAWLER_ATTACK2), SND(CRAWLER_PAIN), SND(CRAWLER_PAIN2), SND(CRAWLER_DIE), SND(CRAWLER_DIE2),
     { NULL, 0 }
 };
 #define MSG(n) { #n, BN_MSG_##n }
@@ -545,8 +546,10 @@ static int s_max_ammo(lua_State *L)
     return 1;
 }
 
-/* DEVLOG #059: bn.grab(a, p, shoves, bite) — враг хватает игрока p: отбиться — shoves толчков (E, огонь, пинок),
- * укус — bite урона. true — схватил (игрок жив, на земле, не в воде, не схвачен, прошла пауза после прошлого). */
+/* DEVLOG #059: bn.grab(a, p, shoves, bite[, leg]) — враг хватает игрока p: отбиться — shoves толчков (E, огонь, пинок),
+ * укус — bite урона. true — схватил (игрок жив, на земле, не в воде, не схвачен, прошла пауза после прошлого).
+ * DEVLOG #062: leg — за ногу (ползун): игрок ходит медленно и стреляет, укус раз в секунду, вырваться — пинок или удар
+ * от 8 урона, через 10 с отпускает сам (shoves не нужен). */
 static int s_grab(lua_State *L)
 {
     bn_sim_state *s;
@@ -555,7 +558,8 @@ static int s_grab(lua_State *L)
     const int32_t p = arg_player_no(L, 2, s);
     const int32_t shoves = (int32_t)arg_range(L, 3, 1, 100);
     const int32_t bite = (int32_t)arg_range(L, 4, 0, 100000);
-    lua_pushboolean(L, bn_grab_begin(s, ai, p, shoves, bite));
+    const int leg = lua_toboolean(L, 5);                       /* DEVLOG #062: за ногу (ползун) */
+    lua_pushboolean(L, bn_grab_begin(s, ai, p, shoves, bite, leg));
     return 1;
 }
 
@@ -688,6 +692,7 @@ static int r_actor(lua_State *L)
     const int so = sub_table(L, 1, "sounds");
     d.snd_die = so ? get_int(L, so, "die", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1) : BN_SND_NONE;
     if (so) lua_pop(L, 1);
+    d.low = get_bool(L, 1, "low");                         /* DEVLOG #062: ползун */
     const int ht = sub_table(L, 1, "hit");             /* DEVLOG #060: рост для попадания и голова */
     if (ht) {
         d.hit = 1;

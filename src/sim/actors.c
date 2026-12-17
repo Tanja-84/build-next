@@ -239,14 +239,14 @@ static void body_frame(const bn_sim_state *s, int32_t p, bn_sprite *sp, const bn
     if (pg->action == BN_HA_KICK) { sp->picnum = bd->pic + bd->kick; return; }
     const bn_weapon_def *wd = bn_scripts_weapon(s->scripts, pg->weapon);
     int32_t fam = wd && (pg->weapons & (1u << pg->weapon)) ? wd->body : BN_BODY_NONE;
-    if ((wd && wd->hide_empty && pg->ammo[pg->weapon] <= 0) || pg->action == BN_HA_SHOVE || pg->grab_by)
+    if ((wd && wd->hide_empty && pg->ammo[pg->weapon] <= 0) || pg->action == BN_HA_SHOVE || (pg->grab_by && !pg->grab_leg))
         fam = BN_BODY_NONE;
     const int64_t v2 = pl->vx_q8 * pl->vx_q8 + pl->vy_q8 * pl->vy_q8;
     const int64_t walk = s->tuning.walk;                 /* Q8 за тик */
     int32_t off = bd->stand;
     if (!(pl->flags & BN_PL_ON_GROUND) && !(pl->flags & BN_PL_IN_WATER)) off = bd->air;
     else if (pl->flags & BN_PL_CROUCH) off = bd->crouch;
-    else if (v2 * 16 > walk * walk && !pg->grab_by) {
+    else if (v2 * 16 > walk * walk && (!pg->grab_by || pg->grab_leg)) {
         const uint32_t step = v2 * 25 > walk * walk * 36 ? 7u : 10u;     /* быстрее 1,2 ходьбы — бег */
         off = bd->move + 5 * (int32_t)((s->game.tick / step) % (uint32_t)bd->move_frames);
     } else if (pg->shot_t < 14 || pg->aim_t > 0 || (pg->fire_anim > 0 && pg->action == BN_HA_NONE) ||
@@ -427,6 +427,7 @@ void bn_g_damage_sprite(bn_sim_state *s, int32_t sprite, int32_t damage, int32_t
         const int32_t ap = bn_act_player_of_sprite(s, attacker);
         if (ap >= 0) wake(s, ai, ap, w->sprites[attacker].x, w->sprites[attacker].y);
         if (a->health <= 0) { enemy_die(s, ai, attacker); return; }
+        bn_grab_struck(s, ai, damage, 0);              /* DEVLOG #062: держит ногу — удар посильнее сбивает */
         bn_sc_pain(s, ai, damage);                     /* сценарий: вздрогнуть или нет */
         return;
     }

@@ -1468,6 +1468,20 @@ static void player_input(uint32_t keys, bn_input *in)
     if (keys & BN_KEY_LOOK_UP) g.look_horiz += 4;
     if (keys & BN_KEY_LOOK_DOWN) g.look_horiz -= 4;
     if (keys & BN_KEY_CENTER) g.look_horiz = 0;
+    /* DEVLOG #062: ползун держит за ногу — взгляд тянет к нему: вниз (как LegGrab пака, понемногу за тик) и
+     * поворотом, если он сбоку или сзади. Мышью смотреть можно по-прежнему. Это ввод игрока — в повторах и по
+     * сети он тот же. */
+    const bn_pgame *mp = &g.sim.game.pl[g.me];
+    if (mp->grab_by && mp->grab_leg && !mp->dead && g.sim.world && mp->grab_spr >= 0 &&
+        bn_sprite_is_used(g.sim.world, mp->grab_spr)) {
+        const bn_sprite *cs = &g.sim.world->sprites[mp->grab_spr];
+        const bn_player *pp = &g.sim.players[g.me];
+        const bn_angle want = bn_atan2((int64_t)cs->y - (pp->y_q8 >> 8), (int64_t)cs->x - (pp->x_q8 >> 8));
+        const int32_t d = (int32_t)(want - g.look_ang);          /* −½ … +½ оборота */
+        const int32_t step = (int32_t)((bn_angle)12 << 21);      /* ≈ 2° за тик */
+        if (d > step * 8 || d < -step * 8) g.look_ang += (bn_angle)(d > 0 ? step : -step);
+        if (g.look_horiz > -170) g.look_horiz -= 3;
+    }
     g.look_horiz = bn_clamp32(g.look_horiz, -200, 200);
     in->fvel = (int16_t)((!!(keys & BN_KEY_FORWARD) - !!(keys & BN_KEY_BACK)) * BN_INPUT_MAX);
     in->svel = (int16_t)((!!(keys & BN_KEY_RIGHT) - !!(keys & BN_KEY_LEFT)) * BN_INPUT_MAX);

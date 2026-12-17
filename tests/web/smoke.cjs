@@ -85,9 +85,9 @@ function serve() {
 /* Эталон replay M4 — тот же, что BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c. */
 const REPLAY_TRAPS_FNV = '0x2c34e4b34469eb4d';
 /* Эталон приёмки M5 — тот же, что BN_SLICE_FNV в tests/unit/test_slice.c. */
-const SLICE_FNV = '0x3c144d0066a76467';
+const SLICE_FNV = '0x89aea1e3277c8a39';
 /* Эталон приёмки M7 — тот же, что BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c. */
-const EDMACRO_WORLD_FNV = '0x2c2a98179a123c7a';
+const EDMACRO_WORLD_FNV = '0xd094c0cdb3440a7b';
 /* Эталон приёмки M8 — тот же, что BN_TOUR_PORTALS_FNV в tests/unit/test_portal.c. */
 const TOUR_PORTALS_FNV = '0xb5b0eae0d7761b95';
 /* M9.2: GPU «Millennium» против SW8 — порог проверяет сам движок (BN_GPU_PSNR_MIN, BN_GPU_SAME_MIN в
@@ -431,7 +431,7 @@ const GPU_PSNR_MIN = 35;
   const off3 = await offCtx.newPage();
   watch(off3, 'offline mod');
   await off3.goto(offBase + '?mod=strider');
-  off.mod = await waitLog(offLogs, l => l.includes('[bn] enemies: 20 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, strider 3'), 30000);
+  off.mod = await waitLog(offLogs, l => l.includes('[bn] enemies: 22 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, crawler 2, strider 3'), 30000);
   await offCtx.close();
   await browser.close();
   srv.close();
@@ -495,7 +495,7 @@ const GPU_PSNR_MIN = 35;
   if (sv.stored !== true || !svM) fail.push(`save: F6 did not save to IndexedDB (${sv.stored}, ${sv.save})`);
   else if (!sv.found || !(sv.load || '').includes(`tick ${svM[1]}, 1 player(s), sim hash ${svM[2]}`))
     fail.push(`save: F7 after reopening the page did not load the saved state (${sv.load})`);
-  if (!modLogs.some(l => l.includes('[bn] enemies: 20 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, strider 3'))) fail.push('mod strider was not loaded in the browser');
+  if (!modLogs.some(l => l.includes('[bn] enemies: 22 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, crawler 2, strider 3'))) fail.push('mod strider was not loaded in the browser');
   if (!modLogs.some(l => l.includes('[bn] F5: scripts reloaded (game continues)'))) fail.push('hot reload of mod scripts failed in the browser');
   if (slice.done !== 1) fail.push('slice walkthrough did not reach the exit');
   if (ed.hex !== EDMACRO_WORLD_FNV) fail.push(`editor: map from the journal ${ed.hex} != ${EDMACRO_WORLD_FNV} (native)`);

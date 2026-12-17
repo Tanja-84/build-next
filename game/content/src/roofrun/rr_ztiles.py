@@ -7,6 +7,8 @@
 (бег 30, захват 15, «отброшен» 10) — с --ext (по умолчанию сразу за ними). У Office (BN_PIC_ZOMBIE = 2304) первые 67
 — прежние номера, остальные — BN_PIC_ZOMBIE_EXT (3264): с 2400 заняты эффекты.
 
+DEVLOG #062: ползун (rr_zombie.py OldWoman) — ползёт 30, хватает за ногу 15, кусает 15, гибель 5, подряд с первого.
+
 Аргументы: каталог рендера, палитра (JSON), каталог game/content, первый тайл, [--ext N] [--name имя] [--preview DIR].
 Заменяет в roofrun.tiles строки своих номеров (запускать после rr_tiles.py) и кладёт TGA в art/roofrun/."""
 import sys, os, json, glob
@@ -23,6 +25,10 @@ PAL = np.array(json.load(open(PALF)), np.float64)
 meta = json.load(open(RAW + '/zmeta.json'))
 ORDER = ['walk', 'attack', 'pain', 'alert', 'die', 'run', 'grab', 'shoved']
 BASE67 = ('walk', 'attack', 'pain', 'alert', 'die')
+if 'crawl' in meta:      # DEVLOG #062: ползун — всё подряд с первого тайла: ползёт 30, хватает 15, кусает 15, гибель 5
+    ORDER = ['crawl', 'grab', 'bite', 'die']
+    BASE67 = tuple(ORDER)
+LOWEST = ORDER[0]        # ноги (у ползуна — тело) у нижнего края — по кадрам ходьбы (ползания)
 
 
 def lab(rgb):
@@ -56,7 +62,7 @@ for name in ORDER:
 sty = PX.stylize([f[3] for f in frames], colors=0, outline=0.4)
 imgs = [to_palette(i) for i in sty]
 # ноги — у нижнего края: самый низкий непрозрачный ряд среди кадров ходьбы
-low = max(np.nonzero(np.asarray(im)[..., 3])[0].max() for (n, k, r, _), im in zip(frames, imgs) if n == 'walk')
+low = max(np.nonzero(np.asarray(im)[..., 3])[0].max() for (n, k, r, _), im in zip(frames, imgs) if n == LOWEST)
 shift = 127 - low
 art = CONTENT + '/art/roofrun'
 lines, layout, pics = [], {}, set()

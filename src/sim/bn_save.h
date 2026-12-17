@@ -31,13 +31,14 @@
 #include "core/bn_buf.h"
 
 #define BN_SAVE_VERSION      1      /* версия формата файла (заголовок, части) */
-#define BN_SAVE_SIM_VERSION  7      /* версия состояния симуляции: увеличивать при изменении его полей
+#define BN_SAVE_SIM_VERSION  8      /* версия состояния симуляции: увеличивать при изменении его полей
                                        (2 — DEVLOG #050: вода, water_dz игрока, swim/swim_t;
                                         3 — DEVLOG #056: магазин, действия рук, пинок и толчок;
                                         4 — DEVLOG #058: 12 слотов оружия, заряжание по одному патрону;
                                         5 — DEVLOG #059: захват игрока, поля сценария timer3 и mode;
                                         6 — DEVLOG #060: прицеливание aim_t, рост для попадания врагов;
-                                        7 — DEVLOG #061: холодное оружие — hold_t, combo, queued, gun) */
+                                        7 — DEVLOG #061: холодное оружие — hold_t, combo, queued, gun;
+                                        8 — DEVLOG #062: захват за ногу grab_leg) */
 #define BN_SAVE_LABEL_MAX    63
 
 enum {

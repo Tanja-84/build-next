@@ -115,6 +115,10 @@ static const snd_family k_family[] = {
     /* DEVLOG #061: холодное оружие */
     { BN_SND_BLADE_SWING, BN_SND_BLADE_SWING2, 3, 0, 0 }, { BN_SND_MACHETE_HIT, BN_SND_MACHETE_HIT2, 3, 0, 0 },
     { BN_SND_AXE_HIT, BN_SND_AXE_HIT2, 3, 0, 0 },         { BN_SND_BLOCK, BN_SND_BLOCK2, 1, 0, 0 },
+    /* DEVLOG #062: голос ползуна */
+    { BN_SND_CRAWLER_IDLE, BN_SND_CRAWLER_IDLE2, 1, 0, 0 },  { BN_SND_CRAWLER_ALERT, BN_SND_CRAWLER_ALERT2, 1, 0, 0 },
+    { BN_SND_CRAWLER_ATTACK, BN_SND_CRAWLER_ATTACK2, 1, 0, 0 }, { BN_SND_CRAWLER_PAIN, BN_SND_CRAWLER_PAIN2, 1, 0, 0 },
+    { BN_SND_CRAWLER_DIE, BN_SND_CRAWLER_DIE2, 1, 0, 0 },
 };
 
 /* Выстрел слоями (эхо, гильза): пистолет, винтовка врага, стволы пака (M15.8; у VX-9 и дробовика гильзы нет —
@@ -469,7 +473,7 @@ static void draw_scope(bn_frame8 *f, int32_t kick)
 static int32_t melee_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_pgame *pg, int32_t *drop)
 {
     *drop = 0;
-    if (pg->grab_by) {
+    if (pg->grab_by && !pg->grab_leg) {
         /* DEVLOG #059: держит зомби — оружие опущено, руки упёрлись ему в грудь (середина толчка); каждый толчок —
          * кадры толчка заново, быстрее вдвое */
         const bn_melee_def *m = bn_scripts_melee(s->scripts, BN_MELEE_SHOVE);
@@ -604,7 +608,12 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
     if (ui->subtitles) bn_captions_draw(&ui->caps, f, k, bn_pal_index(BN_RAMP_GRAY, 1), white);
 
     /* DEVLOG #059: захват — подсказка и полоса «отбиться» (набранные толчки тают) */
-    if (pg->grab_by && !pg->dead) {
+    if (pg->grab_by && pg->grab_leg && !pg->dead) {   /* DEVLOG #062: ползун держит за ногу — пинок или выстрел */
+        static const char leg[] = "ВЫРВИСЬ!  F — ПИНОК, СТРЕЛЯЙ";
+        const int32_t w7 = bn_sw8_text7_len(leg) * BN_FONT7_ADV, x7 = (f->width - w7) / 2, y7 = Y400(66);
+        bn_sw8_text7(f, x7 + 1, y7 + 1, BN_TC_BLACK, leg);
+        bn_sw8_text7(f, x7, y7, (g->tick / 8) & 1 ? red : white, leg);
+    } else if (pg->grab_by && !pg->dead) {
         static const char prompt[] = "ОТБИВАЙСЯ!  E / ОГОНЬ / F";
         const int32_t w7 = bn_sw8_text7_len(prompt) * BN_FONT7_ADV, x7 = (f->width - w7) / 2, y7 = Y400(66);
         bn_sw8_text7(f, x7 + 1, y7 + 1, BN_TC_BLACK, prompt);

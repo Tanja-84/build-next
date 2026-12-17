@@ -13,7 +13,8 @@
  *      (площадки и порталы над ними появляются, когда взят красный ключ, DEVLOG #054).
  *   5. Красная дверь D35 (ST 20, ключ) → зал выхода R5 (фонарь SE 3, конвейер SE 24 на
  *      север) → выход R8 (lotag −1).
- * Врагов 12, секрет 1. Координаты прохождения бота — src/sim/bn_walk.c.
+ * Врагов 12 (+ зомби пака, DEVLOG #056, #059, и два ползуна, #062), секрет 1. Координаты прохождения бота —
+ * src/sim/bn_walk.c.
  */
 #include "bn_testmaps.h"
 #include "bn_map_builder.h"
@@ -275,6 +276,9 @@ int bn_testmap_build_slice(bn_world *w)
     if (FOE(BN_PIC_ZOMBIE_RUNNER, 760, -5900, 512) || FOE(BN_PIC_ZOMBIE_SOLDIER, 4650, -4500, 1024) ||
         FOE(BN_PIC_ZOMBIE_SPRINTER, -2650, -5300, 0) || FOE(BN_PIC_ZOMBIE_BRUTE, 2550, -8600, 512) ||
         FOE(BN_PIC_ZOMBIE, 1700, -5700, 512))
+        return -1;
+    /* DEVLOG #062: ползуны (OldWoman пака) — в тёмном коридоре у капризной лампы и в зале выхода: хватают за ногу */
+    if (FOE(BN_PIC_ZOMBIE_CRAWLER, 900, -1900, 512) || FOE(BN_PIC_ZOMBIE_CRAWLER, 2250, -7900, 512))
         return -1;
     /* предметы */
     if (ITEM(BN_PIC_AMMO_PISTOL, 600, 1000) || ITEM(BN_PIC_HEALTH, 1500, 1000) ||

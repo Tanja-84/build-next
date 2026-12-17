@@ -7,7 +7,8 @@
 в шею) и «отброшен» — у всех; у тяжёлого (Brute) — клипы *_heavy. Клипы vid_* пака (видеозахват, лицензия только
 некоммерческая) не берутся.
 
-Аргументы: корень RoofrunArena/, вид (Office, Paramedic, YoungWoman, Soldier, Brute), выход, [--only имя,…] [--test].
+Аргументы: корень RoofrunArena/, вид (Office, Paramedic, YoungWoman, Soldier, Brute; DEVLOG #062 — OldWoman: ползун),
+выход, [--only имя,…] [--test].
 Вывод: zraw_<poza>_<kk>_<r>.png (r — ракурс 0…4) и zmeta.json."""
 import sys, os, math, json
 import bpy, mathutils
@@ -115,10 +116,15 @@ ROT = [0.0, 45.0, 90.0, 135.0, 180.0]
 FACE0 = float(os.environ.get('RR_FACE0', '0'))
 
 
+# DEVLOG #062: клипы «на земле» (захват ноги, укус) сняты повёрнутыми на 90° относительно ползания
+CLIP_YAW = {'z_ground_grab_leg': -90.0, 'z_ground_bite_leg': -90.0}
+cur_clip = [None]
+
+
 def pose(src, frame, yaw_deg, center=True, base=None):
     sc.frame_set(int(round(frame)))
     turn.location = (0, 0, 0)
-    turn.rotation_euler = (0.0, 0.0, math.radians(FACE0 + yaw_deg))
+    turn.rotation_euler = (0.0, 0.0, math.radians(FACE0 + yaw_deg + CLIP_YAW.get(cur_clip[0], 0.0)))
     bpy.context.view_layer.update()
     hw = arm.matrix_world @ hips.head
     x, y = (-hw.x, -hw.y) if center else base
@@ -155,9 +161,23 @@ KINDS = {
                        alert='z_alert_rage', die='z_death_forward_heavy', grab='z_grab_hold_neckbite_heavy',
                        shoved='z_grab_shoved_off_heavy'),
 }
-K = KINDS[KIND]
-atk, a0, a1 = K['attack']
-PLAN = [
+# DEVLOG #062: ползун (OldWoman) — только на брюхе: ползёт (z_crawl_belly), хватает за ногу (z_ground_grab_leg),
+# держит и кусает (z_ground_bite_leg), гибель — переворот на спину (z_roll_back_to_belly задом наперёд, один ракурс)
+CRAWLER = dict(crawl='z_crawl_belly', grab='z_ground_grab_leg', bite='z_ground_bite_leg', die='z_roll_back_to_belly')
+if KIND == 'OldWoman':
+    C = CRAWLER
+    PLAN = [
+        ('crawl', C['crawl'], frames_of(C['crawl'], 6), 5, True),
+        ('grab', C['grab'], frames_at(C['grab'], [0.2, 0.45, 0.7]), 5, True),
+        ('bite', C['bite'], frames_at(C['bite'], [0.15, 0.45, 0.75]), 5, True),
+        ('die', C['die'], frames_at(C['die'], [0.95, 0.72, 0.5, 0.28, 0.05]), 1, True),
+    ]
+    if TEST:
+        PLAN = [(n, c, f[:1], r, ce) for n, c, f, r, ce in PLAN]
+    KINDS['OldWoman'] = None
+K = KINDS[KIND] if KIND != 'OldWoman' else None
+atk, a0, a1 = K['attack'] if K else (None, 0, 0)
+PLAN = PLAN if K is None else [
     ('walk', K['walk'], frames_of(K['walk'], 6), 5, True),
     ('attack', atk, frames_of(atk, 4, a0, a1), 5, True),
     ('pain', 'z_hit_front', frames_of('z_hit_front', 1, 0.3, 0.3), 5, True),
@@ -168,7 +188,7 @@ PLAN = [
     ('grab', K['grab'], frames_at(K['grab'], [0.12, 0.38, 0.62]), 5, True),
     ('shoved', K['shoved'], frames_at(K['shoved'], [0.22, 0.55]), 5, True),
 ]
-if TEST:
+if TEST and K is not None:
     PLAN = [(n, c, f[:1] if n != 'grab' else f, r, ce) for n, c, f, r, ce in PLAN if n in ('walk', 'run', 'grab', 'shoved')]
 
 meta = {}
@@ -176,6 +196,7 @@ for name, clip, frs, nrot, center in PLAN:
     if ONLY and name not in ONLY: continue
     src = source(clip)
     retarget(src)
+    cur_clip[0] = clip
     meta[name] = {'clip': clip, 'frames': frs, 'rot': nrot}
     base = None
     for k, f in enumerate(frs):

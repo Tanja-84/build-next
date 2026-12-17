@@ -159,6 +159,10 @@ enum {
     BN_PIC_ITEM_MACHETE = 4002,
     BN_PIC_ITEM_AXE = 4003,
     BN_PIC_MELEE_ITEMS_END = 4004,
+    /* DEVLOG #062: ползун (OldWoman пака; rr_zombie.py, rr_ztiles.py): ползёт 30 (6 поз × 5 ракурсов), хватает за ногу 15,
+     * кусает 15, гибель 5 (один ракурс) — раскладка в game/scripts/enemies.lua */
+    BN_PIC_ZOMBIE_CRAWLER = 4004,
+    BN_PIC_ZOMBIE_CRAWLER_END = 4069,
     /* DEVLOG #060: прицеливание — кадры HUD «к глазу» (4), «у глаза» (4), «выстрел у глаза» (8…17); номера за 4095
      * (BN_TILES_MAX 8192): кадры HUD в атлас GPU не идут, номеров мира они не занимают */
     BN_PIC_HUD_AIM_PISTOL = 4096,

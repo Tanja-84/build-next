@@ -510,7 +510,7 @@ if(BN_BUILD_TESTS)
       PASS_REGULAR_EXPRESSION "map ZOO: music track 3.*content: music3.bnsounds: sounds [0-9]+, music tracks 4")
     add_test(NAME app_mod_strider COMMAND build_next --headless --seconds 1 --mod "${BN_MOD_OUT}")
     set_tests_properties(app_mod_strider PROPERTIES
-      PASS_REGULAR_EXPRESSION "enemies: 20 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, strider 3"
+      PASS_REGULAR_EXPRESSION "enemies: 22 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, crawler 2, strider 3"
       FAIL_REGULAR_EXPRESSION "cannot|ERROR|\\[lua\\]")
     # M10.2: 4 игрока в одном процессе (боты), сеть-имитатор с задержкой и потерями, свой узел — клиент:
     # без рассинхронизации; нарочная порча состояния — рассинхронизация на ближайшей сверке и дампы.
@@ -543,7 +543,7 @@ if(BN_BUILD_TESTS)
     add_test(NAME app_edit_slice COMMAND build_next --headless --seconds 1 --edit --new-map
              --edit-macro "${CMAKE_BINARY_DIR}/slice.journal" --save "${CMAKE_BINARY_DIR}/edit_slice.bnmap")
     set_tests_properties(app_edit_slice PROPERTIES
-      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 69 sprites, check 0, world hash 0x2c2a98179a123c7a"
+      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 71 sprites, check 0, world hash 0xd094c0cdb3440a7b"
       FAIL_REGULAR_EXPRESSION "cannot|refusal\\(s\\) [1-9]|NOT DONE")
     # M14 (ADR-0022): «Мастерская» в приложении — журнал проходит два шага урока 2 (клавиши обучения — из журнала),
     # открывает и закрывает список уроков, F3 — показ шага 3 играется и откатывается.

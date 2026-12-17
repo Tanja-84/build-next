@@ -11,7 +11,7 @@
 #include "core/bn_fixed.h"
 
 /* Эталоны: при намеренном изменении звука — обновить отдельным коммитом с записью в DEVLOG. */
-#define BN_SOUNDBANK_FNV UINT64_C(0x9432ceb0f9a17db1)
+#define BN_SOUNDBANK_FNV UINT64_C(0x6aecc45b52a3cc1b)
 #define BN_MIX_FNV       UINT64_C(0x7fd56c3b019aeacb)
 /* ADR-0019: кодер IMA ADPCM на синтетическом свипе, музыка из пакета в микшере и смена дорожки (native = wasm) */
 #define BN_ADPCM_FNV     UINT64_C(0x5db4caabd198c4d9)

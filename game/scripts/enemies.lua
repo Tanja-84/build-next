@@ -417,3 +417,153 @@ zombie {                                 -- Brute: тяжёлый, рывки в
   stagger = 16, damage = { 14, 20 }, cooldown = { 35, 60 }, grab = { 25, 10, 8 },
 }
 
+
+-- DEVLOG #062: ползун (OldWoman пака, клипы z_crawl_belly, z_ground_grab_leg, z_ground_bite_leg; механика — LegGrab и
+-- Zombie.StartGroundGrab пака): не встаёт, ползёт на брюхе; вблизи (groundReach 1,4 м) тянется и хватает за ногу —
+-- держит и кусает раз в секунду (grab.c: игрок ходит втрое медленнее, без бега и прыжка, стреляет и пинает), тащится
+-- следом; вырваться — пинок (по лежачему — втрое) или удар от 8 урона, через 10 с отпускает сам; промахнулся —
+-- отдыхает 1,6 с. Кадры (rr_ztiles.py, BN_PIC_ZOMBIE_CRAWLER): ползёт 0 (6 поз × 5 ракурсов), хватает 30 (3 × 5),
+-- кусает 45 (3 × 5), гибель 60 (5, один ракурс — переворачивается на спину).
+local GROUND_REACH = 520
+local REACH_TICKS = 33                                            -- тянется к ноге 0,55 с (legGripAt пака)
+
+local function crawler_think(a, def)
+  local F, V = def.f, def.voice
+  if a.cooldown > 0 then a.cooldown = a.cooldown - 1 end
+  if a.mode == M_GRAB then
+    local p, t = bn.grabbing(a)
+    if not p then                         -- отпустил (вырвался, 10 с, игрок погиб)
+      a.mode = M_WALK
+      a.state = S.CHASE
+      a.cooldown = 96
+    else
+      local tx, ty = bn.player(p)
+      local dx, dy = tx - a.x, ty - a.y
+      a.ang = bn.atan2(dy, dx)
+      if dx * dx + dy * dy > 500 * 500 then bn.move(a, a.ang, def.drag) end   -- тащится за ногой, держит на вытянутой руке
+      a.pic = F.bite + 5 * (((t + 40) // 20) % 3)                  -- укус (поза 2) — на 20-м тике, затем раз в 60
+      bn.fall(a)
+      return
+    end
+  end
+  if a.mode == M_SHOVED then              -- сбит с ноги: отлетел по полу (движок), лежит
+    a.timer3 = a.timer3 - 1
+    a.pic = F.crawl
+    bn.fall(a)
+    if a.timer3 <= 0 then a.mode = M_WALK; a.timer3 = 0 end
+    return
+  end
+  if a.state == S.PAIN then
+    a.pic = F.crawl + 5 * 3
+    a.timer = a.timer - 1
+    if a.timer <= 0 then a.state = S.CHASE end
+    return
+  end
+  local p = bn.target(a)
+  if p < 0 then return end
+  a.target = p
+  local tx, ty = bn.player(p)
+  local mx, my = a.x, a.y
+  if ((bn.tick() + a.id) & 3) == 0 then
+    if bn.sees(a, p) then a.unseen = 0; a.gx, a.gy = tx, ty; a.flags = a.flags | SEEN
+    else a.flags = a.flags & ~SEEN end
+  end
+  local seen = (a.flags & SEEN) ~= 0
+  if not seen then
+    a.unseen = a.unseen + 1
+    if a.unseen > SLEEP_AFTER then a.state = S.SLEEP; a.mode = M_WALK; a.pic = F.crawl; return end
+  end
+  local dx, dy
+  if seen then dx, dy = tx - mx, ty - my else dx, dy = a.gx - mx, a.gy - my end
+  local dist = bn.isqrt(dx * dx + dy * dy)
+  if a.timer2 > 0 then                    -- шипит после пробуждения, приподнявшись
+    a.timer2 = a.timer2 - 1
+    a.ang = bn.atan2(ty - my, tx - mx)
+    a.pic = F.grab
+    bn.fall(a)
+    return
+  end
+  if a.state == S.ATTACK then             -- тянется к ноге; в конце — хватает, если нога ещё рядом
+    a.ang = bn.atan2(ty - my, tx - mx)
+    local k = (REACH_TICKS - a.timer) // 11
+    a.pic = F.grab + 5 * (k > 2 and 2 or k)
+    a.timer = a.timer - 1
+    if a.timer <= 0 then
+      a.state = S.CHASE
+      if seen and dist <= GROUND_REACH + 120 and bn.grab(a, p, 1, bn.rand(def.damage[1], def.damage[2]), true) then
+        a.mode = M_GRAB
+        bn.sound(a, V.attack)
+      else
+        a.cooldown = 96                   -- промахнулся (отошёл)
+      end
+    end
+    bn.fall(a)
+    return
+  end
+  if seen and a.cooldown == 0 and dist < GROUND_REACH then
+    a.state = S.ATTACK
+    a.timer = REACH_TICKS
+    bn.sound(a, V.attack)
+    return
+  end
+  if bn.rand(0, 700) == 0 then bn.sound(a, V.idle) end
+  local want, mang = false, bn.atan2(dy, dx)
+  if a.wander > 0 then
+    a.wander = a.wander - 1
+    mang = bn.ang(a.wander_ang)
+    want = true
+  elseif dist > (seen and 180 or 64) then
+    want = true
+  end
+  if want then
+    local hit = bn.move(a, mang, def.speed)
+    if hit and a.wander == 0 then
+      a.wander = bn.rand(30, 60)
+      local side = (bn.rand(0, 1) ~= 0) and 0x40000000 or 0xC0000000
+      a.wander_ang = bn.i32(mang + side + bn.rand(-16, 16) * 0x1000000)
+    end
+  end
+  bn.fall(a)
+  a.ang = seen and bn.atan2(ty - my, tx - mx) or mang
+  a.pic = want and F.crawl + 5 * (((bn.tick() + a.id * 7) // 12) % 6) or F.crawl
+end
+
+local CR = bn.pic.ZOMBIE_CRAWLER
+do
+  local def = {
+    name = "crawler", voice = voice("CRAWLER"), pic = CR,
+    f = { crawl = CR, grab = CR + 30, bite = CR + 45, die = CR + 60 },
+    health = 30, radius = 80, height = 260 * 16, speed = 150, drag = 330, rep = 26, low = true,
+    hit = { radius = 130 },
+    damage = { 3, 5 }, cooldown = { 30, 60 },
+  }
+  local V = def.voice
+  def.frames = { die = def.f.die, die_count = 5 }
+  def.sounds = { die = V.die }
+  def.think = function(a) crawler_think(a, def) end
+  def.wake = function(a)
+    a.cooldown = bn.rand(10, 30)
+    a.timer2 = 30                         -- шипит
+    bn.sound(a, V.alert)
+  end
+  def.pain = function(a, damage)
+    if a.mode == M_GRAB or a.mode == M_SHOVED then return end
+    if damage >= 5 and bn.rand(0, 9) < 6 then
+      a.state = S.PAIN
+      a.timer = 10
+      a.timer2 = 0
+      bn.sound(a, V.pain)
+    end
+  end
+  def.release = function(a, shoved)
+    a.state = S.CHASE
+    a.mode = shoved and M_SHOVED or M_WALK
+    a.timer3 = shoved and 40 or 0
+    a.cooldown = shoved and 110 or 96
+    if shoved then bn.sound(a, V.pain) end
+  end
+  def.die = function(a)
+    if bn.rand(0, 2) == 0 then bn.drop(a, bn.pic.AMMO_PISTOL) end
+  end
+  bn.actor(def)
+end

@@ -689,6 +689,58 @@ static void test_melee_weapons(void)
     BN_CHECK(hp0 - pg()->health <= g_snd[BN_SND_BLOCK] * 2);
 }
 
+/* DEVLOG #062: ползун хватает за ногу: игрок ходит втрое медленнее, оружие его; укус раз в секунду; выстрел (≥ 8 урона)
+ * или пинок сбивают; пинок по лежачему — втрое. */
+static int32_t wait_leg(int32_t limit)
+{
+    for (int32_t i = 0; i < limit && !(pg()->grab_by && pg()->grab_leg); ++i) tick(0, 0);
+    return pg()->grab_by && pg()->grab_leg;
+}
+
+static void test_crawler_leg_grab(void)
+{
+    reset_map();
+    add_spr(g_w, BN_PIC_HEALTH, 3900, 3900, 0, 0);                  /* ползун — не спрайт № 0 (сверка grab_spr) */
+    const int32_t c = add_spr(g_w, BN_PIC_ZOMBIE_CRAWLER, 3300, 600, 0, 0);
+    start(2900, 600, 0);
+    face_point(3300, 600);
+    BN_CHECK(wait_leg(1800) != 0);
+    if (!pg()->grab_by) return;
+    BN_CHECK_EQ_I64(g_sim.game.actors[pg()->grab_by - 1].sprite, c);
+    const int32_t h0 = pg()->health;
+    const int64_t x0 = px();
+    for (int i = 0; i < 90; ++i) tick(-BN_INPUT_MAX, 0);             /* пятится — медленно; два укуса (20, 80) */
+    const int64_t slow = x0 - px();
+    BN_CHECK(pg()->grab_by != 0);
+    printf("leg grab: backed %lld in 90 ticks, health %d -> %d\n", (long long)slow, (int)h0, (int)pg()->health);
+    BN_CHECK(h0 - pg()->health >= 6 && h0 - pg()->health <= 10);
+    BN_CHECK(g_snd[BN_SND_ZOMBIE_BITE] >= 2);
+    const int32_t mag = pg()->mag[pg()->weapon];
+    face_point(g_w->sprites[c].x, g_w->sprites[c].y);
+    tick(0, BN_BTN_FIRE);                                            /* стреляет и в захвате */
+    tick(0, 0);
+    BN_CHECK_EQ_I64(pg()->mag[pg()->weapon], mag - 1);
+    BN_CHECK_EQ_I64(pg()->grab_by, 0);                               /* пуля сбила с ноги */
+    /* свободно — в 3 раза быстрее, чем с ползуном на ноге */
+    idle(30);
+    const int64_t x1 = px();
+    for (int i = 0; i < 90; ++i) tick(-BN_INPUT_MAX, 0);
+    printf("leg grab: free backed %lld in 90 ticks\n", (long long)(x1 - px()));
+    BN_CHECK(slow * 2 < x1 - px());
+
+    /* пинок сбивает и бьёт втрое: ползун (30) — насмерть */
+    reset_map();
+    const int32_t c2 = add_spr(g_w, BN_PIC_ZOMBIE_CRAWLER, 3300, 600, 0, 0);
+    start(2900, 600, 0);
+    face_point(3300, 600);
+    BN_CHECK(wait_leg(1800) != 0);
+    face_point(g_w->sprites[c2].x, g_w->sprites[c2].y);
+    tick(0, BN_BTN_KICK);
+    idle(30);
+    BN_CHECK_EQ_I64(pg()->grab_by, 0);
+    BN_CHECK(actor_of(c2) == NULL || actor_of(c2)->state == BN_ES_DYING);
+}
+
 static void test_battle_determinism(void)
 {
     int32_t k1 = 0, k2 = 0;
@@ -719,6 +771,7 @@ int main(void)
     BN_RUN(test_zombie_hitbox);
     BN_RUN(test_weapon_aim);
     BN_RUN(test_melee_weapons);
+    BN_RUN(test_crawler_leg_grab);
     BN_RUN(test_zoo_lamp_and_demolish);
     bn_world_destroy(g_w);
     bn_world_destroy(g_map);

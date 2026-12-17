@@ -165,7 +165,8 @@ int     bn_sc_pickup(struct bn_sim_state *s, int32_t p, int32_t item, uint16_t *
 void    bn_sc_release(struct bn_sim_state *s, int32_t ai, int shoved);   /* DEVLOG #059: захват кончился */
 
 /* ---- grab.c: захват игрока врагом (DEVLOG #059) ---- */
-int     bn_grab_begin(struct bn_sim_state *s, int32_t ai, int32_t p, int32_t shoves, int32_t bite);   /* 1 — схватил */
+int     bn_grab_begin(struct bn_sim_state *s, int32_t ai, int32_t p, int32_t shoves, int32_t bite, int leg);   /* 1 — схватил */
+void    bn_grab_struck(struct bn_sim_state *s, int32_t ai, int32_t damage, int kick);   /* DEVLOG #062: сбить с ноги */
 int32_t bn_grab_holder_of(const struct bn_sim_state *s, int32_t ai);   /* кого держит актёр ai (−1) */
 /* Тик борьбы (до движения игрока): толчки, укусы, конец. 1 — игрока всё ещё держат. */
 int     bn_grab_tick(struct bn_sim_state *s, int32_t p, uint32_t pressed);

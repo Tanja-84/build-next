@@ -1880,3 +1880,69 @@
 89 art/roofrun/items/0089_weapon_grenades.tga sprite
 4002 art/roofrun/items/4002_machete.tga sprite
 4003 art/roofrun/items/4003_fire_axe.tga sprite
+# crawler (z_crawl_belly, клипы ARDY z_*): раскладка — game/scripts/enemies.lua; crawl 4004, grab 4034, bite 4049, die 4064
+4004 art/roofrun/4004_crawler_crawl_00_0.tga sprite rot5
+4005 art/roofrun/4005_crawler_crawl_00_1.tga sprite
+4006 art/roofrun/4006_crawler_crawl_00_2.tga sprite
+4007 art/roofrun/4007_crawler_crawl_00_3.tga sprite
+4008 art/roofrun/4008_crawler_crawl_00_4.tga sprite
+4009 art/roofrun/4009_crawler_crawl_01_0.tga sprite rot5
+4010 art/roofrun/4010_crawler_crawl_01_1.tga sprite
+4011 art/roofrun/4011_crawler_crawl_01_2.tga sprite
+4012 art/roofrun/4012_crawler_crawl_01_3.tga sprite
+4013 art/roofrun/4013_crawler_crawl_01_4.tga sprite
+4014 art/roofrun/4014_crawler_crawl_02_0.tga sprite rot5
+4015 art/roofrun/4015_crawler_crawl_02_1.tga sprite
+4016 art/roofrun/4016_crawler_crawl_02_2.tga sprite
+4017 art/roofrun/4017_crawler_crawl_02_3.tga sprite
+4018 art/roofrun/4018_crawler_crawl_02_4.tga sprite
+4019 art/roofrun/4019_crawler_crawl_03_0.tga sprite rot5
+4020 art/roofrun/4020_crawler_crawl_03_1.tga sprite
+4021 art/roofrun/4021_crawler_crawl_03_2.tga sprite
+4022 art/roofrun/4022_crawler_crawl_03_3.tga sprite
+4023 art/roofrun/4023_crawler_crawl_03_4.tga sprite
+4024 art/roofrun/4024_crawler_crawl_04_0.tga sprite rot5
+4025 art/roofrun/4025_crawler_crawl_04_1.tga sprite
+4026 art/roofrun/4026_crawler_crawl_04_2.tga sprite
+4027 art/roofrun/4027_crawler_crawl_04_3.tga sprite
+4028 art/roofrun/4028_crawler_crawl_04_4.tga sprite
+4029 art/roofrun/4029_crawler_crawl_05_0.tga sprite rot5
+4030 art/roofrun/4030_crawler_crawl_05_1.tga sprite
+4031 art/roofrun/4031_crawler_crawl_05_2.tga sprite
+4032 art/roofrun/4032_crawler_crawl_05_3.tga sprite
+4033 art/roofrun/4033_crawler_crawl_05_4.tga sprite
+4034 art/roofrun/4034_crawler_grab_00_0.tga sprite rot5
+4035 art/roofrun/4035_crawler_grab_00_1.tga sprite
+4036 art/roofrun/4036_crawler_grab_00_2.tga sprite
+4037 art/roofrun/4037_crawler_grab_00_3.tga sprite
+4038 art/roofrun/4038_crawler_grab_00_4.tga sprite
+4039 art/roofrun/4039_crawler_grab_01_0.tga sprite rot5
+4040 art/roofrun/4040_crawler_grab_01_1.tga sprite
+4041 art/roofrun/4041_crawler_grab_01_2.tga sprite
+4042 art/roofrun/4042_crawler_grab_01_3.tga sprite
+4043 art/roofrun/4043_crawler_grab_01_4.tga sprite
+4044 art/roofrun/4044_crawler_grab_02_0.tga sprite rot5
+4045 art/roofrun/4045_crawler_grab_02_1.tga sprite
+4046 art/roofrun/4046_crawler_grab_02_2.tga sprite
+4047 art/roofrun/4047_crawler_grab_02_3.tga sprite
+4048 art/roofrun/4048_crawler_grab_02_4.tga sprite
+4049 art/roofrun/4049_crawler_bite_00_0.tga sprite rot5
+4050 art/roofrun/4050_crawler_bite_00_1.tga sprite
+4051 art/roofrun/4051_crawler_bite_00_2.tga sprite
+4052 art/roofrun/4052_crawler_bite_00_3.tga sprite
+4053 art/roofrun/4053_crawler_bite_00_4.tga sprite
+4054 art/roofrun/4054_crawler_bite_01_0.tga sprite rot5
+4055 art/roofrun/4055_crawler_bite_01_1.tga sprite
+4056 art/roofrun/4056_crawler_bite_01_2.tga sprite
+4057 art/roofrun/4057_crawler_bite_01_3.tga sprite
+4058 art/roofrun/4058_crawler_bite_01_4.tga sprite
+4059 art/roofrun/4059_crawler_bite_02_0.tga sprite rot5
+4060 art/roofrun/4060_crawler_bite_02_1.tga sprite
+4061 art/roofrun/4061_crawler_bite_02_2.tga sprite
+4062 art/roofrun/4062_crawler_bite_02_3.tga sprite
+4063 art/roofrun/4063_crawler_bite_02_4.tga sprite
+4064 art/roofrun/4064_crawler_die_00_0.tga sprite
+4065 art/roofrun/4065_crawler_die_01_0.tga sprite
+4066 art/roofrun/4066_crawler_die_02_0.tga sprite
+4067 art/roofrun/4067_crawler_die_03_0.tga sprite
+4068 art/roofrun/4068_crawler_die_04_0.tga sprite

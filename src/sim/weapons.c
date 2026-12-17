@@ -281,7 +281,10 @@ static int melee_strike(bn_sim_state *s, int32_t p, const strike *m, int32_t kin
                                      : sp->z - hgt * (kind ? 3 : 2) / 4 + (kind ? 0 : hgt / 8);
         bn_g_fx(g, BN_FX_MELEE, sp->x - (int32_t)(dx * 24 / d), sp->y - (int32_t)(dy * 24 / d), hz,
                 bn_act_material(s, j), BN_SURF_SPRITE, kind == 2 ? 2 : kind, j, pl->ang, 0);
-        bn_g_damage_sprite(s, j, m->damage, pl->body);
+        /* DEVLOG #062: пинок по лежачему (ползун) — сверху ногой, втрое; держал ногу — сбит */
+        const int stomp = kind == 0 && ed && ed->low;
+        bn_g_damage_sprite(s, j, stomp ? m->damage * 3 : m->damage, pl->body);
+        if (kind == 0 && ai >= 0 && g->actors[ai].sprite == j) bn_grab_struck(s, ai, 0, 1);
     }
     if (nh) bn_act_noise(s, ex, ey, 1024, p);
     return nh > 0;
