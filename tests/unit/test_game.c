@@ -650,7 +650,7 @@ static void test_melee_weapons(void)
     printf("machete: zombie %d -> %d after two light blows\n", (int)h0, (int)h1);
     BN_CHECK_EQ_I64(h1, h0 - 32);
     BN_CHECK(g_snd[BN_SND_BLADE_SWING] == 2 && g_snd[BN_SND_MACHETE_HIT] == 2);
-    face_point(actor_of(z)->x_q8 >> 8, actor_of(z)->y_q8 >> 8);
+    face_point((int32_t)(actor_of(z)->x_q8 >> 8), (int32_t)(actor_of(z)->y_q8 >> 8));
     for (int i = 0; i < 13; ++i) tick(0, BN_BTN_FIRE);
     BN_CHECK_EQ_I64(pg()->action, BN_HA_WIND);                       /* держит — замах */
     for (int i = 0; i < 30; ++i) tick(0, BN_BTN_FIRE);
