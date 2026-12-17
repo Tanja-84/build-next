@@ -22,7 +22,7 @@
 #include "world/bn_testmaps.h"
 
 #define MAX_TICKS (60u * 60u * 6u)        /* 6 минут */
-#define BN_SLICE_FNV UINT64_C(0xa4eb140459cd6e3a)
+#define BN_SLICE_FNV UINT64_C(0x211fb95455f7a3b5)
 
 static bn_sim_state g_sim;
 static uint64_t g_hash[MAX_TICKS];

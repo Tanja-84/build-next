@@ -59,7 +59,9 @@ def flash_sprite(kind, variant, scale):
     return rgb, np.where(lum > 0.12, 1.0, 0.0)
 
 
-def composite_flash(img, kind, variant, mx, my, scale):
+def composite_flash(img, kind, variant, mx, my, scale, behind=False):
+    """behind (DEVLOG #065, кадры прицеливания): у глаза дуло — за стволом и прицелом, вспышка видна только там, где
+    ствола нет (вокруг мушки и сквозь стекло коллиматора), а не поверх ствольной коробки"""
     a = np.asarray(img).astype(np.float64) / 255.0
     rgb, al = flash_sprite(kind, variant, scale)
     h, w = al.shape
@@ -68,8 +70,45 @@ def composite_flash(img, kind, variant, mx, my, scale):
     for y, x in zip(ys, xs):
         X, Y = x0 + x, y0 + y
         if 0 <= X < 426 and 0 <= Y < 240:
+            if behind and a[Y, X, 3] >= 0.5:
+                continue
             a[Y, X, :3] = rgb[y, x]; a[Y, X, 3] = 1.0
     return Image.fromarray((a * 255).astype(np.uint8), 'RGBA')
+
+
+# DEVLOG #065: точка коллиматора (RedDotGlass пака: точка на оси прицела «на бесконечности») — светящаяся, 2×2 с
+# ореолом; только внутри окна прицела (прозрачное стекло, со всех четырёх сторон корпус): иначе её нет, как в паке
+DOT_CORE, DOT_HALO = 243, 251
+
+
+def in_window(opaque, x, y, reach=60):
+    if opaque[y, x]:
+        return False
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        X, Y, hit = x, y, False
+        for _ in range(reach):
+            X += dx; Y += dy
+            if not (0 <= X < 426 and 0 <= Y < 240):
+                break
+            if opaque[Y, X]:
+                hit = True
+                break
+        if not hit:
+            return False
+    return True
+
+
+def draw_dot(ind, opaque, dot):
+    x, y = int(round(dot[0] * 426 - 0.5)), int(round(dot[1] * 240 - 0.5))
+    if not (1 <= x < 424 and 1 <= y < 238) or not in_window(opaque, x, y):
+        return False
+    for dx, dy in ((-1, 0), (-1, 1), (2, 0), (2, 1), (0, -1), (1, -1), (0, 2), (1, 2)):
+        if not opaque[y + dy, x + dx]:
+            ind[y + dy, x + dx] = DOT_HALO
+    for dx in (0, 1):
+        for dy in (0, 1):
+            ind[y + dy, x + dx] = DOT_CORE
+    return True
 
 
 def lab(rgb):
@@ -149,11 +188,16 @@ for gun, first, seqs, fscale, raw, limit in JOBS:
         frames = PX.stylize([PX.down4(Image.open(f)) for f in fs], colors=0)
         layout[gun][name] = (pic, len(fs)) if raw is AIM_RAW else (pic - first, len(fs))
         sheets[(gun, name)] = []
+        aim = raw is AIM_RAW
         for k, (img, m) in enumerate(zip(frames, meta)):
             fl = m.get('flash', 0)
-            if fl and 'muzzle' in m:
-                img = composite_flash(img, fl, k + len(name), m['muzzle'][0], m['muzzle'][1], fscale)
+            opaque = np.asarray(img)[..., 3] >= 128
+            if fl and 'muzzle' in m:          # у глаза (DEVLOG #065) — за стволом и крупнее: видна вокруг мушки
+                img = composite_flash(img, fl, k + len(name), m['muzzle'][0], m['muzzle'][1], fscale * (1.7 if aim else 1.0),
+                                      behind=aim)
             ind = to_palette(img, fullbright=bool(fl))
+            if aim and 'dot' in m:
+                draw_dot(ind, opaque, m['dot'])
             sheets[(gun, name)].append(to_rgba(ind))
             ys, xs = np.nonzero(ind != 255)
             if len(xs) == 0:

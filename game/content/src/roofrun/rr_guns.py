@@ -57,6 +57,16 @@ for n, (o, f, ml) in rig.parts.items():
 CASE = {'p19': (0.0045, 0.019), 'rifle': (0.0050, 0.045), 'kr47': (0.0055, 0.039), 'sniper': (0.0065, 0.068),
         'shotgun': (0.0095, 0.060)}.get(GUN)
 case = None
+# DEVLOG #065: стекло коллиматора (часть Lens у GRD-7 и VX-9) — в паке шейдер RedDotGlass: почти прозрачное стекло и
+# точка на оси прицела «на бесконечности». У глаза (кадры прицеливания) стекло — holdout: в игре сквозь него виден
+# мир, а точку рисует rr_gtiles.py там, где на экран падает ось гнезда прицела (meta 'dot')
+holdout = bpy.data.materials.new('lens_holdout'); holdout.use_nodes = True
+_nt = holdout.node_tree
+for _n in list(_nt.nodes):
+    if _n.type != 'OUTPUT_MATERIAL':
+        _nt.nodes.remove(_n)
+_nt.links.new(_nt.nodes.new('ShaderNodeHoldout').outputs[0], _nt.nodes['Material Output'].inputs['Surface'])
+LENS = rig.parts['Lens'][0] if 'Lens' in rig.parts else None
 if CASE:
     bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=CASE[0], depth=CASE[1])
     case = bpy.context.active_object; case.data.materials.append(shell if SG else brass)
@@ -208,6 +218,10 @@ for name, frames in SEQ.items():
         rig.deform(w)
         m = {'t': round(fr['t'], 4), 'state': fr['state']}
         if rig.muzzle: m['muzzle'] = screen(w[rig.muzzle][:3, 3])
+        if LENS is not None:                       # DEVLOG #065: у глаза — стекло насквозь, точка на оси прицела
+            LENS.data.materials[0] = holdout if fr.get('aim', 0.0) > 0.0 else gunm
+            if fr.get('aim', 0.0) > 0.0 and rig.aim_socket:
+                m['dot'] = screen(w[rig.aim_socket][:3, 3] + 100.0 * rig.rot3(w, rig.aim_socket)[:, 2])
         if rig.eject: m['eject'] = screen(w[rig.eject][:3, 3])
         if case is not None:
             case.hide_render = True

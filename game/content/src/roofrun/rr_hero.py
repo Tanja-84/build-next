@@ -3,7 +3,8 @@
 кадры спрайта ROT5, как у зомби (rr_zombie.py): 5 ракурсов, ортокамера 8° сверху, 512×512 → тайл 128×128.
 
 Как слои аниматора `HeroBody.controller` пака: ноги и бёдра — из клипа движения (покой, бег, присед, прыжок), корпус
-и руки — из клипа оружия (`h_rifle_lowready` / `h_rifle_aim`, `h_pistol_lowready` / `h_pistol_aim`); без оружия —
+и руки — из клипа оружия (DEVLOG #065: во всех позах `h_rifle_aim` / `h_pistol_aim` — ствол прямо, как у игрока;
+`*_lowready` больше не берётся); без оружия —
 всё тело из клипа движения. Ствол в руке — модель пака (`rifle_v2`, `pistol_v2`): точка `GripR` модели — в ладони
 правой руки, ствол — от правой ладони к левой (у винтовки) или по кисти (у пистолета), «верх» — к небу.
 
@@ -225,12 +226,14 @@ def pose(lower, lf, upper, uf, yaw_deg, center=True, base=None):
 FAM = {'rifle': ('h_rifle_lowready', 'h_rifle_aim'), 'pistol': ('h_pistol_lowready', 'h_pistol_aim'), 'none': (None, None)}
 RUN = [24.0 * k / 6 for k in range(6)]               # h_run: цикл 0…24
 # поза: (имя, клип ног, кадры ног, корпус: 'ready' | 'aim' | None, кадры корпуса)
+# DEVLOG #065: ствол во всех позах — к прицелу (клип *_aim), как у игрока в первом лице: в зеркале герой держит оружие
+# прямо, а не стволом в пол (раньше стоя, в беге, приседе и прыжке корпус был из *_lowready)
 POSES = [
-    ('stand', 'h_idle_breathe', [30.0], 'ready', [30.0]),
-    ('move', 'h_run', RUN, 'ready', [10.0 * k for k in range(6)]),
-    ('crouch', 'h_land_hard', [49.5], 'ready', [30.0]),
+    ('stand', 'h_idle_breathe', [30.0], 'aim', [30.0]),
+    ('move', 'h_run', RUN, 'aim', [30.0]),
+    ('crouch', 'h_land_hard', [49.5], 'aim', [30.0]),
     ('fire', 'h_idle_breathe', [30.0], 'aim', [30.0]),
-    ('air', 'h_jump', [19.5], 'ready', [30.0]),
+    ('air', 'h_jump', [19.5], 'aim', [30.0]),
 ]
 SHARED = [('kick', 'h_kick_push', [31.0], 5), ('die', 'h_death_back', [6.0, 14.0, 22.0, 30.0, 40.0, 54.0, 74.0], 1)]
 if TEST:

@@ -26,7 +26,7 @@
 
 #define EVERY 300u
 #define SPAN  240u
-#define BN_SAVE_FNV UINT64_C(0xde0d89865876d831)
+#define BN_SAVE_FNV UINT64_C(0x294ea6831e92cb1b)
 
 static bn_sim_state g_a, g_b, g_c, g_t;
 static uint64_t g_fold = BN_HASH_INIT;

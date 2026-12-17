@@ -314,6 +314,9 @@ int bn_testmap_build_slice(bn_world *w)
     /* DEVLOG #061: мачете и пожарный топор пака — в бункере старта (V — взять в руки) */
     if (ITEM(BN_PIC_ITEM_MACHETE, 1024, 650) || ITEM(BN_PIC_ITEM_AXE, 1650, 450))
         return -1;
+    /* DEVLOG #065: дробовик BREACH-12 и патроны — тоже в бункере старта, на виду (второй — в тайнике за трещиной) */
+    if (ITEM(BN_PIC_ITEM_SHOTGUN, 1750, 1200) || ITEM(BN_PIC_AMMO_SHELLS, 1850, 950))
+        return -1;
     if (put(w, BN_PIC_BARREL, 1100, -5600, BN_SPR_HITSCAN, 0, 0, 0, 0, 0) || put(w, BN_PIC_BARREL, 2000, -4300, BN_SPR_HITSCAN, 0, 0, 0, 0, 0))
         return -1;
 

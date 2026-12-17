@@ -8,6 +8,7 @@
 """
 import os
 import sys
+import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import make_sounds as MS  # noqa: E402
@@ -66,8 +67,10 @@ SOUNDS = [
     ('GUN_KR3',      OWN + 'Guns/Fire/kr47_Fire_05.ogg', 0.9, 240, False),
     ('GUN_SNIPER',   OWN + 'Guns/Fire/sniper_Fire_01.ogg', 1.6, 256, False),
     ('GUN_SNIPER2',  OWN + 'Guns/Fire/sniper_Fire_03.ogg', 1.6, 256, False),
-    ('GUN_SHOTGUN',  OWN + 'Guns/Fire/shotgun_Fire_01.ogg', 1.3, 256, False),
-    ('GUN_SHOTGUN2', OWN + 'Guns/Fire/shotgun_Fire_03.ogg', 1.3, 256, False),
+    # DEVLOG #065: дробовик — слоями (LAYER ниже): у выстрела пака 94 % энергии ниже 200 Гц, на колонках ноутбука он
+    # звучал тише пистолета («мелкашка»); с хлёстким shotgun_shot из Kit и насыщением — на ~8 дБ громче пистолета
+    ('GUN_SHOTGUN',  OWN + 'Guns/Fire/shotgun_Fire_01.ogg', 1.6, 256, True),
+    ('GUN_SHOTGUN2', OWN + 'Guns/Fire/shotgun_Fire_03.ogg', 1.6, 256, True),
     ('GUN_P19',      KIT + 'Weapons/pistol_shot_0.ogg', 0.8, 230, False),
     ('GUN_P19_2',    KIT + 'Weapons/pistol_shot_1.ogg', 0.8, 230, False),
     # их перезарядка и затворы (моменты — в weapons.lua, по AnimatedWeapon.sounds префабов пака)
@@ -181,6 +184,25 @@ SOUNDS = [
 ]
 
 
+# DEVLOG #065: второй слой звука (файл пака, доля громкости) и насыщение tanh(k·x): «удар» и середина, которой у
+# басовитого выстрела пака не хватало
+LAYER = {'GUN_SHOTGUN': (KIT + 'Weapons/shotgun_shot_0.ogg', 0.8, 2.0),
+         'GUN_SHOTGUN2': (KIT + 'Weapons/shotgun_shot_1.ogg', 0.8, 2.0)}
+
+
+def layered(name, src, mx):
+    a = MS.normalize(MS.shape(MS.decode(os.path.join(PACK, src)), mx))
+    if name not in LAYER:
+        return a
+    f, gain, k = LAYER[name]
+    b = MS.normalize(MS.shape(MS.decode(os.path.join(PACK, f)), mx))
+    m = np.zeros(max(len(a), len(b)))
+    m[:len(a)] += a
+    m[:len(b)] += gain * b
+    m /= np.abs(m).max()
+    return MS.normalize(np.tanh(k * m) / np.tanh(k) * 32767.0)
+
+
 def main():
     out = os.path.join(CONTENT, 'sounds', 'roofrun')
     os.makedirs(out, exist_ok=True)
@@ -191,7 +213,7 @@ def main():
              '# game/content/src/roofrun/rr_sounds.py. Пакет roofrun.bnsounds грузится после base.bnsounds и заменяет',
              '# звуки с этими номерами (выстрелы, магазин, гильзы, шаги, удары, зомби).']
     for name, src, mx, vol, pcm in SOUNDS:
-        a = MS.normalize(MS.shape(MS.decode(os.path.join(PACK, src)), mx))
+        a = layered(name, src, mx)
         fn = name.lower() + '.wav'
         MS.write_wav(os.path.join(out, fn), a)
         snr = MS.adpcm_snr(a)
