@@ -490,7 +490,8 @@ if(BN_BUILD_TESTS)
   # M11.5: бюджет загрузки страницы игры — build_next.wasm + build_next.js в gzip (так их отдают
   # GitHub Pages и большинство хостингов). Рост сверх бюджета — осознанное решение с записью в DEVLOG.
   if(BN_BUILD_APP AND EMSCRIPTEN)
-    set(BN_WEB_GZIP_BUDGET 680000 CACHE STRING "M11.5: download budget of the web game, bytes of gzip (wasm + js)")
+    # DEVLOG #060: 680 000 → 720 000 (голоса зомби по видам в синтезе, прицеливание; запас под ближний бой и ползунов)
+    set(BN_WEB_GZIP_BUDGET 720000 CACHE STRING "M11.5: download budget of the web game, bytes of gzip (wasm + js)")
     add_test(NAME web_size COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_BINARY_DIR} -DFILES=build_next.wasm,build_next.js
              -DBUDGET=${BN_WEB_GZIP_BUDGET} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnWebSize.cmake)
   endif()

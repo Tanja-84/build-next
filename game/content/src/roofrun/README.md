@@ -17,9 +17,9 @@ DEVLOG #055). Unity не нужен: префаб и клипы Unity читаю
 | `rr_htiles.py` | рендер `rr_hero.py` → тайлы тела игрока 3840…4001 (`BN_PIC_HERO`, `art/roofrun/hero/`), раскладка — `bn.body` в `weapons.lua` |
 | `rr_fx.py` | эффекты пака (`Kit/Art/FX`: атласы попаданий и следов пуль, кровь, ошмётки, пятна, дым ствола) → тайлы оформления 2400…2551 (`BN_PIC_FX_*`, рисует `src/fx/wfx.c`, DEVLOG #057): пиксель-арт, палитра игры в Lab, светящиеся — только искры и блик; осколки — по цветам материалов `ImpactFx.cs` |
 | `rr_gun.py` | M15.8 (DEVLOG #058): **риг любого ствола пака** (`<ствол>_FPSMC.prefab`, у дробовика `shotgun_ufps_kit.prefab`): руки Manny на клипах пака и наш ствол; перенос `PackRigAdapter` — магазин, помпа, затвор, «повторители», левая рука на цевьё двухзвенным IK, дорожки касаний (кадр — функция состояния и времени, как `Preview()` в Unity) |
-| `rr_guns.py` | кадры одного ствола (`smg`, `rifle`, `kr47`, `sniper`, `p19`, `shotgun`): достать, покой, выстрел, перезарядки, осмотр (у дробовика — начало, вставка патрона, конец, накачка; у P-19 — покой и выстрел с пустым) → `raw_<ствол>_*.png`, `meta_*.json`; гильзы в рендере |
+| `rr_guns.py` | кадры одного ствола (`smg`, `rifle`, `kr47`, `sniper`, `p19`, `shotgun`): достать, покой, выстрел, перезарядки, осмотр (у дробовика — начало, вставка патрона, конец, накачка; у P-19 — покой и выстрел с пустым) → `raw_<ствол>_*.png`, `meta_*.json`; гильзы в рендере; DEVLOG #060: прицеливание `aim_in`, `aim`, `aim_fire` (`--only aim_in,aim,aim_fire`): риг поворачивается вокруг гнезда прицела пака (`aimSocket`) к линии взгляда в `aimEyeDistance` перед глазом, камера — в глаз с углом `aimViewModelFov` (как ADS пака); у пистолета то же в `rr_game.py` |
 | `rr_grenade.py` | руки с гранатой (`GrenadeRig_Own.prefab`): клипы Start (чека — в левую руку на 0,3 с), Idle, Throw (граната уходит на 0,2 с) |
-| `rr_gtiles.py` | рендер `rr_guns.py` и `rr_grenade.py` → тайлы HUD 2560…3199 (`BN_PIC_HUD_SMG…GRENADE`), 8-битные TGA с палитрой игры, вспышка пака по размеру ствола; печатает раскладку для `weapons.lua` |
+| `rr_gtiles.py` | рендер `rr_guns.py` и `rr_grenade.py` → тайлы HUD 2560…3199 (`BN_PIC_HUD_SMG…GRENADE`), 8-битные TGA с палитрой игры, вспышка пака по размеру ствола; печатает раскладку для `weapons.lua`; `--aim DIR` — ещё кадры прицеливания всех стволов и пистолета (его рендер переименован в `raw_pistol_*`) → 4096…4319 (`BN_PIC_HUD_AIM_*`, по 32 на ствол) |
 | `rr_items.py` | предметы в мире: стволы (тайлы 64×16), патроны к ним (магазины, ящик `ammo_can`, гильзы `shell12`), гранаты (снаряд 76, ящики 87 и 89 — поверх базовых) → 3200…3211 |
 | `rr_boom.py` | взрыв пака (`Explosion_Grenade`): огненный шар 77…80 (поверх базового), остывающий шар, дым, копоть → 3216…3235 (`BN_PIC_FX_FIREBALL…SCORCH`); атласы пака — данные шейдера (альфа, плотность, температура), цвет — как в шейдере (чёрное тело) |
 | `rr_sounds.py` | звуки пака → `sounds/roofrun/*.wav` и `roofrun.sounds` (выстрелы ×6, магазин, затвор, сухой щелчок, достать, пинок, толчок, голоса зомби; M15.8 — выстрелы шести стволов, их магазины, затворы, помпа, патрон, чека гранаты) |
@@ -55,7 +55,9 @@ for z in Office Paramedic YoungWoman Soldier Brute; do                          
 for g in smg rifle kr47 sniper p19 shotgun; do                                            # стволы: ~1 ч на CPU
   /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_guns.py $P $g /tmp/rr_guns; done
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_grenade.py $P /tmp/rr_guns
-/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_gtiles.py /tmp/rr_guns $P $PAL game/content
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_game.py $P /tmp/rr_paim --only aim_in,aim,aim_fire   # прицел пистолета
+for f in /tmp/rr_paim/*; do b=$(basename $f); cp $f /tmp/rr_guns/${b%%_*}_pistol_${b#*_}; done
+/tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_gtiles.py /tmp/rr_guns $P $PAL game/content --aim /tmp/rr_guns
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_items.py $P $PAL game/content
 /tmp/bpyenv/bin/python -I game/content/src/roofrun/rr_boom.py $P $PAL game/content
 python3 game/content/src/roofrun/rr_sounds.py $P game/content                           # нужен ffmpeg
