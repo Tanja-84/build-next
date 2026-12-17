@@ -22,7 +22,7 @@
 #define Z16(u) ((u) * 16)
 /* Эталон: 2 минуты боя бота на арене. Одинаков на native (gcc, clang) и wasm — ловит
  * платформенные расхождения (например, порядок вычисления аргументов с ГПСЧ). */
-#define BN_BATTLE_FNV UINT64_C(0xa8025ca4ec4edb4d)
+#define BN_BATTLE_FNV UINT64_C(0x2981c4b7a539bd17)
 
 static bn_world *g_map, *g_w;
 static bn_sim_state g_sim;
@@ -442,6 +442,92 @@ static void test_roofrun_guns(void)
     (void)W_P19;
 }
 
+/* M15.7 (DEVLOG #059): тело игрока — герой пака (bn.body): кадр по состоянию и оружию, размер для столкновений
+ * прежний (по росту), для рендера — repeat кадров героя на время кадра (lerp_apply / lerp_restore). */
+static void test_hero_body(void)
+{
+    reset_map();
+    start(512, 512, 0);
+    tick(0, 0);
+    const bn_sprite *b = &g_w->sprites[pl()->body];
+    BN_CHECK_EQ_I64(b->picnum, BN_PIC_HERO + 50);                 /* пистолет — семейство pistol, стоит */
+    BN_CHECK_EQ_I64(b->xrepeat, g_sim.tuning.radius / 8);           /* попадания и столкновения — как раньше */
+    BN_CHECK_EQ_I64(b->yrepeat, g_sim.tuning.stand_height / 256);
+    bn_game_lerp_apply(&g_sim.game, g_w, 65536);
+    BN_CHECK_EQ_I64(b->xrepeat, 28);
+    BN_CHECK_EQ_I64(b->yrepeat, 28);
+    bn_game_lerp_restore(&g_sim.game, g_w);
+    BN_CHECK_EQ_I64(b->xrepeat, g_sim.tuning.radius / 8);
+    int moved = 1;
+    for (int i = 0; i < 30; ++i) {
+        tick(BN_INPUT_MAX, 0);
+        if (i > 10 && (b->picnum < BN_PIC_HERO + 55 || b->picnum >= BN_PIC_HERO + 85)) moved = 0;   /* бег, 6 поз */
+    }
+    BN_CHECK(moved);
+    idle(40);
+    BN_CHECK_EQ_I64(b->picnum, BN_PIC_HERO + 50);
+    tick(0, BN_BTN_FIRE);
+    tick(0, 0);
+    BN_CHECK_EQ_I64(b->picnum, BN_PIC_HERO + 90);                 /* огонь */
+    idle(30);
+    tick(0, BN_BTN_KICK);
+    tick(0, 0);
+    BN_CHECK_EQ_I64(b->picnum, BN_PIC_HERO + 150);                /* пинок */
+}
+
+/* DEVLOG #059: захват — зомби держит и кусает; игрок не ходит и не стреляет; шесть толчков (E, огонь) — отбился,
+ * зомби отлетает; не отбивался — глубокий укус через 6 с и отпускает; пауза между захватами — 6 с. */
+static int32_t wait_grab(int32_t limit)
+{
+    for (int32_t i = 0; i < limit && !pg()->grab_by; ++i) tick(0, 0);
+    return pg()->grab_by;
+}
+
+static void test_zombie_grab(void)
+{
+    reset_map();
+    const int32_t z = add_spr(g_w, BN_PIC_ZOMBIE, 720, 512, 0, 0);
+    start(512, 512, 0);
+    face_point(720, 512);
+    BN_CHECK(wait_grab(3600) != 0);
+    if (!pg()->grab_by) return;
+    const int32_t ai = pg()->grab_by - 1;
+    BN_CHECK_EQ_I64(g_sim.game.actors[ai].sprite, z);
+    BN_CHECK_EQ_I64(g_sim.game.actors[ai].mode, 3);               /* сценарий: держит */
+    const int64_t x0 = pl()->x_q8;
+    const int32_t h0 = pg()->health, w = pg()->weapon, mag = pg()->mag[w];
+    for (int i = 0; i < 44; ++i) tick(BN_INPUT_MAX, 0);            /* идти не может; первый укус — на 43-м тике */
+    BN_CHECK(bn_abs64(pl()->x_q8 - x0) < 256 * 8);
+    BN_CHECK_EQ_I64(pg()->health, h0 - 5);
+    BN_CHECK(g_snd[BN_SND_ZOMBIE_BITE] >= 1);
+    BN_CHECK(pg()->grab_by != 0);
+    tick(0, BN_BTN_FIRE);                                          /* огонь — толчок, не выстрел */
+    tick(0, 0);
+    BN_CHECK_EQ_I64(pg()->mag[w], mag);
+    BN_CHECK(pg()->grab_prog > 0);
+    for (int i = 0; i < 5; ++i) { tick(0, BN_BTN_USE); tick(0, 0); }
+    BN_CHECK_EQ_I64(pg()->grab_by, 0);                             /* отбился */
+    BN_CHECK_EQ_I64(g_sim.game.actors[ai].mode, 4);               /* сценарий: «отброшен» */
+    const int64_t d0 = (g_sim.game.actors[ai].x_q8 - pl()->x_q8) >> 8;
+    idle(12);
+    const int64_t d1 = (g_sim.game.actors[ai].x_q8 - pl()->x_q8) >> 8;
+    BN_CHECK(d1 > d0 + 200);                                       /* отлетел */
+    BN_CHECK((int32_t)(pg()->grab_free - g_sim.game.tick) > 300);  /* снова — не раньше чем через 6 с */
+
+    /* не отбивается: укусы каждые 0,9 с, на 6-й секунде глубокий (×2,5) — и отпускает */
+    reset_map();
+    add_spr(g_w, BN_PIC_ZOMBIE, 720, 512, 0, 0);
+    start(512, 512, 0);
+    face_point(720, 512);
+    BN_CHECK(wait_grab(3600) != 0);
+    const int32_t h1 = pg()->health;
+    int32_t held = 0;
+    while (pg()->grab_by && held < 400) { tick(0, 0); ++held; }
+    BN_CHECK_EQ_I64(held, 360);
+    BN_CHECK_EQ_I64(h1 - pg()->health, 6 * 5 + 12);
+    BN_CHECK_EQ_I64(pg()->grab_by, 0);
+}
+
 static void test_battle_determinism(void)
 {
     int32_t k1 = 0, k2 = 0;
@@ -467,6 +553,8 @@ int main(void)
     BN_RUN(test_explosives);
     BN_RUN(test_battle_determinism);
     BN_RUN(test_roofrun_guns);
+    BN_RUN(test_hero_body);
+    BN_RUN(test_zombie_grab);
     BN_RUN(test_zoo_lamp_and_demolish);
     bn_world_destroy(g_w);
     bn_world_destroy(g_map);

@@ -542,7 +542,7 @@ if(BN_BUILD_TESTS)
     add_test(NAME app_edit_slice COMMAND build_next --headless --seconds 1 --edit --new-map
              --edit-macro "${CMAKE_BINARY_DIR}/slice.journal" --save "${CMAKE_BINARY_DIR}/edit_slice.bnmap")
     set_tests_properties(app_edit_slice PROPERTIES
-      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 66 sprites, check 0, world hash 0xe5fd3586f6ac07d5"
+      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 67 sprites, check 0, world hash 0xd9517530786ae45d"
       FAIL_REGULAR_EXPRESSION "cannot|refusal\\(s\\) [1-9]|NOT DONE")
     # M14 (ADR-0022): «Мастерская» в приложении — журнал проходит два шага урока 2 (клавиши обучения — из журнала),
     # открывает и закрывает список уроков, F3 — показ шага 3 играется и откатывается.

@@ -171,6 +171,12 @@ void bn_walker_input(bn_walker *wk, const bn_sim_state *s, int32_t p, bn_input *
     const bn_walk_step *st = &wk->steps[wk->cur];
     const int in_water = pl->sector >= 0 && w->sectors[pl->sector].lotag == BN_LOTAG_WATER;
 
+    /* DEVLOG #059: схватил зомби — отбиваться (E через тик: каждое нажатие — толчок) */
+    if (pg->grab_by) {
+        if (s->tick & 1) out->buttons = BN_BTN_USE;
+        wk->prev_buttons = out->buttons;
+        return;
+    }
     /* бой: пистолет, лицом к врагу */
     bn_coord fx = 0, fy = 0;
     const int32_t foe = (st->op == BN_WALK_DIVE || st->op == BN_WALK_SURFACE || in_water) ? -1 : visible_enemy(s, p, &fx, &fy);
