@@ -30,6 +30,7 @@ static const struct { const char *name, *title; uint8_t keys[BN_BIND_KEYS]; } k_
     [BN_CTL_WEAPON7]      = { "weapon_7",       "Weapon 7: KR-47",     { BN_K_0 + 7 } },
     [BN_CTL_WEAPON8]      = { "weapon_8",       "Weapon 8: LONGSHOT sniper", { BN_K_0 + 8 } },
     [BN_CTL_WEAPON9]      = { "weapon_9",       "Weapon 9: P-19 pistol", { BN_K_0 + 9 } },
+    [BN_CTL_AIM]          = { "aim",            "Aim down sights (sniper: scope)", { BN_K_MOUSE2 } },
     [BN_CTL_LOOK_UP]      = { "look_up",        "Look up",             { BN_K_PGUP } },
     [BN_CTL_LOOK_DOWN]    = { "look_down",      "Look down",           { BN_K_PGDN } },
     [BN_CTL_LOOK_CENTER]  = { "look_center",    "Center view",         { BN_K_HOME } },

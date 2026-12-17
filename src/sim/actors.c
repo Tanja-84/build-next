@@ -249,7 +249,7 @@ static void body_frame(const bn_sim_state *s, int32_t p, bn_sprite *sp, const bn
     else if (v2 * 16 > walk * walk && !pg->grab_by) {
         const uint32_t step = v2 * 25 > walk * walk * 36 ? 7u : 10u;     /* быстрее 1,2 ходьбы — бег */
         off = bd->move + 5 * (int32_t)((s->game.tick / step) % (uint32_t)bd->move_frames);
-    } else if (pg->shot_t < 14 || (pg->fire_anim > 0 && pg->action == BN_HA_NONE)) off = bd->fire;
+    } else if (pg->shot_t < 14 || pg->aim_t > 0 || (pg->fire_anim > 0 && pg->action == BN_HA_NONE)) off = bd->fire;   /* #060: целится — тоже */
     sp->picnum = bd->pic + fam * bd->family + off;
 }
 

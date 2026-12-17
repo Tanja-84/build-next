@@ -63,6 +63,18 @@ if CASE:
 
 FOV, OFF = (48.0, (0.0, -0.02, -0.08)) if GUN == 'p19' else (56.0, (0.0, 0.015, -0.05))
 cam = rig.camera(FOV, OFF, 0.0)
+# прицеливание (DEVLOG #060): камера — в глаз (без сдвига), угол — aimViewModelFov ствола пака (как ADS-камера пака)
+_asset = R + ('Demo/WeaponRigs/Shotgun/shotgun_ufps_kit.asset' if SG else 'Demo/WeaponRigs/%s_FPSMC.asset' % GUN)
+_m = __import__('re').search(r'aimViewModelFov: ([0-9.]+)', open(_asset, encoding='utf-8').read()) if os.path.exists(_asset) else None
+AFOV = float(_m.group(1)) if _m else FOV
+CAM0 = cam.matrix_world.copy()
+
+
+def set_cam(a):
+    cam.data.angle = math.radians(FOV + (AFOV - FOV) * a)
+    M = CAM0.copy()
+    M[0][3], M[1][3], M[2][3] = -OFF[0] * (1 - a), OFF[1] * (1 - a), OFF[2] * (1 - a)
+    cam.matrix_world = M
 sc = bpy.context.scene
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 8 if PREVIEW else 32; sc.cycles.use_denoising = False
 sc.render.resolution_x, sc.render.resolution_y = (426, 240) if PREVIEW else (1704, 960)
@@ -166,12 +178,22 @@ def screen(p_unity):
 SHELL = SG and 'ShellProp' in rig.parts
 SHELL_AT = float(rig.aw.get('shellInsertAt', 0.29)) * length('ReloadInsert') if SG else 0.0
 MX3 = np.diag([-1.0, 1.0, 1.0])
+# прицеливание (DEVLOG #060): к глазу (4 кадра), у глаза (4), выстрел у глаза (8) — тайлы с 4096 (rr_gtiles.py)
+# (к глазу — поза Idle, сдвинутая к линии взгляда со сглаживанием, как ads пака; у глаза — клипы AimIdle и FireAim)
+AIM_T = [smooth(a) for a in (0.2, 0.42, 0.64, 0.84)]
+SEQ['aim_in'] = [dict(f, aim=a) for f, a in zip(seq('Idle', [0.0] * 4), AIM_T)]
+SEQ['aim'] = [dict(f, aim=1.0) for f in seq('AimIdle', lin(length('AimIdle'), 4))]
+SEQ['aim_fire'] = [dict(f, aim=1.0) for f in seq('FireAim', FIRE_T, shot=True)]
+if SG:   # дробовик: выстрел у глаза и накачка у глаза
+    SEQ['aim_fire'] += [dict(f, aim=1.0) for f in seq('PumpAim', lin(0.9, 9))]
+
 for name, frames in SEQ.items():
     if ONLY and name not in ONLY:
         continue
     meta, shot0 = [], None
     for k, fr in enumerate(frames):
-        w = rig.apply(fr['layers'], fr['state'], fr['t'], lower=fr['lower'])
+        set_cam(fr.get('aim', 0.0))
+        w = rig.apply(fr['layers'], fr['state'], fr['t'], lower=fr['lower'], aim=fr.get('aim', 0.0))
         if SHELL:
             # патрон в левой руке (как WeaponHolder: ShellProp на ладони) — пока не вставлен (shellInsertAt клипа)
             o, f, _ = rig.parts['ShellProp']

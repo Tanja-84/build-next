@@ -154,7 +154,17 @@ enum {
     /* M15.7 (DEVLOG #059): герой пака — тело игрока (зеркало, другие игроки): rr_hero.py, rr_htiles.py; раскладка —
      * bn.body в game/scripts/weapons.lua */
     BN_PIC_HERO = 3840,
-    BN_PIC_HERO_END = 4002
+    BN_PIC_HERO_END = 4002,
+    /* DEVLOG #060: прицеливание — кадры HUD «к глазу» (4), «у глаза» (4), «выстрел у глаза» (8…17); номера за 4095
+     * (BN_TILES_MAX 8192): кадры HUD в атлас GPU не идут, номеров мира они не занимают */
+    BN_PIC_HUD_AIM_PISTOL = 4096,
+    BN_PIC_HUD_AIM_SMG = 4128,
+    BN_PIC_HUD_AIM_AR = 4160,
+    BN_PIC_HUD_AIM_KR = 4192,
+    BN_PIC_HUD_AIM_SNIPER = 4224,
+    BN_PIC_HUD_AIM_P19 = 4256,
+    BN_PIC_HUD_AIM_SHOTGUN = 4288,
+    BN_PIC_HUD_AIM_END = 4320
 };
 
 #define BN_PORTAL_FRAMES 4

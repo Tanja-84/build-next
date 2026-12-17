@@ -261,10 +261,13 @@ class Rig:
         self.bolt_travel = float(re.search(r'boltTravel: ([-0-9.e]+)', rig).group(1))
         aw = self.pf.mono('pistol_FPSMC', 'AnimatedWeapon')
         self.hip_off = U.field_vec(aw, 'hipOffset'); self.hip_euler = U.field_vec(aw, 'hipEuler')
+        self.aim_socket = U.field_ref(aw, 'aimSocket')                       # DEVLOG #060: прицеливание
+        self.aim_eye = float(re.search(r'aimEyeDistance: ([-0-9.e]+)', aw).group(1))
 
-    def apply(self, layers, lower=0.0, ext=None):
+    def apply(self, layers, lower=0.0, ext=None, aim=0.0):
         """lower — опустить весь риг на столько метров (перезарядка, осмотр: руки ниже, в кадре);
-        ext = (сдвиг, углы Эйлера Unity) — оружие уходит вниз (пинок: WeaponHolder.externalLower)"""
+        ext = (сдвиг, углы Эйлера Unity) — оружие уходит вниз (пинок: WeaponHolder.externalLower);
+        aim 0…1 — к глазу (DEVLOG #060, как rr_gun.GunRig.apply: прицел на линию взгляда)"""
         root = self.pf.root[0]
         off = np.array([0.0, -lower, 0.0])
         q = U.euler_zxy(self.hip_euler[:3])
@@ -272,6 +275,17 @@ class Rig:
             off = off + np.array(ext[0])
             q = _qmul(q, U.euler_zxy(ext[1]))
         base = {root: U.trs(self.hip_off[:3] + off, q)}
+        if aim > 0.0 and self.aim_socket in self.pf.tf:
+            import rr_gun as _G
+            w0, _ = U.pose(self.pf, layers, base_override=base)
+            sp = w0[self.aim_socket][:3, 3].copy()
+            R3 = w0[self.aim_socket][:3, :3]
+            fix = _G._mslerp(np.eye(3), (R3 / np.linalg.norm(R3, axis=0)).T, aim)
+            B = base[root]
+            M = np.eye(4)
+            M[:3, :3] = fix @ B[:3, :3]
+            M[:3, 3] = sp + fix @ (B[:3, 3] - sp) + (np.array([0.0, 0.0, self.aim_eye]) - sp) * aim
+            base = {root: M}
         world, loc = U.pose(self.pf, layers, base_override=base)
         self.fix_twist(world)
         # руки: v = Σ w · A·W(t)·W0⁻¹·A⁻¹ · v0

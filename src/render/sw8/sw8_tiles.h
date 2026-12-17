@@ -29,7 +29,7 @@
 #include "core/bn_angle.h"
 #include "world/bn_pics.h"
 
-#define BN_TILES_MAX       4096       /* как MAXTILES Build по порядку величины (BUILD-REFERENCE §4.2) */
+#define BN_TILES_MAX       8192       /* MAXTILES Build — 6144…9216 (BUILD-REFERENCE §4.2); DEVLOG #060: было 4096 */
 #define BN_TILE_LOG_MAX    10         /* сторона тайла ≤ 1024 */
 #define BN_TILE_PACKS_MAX  16
 

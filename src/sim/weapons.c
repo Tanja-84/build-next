@@ -178,6 +178,7 @@ static void select_weapon(bn_sim_state *s, bn_pgame *pg, int32_t w)
     if (w == pg->weapon || !(pg->weapons & (1u << w))) return;
     if (pg->action == BN_HA_KICK || pg->action == BN_HA_SHOVE) return;   /* нога или руки заняты */
     pg->weapon = w;
+    pg->aim_t = 0;                                                  /* DEVLOG #060: новый ствол — от бедра */
     const bn_weapon_def *d = bn_scripts_weapon(s->scripts, w);
     if (d && d->equip > 0) {
         act_begin(pg, BN_HA_EQUIP);
@@ -432,6 +433,13 @@ void bn_wpn_player_tick(bn_sim_state *s, int32_t p, const bn_input *in, uint32_t
         if (pg->mag[wi] < 0) pg->mag[wi] = 0;
     }
     action_tick(s, p, pg, d);
+    /* DEVLOG #060: прицеливание (ПКМ) — у оружия с aim, когда руки свободны; отпустил — от глаза вдвое быстрее */
+    if (d && d->aim_time > 0 && pg->action == BN_HA_NONE && (in->buttons & BN_BTN_AIM)) {
+        if (pg->aim_t < d->aim_time) pg->aim_t++;
+    } else if (pg->aim_t > 0) {
+        pg->aim_t = pg->aim_t > 2 ? pg->aim_t - 2 : 0;
+    }
+    if (d && pg->aim_t > d->aim_time) pg->aim_t = d->aim_time;
     /* M15.8: звуки выстрела по тикам после него (накачка дробовика, затвор) — пока в руках то же оружие */
     if (d && pg->shot_t > 0 && pg->shot_t < 255)
         for (int32_t k = 0; k < d->nsnd[BN_WS_FIRE]; ++k)

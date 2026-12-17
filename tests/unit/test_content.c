@@ -96,11 +96,11 @@ static void test_pack(void)
     bn_wbuf_init(&b);
     make_tiles(t, 3, 2, 2, 4);
     t[1].flags = BN_TILE_ROT5;                                 /* кадры поворота за концом набора */
-    BN_CHECK(bn_tilepack_write(t, 4093, 3, &b) == 0);
+    BN_CHECK(bn_tilepack_write(t, BN_TILES_MAX - 3, 3, &b) == 0);
     BN_CHECK(load(&b, err) != 0 && strstr(err, "rotation frames"));
     bn_wbuf_free(&b);
     bn_wbuf_init(&b);
-    BN_CHECK(bn_tilepack_write(t, 4094, 3, &b) != 0);          /* за BN_TILES_MAX — не пишется */
+    BN_CHECK(bn_tilepack_write(t, BN_TILES_MAX - 2, 3, &b) != 0);   /* за BN_TILES_MAX — не пишется */
     BN_CHECK(g_ts.tiles[BN_PIC_RUG].data == keep.data);
     BN_CHECK_EQ_I64(g_ts.count, 210);
     BN_CHECK_EQ_I64(g_ts.npacks, 2);

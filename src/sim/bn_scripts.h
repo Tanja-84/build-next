@@ -58,6 +58,7 @@ enum {
     BN_WA_IDLE = 0, BN_WA_IDLE_EMPTY, BN_WA_EQUIP, BN_WA_FIRE, BN_WA_FIRE2, BN_WA_FIRE3, BN_WA_FIRE_LAST,
     BN_WA_RELOAD, BN_WA_RELOAD_EMPTY, BN_WA_INSPECT,
     BN_WA_SHELL_START, BN_WA_SHELL_INSERT, BN_WA_SHELL_END, BN_WA_PUMP,      /* M15.8: заряжание по патрону */
+    BN_WA_AIM_IN, BN_WA_AIM, BN_WA_AIM_FIRE,                                   /* DEVLOG #060: к глазу, у глаза, выстрел */
     BN_WA_COUNT
 };
 /* звуки действий по тикам: перезарядки, достать, выстрел (тики после выстрела: накачка, затвор), заряжание */
@@ -96,6 +97,10 @@ typedef struct {
     int32_t muzzle_x, muzzle_y;   /* M15.4: дуло на экране (виртуальные 320×200) — оттуда дымок после выстрелов; 0 — нет */
     bn_wanim anim[BN_WA_COUNT];   /* HUD; n = 0 — нет (вместо неё — view/view_fire) */
     int32_t body;             /* M15.7: как держит тело игрока (BN_BODY_*: «rifle», «pistol», «none») */
+    /* DEVLOG #060: прицеливание (aim = { time, zoom, move, scope }): тиков к глазу (0 — не целится), приближение
+     * ×zoom/100 (угол обзора приложения), шаг — move % от обычного, scope — оптика (приложение рисует прицел вместо
+     * ствола) */
+    int32_t aim_time, aim_zoom, aim_move, aim_scope;
     int     hook_fire;
 } bn_weapon_def;
 enum { BN_BODY_RIFLE = 0, BN_BODY_PISTOL, BN_BODY_NONE, BN_BODY_FAMILIES };

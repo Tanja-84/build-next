@@ -58,6 +58,15 @@ bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.0045, depth=0.026)
 case = bpy.context.active_object; case.data.materials.append(brass)
 
 cam = rig.camera(48.0, (0.0, -0.02, -0.08), 0.0)
+# прицеливание (DEVLOG #060): камера в глаз, угол — aimViewModelFov пистолета пака (46°)
+CAM0, AFOV = cam.matrix_world.copy(), 46.0
+
+
+def set_cam(a):
+    cam.data.angle = math.radians(48.0 + (AFOV - 48.0) * a)
+    M = CAM0.copy()
+    M[0][3], M[1][3], M[2][3] = 0.0, -0.02 * (1 - a), -0.08 * (1 - a)
+    cam.matrix_world = M
 sc = bpy.context.scene
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 8 if PREVIEW else 32; sc.cycles.use_denoising = False
 sc.render.resolution_x, sc.render.resolution_y = (852, 480) if '--study' in sys.argv else ((426, 240) if PREVIEW else (1704, 960))
@@ -206,6 +215,10 @@ def low(dy, dz=0.0):
 for t, dy in ((0.0, 0.25), (0.0, 0.12), (0.0, 0.0), (0.05, 0.0), (0.1, 0.0), (0.15, 0.0), (0.2, 0.0), (0.2, 0.12), (0.2, 0.25)):
     SHOVE.append(dict(t=t, clip='GrabEscape', grab=[(grab_node, C('GrabEscape', G), t)], over=low(dy)))
 SEQ['shove'] = SHOVE
+# прицеливание (DEVLOG #060): к глазу (4 кадра: поза Idle к линии взгляда), у глаза (4), выстрел у глаза (8)
+SEQ['aim_in'] = [dict(f, aim=smooth(a)) for f, a in zip(pistol('pistol_Idle_arms', times=[0.0] * 4), (0.2, 0.42, 0.64, 0.84))]
+SEQ['aim'] = [dict(f, aim=1.0) for f in pistol('pistol_AimIdle_arms', times=lin(C('pistol_AimIdle_arms').length, 4))]
+SEQ['aim_fire'] = [dict(f, aim=1.0) for f in pistol('pistol_FireAim_shot', 'pistol_FireAim_body', times=FIRE_T, shot=True)]
 
 todo = [k for k in SEQ if ONLY is None or k in ONLY]
 if PART:
@@ -220,7 +233,8 @@ for name in todo:
             m = {'t': fr['t'], 'clip': fr['clip']}
         else:
             objs = list(GUN)
-            w2 = rig.apply(fr['layers'], fr['lower'], fr.get('ext'))
+            set_cam(fr.get('aim', 0.0))
+            w2 = rig.apply(fr['layers'], fr['lower'], fr.get('ext'), aim=fr.get('aim', 0.0))
             if 'leg' in fr:
                 # только нога: оружие на время пинка уводит вниз сам HUD (общий для всех стволов)
                 leg.apply([], fr['leg']); objs = [leg.mesh]

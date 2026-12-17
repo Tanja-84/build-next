@@ -27,7 +27,7 @@
 #define BN_VOX_MAXDIM     128
 #define BN_VOX_EMPTY      255
 #define BN_VOX_MAXMODELS  256
-#define BN_VOX_TILES      4096        /* = BN_TILES_MAX (sw8_tiles.h) */
+#define BN_VOX_TILES      4096        /* модели — у тайлов 0…4095 (BN_TILES_MAX выше с DEVLOG #060) */
 
 /* Грани: +X, −X, +Y, −Y, +Z (верх), −Z (низ) */
 enum { BN_VOX_PX = 0, BN_VOX_NX, BN_VOX_PY, BN_VOX_NY, BN_VOX_PZ, BN_VOX_NZ };

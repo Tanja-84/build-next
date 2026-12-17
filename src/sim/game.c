@@ -300,7 +300,17 @@ void bn_game_tick(bn_sim_state *s, const bn_input inputs[BN_MAX_PLAYERS])
             continue;
         }
         if (pg->dead) continue;                 /* погиб от укуса */
-        bn_player_tick(pl, w, &s->tuning, &inputs[p]);
+        bn_input in = inputs[p];
+        if (pg->aim_t > 0) {                    /* DEVLOG #060: целится — шаг медленнее (до aim.move %), без бега */
+            const bn_weapon_def *wd = bn_scripts_weapon(s->scripts, pg->weapon);
+            if (wd && wd->aim_time > 0) {
+                const int32_t k = 100 - (100 - wd->aim_move) * pg->aim_t / wd->aim_time;
+                in.fvel = (int16_t)(in.fvel * k / 100);
+                in.svel = (int16_t)(in.svel * k / 100);
+                in.buttons &= ~BN_BTN_RUN;
+            }
+        }
+        bn_player_tick(pl, w, &s->tuning, &in);
         bn_act_player_body(s, (int32_t)p);      /* следующий игрок видит тело уже здесь */
         bn_fx_player_sectors(s, (int32_t)p, pressed, btn);
         bn_wpn_player_tick(s, (int32_t)p, &inputs[p], pressed);
@@ -353,6 +363,7 @@ uint64_t bn_game_hash(uint64_t h, const bn_game *g)
             h = bn_hash_u32(h, (uint32_t)pg->grab_push);
             h = bn_hash_u32(h, pg->grab_free);
         }
+        if (pg->aim_t) h = bn_hash_u32(h, (uint32_t)pg->aim_t | 0x41000000u);   /* DEVLOG #060: целится */
     }
     h = bn_act_hash(h, g);
     h = bn_fx_hash(h, g);

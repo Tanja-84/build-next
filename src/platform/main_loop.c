@@ -1394,12 +1394,38 @@ static void cam_tick(uint32_t keys)
     c->horiz = bn_clamp32(c->horiz, -200, 200);   /* опорные пиксели (ADR-0012) */
 }
 
+/* DEVLOG #060: приближение прицела своего игрока, % (100 — нет): у глаза — aim.zoom оружия, по пути — доля */
+static int32_t aim_zoom_pct(void)
+{
+    if (!g.sim.game.active || !g.sim.scripts || g.editing || g.noclip) return 100;
+    const bn_pgame *pg = &g.sim.game.pl[g.me];
+    const bn_weapon_def *d = bn_scripts_weapon(g.sim.scripts, pg->weapon);
+    if (!d || d->aim_time <= 0 || pg->aim_t <= 0 || pg->dead) return 100;
+    return 100 + (d->aim_zoom - 100) * pg->aim_t / d->aim_time;
+}
+
+/* Угол обзора с приближением zoom %: 1/tg(угол/2) больше в zoom/100 раз — ближайший угол таблицы (целые, кадр SW8
+ * одинаков на native и web). */
+static int32_t zoomed_fov(int32_t fov, int32_t zoom)
+{
+    if (zoom <= 100) return fov;
+    const int64_t want = bn_fov_scale_q16(fov ? fov : BN_FOV_DEFAULT) * zoom / 100;
+    int32_t best = BN_FOV_ZOOM_MIN;
+    int64_t bd = INT64_MAX;
+    for (int32_t a = BN_FOV_ZOOM_MIN; a <= BN_FOV_MAX; ++a) {
+        const int64_t d = bn_fov_scale_q16(a) > want ? bn_fov_scale_q16(a) - want : want - bn_fov_scale_q16(a);
+        if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+}
+
 /* Мышь: поворот и наклон сразу в кадре (у обеих копий, чтобы интерполяция не дёргала). */
 static void cam_mouse(int32_t dx, int32_t dy)
 {
     if (!dx && !dy) return;
-    /* M11.4: чувствительность (%) и инверсия; по вертикали доли копятся — медленная мышь не теряет движений */
-    const int32_t sens = g.cfg.mouse_sens > 0 ? g.cfg.mouse_sens : 100;
+    /* M11.4: чувствительность (%) и инверсия; по вертикали доли копятся — медленная мышь не теряет движений;
+     * DEVLOG #060: в прицеле — медленнее во столько же раз, во сколько ближе */
+    const int32_t sens = (g.cfg.mouse_sens > 0 ? g.cfg.mouse_sens : 100) * 100 / aim_zoom_pct();
     if (g.cfg.invert_mouse) dy = -dy;
     const bn_angle da = (bn_angle)(uint32_t)((int64_t)dx * (2 << 21) * sens / 100);   /* 2 единицы Build на отсчёт при 100 % */
     g.mouse_rem_y += dy * sens;
@@ -1465,6 +1491,7 @@ static void player_input(uint32_t keys, bn_input *in)
     if (keys & BN_KEY_Q) in->buttons |= BN_BTN_WEAPON_NEXT;      /* M11.2: колесо — клавиша привязки */
     if (keys & BN_KEY_RELOAD) in->buttons |= BN_BTN_RELOAD;       /* M15.2 */
     if (keys & BN_KEY_KICK) in->buttons |= BN_BTN_KICK;           /* M15.3 */
+    if (keys & BN_KEY_AIM) in->buttons |= BN_BTN_AIM;             /* DEVLOG #060 */
 }
 
 static void update_view_player(void);
@@ -2662,6 +2689,7 @@ static uint32_t keys_of(uint64_t ctl, uint64_t ctl_no_wheel)
         { BN_CTL_WEAPON_RELOAD, BN_KEY_RELOAD }, { BN_CTL_KICK, BN_KEY_KICK },
         { BN_CTL_WEAPON4, BN_KEY_4 }, { BN_CTL_WEAPON5, BN_KEY_5 }, { BN_CTL_WEAPON6, BN_KEY_6 },
         { BN_CTL_WEAPON7, BN_KEY_7 }, { BN_CTL_WEAPON8, BN_KEY_8 }, { BN_CTL_WEAPON9, BN_KEY_9 },
+        { BN_CTL_AIM, BN_KEY_AIM },
     };
     uint32_t k = 0;
     for (size_t i = 0; i < sizeof map / sizeof map[0]; ++i)
@@ -3028,7 +3056,7 @@ static void bn_frame(void)
     /* M11.4: доступность и угол обзора — из настроек (редактор — со своим обзором 90°, его указатель по нему) */
     g.ui.subtitles = g.cfg.subtitles;
     g.ui.flashes = g.cfg.screen_flashes;
-    const int32_t fov = g.editing ? 0 : (g.args.fov ? g.args.fov : g.cfg.fov);
+    const int32_t fov = g.editing ? 0 : zoomed_fov(g.args.fov ? g.args.fov : g.cfg.fov, aim_zoom_pct());   /* #060 */
     if (g.renderer) bn_sw8_renderer_set_fov(g.renderer, fov);
     if (g.gpu) bn_gpu_set_fov(g.gpu, fov);
     /* M11.2: в игре клавиши — по привязкам (settings.cfg); в редакторе — его постоянные клавиши */

@@ -49,7 +49,8 @@ enum {
     BN_KEY_6         = 1u << 25,
     BN_KEY_7         = 1u << 26,
     BN_KEY_8         = 1u << 27,
-    BN_KEY_9         = 1u << 28
+    BN_KEY_9         = 1u << 28,
+    BN_KEY_AIM       = 1u << 29   /* DEVLOG #060: прицеливание (правая кнопка мыши) */
 };
 
 #define BN_PLAT_MAX_KEYQ 32

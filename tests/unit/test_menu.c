@@ -25,7 +25,7 @@
 #include "ui/bn_captions.h"
 #include "sim/bn_sounds.h"
 
-#define BN_MENU_FNV UINT64_C(0x7559b1fe9c5c899a)
+#define BN_MENU_FNV UINT64_C(0xbeae9c538bef73ed)
 
 static bn_settings g_cfg;
 static bn_menu g_m;

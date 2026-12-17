@@ -374,6 +374,17 @@ static int32_t view_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_p
         default: break;
         }
         if (a && anim_ok(ts, a)) return anim_frame(a, t);
+        /* DEVLOG #060: прицеливание — к глазу (aim_in по доле пути), у глаза — выстрел (aim_fire) или покой (aim);
+         * у оптики у глаза ствола не видно — вместо него прицел (draw_scope) */
+        if (pg->aim_t > 0 && d->aim_time > 0 && anim_ok(ts, &d->anim[BN_WA_AIM])) {
+            if (d->aim_scope && pg->aim_t >= d->aim_time) return -1;
+            const bn_wanim *ai = &d->anim[BN_WA_AIM_IN];
+            if (pg->aim_t < d->aim_time && anim_ok(ts, ai)) return ai->pic + pg->aim_t * ai->n / d->aim_time;
+            const bn_wanim *fa = &d->anim[BN_WA_AIM_FIRE];
+            if (anim_ok(ts, fa) && pg->shot_t < fa->len) return anim_frame(fa, pg->shot_t);
+            a = &d->anim[BN_WA_AIM];
+            return anim_frame(a, (int32_t)(s->game.tick % (uint32_t)a->len));
+        }
         if (d->hide_empty && pg->ammo[pg->weapon] <= 0) return -1;    /* M15.8: последнюю гранату бросил — пусто */
         const int32_t mag = d->mag > 0 ? pg->mag[pg->weapon] : pg->ammo[pg->weapon];
         const bn_wanim *f = &d->anim[BN_WA_FIRE];
@@ -389,6 +400,51 @@ static int32_t view_tile(const bn_sim_state *s, const bn_tileset *ts, const bn_p
     if (pg->fire_timer > 0 && d->interval - pg->fire_timer < d->fire_time) return d->view_fire;   /* сразу после выстрела */
     if (d->hide_empty && pg->ammo[pg->weapon] <= 0) return -1;
     return d->view;
+}
+
+/* DEVLOG #060: доля прицеливания, 0…256 (0 — от бедра) */
+static int32_t aim_q8(const bn_sim_state *s, const bn_pgame *pg)
+{
+    const bn_weapon_def *d = bn_scripts_weapon(s->scripts, pg->weapon);
+    return d && d->aim_time > 0 && pg->aim_t > 0 ? pg->aim_t * 256 / d->aim_time : 0;
+}
+
+/* DEVLOG #060: оптика снайперской у глаза: всё вне круга линзы — чёрное, по краю линзы — тёмное кольцо; перекрестие
+ * тонкое у центра и толстое к краям, красная точка в центре. Круг — по высоте кадра; кадр уже 16:10 показывается
+ * в 4:3 (пиксель выше квадрата, ADR-0012) — по горизонтали радиус больше. kick — отдача: круг выше на kick строк. */
+static void draw_scope(bn_frame8 *f, int32_t kick)
+{
+    const int32_t W = f->width, H = f->height, cx = W / 2, cy = H / 2 - kick;
+    const int32_t ry = H * 45 / 100;
+    const int32_t rx = (int64_t)W * 10 > (int64_t)H * 16 ? ry : (int32_t)((int64_t)ry * 3 * W / (4 * H));
+    const int32_t th = H >= 400 ? 2 : 1;                               /* толщина тонких линий */
+    const uint8_t black = BN_TC_BLACK, rim = bn_pal_index(BN_RAMP_GRAY, 2), red = (uint8_t)(BN_PAL_FULLBRIGHT + 3);
+    for (int32_t y = 0; y < H; ++y) {
+        const int32_t dy = y - cy;
+        if (dy <= -ry || dy >= ry) { bn_sw8_fill_rect(f, 0, y, W, 1, black); continue; }
+        const int32_t hw = (int32_t)((int64_t)bn_isqrt64((uint64_t)((int64_t)ry * ry - (int64_t)dy * dy)) * rx / ry);
+        bn_sw8_fill_rect(f, 0, y, cx - hw, 1, black);
+        bn_sw8_fill_rect(f, cx + hw, y, W - (cx + hw), 1, black);
+        const int32_t rw = 2 * th + 1;                                 /* кольцо по краю линзы */
+        bn_sw8_fill_rect(f, cx - hw, y, rw, 1, rim);
+        bn_sw8_fill_rect(f, cx + hw - rw, y, rw, 1, rim);
+    }
+    const int32_t inner_x = rx * 2 / 5, inner_y = ry * 2 / 5, thick = 3 * th;
+    bn_sw8_fill_rect(f, cx - rx, cy - th / 2, rx - inner_x, th, black);              /* тонко у центра */
+    bn_sw8_fill_rect(f, cx + inner_x, cy - th / 2, rx - inner_x, th, black);
+    bn_sw8_fill_rect(f, cx - inner_x, cy - th / 2, 2 * inner_x, th, black);
+    bn_sw8_fill_rect(f, cx - th / 2, cy - inner_y, th, 2 * inner_y, black);
+    bn_sw8_fill_rect(f, cx - rx, cy - thick / 2, rx - inner_x, thick, black);        /* толсто к краям */
+    bn_sw8_fill_rect(f, cx + inner_x, cy - thick / 2, rx - inner_x, thick, black);
+    bn_sw8_fill_rect(f, cx - thick / 2, cy + inner_y, thick, ry - inner_y, black);
+    bn_sw8_fill_rect(f, cx - thick / 2, cy - ry, thick, ry - inner_y, black);
+    for (int32_t k = 1; k <= 4; ++k) {                                 /* метки дальности на тонких линиях */
+        const int32_t mx = inner_x * k / 5, my = inner_y * k / 5;
+        bn_sw8_fill_rect(f, cx - mx - th / 2, cy - 2 * th, th, 4 * th, black);
+        bn_sw8_fill_rect(f, cx + mx - th / 2, cy - 2 * th, th, 4 * th, black);
+        bn_sw8_fill_rect(f, cx - 2 * th, cy + my - th / 2, 4 * th, th, black);
+    }
+    bn_sw8_fill_rect(f, cx - th, cy - th, 2 * th, 2 * th, red);
 }
 
 /* M15.3: нога (пинок) или руки (толчок) поверх; оружие на это время уходит вниз — *drop (пиксели вниз). */
@@ -463,16 +519,23 @@ void bn_ui_draw_hud(bn_ui *ui, bn_frame8 *f, const bn_tileset *ts, const bn_pald
         int32_t drop;
         const int32_t mpic = melee_tile(s, ts, pg, &drop);
         const int64_t sp2 = pl->vx_q8 * pl->vx_q8 + pl->vy_q8 * pl->vy_q8;
-        const int32_t amp = sp2 > 0 ? (int32_t)(sp2 > ((int64_t)6000 * 6000) ? 6 : sp2 * 6 / ((int64_t)6000 * 6000)) : 0;
+        const int32_t aq = aim_q8(s, pg);                              /* DEVLOG #060: у глаза — качается меньше */
+        int32_t amp = sp2 > 0 ? (int32_t)(sp2 > ((int64_t)6000 * 6000) ? 6 : sp2 * 6 / ((int64_t)6000 * 6000)) : 0;
+        amp = amp * (256 - aq * 3 / 4) / 256;
         const bn_angle ph = (bn_angle)((uint64_t)t_q16 * (UINT64_C(0x100000000) / 40) >> 16);
         const int32_t bx = (int32_t)(((int64_t)bn_sin_lerp(ph) * amp) >> 30);
         int32_t by = (int32_t)(((int64_t)bn_cos_lerp(ph * 2) * amp) >> 31);
         if (by < 0) by = -by;
         if (pic >= 0 && drop < 200) draw_view(f, ts, pd, pic, bx, by + drop);
-        if (pic >= 0 && drop == 0) draw_gunsmoke(f, ts, pd, s, pg, bx, by);
+        if (pic >= 0 && drop == 0 && aq == 0) draw_gunsmoke(f, ts, pd, s, pg, bx, by);
         if (mpic >= 0) draw_view(f, ts, pd, mpic, 0, by);
-        const bn_sw8_src cross = bn_sw8_src_tile(bn_tileset_get(ts, BN_PIC_CROSSHAIR));
-        bn_sw8_rotatesprite(f, &cross, pd, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
+        const bn_weapon_def *ad = bn_scripts_weapon(s->scripts, pg->weapon);
+        if (ad && ad->aim_scope && aq >= 256 && mpic < 0) {           /* DEVLOG #060: оптика; отдача — круг вверх */
+            draw_scope(f, pg->shot_t < 12 ? (12 - pg->shot_t) * f->height / 400 : 0);
+        } else if (aq < 128) {                                         /* у глаза — свой прицел ствола, перекрестия нет */
+            const bn_sw8_src cross = bn_sw8_src_tile(bn_tileset_get(ts, BN_PIC_CROSSHAIR));
+            bn_sw8_rotatesprite(f, &cross, pd, 160 << 16, 100 << 16, 65536, 0, 0, 0, 0, NULL);
+        }
     }
 
     /* полоса состояния. Вёрстка — под кадр 640×400 (k = 2); у кадра 426×240 (ADR-0012) надписи

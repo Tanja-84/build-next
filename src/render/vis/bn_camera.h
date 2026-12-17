@@ -57,11 +57,17 @@ static inline int bn_frame_wide(int32_t w, int32_t h)
 #define BN_FOV_MIN     60
 #define BN_FOV_MAX     120
 #define BN_FOV_DEFAULT 90
+#define BN_FOV_ZOOM_MIN 20     /* DEVLOG #060: прицеливание сужает угол (оптика — до 20°); в настройках — от BN_FOV_MIN */
 
-/* 1/tg(угол/2) в Q16 для углов BN_FOV_MIN..BN_FOV_MAX (90° — 65536). */
+/* 1/tg(угол/2) в Q16 для углов BN_FOV_ZOOM_MIN..BN_FOV_MAX (90° — 65536). */
 static inline int64_t bn_fov_scale_q16(int32_t fov)
 {
-    static const int32_t k[BN_FOV_MAX - BN_FOV_MIN + 1] = {
+    static const int32_t k[BN_FOV_MAX - BN_FOV_ZOOM_MIN + 1] = {
+        371673, 353601, 337153, 322120, 308323, 295614, 283868, 272977,
+        262851, 253409, 244584, 236315, 228551, 221246, 214359, 207854,
+        201699, 195866, 190330, 185068, 180059, 175284, 170727, 166373,
+        162207, 158218, 154393, 150722, 147196, 143806, 140542, 137399,
+        134369, 131445, 128622, 125893, 123255, 120702, 118230, 115834,
         113512, 111258, 109070, 106945, 104880, 102871, 100917, 99014,
         97161, 95355, 93595, 91878, 90203, 88567, 86969, 85408,
         83882, 82390, 80930, 79502, 78103, 76733, 75391, 74075,
@@ -71,9 +77,9 @@ static inline int64_t bn_fov_scale_q16(int32_t fov)
         47615, 46746, 45889, 45042, 44205, 43377, 42560, 41751,
         40951, 40161, 39378, 38604, 37837,
     };
-    if (fov < BN_FOV_MIN) fov = BN_FOV_MIN;
+    if (fov < BN_FOV_ZOOM_MIN) fov = BN_FOV_ZOOM_MIN;
     if (fov > BN_FOV_MAX) fov = BN_FOV_MAX;
-    return k[fov - BN_FOV_MIN];
+    return k[fov - BN_FOV_ZOOM_MIN];
 }
 
 /* Проекция с углом обзора fov (градусы, 4:3; 0 — по умолчанию 90). */

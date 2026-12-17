@@ -162,6 +162,9 @@ class GunRig:
         # компоненты пака
         self.hip_off = _v(aw.get('hipOffset'))
         self.hip_euler = _v(aw.get('hipEuler'))
+        # прицеливание (DEVLOG #060, AnimatedPose пака): гнездо прицела и его расстояние до глаза
+        self.aim_socket = _ref(pf, aw.get('aimSocket'))
+        self.aim_eye = float(aw.get('aimEyeDistance', 0.12))
         self.muzzle = _ref(pf, aw.get('muzzle'))
         self.eject = _ref(pf, aw.get('eject'))
         self.states = {c['state']: (float(c.get('length', 0)), bool(c.get('loop', 0))) for c in (aw.get('clips') or [])}
@@ -278,12 +281,24 @@ class GunRig:
         R3 = world[f][:3, :3]
         return R3 / np.linalg.norm(R3, axis=0)
 
-    def apply(self, layers, state, t, lower=0.0, base_euler=None, hold=None):
-        """layers: [(узел аниматора, Clip, время)]; state, t — состояние и время для дорожек касаний и удержания цевья."""
+    def apply(self, layers, state, t, lower=0.0, base_euler=None, hold=None, aim=0.0):
+        """layers: [(узел аниматора, Clip, время)]; state, t — состояние и время для дорожек касаний и удержания цевья;
+        aim 0…1 — к глазу (DEVLOG #060): как AnimatedPose пака — поворот вокруг гнезда прицела, чтобы оно смотрело
+        прямо, и гнездо — на линию взгляда в aimEyeDistance перед глазом."""
         pf = self.pf
         root = pf.root[0]
         q = U.euler_zxy(self.hip_euler if base_euler is None else base_euler)
         base = {root: U.trs(self.hip_off + np.array([0.0, -lower, 0.0]), q)}
+        if aim > 0.0 and self.aim_socket:
+            w0, _ = U.pose(pf, layers, base_override=base)
+            sp = w0[self.aim_socket][:3, 3].copy()
+            sr = self.rot3(w0, self.aim_socket)
+            fix = _mslerp(np.eye(3), sr.T, aim)
+            B = base[root]
+            M = np.eye(4)
+            M[:3, :3] = fix @ B[:3, :3]
+            M[:3, 3] = sp + fix @ (B[:3, 3] - sp) + (np.array([0.0, 0.0, self.aim_eye]) - sp) * aim
+            base = {root: M}
         world, loc = U.pose(pf, layers, base_override=base)
         goal = self._track(state, t)
         tw = 1.0 if goal else 0.0

@@ -577,6 +577,43 @@ static void test_zombie_hitbox(void)
     BN_CHECK_EQ_I64(over, 0);                                      /* выше роста — мимо (спящих автоприцел не ищет) */
 }
 
+/* DEVLOG #060: прицеливание (ПКМ): к глазу за aim.time тиков, отпустил — вдвое быстрее; шаг в прицеле медленнее,
+ * смена ствола и перезарядка — от бедра. LONGSHOT (слот 7): aim = { time 15, move 45, оптика }. */
+static void test_weapon_aim(void)
+{
+    reset_map();
+    start(512, 512, 0);
+    pg()->weapons |= 1u << 7;
+    pg()->ammo[7] = 10;
+    pg()->mag[7] = 5;
+    tick(0, BN_BTN_WEAPON8);
+    idle(70);                                                        /* достал */
+    BN_CHECK_EQ_I64(pg()->weapon, 7);
+    BN_CHECK_EQ_I64(pg()->action, BN_HA_NONE);
+    for (int i = 0; i < 10; ++i) tick(0, BN_BTN_AIM);
+    BN_CHECK_EQ_I64(pg()->aim_t, 10);
+    for (int i = 0; i < 10; ++i) tick(0, BN_BTN_AIM);
+    BN_CHECK_EQ_I64(pg()->aim_t, 15);                               /* у глаза */
+    const int64_t x0 = px();
+    for (int i = 0; i < 40; ++i) tick(BN_INPUT_MAX, BN_BTN_AIM);
+    const int64_t aimed_walk = px() - x0;
+    tick(0, 0);
+    BN_CHECK_EQ_I64(pg()->aim_t, 13);                               /* отпустил — по 2 за тик */
+    idle(10);
+    BN_CHECK_EQ_I64(pg()->aim_t, 0);
+    idle(30);                                                        /* стоит */
+    const int64_t x1 = px();
+    for (int i = 0; i < 40; ++i) tick(BN_INPUT_MAX, 0);
+    const int64_t hip_walk = px() - x1;
+    printf("aim: walk %lld aimed vs %lld from the hip\n", (long long)aimed_walk, (long long)hip_walk);
+    BN_CHECK(aimed_walk > 0 && aimed_walk * 100 < hip_walk * 60);
+    for (int i = 0; i < 20; ++i) tick(0, BN_BTN_AIM);
+    BN_CHECK_EQ_I64(pg()->aim_t, 15);
+    tick(0, BN_BTN_AIM | BN_BTN_WEAPON1);                            /* другой ствол — от бедра */
+    BN_CHECK_EQ_I64(pg()->weapon, 0);
+    BN_CHECK_EQ_I64(pg()->aim_t, 0);
+}
+
 static void test_battle_determinism(void)
 {
     int32_t k1 = 0, k2 = 0;
@@ -605,6 +642,7 @@ int main(void)
     BN_RUN(test_hero_body);
     BN_RUN(test_zombie_grab);
     BN_RUN(test_zombie_hitbox);
+    BN_RUN(test_weapon_aim);
     BN_RUN(test_zoo_lamp_and_demolish);
     bn_world_destroy(g_w);
     bn_world_destroy(g_map);

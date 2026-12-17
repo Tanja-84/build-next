@@ -67,7 +67,8 @@ static const named k_pics[] = {
     PIC(KEY_RED), PIC(KEY_BLUE), PIC(VIEW_PISTOL), PIC(VIEW_PISTOL_FIRE), PIC(VIEW_LAUNCHER),
     PIC(VIEW_LAUNCHER_FIRE), PIC(VIEW_GRENADE), PIC(VIEW_GRENADE_THROW), PIC(PORTAL), PIC(COUNT), PIC(HUD_PISTOL), PIC(HUD_KICK),
     PIC(HUD_SHOVE), PIC(ZOMBIE), PIC(ZOMBIE_EXT), PIC(ZOMBIE_RUNNER), PIC(ZOMBIE_SPRINTER), PIC(ZOMBIE_SOLDIER),
-    PIC(ZOMBIE_BRUTE), PIC(HERO), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
+    PIC(ZOMBIE_BRUTE), PIC(HERO), PIC(HUD_AIM_PISTOL), PIC(HUD_AIM_SMG), PIC(HUD_AIM_AR), PIC(HUD_AIM_KR),
+    PIC(HUD_AIM_SNIPER), PIC(HUD_AIM_P19), PIC(HUD_AIM_SHOTGUN), PIC(HUD_SMG), PIC(HUD_AR), PIC(HUD_KR), PIC(HUD_SNIPER), PIC(HUD_P19), PIC(HUD_SHOTGUN),
     PIC(HUD_GRENADE), PIC(ITEM_SHOTGUN), PIC(ITEM_SMG), PIC(ITEM_AR), PIC(ITEM_KR), PIC(ITEM_SNIPER), PIC(ITEM_P19),
     PIC(AMMO_SHELLS), PIC(AMMO_SMG), PIC(AMMO_AR), PIC(AMMO_KR), PIC(AMMO_SNIPER), PIC(AMMO_P19), { NULL, 0 }
 };
@@ -556,6 +557,17 @@ static int s_grab(lua_State *L)
     return 1;
 }
 
+/* DEVLOG #060: bn.aiming(p) → насколько игрок p (вид игрока) прицелился, 0…100 (0 — от бедра, 100 — у глаза) */
+static int s_aiming(lua_State *L)
+{
+    bn_sim_state *s;
+    const int32_t p = check_player(L, 1, &s);
+    const bn_pgame *pg = &s->game.pl[p];
+    const bn_weapon_def *d = bn_scripts_weapon(s->scripts, pg->weapon);
+    lua_pushinteger(L, d && d->aim_time > 0 ? pg->aim_t * 100 / d->aim_time : 0);
+    return 1;
+}
+
 /* bn.grabbing(a) → игрок и тиков захвата, если a держит игрока; иначе nil */
 static int s_grabbing(lua_State *L)
 {
@@ -810,7 +822,8 @@ static int r_weapon(lua_State *L)
     if (an) {
         static const char *const names[BN_WA_COUNT] = { "idle", "idle_empty", "equip", "fire", "fire2", "fire3",
                                                         "fire_last", "reload", "reload_empty", "inspect",
-                                                        "reload_start", "reload_insert", "reload_end", "pump" };
+                                                        "reload_start", "reload_insert", "reload_end", "pump",
+                                                        "aim_in", "aim", "aim_fire" };
         for (int32_t k = 0; k < BN_WA_COUNT; ++k) get_anim(L, an, names[k], &d.anim[k]);
         if (!d.anim[BN_WA_IDLE].n) fail(L, "anim: 'idle' is required");
         lua_pop(L, 1);
@@ -840,6 +853,14 @@ static int r_weapon(lua_State *L)
         fail(L, "'body' must be a string");
     }
     lua_pop(L, 1);
+    const int am = sub_table(L, 1, "aim");                 /* DEVLOG #060: прицеливание */
+    if (am) {
+        d.aim_time = get_int(L, am, "time", 0, 10, 1, 120);
+        d.aim_zoom = get_int(L, am, "zoom", 0, 130, 100, 800);
+        d.aim_move = get_int(L, am, "move", 0, 60, 10, 100);
+        d.aim_scope = get_bool(L, am, "scope");
+        lua_pop(L, 1);
+    }
     d.hook_fire = get_hook(L, 1, "fire", 1);
     lua_pushvalue(L, 1);
     bn_vm_ref(sc->vm);
@@ -1077,7 +1098,7 @@ static void open_api(bn_scripts *sc)
     bn_vm_set_user(vm, sc);
     static const struct { const char *name; bn_vm_cfunc fn; } fns[] = {
         { "actor", r_actor }, { "weapon", r_weapon }, { "item", r_item }, { "melee", r_melee }, { "body", r_body },
-        { "grab", s_grab }, { "grabbing", s_grabbing },
+        { "grab", s_grab }, { "grabbing", s_grabbing }, { "aiming", s_aiming },
         { "tick", s_tick }, { "rand", s_rand }, { "target", s_target }, { "sees", s_sees }, { "player", s_player },
         { "eye", s_eye }, { "move", s_move }, { "fall", s_fall }, { "hover", s_hover },
         { "sound", s_sound }, { "shoot", s_shoot }, { "projectile", s_projectile }, { "drop", s_drop },

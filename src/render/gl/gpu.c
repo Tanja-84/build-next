@@ -46,6 +46,7 @@ extern const char bn_shader_bloom_frag[];
 extern const char bn_shader_shadow_frag[];
 
 #define TEXW          4096         /* ширина таблиц данных (texel) */
+#define TILE_ROWS     ((BN_TILES_MAX + TEXW - 1) / TEXW)   /* DEVLOG #060: тайлы за 4095 — строки таблицы (fetch шейдера) */
 #define PLANE_TEXELS  8
 #define PART_TEXELS   5
 #define SPRITE_TEXELS 6            /* M9.6: texel 4–5 — привязка модели вокселей */
@@ -296,17 +297,17 @@ static void upload_tiles(bn_gpu *g)
     const bn_tileset *ts = g->ts;
     const int32_t n = ts->count;
     int32_t *order = (int32_t *)malloc((size_t)(n ? n : 1) * sizeof(int32_t));
-    if (!g->tile_info) g->tile_info = (float *)malloc((size_t)TEXW * 4 * sizeof(float));
+    if (!g->tile_info) g->tile_info = (float *)malloc((size_t)TEXW * TILE_ROWS * 4 * sizeof(float));
     if (!order || !g->tile_info) { free(order); return; }
     float *info = g->tile_info;
-    memset(info, 0, (size_t)TEXW * 4 * sizeof(float));
+    memset(info, 0, (size_t)TEXW * TILE_ROWS * 4 * sizeof(float));
     /* полки: тайлы по убыванию высоты, затем по номеру — раскладка одинакова везде. Кадры HUD (BN_TILE_HUD: оружие в
      * руках — его рисует слой HUD поверх кадра GPU) в атлас не идут: DEVLOG #058, иначе кадры стволов пака раздували
      * атлас выше предела текстуры (WebGL — 4096…8192) и GPU рисовал мусор */
     int32_t m = 0;
     for (int32_t i = 0; i < n; ++i) {
         if (!ts->tiles[i].data) continue;
-        if (ts->tiles[i].flags & BN_TILE_HUD) { if (i < TEXW) info[4 * i] = -1.0f; continue; }
+        if (ts->tiles[i].flags & BN_TILE_HUD) { info[4 * i] = -1.0f; continue; }
         order[m++] = i;
     }
     for (int32_t i = 1; i < m; ++i) {
@@ -346,7 +347,7 @@ static void upload_tiles(bn_gpu *g)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, aw, ah, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
     for (int32_t k = 0; k < m; ++k) put_tile(g, order[k]);
     glBindTexture(GL_TEXTURE_2D, g->tex_tiles);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, TEXW, 1, 0, GL_RGBA, GL_FLOAT, info);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, TEXW, TILE_ROWS, 0, GL_RGBA, GL_FLOAT, info);
     free(order);
     g->tiles_dirty = 0;
 }
