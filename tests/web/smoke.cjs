@@ -431,7 +431,7 @@ const GPU_PSNR_MIN = 35;
   const off3 = await offCtx.newPage();
   watch(off3, 'offline mod');
   await off3.goto(offBase + '?mod=strider');
-  off.mod = await waitLog(offLogs, l => l.includes('[bn] enemies: 19 total, trooper 7, drone 5, zombie 4, strider 3'), 30000);
+  off.mod = await waitLog(offLogs, l => l.includes('[bn] enemies: 20 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, strider 3'), 30000);
   await offCtx.close();
   await browser.close();
   srv.close();
@@ -495,7 +495,7 @@ const GPU_PSNR_MIN = 35;
   if (sv.stored !== true || !svM) fail.push(`save: F6 did not save to IndexedDB (${sv.stored}, ${sv.save})`);
   else if (!sv.found || !(sv.load || '').includes(`tick ${svM[1]}, 1 player(s), sim hash ${svM[2]}`))
     fail.push(`save: F7 after reopening the page did not load the saved state (${sv.load})`);
-  if (!modLogs.some(l => l.includes('[bn] enemies: 19 total, trooper 7, drone 5, zombie 4, strider 3'))) fail.push('mod strider was not loaded in the browser');
+  if (!modLogs.some(l => l.includes('[bn] enemies: 20 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, strider 3'))) fail.push('mod strider was not loaded in the browser');
   if (!modLogs.some(l => l.includes('[bn] F5: scripts reloaded (game continues)'))) fail.push('hot reload of mod scripts failed in the browser');
   if (slice.done !== 1) fail.push('slice walkthrough did not reach the exit');
   if (ed.hex !== EDMACRO_WORLD_FNV) fail.push(`editor: map from the journal ${ed.hex} != ${EDMACRO_WORLD_FNV} (native)`);
