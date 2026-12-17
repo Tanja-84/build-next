@@ -107,7 +107,7 @@ jobs:
           wine build_next.exe --headless --seconds 3 2>&1 | tee smoke1.log
           grep -q "\[bn\] done: ticks=" smoke1.log
           wine build_next.exe --headless --seconds 1 --mod 'mods\strider' 2>&1 | tee smoke_mod.log
-          grep -q "enemies: 20 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, strider 3" smoke_mod.log
+          grep -q "enemies: 22 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, crawler 2, strider 3" smoke_mod.log
           wine build_next.exe --headless --seconds 10 --net-local 3 --net-loss 50 2>&1 | tee smoke2.log
           grep -Eq "host checks ok [1-9][0-9]*, desync none" smoke2.log
 
@@ -167,7 +167,7 @@ jobs:
           ./build_next.exe --headless --seconds 3 2>&1 | tee smoke1.log
           grep -q "\[bn\] done: ticks=" smoke1.log
           ./build_next.exe --headless --seconds 1 --mod 'mods\strider' 2>&1 | tee smoke_mod.log
-          grep -q "enemies: 20 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, strider 3" smoke_mod.log
+          grep -q "enemies: 22 total, trooper 7, drone 5, zombie 1, runner 1, sprinter 1, soldier 1, brute 1, crawler 2, strider 3" smoke_mod.log
           ./build_next.exe --headless --seconds 10 --net-local 3 --net-loss 50 2>&1 | tee smoke2.log
           grep -Eq "host checks ok [1-9][0-9]*, desync none" smoke2.log
 
