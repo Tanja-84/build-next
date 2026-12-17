@@ -543,16 +543,16 @@ if(BN_BUILD_TESTS)
     add_test(NAME app_edit_slice COMMAND build_next --headless --seconds 1 --edit --new-map
              --edit-macro "${CMAKE_BINARY_DIR}/slice.journal" --save "${CMAKE_BINARY_DIR}/edit_slice.bnmap")
     set_tests_properties(app_edit_slice PROPERTIES
-      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 73 sprites, check 0, world hash 0x794f2384342308b6"
+      PASS_REGULAR_EXPRESSION "editor: macro done, 25 sectors, 158 walls, 73 sprites, check 0, world hash 0x1ab5614b1cd7180b"
       FAIL_REGULAR_EXPRESSION "cannot|refusal\\(s\\) [1-9]|NOT DONE")
     # M14 (ADR-0022): «Мастерская» в приложении — журнал проходит два шага урока 2 (клавиши обучения — из журнала),
     # открывает и закрывает список уроков, F3 — показ шага 3 играется и откатывается.
     # DEVLOG #052: главное меню — все режимы Games по очереди в одной программе (сессии: всё освобождается,
     # следующая начинается с чистого листа; ASan/LSan — без утечек и висячих указателей)
     add_test(NAME app_sessions COMMAND build_next --headless
-             --switch-test play,slice,portals,strider,voxels,build,net,tutor,editor,title,play)
+             --switch-test strider,slice,portals,voxels,build,net,tutor,editor,title,strider)
     set_tests_properties(app_sessions PROPERTIES
-      PASS_REGULAR_EXPRESSION "session 1: title.*session 5: strider.*strider 3.*session 12: play.*switch-test: done"
+      PASS_REGULAR_EXPRESSION "session 1: title.*session 2: strider.*strider 3.*session 11: strider.*switch-test: done"
       FAIL_REGULAR_EXPRESSION "could not start|no mode|AddressSanitizer|LeakSanitizer|runtime error")
     # DEVLOG #054: мод и журнал рядом с программой — из папки с русскими буквами (Windows: путь UTF-8 → _wfopen)
     add_test(NAME app_utf8_path COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:build_next> -DDIR=${CMAKE_BINARY_DIR}

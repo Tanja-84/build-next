@@ -5,9 +5,8 @@
  * перезарядка, запас, кадры «в руках» — данные описания, а что делает выстрел (луч, снаряд,
  * разброс, урон) и что даёт предмет — хуки fire и pickup. Здесь — общее: выбор оружия
  * (кнопки WEAPON1..3 и «следующее»; кончились патроны — переключение на оружие с патронами),
- * расход патронов, шум выстрела, прицел (угол и наклон взгляда, плюс небольшой вертикальный
- * автоприцел на врага в узком конусе, как в Build-играх с клавиатурным управлением), подбор
- * предметов рядом с игроком.
+ * расход патронов, шум выстрела, прицел (угол и наклон взгляда; DEVLOG #066 — без вертикального автоприцела: выше
+ * головы — промах), подбор предметов рядом с игроком.
  *
  * Урон: броня берёт на себя половину. Смерть: тело не мешает и не принимает попаданий,
  * камера опускается; через секунду USE или FIRE просит перезапуск уровня (bn_game.restart).
@@ -420,38 +419,13 @@ static void action_tick(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapo
     if (t + 1 >= len) pg->action = BN_HA_NONE;
 }
 
-/* Наклон прицела: Z на 16384 единиц XY. horiz — сдвиг горизонта в пикселях кадра 640×400
- * (фокус ≈ 320 пикселей). Автоприцел — по высоте на ближайшего врага в конусе ±4°; если свой прицел и так
- * попадает в его рост (DEVLOG #060: в голову, в ноги), наклон остаётся свой. */
-static int32_t aim_slope(bn_sim_state *s, int32_t p, int32_t ex, int32_t ey, int32_t ez)
+/* Наклон прицела: Z на 16384 единиц XY. horiz — сдвиг горизонта в пикселях кадра 640×400 (фокус ≈ 320 пикселей).
+ * DEVLOG #066 (автор: «если выше головы, то промах должен быть»): вертикального автоприцела больше нет — пуля, снаряд
+ * и граната идут ровно по своему прицелу; попадает то, что на линии прицела (голова, тело, руки, ноги), выше роста —
+ * мимо. Раньше (M5) в конусе ±4° наклон подменялся на центр ближайшего бодрствующего врага. */
+static int32_t aim_slope(const bn_sim_state *s, int32_t p)
 {
-    bn_game *g = G(s);
-    bn_world *w = s->world;
-    const bn_player *pl = &s->players[p];
-    const int32_t own = (int32_t)(-(int64_t)pl->horiz * 16 * 16384 / 320);
-    int32_t vz = own;
-    int64_t best = (int64_t)1 << 62;
-    for (int32_t pass = 0; pass < 2; ++pass)
-    for (int32_t j = w->head_stat[pass ? BN_STAT_DECOR : BN_STAT_ACTOR]; j >= 0; j = w->next_stat[j]) {
-        const bn_sprite *sp = &w->sprites[j];
-        if (!(sp->cstat & BN_SPR_HITSCAN)) continue;
-        if (pass) {                                   /* бочки и фонари — тоже цели */
-            const int32_t ai = g->actor_of[j];
-            if (ai < 0 || (g->actors[ai].kind != BN_ACT_BARREL && g->actors[ai].kind != BN_ACT_LAMP)) continue;
-        }
-        const int64_t dx = sp->x - ex, dy = sp->y - ey, d2 = dx * dx + dy * dy;
-        if (d2 > (int64_t)8192 * 8192 || d2 >= best) continue;
-        const int32_t da = bn_angle_diff(bn_atan2(dy, dx), pl->ang);
-        if (da > (int32_t)(BN_ANG_90 / 22) || da < -(int32_t)(BN_ANG_90 / 22)) continue;
-        const int32_t cz = sp->z - (int32_t)sp->yrepeat * 128;
-        if (!bn_cansee(w, ex, ey, ez, pl->sector, sp->x, sp->y, cz, sp->sectnum)) continue;
-        best = d2;
-        const int64_t d = (int64_t)bn_isqrt64((uint64_t)d2) + 1;
-        const int64_t zat = ez + bn_muldiv64(own, d, 16384), half = (int64_t)sp->yrepeat * 128;
-        vz = zat >= cz - half && zat <= cz + half ? own : (int32_t)bn_muldiv64((int64_t)cz - ez, 16384, d);
-    }
-    (void)g;
-    return vz;
+    return (int32_t)(-(int64_t)s->players[p].horiz * 16 * 16384 / 320);
 }
 
 static void fire(bn_sim_state *s, int32_t p)
@@ -460,8 +434,8 @@ static void fire(bn_sim_state *s, int32_t p)
     const bn_player *pl = &s->players[p];
     const bn_weapon_def *d = bn_scripts_weapon(s->scripts, pg->weapon);
     if (!d) return;
-    const int32_t ex = (int32_t)(pl->x_q8 >> 8), ey = (int32_t)(pl->y_q8 >> 8), ez = bn_player_eye_z(pl) + Z16(8);
-    const int32_t vz = aim_slope(s, p, ex, ey, ez);
+    const int32_t ex = (int32_t)(pl->x_q8 >> 8), ey = (int32_t)(pl->y_q8 >> 8);
+    const int32_t vz = aim_slope(s, p);
     pg->ammo[pg->weapon]--;
     if (d->mag > 0) pg->mag[pg->weapon]--;
     pg->fire_timer = d->interval;

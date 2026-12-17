@@ -25,7 +25,7 @@ _Static_assert(IT_JOIN < IT_MODE0 && IT_MODE0 + 16 <= IT_SLOT0 && IT_SLOT0 + BN_
 
 #define MAX_ITEMS (BN_CTL_COUNT + 4)
 
-typedef struct { int32_t id; char text[48]; char value[48]; const char *why; const char *desc; } item;
+typedef struct { int32_t id; char text[48]; char value[48]; const char *why; const char *desc; int pulse; } item;
 
 static const char k_internet_why[] = "COMING LATER: HOST OVER THE INTERNET THROUGH A TUNNEL (ADR-0016)";
 
@@ -37,6 +37,7 @@ static void add(item *it, int32_t *n, int32_t id, const char *text, const char *
     snprintf(t->value, sizeof t->value, "%s", value ? value : "");
     t->why = why;
     t->desc = NULL;
+    t->pulse = 0;
 }
 
 /* Корень меню: главное меню (в нём) или меню игры. */
@@ -61,6 +62,7 @@ static int32_t items(const bn_menu *m, item *it)
             if (!bn_modes_available(gm, m->env.web)) continue;
             add(it, &n, IT_MODE0 + i, gm->title, NULL, NULL);
             it[n - 1].desc = gm->desc;
+            it[n - 1].pulse = gm->pulse;
         }
         add(it, &n, IT_BACK, "Back", NULL, NULL);
         break;
@@ -484,7 +486,7 @@ void bn_menu_draw(const bn_menu *m, bn_frame8 *f, const bn_menu_colors *c)
         const item *t = &it[i];
         const int sel = i == m->sel;
         if (sel) bn_sw8_fill_rect(f, x0 + 3 * s, y - s, w - 6 * s, m->row_h - s, c->sel_bg);
-        const uint8_t tc = t->why ? c->dim : (sel ? c->sel_text : c->text);
+        const uint8_t tc = t->why ? c->dim : t->pulse ? c->pulse : (sel ? c->sel_text : c->text);
         text(f, x0 + 8 * s, y + s, s, tc, c->shadow, t->text);
         if (t->value[0]) {
             char u[64];

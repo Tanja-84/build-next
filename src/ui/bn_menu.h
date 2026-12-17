@@ -64,7 +64,8 @@ typedef struct {
     bn_menu_slot slot[BN_MENU_SLOTS + 1];
 } bn_menu_env;
 
-typedef struct { uint8_t bg, edge, text, dim, sel_bg, sel_text, title, value, note, shadow; } bn_menu_colors;
+/* DEVLOG #066: pulse — цвет пульсирующего названия режима (bn_game_mode.pulse); его меняет вызывающий от кадра к кадру */
+typedef struct { uint8_t bg, edge, text, dim, sel_bg, sel_text, title, value, note, shadow, pulse; } bn_menu_colors;
 
 typedef struct {
     int32_t      screen, sel, top;

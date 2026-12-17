@@ -56,10 +56,11 @@
        (обучение редактору по урокам), &lesson=N — сразу урок N. */
     var Q = new URLSearchParams(location.search);
     var EDIT = Q.get('edit');
-    /* DEVLOG #052: режимы меню Games (src/ui/modes.c) → параметры этой страницы */
+    /* DEVLOG #052: режимы меню Games (src/ui/modes.c) → параметры этой страницы; DEVLOG #066: strider — играете вы (10 с без
+       клавиатуры — играет бот, --autoplay), «срез» без шагоходов как игра убран */
     var MODE_QUERY = {
-      play: 'map=slice', slice: 'walk=1', portals: 'map=portals&walk=1&takeover=1',
-      strider: 'mod=strider&walk=1&takeover=1', voxels: 'map=voxels&cam=2048,2350,-7000,1536,-30&orbit=1',
+      strider: 'mod=strider&autoplay=10', slice: 'walk=1', portals: 'map=portals&walk=1&takeover=1',
+      voxels: 'map=voxels&cam=2048,2350,-7000,1536,-30&orbit=1',
       build: 'edit=new&macro=slice.journal&speed=4&walk=1', net: 'net=4&netlat=30&netjitter=20&walk=1&takeover=1',
       tutor: 'edit=tutorial', editor: 'edit=portals'
     };
@@ -91,6 +92,7 @@
         if (q.get('walk') && q.get('takeover') && !EDIT) a.push('--takeover');   /* клавиша — управление игроку */
         if (q.get('renderer')) a.push('--renderer', q.get('renderer'));          /* M9: gpu — «Millennium», F4 — разрешение */
         if (q.get('orbit')) a.push('--orbit');                                     /* M9.6: камера вращается сама */
+        if (/^[0-9]{1,3}$/.test(q.get('autoplay') || '')) a.push('--autoplay', q.get('autoplay'));   /* DEVLOG #066 */
         if (q.get('mode')) a.push('--from-menu');                                  /* DEVLOG #052: кончился — в главное меню */
         /* ADR-0016, шаг 1 (позже): страница https:// → wss://АДРЕС/net (адрес тоннеля хоста, поле на странице демо) */
         var join = q.get('join');                                                  /* M10.4: к native-хосту */

@@ -46,6 +46,9 @@
  *   --walkthrough          уровень проходит бот (срез; на --testmap portals — экскурсия)
  *   --takeover             вместе с --walkthrough: режим показа — бот ведёт (маршрут без выхода —
  *                          по кругу), игровая клавиша, колесо или мышь — управление игроку
+ *   --autoplay N           DEVLOG #066: N секунд не трогали клавиатуру (последние 5 — отсчёт на экране) —
+ *                          дальше играет осторожный бот «среза» с места игрока; клавиша или кнопка мыши — управление
+ *                          снова вам
  *   --renderer sw8|gpu|truecolor  3D-вид: SW8 (эталон, по умолчанию; меньшее разрешение — кадр SW8),
  *                          GPU «Millennium» палитрой (M9) или true color (M9.5: тень без ступенек, цветной
  *                          свет, свечение; большее разрешение — кадр ×--gpu-scale); F4 — меньшее ↔ большее
@@ -177,6 +180,7 @@ typedef struct {
     const char *play;           /* --play */
     int32_t     walkthrough;    /* --walkthrough: уровень проходит бот (приёмка M5, видно в окне) */
     int32_t     takeover;       /* --takeover: бот ведёт, пока игрок не нажмёт клавишу (режим показа) */
+    int32_t     autoplay;       /* --autoplay N (DEVLOG #066): N с не трогали клавиатуру — играет бот (последние 5 — отсчёт) */
     int32_t     gpu;            /* --renderer: 0 — sw8, 1 — gpu (палитра), 2 — truecolor (M9.5); F4 — sw8 ↔ truecolor */
     int32_t     gpu_scale;      /* --gpu-scale N: true color — в N раз крупнее кадра SW8 (по умолчанию 3) */
     int32_t     tc_fx;          /* --tc-fx: биты TC_FX_* (по умолчанию все) */
@@ -294,6 +298,9 @@ static struct {
     int32_t       net_said_closed;
     uint32_t      walk_done_tick;   /* M8: тик, когда кончился маршрут без выхода (0 — нет) */
     int32_t       taken;            /* --takeover: управление у игрока (бот больше не ведёт) */
+    int32_t       auto_bot;         /* --autoplay: сейчас играет бот (DEVLOG #066) */
+    uint64_t      kbd_ns;           /* --autoplay: когда последний раз трогали клавиатуру */
+    uint32_t      auto_back_tick;   /* --autoplay: тик, когда управление вернулось игроку (надпись) */
     bn_gpu       *gpu;              /* M9: GPU-бэкенд (есть, если есть GL) */
     int32_t       use_gpu;          /* 3D-вид рисует GPU (F4): 0 — SW8, 1 — палитра, 2 — true color (M9.5) */
     char          notice[48];       /* надпись на пару секунд по центру сверху (F4: «TRUE COLOR 1278x720») */
@@ -969,7 +976,7 @@ int bn_app_gpu_check(int32_t fw, int32_t fh, int32_t *min_psnr_x100, int32_t *nv
         const bn_walk_step *route = bn_walk_route_portals(&nsteps);
         bad += gpu_tour(w, "portals", "bot through the portals", BN_TESTMAP_PORTALS, route, nsteps, 8000, fa, fb);
         route = bn_walk_route_slice(&nsteps);
-        bad += gpu_tour(w, "slice", "bot through the slice level", BN_TESTMAP_SLICE, route, nsteps, 9000, fa, fb);
+        bad += gpu_tour(w, "slice", "bot through the slice level", BN_TESTMAP_SLICE, route, nsteps, 21600, fa, fb);   /* DEVLOG #066: осторожный бот — ~10000 тиков */
     }
     if (tc_n)
         printf("[bn] gpu-check true color (exact Build shading): %d views, PSNR min %.1f dB, mean %.1f dB, same pixels %.2f%% "
@@ -1445,7 +1452,61 @@ static void cam_mouse(int32_t dx, int32_t dy)
 /* Ведёт ли сейчас бот (--walkthrough, и при --takeover — пока игрок не взял управление). */
 static int bot_driving(void)
 {
-    return g.args.walkthrough && !g.taken;
+    return (g.args.walkthrough && !g.taken) || g.auto_bot;
+}
+
+/* ---- DEVLOG #066: --autoplay N — N секунд никто не трогает клавиатуру (мышь не в счёт), и дальше играет осторожный
+ * бот маршрута с того места, где стоит игрок; последние 5 из этих секунд на экране отсчёт. Клавиша или кнопка мыши —
+ * управление снова игроку, и счёт заново. Бот убит — сам начинает уровень заново; уровень пройден — управление
+ * игроку. ---- */
+#define AUTOPLAY_COUNT 5
+
+static int keyboard_active(const bn_plat_events *ev)
+{
+    if (ev->nkeys > 0) return 1;
+    for (int32_t k = 1; k < BN_K_MOUSE1; ++k) if (bn_keyset_has(ev->held, k)) return 1;
+    return 0;
+}
+
+static int mouse_button_active(const bn_plat_events *ev)
+{
+    for (int32_t k = BN_K_MOUSE1; k < BN_K_COUNT; ++k) if (bn_keyset_has(ev->held, k)) return 1;
+    return ev->wheel != 0;
+}
+
+static void autoplay_start(void)
+{
+    int32_t n = 0;
+    const bn_walk_step *route = bn_walk_route_slice(&n);
+    bn_walker_init(&g.walker, route, n);
+    bn_walker_resume(&g.walker, &g.sim, g.me);
+    g.auto_bot = 1;
+    printf("[bn] autoplay: nobody touched the keyboard for %d s - the bot plays from route step %d at tick %u\n",
+           (int)g.args.autoplay, (int)g.walker.cur, g.sim.tick);
+    fflush(stdout);
+}
+
+static void autoplay_stop(const char *why)
+{
+    if (!g.auto_bot) return;
+    g.auto_bot = 0;
+    g.kbd_ns = bn_plat_time_ns();
+    g.look_ang = g.sim.players[g.me].ang;
+    g.look_horiz = g.sim.players[g.me].horiz;
+    g.auto_back_tick = g.sim.tick + 1;
+    printf("[bn] autoplay: %s at tick %u - you play\n", why, g.sim.tick);
+    fflush(stdout);
+}
+
+/* Секунд до того, как заиграет бот (0 — отсчёта нет). */
+static int32_t autoplay_countdown(void)
+{
+    if (g.args.autoplay <= 0 || g.auto_bot || !g.kbd_ns || !g.sim.world) return 0;
+    const uint64_t idle = bn_plat_time_ns() - g.kbd_ns, all = (uint64_t)g.args.autoplay * NS_PER_SEC;
+    const uint64_t count = (uint64_t)(g.args.autoplay < AUTOPLAY_COUNT ? g.args.autoplay : AUTOPLAY_COUNT) * NS_PER_SEC;
+    if (idle + count < all) return 0;
+    const int64_t left = (int64_t)all - (int64_t)idle;
+    return left > 0 ? (int32_t)((left + NS_PER_SEC - 1) / NS_PER_SEC) : 0;
 }
 
 /* --takeover: игрок взял управление — дальше обычная игра с того же места. */
@@ -1773,6 +1834,15 @@ static void render_3d_view(void)
         const char *tip = bot_driving() ? "BOT TOUR - PRESS ANY KEY TO PLAY"
                                         : (g.sim.tick - g.taken_tick < 180 ? "YOU HAVE CONTROL" : NULL);
         if (tip) hud_text((g.frame.width - 4 * uk * (int32_t)strlen(tip)) / 2, 20 * uk, tip);
+    }
+    if (g.args.autoplay > 0 && g.sim.world && !g.noclip) {          /* DEVLOG #066: отсчёт и «играет бот» */
+        char at[64];
+        const int32_t left = autoplay_countdown();
+        at[0] = 0;
+        if (g.auto_bot) snprintf(at, sizeof at, "THE BOT PLAYS - PRESS ANY KEY TO PLAY");
+        else if (left > 0) snprintf(at, sizeof at, "THE BOT PLAYS IN %d - PRESS ANY KEY", (int)left);
+        else if (g.auto_back_tick && g.sim.tick - g.auto_back_tick < 180) snprintf(at, sizeof at, "YOU HAVE CONTROL");
+        if (at[0]) hud_text((g.frame.width - 4 * uk * (int32_t)strlen(at)) / 2, 20 * uk, at);
     }
     if (g.notice[0] && (g.notice_frames > 0 || bn_plat_time_ns() < g.notice_until_ns)) {
         hud_text((g.frame.width - 4 * uk * (int32_t)strlen(g.notice)) / 2, 30 * uk, g.notice);
@@ -2179,8 +2249,9 @@ static void sample_local_input(bn_input *in)
         g.look_ang = (bn_angle)in->ang << 16;
     } else if (bot_driving() && g.sim.world) {
         bn_walker_input(&g.walker, &g.sim, g.me, in);
+        if (g.auto_bot && g.sim.game.pl[g.me].dead > 90) in->buttons |= BN_BTN_USE;   /* DEVLOG #066: убит — заново */
         g.look_ang = (bn_angle)in->ang << 16;
-        g.look_horiz = 0;
+        g.look_horiz = in->horiz;                         /* DEVLOG #066: бот наклоняет взгляд на цель */
         if (!g.args.takeover && !g.walk_done_tick && bn_walker_route_done(&g.walker)) g.walk_done_tick = g.sim.tick + 1;
     } else if (!g.noclip && g.sim.world) {
         player_input(g.keys | g.keys_latch, in);
@@ -2450,6 +2521,11 @@ static void restart_level(void)
     }
     g.look_ang = g.sim.players[g.me].ang;
     g.look_horiz = 0;
+    if (g.auto_bot) {                                     /* DEVLOG #066: бот начинает уровень сначала */
+        int32_t n = 0;
+        const bn_walk_step *route = bn_walk_route_slice(&n);
+        bn_walker_init(&g.walker, route, n);
+    }
     interp_register();
     bn_ui_reset(&g.ui);
     printf("[bn] level restarted\n");
@@ -2604,6 +2680,7 @@ static int load_game(const char *path, int at_start)
         return -1;
     }
     if (bot_driving()) take_over("load");
+    autoplay_stop("load");
     g.look_ang = g.sim.players[g.me].ang;
     g.look_horiz = g.sim.players[g.me].horiz;
     g.walk_done_tick = 0;
@@ -2947,6 +3024,13 @@ static void draw_menu(void)
     c.value = bn_pal_nearest(p, 150, 200, 240, BN_PAL_TRANSPARENT);
     c.note = bn_pal_nearest(p, 240, 170, 60, BN_PAL_TRANSPARENT);
     c.shadow = bn_pal_nearest(p, 0, 0, 0, BN_PAL_TRANSPARENT);
+    /* DEVLOG #066: название «PLAY THE LEVEL STRIDER» плавно пульсирует белым ↔ красным (треугольник 1,6 с; плавность —
+     * по ближайшим цветам палитры на каждом шаге) */
+    {
+        const uint32_t ms = (uint32_t)(bn_plat_time_ns() / 1000000u) % 1600u;
+        const int32_t k = (int32_t)(ms < 800u ? ms : 1600u - ms);       /* 0 — белый, 800 — красный */
+        c.pulse = bn_pal_nearest(p, 255, 255 - k * 215 / 800, 255 - k * 215 / 800, BN_PAL_TRANSPARENT);
+    }
     bn_menu_layout(&g.menu, g.frame.width, g.frame.height, ui_scale());
     bn_menu_draw(&g.menu, &g.frame, &c);
 }
@@ -3191,6 +3275,18 @@ static void bn_frame(void)
         else if (ev.wheel) take_over("mouse wheel");
         else if (ev.mouse_captured && (ev.mouse_dx || ev.mouse_dy)) take_over("mouse");
     }
+    if (g.args.autoplay > 0 && g.sim.world && !g.editing && !g.net.active && !g.args.walkthrough && !g.args.play) {
+        const uint64_t tnow = bn_plat_time_ns();
+        const int kbd = keyboard_active(&ev);
+        if (!g.kbd_ns) g.kbd_ns = tnow;
+        if (g.auto_bot) {
+            if (kbd || (!in_menu && mouse_button_active(&ev))) autoplay_stop(kbd ? "a key" : "a mouse button");
+        } else if (kbd || in_menu || g.noclip || g.sim.game.level_done) {
+            g.kbd_ns = tnow;                              /* трогают клавиатуру, меню, свободная камера, уровень пройден */
+        } else if (tnow - g.kbd_ns >= (uint64_t)g.args.autoplay * NS_PER_SEC) {
+            autoplay_start();
+        }
+    }
     if (!bot_driving()) cam_mouse(ev.mouse_dx, ev.mouse_dy);
     if (ev.toggle_scanlines && g.present) {
         g.scanlines = g.scanlines ? 0 : 60;
@@ -3229,6 +3325,10 @@ static void bn_frame(void)
                 g.laps++;
                 printf("[bn] tour: lap %d done, the bot goes round again\n", (int)g.laps);
             }
+        }
+        if (g.auto_bot && g.sim.world) {                  /* DEVLOG #066: уровень пройден или маршрут не идёт — игроку */
+            if (g.sim.game.level_done) autoplay_stop("the bot finished the level");
+            else if (g.walker.failed || bn_walker_route_done(&g.walker)) autoplay_stop("the bot lost the route");
         }
         /* Ввод тика: в демо — из файла, иначе свой (бот маршрута, клавиатура или свободная камера) */
         memset(g.inputs, 0, sizeof g.inputs);
@@ -3471,6 +3571,7 @@ static int parse_args(int argc, char **argv, bn_args *a)
         else if (!strcmp(s, "--play") && v)         { a->play = v; ++i; }
         else if (!strcmp(s, "--walkthrough"))         a->walkthrough = 1;
         else if (!strcmp(s, "--takeover"))            a->takeover = 1;
+        else if (!strcmp(s, "--autoplay") && v)      { a->autoplay = atoi(v); ++i; }
         else if (!strcmp(s, "--renderer") && v)     { a->gpu = !strcmp(v, "gpu") ? 1 : (!strcmp(v, "truecolor") ? 2 : 0); a->gpu_given = 1; ++i; }
         else if (!strcmp(s, "--gpu-scale") && v)    { a->gpu_scale = atoi(v); if (a->gpu_scale < 1 || a->gpu_scale > 6) return 0; ++i; }
         else if (!strcmp(s, "--tc-fx") && v)        { if ((a->tc_fx = parse_tc_fx(v)) < 0) return 0; ++i; }

@@ -16,6 +16,7 @@
 #include "core/bn_fixed.h"
 #include "core/bn_hash.h"
 #include "world/bn_geom.h"
+#include "world/bn_ray.h"
 #include "world/bn_clip.h"
 #include <string.h>
 
@@ -977,6 +978,33 @@ int bn_fx_operate_sector(bn_sim_state *s, int32_t sector, int32_t player, int ch
         }
         door_toggle(s, fi);
         return 1;
+    }
+    return 0;
+}
+
+/* DEVLOG #066: E сейчас закроет уже открытую дверь или ворота (выключатель тех, что открыты)? Для бота, который
+ * подхватил игру с середины уровня: дверь, открытую игроком, он не закрывает. Лифты и прочее — 0 (нажимать). */
+int bn_fx_use_closes(const bn_sim_state *s, int32_t p)
+{
+    const bn_world *w = s->world;
+    const bn_player *pl = &s->players[p];
+    const bn_game *g = &s->game;
+    if (pl->sector >= 0 && w->sectors[pl->sector].lotag == BN_ST_TRANSPORT) return 0;
+    bn_neartag_result nt;                                  /* то же, что найдёт E на этом тике (bn_player.c) */
+    bn_neartag(w, (bn_coord)(pl->x_q8 >> 8), (bn_coord)(pl->y_q8 >> 8), bn_player_eye_z(pl), pl->sector, pl->ang, 256, &nt);
+    const int32_t wl = nt.wall, sp = nt.sprite;
+    int32_t channel = 0, sector = -1;
+    if (sp >= 0 && w->sprites[sp].lotag == BN_WT_SWITCH) channel = w->sprites[sp].hitag;
+    else if (wl >= 0 && w->walls[wl].lotag == BN_WT_EXIT) return 0;
+    else if (wl >= 0 && w->walls[wl].lotag == BN_WT_SWITCH) channel = w->walls[wl].hitag;
+    else sector = nt.sector;
+    if (!channel && sector < 0) return 0;
+    for (int32_t fi = 0; fi < g->nfx; ++fi) {
+        const bn_fx *f = &g->fx[fi];
+        if (f->type != BN_FX_DOOR && f->type != BN_FX_SWING && f->type != BN_FX_SLIDE) continue;
+        if (channel ? f->channel != channel : f->sector != sector) continue;
+        if (f->sector >= 0 && is_lift(w->sectors[f->sector].lotag)) return 0;
+        return f->state == BN_DS_OPEN || f->state == BN_DS_OPENING;
     }
     return 0;
 }

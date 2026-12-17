@@ -85,9 +85,9 @@ function serve() {
 /* Эталон replay M4 — тот же, что BN_REPLAY_TRAPS_FNV в tests/unit/test_replay.c. */
 const REPLAY_TRAPS_FNV = '0x2c34e4b34469eb4d';
 /* Эталон приёмки M5 — тот же, что BN_SLICE_FNV в tests/unit/test_slice.c. */
-const SLICE_FNV = '0x211fb95455f7a3b5';
+const SLICE_FNV = '0xcf2727c13dfe0cd6';
 /* Эталон приёмки M7 — тот же, что BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c. */
-const EDMACRO_WORLD_FNV = '0x794f2384342308b6';
+const EDMACRO_WORLD_FNV = '0x1ab5614b1cd7180b';
 /* Эталон приёмки M8 — тот же, что BN_TOUR_PORTALS_FNV в tests/unit/test_portal.c. */
 const TOUR_PORTALS_FNV = '0x13a9f94332a3c90d';
 /* M9.2: GPU «Millennium» против SW8 — порог проверяет сам движок (BN_GPU_PSNR_MIN, BN_GPU_SAME_MIN в
@@ -367,11 +367,11 @@ const GPU_PSNR_MIN = 35;
   const tiPress = async (...keys) => { for (const k of keys) { await tiPage.keyboard.press(k); await tiPage.waitForTimeout(250); } };
   await tiPress('Enter');                                                        /* Games */
   if (shot) await tiPage.screenshot({ path: shot.replace(/\.png$/, '') + '-games.png' });
-  const nav = tiPage.waitForURL(/mode=play/, { timeout: 15000 }).then(() => true, () => false);
-  await tiPress('Enter');                                                        /* Play the level */
+  const nav = tiPage.waitForURL(/mode=strider/, { timeout: 15000 }).then(() => true, () => false);
+  await tiPress('Enter');                                                        /* DEVLOG #066: PLAY THE LEVEL STRIDER */
   ti.nav = await nav;
   ti.url = tiPage.url();
-  ti.map = await waitLog(tiLogs, l => l.startsWith('[bn] map slice:'), 30000);
+  ti.map = await waitLog(tiLogs, l => l.startsWith('[bn] map strider_slice.bnmap:'), 30000);
   await tiPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 60, null, { timeout: 30000 }).catch(() => {});
   ti.plays = await tiPage.evaluate(() => (Module._bn_debug_tick ? Module._bn_debug_tick() : 0));
   await tiPage.focus('#canvas');
@@ -465,7 +465,7 @@ const GPU_PSNR_MIN = 35;
               `saved ${!!mn.saved}, closed after save ${mn.closedAfterSave}, game goes on ${mn.resumed}`);
   console.log(`offline: first visit ${off.ready}, badge ${off.badge}; server stopped: page from service worker ${off.fromSW}, ` +
               `ticks ${off.ticks}; mod without network ${!!off.mod}`);
-  console.log(`engine main menu: ${!!ti.title}, open ${ti.open}, scene goes on ${ti.orbits}; Games - Play the level: page ` +
+  console.log(`engine main menu: ${!!ti.title}, open ${ti.open}, scene goes on ${ti.orbits}; Games - PLAY THE LEVEL STRIDER: page ` +
               `${ti.nav} (${ti.url}), ${ti.map}, tick ${ti.plays}; Esc ${ti.pause}, Main menu: page ${ti.back}, ${!!ti.title2}`);
   console.log(`main menu: onStartMode('title') ${mm.called}, ${mm.stopped}, frames frozen ${mm.frozen}; second instance in the same tab: ` +
               `tick ${mm.second}, tps ${mm.secondTps}, ${mm.map}, Esc menu ${mm.menuOpen}`);
@@ -475,7 +475,7 @@ const GPU_PSNR_MIN = 35;
     fail.push(`tutorial: lessons list, show (F3) with undo, or next step (F2) did not work (${tu.ready}, ${tu.lesson}, ${tu.show}, ${tu.back}, ${tu.next})`);
   if (!ti.title || ti.open !== 1 || !ti.orbits) fail.push(`engine main menu: not shown on a page without parameters (${!!ti.title}, ${ti.open}, ${ti.orbits})`);
   if (!ti.nav || !ti.map || !(ti.plays > 60) || ti.pause !== 1 || !ti.back || !ti.title2)
-    fail.push(`engine main menu: Games - Play the level - Esc - Main menu failed (${ti.nav}, ${!!ti.map}, ${ti.plays}, ${ti.pause}, ${ti.back}, ${!!ti.title2})`);
+    fail.push(`engine main menu: Games - PLAY THE LEVEL STRIDER - Esc - Main menu failed (${ti.nav}, ${!!ti.map}, ${ti.plays}, ${ti.pause}, ${ti.back}, ${!!ti.title2})`);
   if (mm.called !== true || !mm.stopped || mm.frozen !== true) fail.push(`main menu: the engine did not stop for the page menu (${mm.called}, ${mm.stopped}, ${mm.frozen})`);
   if (!(mm.second > 120) || mm.secondTps !== 60 || !mm.map || mm.menuOpen !== 1)
     fail.push(`main menu: a second engine in the same tab did not start another map (tick ${mm.second}, tps ${mm.secondTps}, ${mm.map}, menu ${mm.menuOpen})`);

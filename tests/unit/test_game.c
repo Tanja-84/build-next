@@ -65,8 +65,10 @@ static int build_arena(bn_world *w)
 
 static void reset_map(void) { BN_CHECK(bn_world_copy(g_w, g_map) == 0); }
 
+static int16_t g_horiz;   /* DEVLOG #066: наклон взгляда во входе — без автоприцела по высоте цель надо выцелить */
 static void start(bn_coord x, bn_coord y, int32_t ang_build)
 {
+    g_horiz = 0;
     bn_sim_init(&g_sim, 11, 1);
     bn_sim_attach_world(&g_sim, g_w, NULL);
     bn_player_spawn(pl(), g_w, &g_sim.tuning, x, y, -1, bn_angle_from_build(ang_build));
@@ -80,6 +82,7 @@ static void tick(int16_t fvel, uint32_t buttons)
     memset(in, 0, sizeof in);
     in[0].fvel = fvel;
     in[0].ang = (uint16_t)(pl()->ang >> 16);
+    in[0].horiz = g_horiz;
     in[0].buttons = buttons;
     bn_sim_tick(&g_sim, in);
     for (int32_t i = 0; i < g_sim.game.nevents; ++i) {
@@ -90,6 +93,26 @@ static void tick(int16_t fvel, uint32_t buttons)
 }
 static void idle(int32_t n) { for (int32_t i = 0; i < n; ++i) tick(0, 0); }
 static void face_point(int32_t x, int32_t y) { pl()->ang = bn_atan2((int64_t)y - py(), (int64_t)x - px()); }
+/* DEVLOG #066: навести и угол, и наклон взгляда на точку (выстрел идёт от глаз + 8·16 по линии взгляда) */
+static void aim_point(int32_t x, int32_t y, int32_t z)
+{
+    face_point(x, y);
+    const int64_t dx = (int64_t)x - px(), dy = (int64_t)y - py();
+    const int64_t d = (int64_t)bn_isqrt64((uint64_t)(dx * dx + dy * dy));
+    const int64_t ez = bn_player_eye_z(pl()) + 128;
+    int64_t h = d > 0 ? (ez - z) * 20 / d : 0;
+    if (h > 400) h = 400;
+    if (h < -400) h = -400;
+    g_horiz = (int16_t)h;
+}
+/* в середину роста спрайта */
+static void aim_sprite(int32_t i)
+{
+    const bn_sprite *sp = &g_w->sprites[i];
+    const int32_t h = (int32_t)sp->yrepeat * 256;
+    const int32_t mid = (sp->cstat & BN_SPR_CENTER) ? sp->z : sp->z - h / 2;
+    aim_point(sp->x, sp->y, mid);
+}
 static void shoot(int32_t n) { for (int32_t i = 0; i < n; ++i) tick(0, BN_BTN_FIRE); tick(0, 0); }
 
 static const bn_actor *actor_of(int32_t sprite)
@@ -232,7 +255,7 @@ static void test_explosives(void)
     const int32_t b1 = add_spr(g_w, BN_PIC_BARREL, 2700, 1100, BN_SPR_HITSCAN, 0);
     const int32_t b2 = add_spr(g_w, BN_PIC_BARREL, 3100, 1100, BN_SPR_HITSCAN, 0);
     start(512, 1100, 0);
-    face_point(2700, 1100);
+    aim_sprite(b1);
     shoot(30);                                                    /* пистолетом в бочку */
     idle(20);
     printf("barrels: b1 %d b2 %d trooper state %d explosions %d\n", (int)g_w->sprites[b1].statnum, (int)g_w->sprites[b2].statnum,
@@ -291,8 +314,7 @@ static void test_map_lamps_and_barrels(void)
     start(0, -2750, 1536);
     const int32_t b1 = lamp >= 0 ? g_w->sprites[lamp].sectnum : 0;
     const int8_t base = g_w->sectors[b1].floor.shade;
-    face_point(0, -3264);
-    pl()->horiz = 0;
+    if (lamp >= 0) aim_sprite(lamp);
     shoot(4);
     idle(5);
     printf("portals lamp: pic %d, shade %d -> %d, glass %d\n", lamp >= 0 ? (int)g_w->sprites[lamp].picnum : -1, (int)base,
@@ -305,8 +327,7 @@ static void test_map_lamps_and_barrels(void)
     const int32_t barrel = sprite_at(BN_PIC_BARREL, -4096, 1024);
     BN_CHECK(barrel >= 0);
     start(-4096, 1900, 1536);
-    face_point(-4096, 1024);
-    pl()->horiz = 0;
+    if (barrel >= 0) aim_sprite(barrel);
     shoot(12);
     idle(20);
     printf("portals barrel: explosions %d, sprite %s\n", (int)g_snd[BN_SND_EXPLOSION],
@@ -319,8 +340,7 @@ static void test_map_lamps_and_barrels(void)
     start(700, 2950, 1536);
     const int32_t hall = lamp >= 0 ? g_w->sprites[lamp].sectnum : 0;
     const int8_t hb = g_w->sectors[hall].floor.shade;
-    face_point(700, 2400);
-    pl()->horiz = 0;
+    if (lamp >= 0) aim_sprite(lamp);
     shoot(4);
     idle(5);
     printf("gallery lamp: pic %d, shade %d -> %d\n", lamp >= 0 ? (int)g_w->sprites[lamp].picnum : -1, (int)hb,
@@ -337,9 +357,10 @@ static void test_zoo_lamp_and_demolish(void)
     start(x0 + 400, -1100, 0);
     const int32_t r = bn_updatesector(g_w, xq, -900, -1);
     const int8_t base = g_w->sectors[r].floor.shade;
-    face_point(x0 + 128, -1408);
-    pl()->horiz = 0;
+    const int32_t zl = sprite_at(BN_PIC_LAMP, x0 + 128, -1408);
+    if (zl >= 0) aim_sprite(zl); else face_point(x0 + 128, -1408);
     shoot(3);
+    g_horiz = 0;
     printf("lamp: shade %d -> %d, glass %d\n", (int)base, (int)g_w->sectors[r].floor.shade, (int)g_snd[BN_SND_GLASS]);
     BN_CHECK_EQ_I64(g_snd[BN_SND_GLASS], 1);
     BN_CHECK_EQ_I64(g_w->sectors[r].floor.shade, base + 18);
@@ -772,9 +793,10 @@ static void test_crawler_leg_grab(void)
     BN_CHECK(h0 - pg()->health >= 6 && h0 - pg()->health <= 10);
     BN_CHECK(g_snd[BN_SND_ZOMBIE_BITE] >= 2);
     const int32_t mag = pg()->mag[pg()->weapon];
-    face_point(g_w->sprites[c].x, g_w->sprites[c].y);
+    aim_sprite(c);                                                   /* DEVLOG #066: ползун у пола — целиться вниз */
     tick(0, BN_BTN_FIRE);                                            /* стреляет и в захвате */
     tick(0, 0);
+    g_horiz = 0;
     BN_CHECK_EQ_I64(pg()->mag[pg()->weapon], mag - 1);
     BN_CHECK_EQ_I64(pg()->grab_by, 0);                               /* пуля сбила с ноги */
     /* свободно — в 3 раза быстрее, чем с ползуном на ноге */

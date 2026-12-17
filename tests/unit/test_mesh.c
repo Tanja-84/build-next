@@ -15,7 +15,7 @@
 #include "world/bn_geom.h"
 #include "world/bn_testmaps.h"
 
-#define BN_MESH_FNV UINT64_C(0xd4916f303a6664e2)
+#define BN_MESH_FNV UINT64_C(0x310124f86829ffb6)
 
 static int64_t area2(const bn_point *p, int32_t a, int32_t b)
 {

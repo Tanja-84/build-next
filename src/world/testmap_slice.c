@@ -230,6 +230,11 @@ int bn_testmap_build_slice(bn_world *w)
     w->sectors[r3].floor.picnum = BN_PIC_CONCRETE;
     w->sectors[r3].ceiling.picnum = BN_PIC_SKY;
     w->sectors[r3].ceiling.stat |= BN_PLANE_PARALLAX;
+    /* DEVLOG #066: площадка P3 — свой сектор посреди хаба; без неба над ней в небе висел квадрат панели */
+    const int32_t p3 = bn_updatesector(w, 2688, -3712, -1);
+    if (p3 < 0 || p3 == r3) return -1;
+    w->sectors[p3].ceiling.picnum = BN_PIC_SKY;
+    w->sectors[p3].ceiling.stat |= BN_PLANE_PARALLAX;
     w->sectors[r5].floor.picnum = BN_PIC_METAL;
     /* коридор — тусклый, с одной капризной лампой дневного света (SE 4): заметна и тьма, и вспышка */
     w->sectors[r2].floor.shade = w->sectors[r2].ceiling.shade = 6;

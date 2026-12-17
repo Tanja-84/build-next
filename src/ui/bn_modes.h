@@ -19,6 +19,7 @@ typedef struct {
     const char *desc;         /* строка внизу меню, когда пункт выбран */
     const char *native;       /* аргументы на компьютере через пробел; NULL — только в браузере */
     const char *web;          /* аргументы в браузере; NULL — только на компьютере */
+    int         pulse;        /* DEVLOG #066: название в Games пульсирует (bn_menu_colors.pulse) */
 } bn_game_mode;
 
 #define BN_MODE_TITLE_ARGS "--title --testmap voxels --cam 2048,2350,-7000,1536,-30 --orbit"

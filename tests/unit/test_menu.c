@@ -25,7 +25,7 @@
 #include "ui/bn_captions.h"
 #include "sim/bn_sounds.h"
 
-#define BN_MENU_FNV UINT64_C(0xedc11e997cace668)
+#define BN_MENU_FNV UINT64_C(0x69338d46bb885715)
 
 static bn_settings g_cfg;
 static bn_menu g_m;
@@ -65,7 +65,7 @@ static void snap(int32_t w, int32_t h, int32_t scale)
     bn_frame8 f = { g_pix, w, h, w };
     memset(g_pix, 7, sizeof g_pix);
     bn_menu_layout(&g_m, w, h, scale);
-    static const bn_menu_colors c = { 1, 2, 3, 4, 5, 6, 8, 9, 10, 0 };
+    static const bn_menu_colors c = { 1, 2, 3, 4, 5, 6, 8, 9, 10, 0, 11 };
     bn_menu_draw(&g_m, &f, &c);
     g_fold = bn_hash_bytes(g_fold, g_pix, (size_t)w * (size_t)h);
 }
@@ -425,7 +425,13 @@ static void test_title(void)
         BN_CHECK_EQ_I64(find(gm->title), i);
     }
     BN_CHECK_EQ_I64(bn_modes_find("no such mode"), -1);
-    BN_CHECK(bn_modes_find("tutor") >= 0 && bn_modes_find("editor") >= 0 && bn_modes_find("play") == 0);
+    BN_CHECK(bn_modes_find("tutor") >= 0 && bn_modes_find("editor") >= 0 && bn_modes_find("play") == -1);
+    /* DEVLOG #066: первым — игра с шагоходами (пульсирует, бот — после 10 с без клавиатуры), последним — «уровень
+     * строит себя»; отдельного «бот на уровне с шагоходами» нет */
+    BN_CHECK(bn_modes_find("strider") == 0 && bn_modes_get(0)->pulse);
+    BN_CHECK_EQ_I64(bn_modes_find("build"), bn_modes_count() - 1);
+    BN_CHECK_EQ_I64(bn_modes_find("strider_bot"), -1);
+    BN_CHECK_EQ_I64(find("PLAY THE LEVEL STRIDER"), 0);
     snap(426, 240, 1);
     snap(640, 400, 2);
     g_m.env.web = 1;
