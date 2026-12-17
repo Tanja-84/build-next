@@ -33,8 +33,8 @@
 /* ADR-0012: широкий кадр 426×240 (квадратный пиксель, Hor+) — свои эталоны */
 #define BN_WIDE_FNV     UINT64_C(0x172d6f0fbcdc103a)
 #define BN_VISMAP_FNV   UINT64_C(0xbefc804db87b32dc)   /* M9.4: карты владельцев и виды (ADR-0011) */
-#define BN_VOXMAP_FNV   UINT64_C(0x484c58664ed4dbaa)   /* M9.6: воксели (ADR-0014), 640×400 и 426×240 */
-#define BN_MIRROR_SELF_FNV UINT64_C(0x9d137895198f4b84)                 /* DEVLOG #048: своё тело в зеркале галереи */
+#define BN_VOXMAP_FNV   UINT64_C(0x2182a576c32f9e6c)   /* M9.6: воксели (ADR-0014), 640×400 и 426×240 */
+#define BN_MIRROR_SELF_FNV UINT64_C(0x68e5c6825bfe84a3)                 /* DEVLOG #048: своё тело в зеркале галереи */
 
 typedef struct {
     bn_testmap_id map;

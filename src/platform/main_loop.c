@@ -56,7 +56,7 @@
  *                          все, none — ни одного): сравнить облик и цену
  *   --gpu-check            сравнить GPU с SW8 на тестовых картах (PSNR) и выйти (M9; нужно окно с GL)
  *   --gpu-bench            замер SW8, GPU палитрой и true color на всех картах (мс, вызовы) и выйти (M9.7)
- *   --orbit                с --cam: свободная камера поворачивается на месте; клавиша или мышь — управление (показ)
+ *   --orbit                с --cam: свободная камера поворачивается на месте; клавиша или мышь — играть героем (N — камера)
  *   (без режима)           только постоянные параметры (--config, --content, --size, --save-dir…) или ничего —
  *                          главное меню движка (DEVLOG #052): Games — режимы (src/ui/modes.c), Settings, Controls,
  *                          Quit; выбранный режим — следующая сессия в том же окне (браузер — Module.onStartMode)
@@ -3174,7 +3174,16 @@ static void bn_frame(void)
     if (g.args.orbit && !g.orbit_stopped && g.noclip &&
         (pressed_keys || ev.wheel || (ev.mouse_captured && (ev.mouse_dx || ev.mouse_dy)))) {
         g.orbit_stopped = 1;
-        printf("[bn] orbit: stopped, free camera is yours\n");
+        if (!g.args.title && g.sim.world && !g.args.walkthrough) {
+            /* DEVLOG #064: галерея — дальше играет человек героем: оружие, стрельба, своё отражение в зеркале;
+             * N — снова свободная камера */
+            g.noclip = 0;
+            g.look_ang = g.sim.players[g.me].ang;
+            g.look_horiz = 0;
+            printf("[bn] orbit: stopped, you play the hero (N - free camera)\n");
+        } else {
+            printf("[bn] orbit: stopped, free camera is yours\n");
+        }
     }
     /* --takeover: игровая клавиша, колесо или мышь (захваченная) — управление игроку */
     if (bot_driving() && g.sim.world && !g.editing) {

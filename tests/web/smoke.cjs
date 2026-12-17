@@ -89,7 +89,7 @@ const SLICE_FNV = '0xa4eb140459cd6e3a';
 /* Эталон приёмки M7 — тот же, что BN_EDMACRO_WORLD_FNV в tests/unit/test_edui.c. */
 const EDMACRO_WORLD_FNV = '0xbdd8ea5592cae9d5';
 /* Эталон приёмки M8 — тот же, что BN_TOUR_PORTALS_FNV в tests/unit/test_portal.c. */
-const TOUR_PORTALS_FNV = '0xdaae59123ba8a942';
+const TOUR_PORTALS_FNV = '0x13a9f94332a3c90d';
 /* M9.2: GPU «Millennium» против SW8 — порог проверяет сам движок (BN_GPU_PSNR_MIN, BN_GPU_SAME_MIN в
    main_loop.c); здесь — тот же порог PSNR для сообщения. */
 const GPU_PSNR_MIN = 35;

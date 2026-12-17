@@ -267,6 +267,23 @@ static int add_sprite_r(bn_world *w, bn_coord x, bn_coord y, bn_coord z, uint32_
     return 0;
 }
 
+/* Невидимый эффектор SE lotag (DEVLOG #064: свет, который гасит выстрел в фонарь канала hitag). */
+static int add_effector(bn_world *w, bn_coord x, bn_coord y, int16_t lotag, int16_t hitag, int16_t extra)
+{
+    const int32_t sect = bn_updatesector(w, x, y, -1);
+    const int32_t i = sect >= 0 ? bn_sprite_insert(w, sect, 0) : -1;
+    if (i < 0) return -1;
+    bn_sprite *sp = &w->sprites[i];
+    sp->x = x; sp->y = y; sp->z = w->sectors[sect].floor.z;
+    sp->picnum = BN_PIC_EFFECTOR;
+    sp->cstat = BN_SPR_INVISIBLE;
+    sp->xrepeat = sp->yrepeat = 32;
+    sp->lotag = lotag;
+    sp->hitag = hitag;
+    sp->extra = extra;
+    return 0;
+}
+
 static int build_showcase(bn_world *w)
 {
     int32_t s;
@@ -325,10 +342,10 @@ static int build_showcase(bn_world *w)
     if (add_sprite_r(w, 400, 3700, 0, F, PIC_TREE, 0, 32, 0, 0) ||
         add_sprite_r(w, 3700, 3700, 0, F, PIC_TREE, 0, 32, 2, 0) ||
         add_sprite_r(w, 3700, 600, 0, F, PIC_TREE, 0, 28, 0, 0) ||
-        add_sprite_r(w, 2048, 3300, 0, F, PIC_LAMP, 0, 32, 0, 0) ||
-        add_sprite_r(w, 3300, 1000, 0, F, PIC_LAMP, 0, 32, 0, 0) ||
-        add_sprite_r(w, 1700, 3000, 0, F, PIC_BARREL, 0, 24, 0, 0) ||
-        add_sprite_r(w, 1900, 3050, 0, F | BN_SPR_TRANS, PIC_BARREL, 0, 24, 0, 0) ||
+        add_sprite_r(w, 2048, 3300, 0, F | BN_SPR_HITSCAN, PIC_LAMP, 0, 32, 0, 0) ||       /* DEVLOG #064: бьются */
+        add_sprite_r(w, 3300, 1000, 0, F | BN_SPR_HITSCAN, PIC_LAMP, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1700, 3000, 0, F | BN_SPR_HITSCAN, PIC_BARREL, 0, 24, 0, 0) ||
+        add_sprite_r(w, 1900, 3050, 0, F | BN_SPR_HITSCAN | BN_SPR_TRANS, PIC_BARREL, 0, 24, 0, 0) ||
         add_sprite_r(w, 1000, 3400, 0, F, PIC_SENTRY, 0, 24, 0, 0) ||
         add_sprite_r(w, 1300, 3400, 0, F, PIC_SENTRY, 512, 24, 0, 0) ||
         add_sprite_r(w, 1600, 3400, 0, F, PIC_SENTRY, 1024, 24, 0, 0) ||
@@ -467,13 +484,15 @@ static int build_voxels(bn_world *w)
         sec->floor.shade = sec->ceiling.shade = 6;
         for (int32_t i = sec->wallptr; i < sec->wallptr + sec->wallnum; ++i) w->walls[i].shade = 6;
     }
-    const uint32_t V = BN_SPR_TYPE_VOXEL, F = BN_SPR_TYPE_FACE;
-    if (add_sprite_r(w, 700, 2400, 0, V, PIC_LAMP, 0, 32, 0, 0) ||
-        add_sprite_r(w, 1200, 2200, 0, V, PIC_BARREL, 0, 32, 0, 0) ||
-        add_sprite_r(w, 1500, 2550, 0, V, PIC_BARREL, 300, 32, 0, 0) ||
-        add_sprite_r(w, 900, 1800, 0, F, PIC_BARREL, 0, 32, 0, 0) ||
-        add_sprite_r(w, 2700, 2450, 0, V | BN_SPR_TRANS, PIC_BARREL, 100, 32, 0, 0) ||
-        add_sprite_r(w, 2600, 1900, 0, V, BN_PIC_WEAPON_GRENADES, 0, 32, 0, 0) ||
+    /* DEVLOG #064: фонари и бочки — по ним можно стрелять (H — HITSCAN): фонарь бьётся и гасит свет в зале или
+     * нише (SE 3, каналы 74 и 75), бочка взрывается */
+    const uint32_t V = BN_SPR_TYPE_VOXEL, F = BN_SPR_TYPE_FACE, H = BN_SPR_HITSCAN;
+    if (add_sprite_r(w, 700, 2400, 0, V | H, PIC_LAMP, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1200, 2200, 0, V | H, PIC_BARREL, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1500, 2550, 0, V | H, PIC_BARREL, 300, 32, 0, 0) ||
+        add_sprite_r(w, 900, 1800, 0, F | H, PIC_BARREL, 0, 32, 0, 0) ||
+        add_sprite_r(w, 2700, 2450, 0, V | H | BN_SPR_TRANS, PIC_BARREL, 100, 32, 0, 0) ||
+        add_sprite_r(w, 3350, 2000, 0, V, BN_PIC_WEAPON_GRENADES, 0, 32, 0, 0) ||          /* DEVLOG #064: не на пути от старта */
         add_sprite_r(w, 3200, 2300, 0, V, BN_PIC_WEAPON_GRENADES, 256, 32, 0, 0) ||
         add_sprite_r(w, 2000, 2650, 0, V, BN_PIC_MEDKIT, 512, 32, 0, 0) ||
         add_sprite_r(w, 1650, 1400, 0, V, BN_PIC_MEDKIT, 128, 32, 0, 0) ||
@@ -481,11 +500,26 @@ static int build_voxels(bn_world *w)
         add_sprite_r(w, 3650, 1650, -2048, V, BN_PIC_KEY_BLUE, 1300, 32, 0, 0) ||
         add_sprite_r(w, 3300, 700, 0, V, PIC_TREE, 0, 24, 0, 0) ||
         add_sprite_r(w, 600, 1000, 0, V, PIC_SENTRY, 512, 24, 0, 0) ||      /* без модели — «лицо» */
-        add_sprite_r(w, 4650, 1500, 0, V, PIC_LAMP, 700, 40, 0, 0))         /* в нише, выше её потолка */
+        add_sprite_r(w, 4650, 1500, 0, V | H, PIC_LAMP, 700, 40, 0, 0))     /* в нише, выше её потолка */
         return -1;
-    w->start.x = 2048;
-    w->start.y = 2950;
-    w->start.z = -6144;
+    /* DEVLOG #064: у входа — стволы пака и патроны к ним, мачете: галерея — место попробовать оружие у зеркала */
+    if (add_sprite_r(w, 2350, 2750, 0, 0, BN_PIC_ITEM_SHOTGUN, 0, 32, 0, 0) ||
+        add_sprite_r(w, 2500, 2800, 0, 0, BN_PIC_AMMO_SHELLS, 0, 32, 0, 0) ||
+        add_sprite_r(w, 2700, 2750, 0, 0, BN_PIC_ITEM_AR, 0, 32, 0, 0) ||
+        add_sprite_r(w, 2850, 2800, 0, 0, BN_PIC_AMMO_AR, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1750, 2750, 0, 0, BN_PIC_ITEM_SNIPER, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1600, 2800, 0, 0, BN_PIC_AMMO_SNIPER, 0, 32, 0, 0) ||
+        add_sprite_r(w, 1300, 2750, 0, 0, BN_PIC_ITEM_MACHETE, 0, 32, 0, 0))
+        return -1;
+    for (int32_t i = 0; i < BN_MAXSPRITES; ++i) {                        /* фонарь ↔ свет своего сектора */
+        if (!bn_sprite_is_used(w, i) || w->sprites[i].picnum != PIC_LAMP) continue;
+        w->sprites[i].hitag = (int16_t)(w->sprites[i].x < 4096 ? 74 : 75);
+    }
+    if (add_effector(w, 800, 2300, 3, 74, 12) || add_effector(w, 4500, 1300, 3, 75, 12)) return -1;
+    /* DEVLOG #064: старт героя — правее колонны, лицом к зеркалу: после клавиши видно своё отражение с оружием */
+    w->start.x = 2500;
+    w->start.y = 2250;
+    w->start.z = 0;
     w->start.ang = bn_angle_from_build(1536);
     w->start.sector = bn_updatesector(w, w->start.x, w->start.y, -1);
     return w->start.sector >= 0 ? 0 : -1;

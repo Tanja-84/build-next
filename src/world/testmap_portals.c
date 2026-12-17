@@ -213,11 +213,28 @@ int bn_testmap_build_portals(bn_world *w)
     for (int32_t i = w->sectors[h].wallptr + outer_n; i < w->sectors[h].wallptr + w->sectors[h].wallnum; ++i)
         if (w->walls[i].portal < 0) w->walls[i].picnum = BN_PIC_PLANKS;
 
-    /* предметы для ориентира: фонари на этажах, бочки, дерево в зале L */
-    if (put(w, BN_PIC_LAMP, 1024, 1024, FL1, g, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, 4096, 4096, FL1, g, BN_SPR_BLOCK)) return -1;
-    if (put(w, BN_PIC_LAMP, 1024, 4096, FL2, u, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, 4096, 1024, FL3, t, BN_SPR_BLOCK)) return -1;
-    if (put(w, BN_PIC_TREE, -15360, 256, FL1, l, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, -13312, 512, FL1, l, BN_SPR_BLOCK)) return -1;
-    if (put(w, BN_PIC_BARREL, -4096, 1024, FL1, h, BN_SPR_BLOCK) || put(w, BN_PIC_LAMP, 0, -3264, FL1, b1, BN_SPR_BLOCK)) return -1;
+    /* предметы для ориентира: фонари на этажах, бочки, дерево в зале L. DEVLOG #064: по фонарям и бочкам можно
+     * стрелять (HITSCAN): фонарь бьётся и гасит свет своего места (SE 3, каналы 71–73), бочка взрывается */
+    const uint16_t HB = BN_SPR_BLOCK | BN_SPR_HITSCAN;
+    if (put(w, BN_PIC_LAMP, 1024, 1024, FL1, g, HB) || put(w, BN_PIC_BARREL, 4096, 4096, FL1, g, HB)) return -1;
+    if (put(w, BN_PIC_LAMP, 1024, 4096, FL2, u, HB) || put(w, BN_PIC_BARREL, 4096, 1024, FL3, t, HB)) return -1;
+    if (put(w, BN_PIC_TREE, -15360, 256, FL1, l, BN_SPR_BLOCK) || put(w, BN_PIC_BARREL, -13312, 512, FL1, l, HB)) return -1;
+    if (put(w, BN_PIC_BARREL, -4096, 1024, FL1, h, HB) || put(w, BN_PIC_LAMP, 0, -3264, FL1, b1, HB)) return -1;
+    for (int32_t i = 0; i < BN_MAXSPRITES; ++i) {
+        if (!bn_sprite_is_used(w, i) || w->sprites[i].picnum != BN_PIC_LAMP) continue;
+        const int32_t sec = w->sprites[i].sectnum;
+        w->sprites[i].hitag = (int16_t)(sec == g ? 71 : sec == u ? 72 : 73);
+    }
+    if (put(w, BN_PIC_EFFECTOR, 1200, 1200, FL1, g, BN_SPR_INVISIBLE) || put(w, BN_PIC_EFFECTOR, 1200, 4000, FL2, u, BN_SPR_INVISIBLE) ||
+        put(w, BN_PIC_EFFECTOR, 200, -2900, FL1, b1, BN_SPR_INVISIBLE))
+        return -1;
+    for (int32_t i = 0; i < BN_MAXSPRITES; ++i) {
+        if (!bn_sprite_is_used(w, i) || w->sprites[i].picnum != BN_PIC_EFFECTOR) continue;
+        const int32_t sec = w->sprites[i].sectnum;
+        w->sprites[i].lotag = 3;
+        w->sprites[i].hitag = (int16_t)(sec == g ? 71 : sec == u ? 72 : 73);
+        w->sprites[i].extra = 8;
+    }
 
     w->start.x = -2560;
     w->start.y = 3840;

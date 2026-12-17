@@ -273,6 +273,62 @@ static void test_explosives(void)
     BN_CHECK(bounces >= 1);
 }
 
+/* DEVLOG #064: фонари и бочки карты порталов и галереи вокселей — цели, как на «срезе»: фонарь бьётся и гасит свет
+ * своего места (SE 3), бочка взрывается */
+static int32_t sprite_at(int32_t pic, int32_t x, int32_t y)
+{
+    for (int32_t i = 0; i < BN_MAXSPRITES; ++i)
+        if (bn_sprite_is_used(g_w, i) && g_w->sprites[i].picnum == pic && g_w->sprites[i].x == x && g_w->sprites[i].y == y) return i;
+    return -1;
+}
+
+static void test_map_lamps_and_barrels(void)
+{
+    /* порталы: фонарь в коридоре B1 петли */
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    int32_t lamp = sprite_at(BN_PIC_LAMP, 0, -3264);
+    BN_CHECK(lamp >= 0);
+    start(0, -2750, 1536);
+    const int32_t b1 = lamp >= 0 ? g_w->sprites[lamp].sectnum : 0;
+    const int8_t base = g_w->sectors[b1].floor.shade;
+    face_point(0, -3264);
+    pl()->horiz = 0;
+    shoot(4);
+    idle(5);
+    printf("portals lamp: pic %d, shade %d -> %d, glass %d\n", lamp >= 0 ? (int)g_w->sprites[lamp].picnum : -1, (int)base,
+           (int)g_w->sectors[b1].floor.shade, (int)g_snd[BN_SND_GLASS]);
+    BN_CHECK(lamp >= 0 && g_w->sprites[lamp].picnum == BN_PIC_LAMP_BROKEN);
+    BN_CHECK_EQ_I64(g_snd[BN_SND_GLASS], 1);
+    BN_CHECK_EQ_I64(g_w->sectors[b1].floor.shade, base + 8);
+    /* порталы: бочка в зале H */
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_PORTALS, 0) == 0);
+    const int32_t barrel = sprite_at(BN_PIC_BARREL, -4096, 1024);
+    BN_CHECK(barrel >= 0);
+    start(-4096, 1900, 1536);
+    face_point(-4096, 1024);
+    pl()->horiz = 0;
+    shoot(12);
+    idle(20);
+    printf("portals barrel: explosions %d, sprite %s\n", (int)g_snd[BN_SND_EXPLOSION],
+           barrel >= 0 && bn_sprite_is_used(g_w, barrel) && g_w->sprites[barrel].picnum == BN_PIC_BARREL ? "left" : "gone");
+    BN_CHECK(g_snd[BN_SND_EXPLOSION] >= 1);
+    /* галерея вокселей: фонарь-воксель в зале гасит свет зала */
+    BN_CHECK(bn_testmap_build(g_w, BN_TESTMAP_VOXELS, 0) == 0);
+    lamp = sprite_at(BN_PIC_LAMP, 700, 2400);
+    BN_CHECK(lamp >= 0);
+    start(700, 2950, 1536);
+    const int32_t hall = lamp >= 0 ? g_w->sprites[lamp].sectnum : 0;
+    const int8_t hb = g_w->sectors[hall].floor.shade;
+    face_point(700, 2400);
+    pl()->horiz = 0;
+    shoot(4);
+    idle(5);
+    printf("gallery lamp: pic %d, shade %d -> %d\n", lamp >= 0 ? (int)g_w->sprites[lamp].picnum : -1, (int)hb,
+           (int)g_w->sectors[hall].floor.shade);
+    BN_CHECK(lamp >= 0 && g_w->sprites[lamp].picnum == BN_PIC_LAMP_BROKEN);
+    BN_CHECK_EQ_I64(g_w->sectors[hall].floor.shade, hb + 12);
+}
+
 static void test_zoo_lamp_and_demolish(void)
 {
     bn_world_copy(g_w, g_map);
@@ -772,6 +828,7 @@ int main(void)
     BN_RUN(test_weapon_aim);
     BN_RUN(test_melee_weapons);
     BN_RUN(test_crawler_leg_grab);
+    BN_RUN(test_map_lamps_and_barrels);
     BN_RUN(test_zoo_lamp_and_demolish);
     bn_world_destroy(g_w);
     bn_world_destroy(g_map);

@@ -527,9 +527,9 @@ static void test_ai(void)
 
 /* ---- приёмка M8.5: экскурсия и боты ---- */
 
-#define BN_TOUR_PORTALS_FNV   UINT64_C(0xdaae59123ba8a942)   /* свёртка хэшей симуляции по тикам */
+#define BN_TOUR_PORTALS_FNV   UINT64_C(0x13a9f94332a3c90d)   /* свёртка хэшей симуляции по тикам */
 #define BN_TOUR_FRAMES_FNV    UINT64_C(0xd5d56efd4cb78dd7)   /* свёртка кадров с камеры игрока */
-#define BN_REPLAY_PORTALS_FNV UINT64_C(0x60da4f5a82aabf60)   /* боты: 3 игрока, 3 минуты */
+#define BN_REPLAY_PORTALS_FNV UINT64_C(0xec63be28b4b86868)   /* боты: 3 игрока, 3 минуты */
 #define TOUR_MAX   (60u * 60u * 6u)
 #define BOTS_TICKS (60u * 60u * 3u)
 
