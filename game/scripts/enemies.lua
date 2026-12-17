@@ -199,7 +199,7 @@ local function zframes(base, ext)
 end
 
 local function zombie_think(a, def)
-  local F = def.f
+  local F, V = def.f, def.voice
   if a.cooldown > 0 then a.cooldown = a.cooldown - 1 end
   -- захват: держит и кусает (укусы, толчки игрока и конец — движок, grab.c; release — ниже)
   if a.mode == M_GRAB then
@@ -267,7 +267,7 @@ local function zombie_think(a, def)
         a.state = S.CHASE                -- держит: дальше — ветка захвата
         a.mode = M_GRAB
         a.pic = F.grab
-        bn.sound(a, bn.snd.ZOMBIE_ATTACK)
+        bn.sound(a, V.attack)
         return
       end
       local _, _, pz, peye, pheight = bn.player(p)
@@ -283,10 +283,10 @@ local function zombie_think(a, def)
     a.state = S.ATTACK
     a.timer = 32
     if a.mode == M_CHARGE then a.mode = M_WALK; a.timer3 = -def.charge[2] end   -- рывок кончился ударом
-    bn.sound(a, bn.snd.ZOMBIE_ATTACK)
+    bn.sound(a, V.attack)
     return
   end
-  if bn.rand(0, 600) == 0 then bn.sound(a, bn.snd.ZOMBIE_IDLE) end   -- хрип на ходу
+  if bn.rand(0, 600) == 0 then bn.sound(a, V.idle) end   -- хрип на ходу
 
   -- походка: бегун, заметив, бежит; тяжёлый вблизи бросается в рывок (timer3 — тики рывка, после — отдых < 0)
   if def.runner then
@@ -300,7 +300,7 @@ local function zombie_think(a, def)
       if seen and a.timer3 == 0 and dist < CHARGE_RANGE and dist > CLAW_RANGE * 2 then
         a.mode = M_CHARGE
         a.timer3 = def.charge[1]
-        bn.sound(a, bn.snd.ZOMBIE_ALERT)
+        bn.sound(a, V.alert)
       end
     end
   end
@@ -335,14 +335,23 @@ local function zombie_think(a, def)
   end
 end
 
+-- голос вида (DEVLOG #060): звуки ролей <KIND>_IDLE, _ALERT, _ATTACK, _PAIN, _DIE (второй вариант каждого —
+-- следующий номер, его подставляет приложение)
+local function voice(kind)
+  local S = bn.snd
+  return { idle = S[kind .. "_IDLE"], alert = S[kind .. "_ALERT"], attack = S[kind .. "_ATTACK"],
+           pain = S[kind .. "_PAIN"], die = S[kind .. "_DIE"] }
+end
+
 local function zombie(def)
+  local V = def.voice
   def.frames = { die = def.f.die, die_count = 7 }
-  def.sounds = { die = bn.snd.ZOMBIE_DIE }
+  def.sounds = { die = V.die }
   def.think = function(a) zombie_think(a, def) end
   def.wake = function(a)
     a.cooldown = bn.rand(10, 30)
     a.timer2 = def.runner and 28 or 40   -- крик
-    bn.sound(a, bn.snd.ZOMBIE_ALERT)
+    bn.sound(a, V.alert)
   end
   def.pain = function(a, damage)
     if a.mode == M_GRAB or a.mode == M_SHOVED then return end      -- держит или летит — не вздрагивает
@@ -351,7 +360,7 @@ local function zombie(def)
       a.timer = def.charge and 8 or 12
       a.timer2 = 0
       if a.mode == M_CHARGE then a.mode = M_WALK; a.timer3 = -def.charge[2] end
-      bn.sound(a, bn.snd.ZOMBIE_PAIN)
+      bn.sound(a, V.pain)
     end
   end
   def.release = function(a, shoved)
@@ -360,7 +369,7 @@ local function zombie(def)
       a.mode = M_SHOVED
       a.timer3 = 36
       a.cooldown = 90
-      bn.sound(a, bn.snd.ZOMBIE_PAIN)
+      bn.sound(a, V.pain)
     else
       a.mode = M_WALK
       a.timer3 = 0
@@ -377,27 +386,27 @@ end
 
 -- grab = { доля ударов в захват, %, толчков отбиться, урон укуса }; charge = { тиков рывка, тиков отдыха }
 zombie {                                 -- Office: идёт, живучий
-  name = "zombie", pic = bn.pic.ZOMBIE, f = zframes(bn.pic.ZOMBIE, bn.pic.ZOMBIE_EXT),
+  name = "zombie", voice = voice("ZOMBIE"), pic = bn.pic.ZOMBIE, f = zframes(bn.pic.ZOMBIE, bn.pic.ZOMBIE_EXT),
   health = 44, radius = 80, height = 560 * 16, speed = 250, rep = 26,
   damage = { 7, 11 }, cooldown = { 20, 45 }, grab = { 30, 6, 5 },
 }
 zombie {                                 -- Paramedic: заметив — бежит
-  name = "runner", pic = bn.pic.ZOMBIE_RUNNER, f = zframes(bn.pic.ZOMBIE_RUNNER),
+  name = "runner", voice = voice("RUNNER"), pic = bn.pic.ZOMBIE_RUNNER, f = zframes(bn.pic.ZOMBIE_RUNNER),
   health = 34, radius = 80, height = 560 * 16, speed = 250, run_speed = 1100, runner = true, rep = 26,
   damage = { 5, 8 }, cooldown = { 25, 50 }, grab = { 30, 6, 4 },
 }
 zombie {                                 -- YoungWoman: самая быстрая, руки вразлёт
-  name = "sprinter", pic = bn.pic.ZOMBIE_SPRINTER, f = zframes(bn.pic.ZOMBIE_SPRINTER),
+  name = "sprinter", voice = voice("SPRINTER"), pic = bn.pic.ZOMBIE_SPRINTER, f = zframes(bn.pic.ZOMBIE_SPRINTER),
   health = 28, radius = 76, height = 540 * 16, speed = 260, run_speed = 1250, runner = true, rep = 26,
   damage = { 4, 7 }, cooldown = { 15, 35 }, grab = { 35, 5, 4 },
 }
 zombie {                                 -- Soldier: крепкий, заметив — бежит
-  name = "soldier", pic = bn.pic.ZOMBIE_SOLDIER, f = zframes(bn.pic.ZOMBIE_SOLDIER),
+  name = "soldier", voice = voice("SOLDIER"), pic = bn.pic.ZOMBIE_SOLDIER, f = zframes(bn.pic.ZOMBIE_SOLDIER),
   health = 80, radius = 80, height = 570 * 16, speed = 230, run_speed = 950, runner = true, rep = 26, stagger = 9,
   damage = { 8, 12 }, cooldown = { 25, 50 }, grab = { 30, 7, 5 },
 }
 zombie {                                 -- Brute: тяжёлый, рывки вблизи, бьёт сверху; отбиться — 10 толчков
-  name = "brute", pic = bn.pic.ZOMBIE_BRUTE, f = zframes(bn.pic.ZOMBIE_BRUTE),
+  name = "brute", voice = voice("BRUTE"), pic = bn.pic.ZOMBIE_BRUTE, f = zframes(bn.pic.ZOMBIE_BRUTE),
   health = 170, radius = 96, height = 620 * 16, speed = 210, run_speed = 1150, charge = { 132, 270 }, rep = 26,
   stagger = 16, damage = { 14, 20 }, cooldown = { 35, 60 }, grab = { 25, 10, 8 },
 }
