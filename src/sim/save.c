@@ -21,7 +21,7 @@ BN_SAVE_SIZE(bn_actor, 120);   /* DEVLOG #059: timer3, mode */
 BN_SAVE_SIZE(bn_fx, 100);
 BN_SAVE_SIZE(bn_anim, 20);
 BN_SAVE_SIZE(bn_mvert, 12);
-BN_SAVE_SIZE(bn_game, 777104);   /* M15.4: события длиннее (BN_EV_FX) — выход тика, в сохранение не входит; M15.8, #059: bn_pgame, bn_actor длиннее */
+BN_SAVE_SIZE(bn_game, 779152);   /* M15.4: события длиннее (BN_EV_FX) — выход тика, в сохранение не входит; M15.8, #059: bn_pgame, bn_actor длиннее; #060: act_keep — выход кадра */
 BN_SAVE_SIZE(bn_plane, 24);
 BN_SAVE_SIZE(bn_sector, 68);
 BN_SAVE_SIZE(bn_wall, 52);

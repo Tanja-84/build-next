@@ -385,29 +385,35 @@ local function zombie(def)
 end
 
 -- grab = { доля ударов в захват, %, толчков отбиться, урон укуса }; charge = { тиков рывка, тиков отдыха }
+-- hit — рост для попадания (DEVLOG #060): пули видят зомби по росту модели (height) и радиусу radius, а не по тайлу 64;
+-- голова — верхние head (Z) не дальше head_radius от оси, урон в неё ×head_mult/100 (рост и голова — по кадрам ходьбы)
+local HIT = { radius = 100, head = 100 * 16, head_radius = 52, head_mult = 300 }
 zombie {                                 -- Office: идёт, живучий
   name = "zombie", voice = voice("ZOMBIE"), pic = bn.pic.ZOMBIE, f = zframes(bn.pic.ZOMBIE, bn.pic.ZOMBIE_EXT),
-  health = 44, radius = 80, height = 560 * 16, speed = 250, rep = 26,
+  health = 44, radius = 80, height = 595 * 16, speed = 250, rep = 26, hit = HIT,
   damage = { 7, 11 }, cooldown = { 20, 45 }, grab = { 30, 6, 5 },
 }
 zombie {                                 -- Paramedic: заметив — бежит
   name = "runner", voice = voice("RUNNER"), pic = bn.pic.ZOMBIE_RUNNER, f = zframes(bn.pic.ZOMBIE_RUNNER),
-  health = 34, radius = 80, height = 560 * 16, speed = 250, run_speed = 1100, runner = true, rep = 26,
+  health = 34, radius = 80, height = 590 * 16, speed = 250, run_speed = 1100, runner = true, rep = 26, hit = HIT,
   damage = { 5, 8 }, cooldown = { 25, 50 }, grab = { 30, 6, 4 },
 }
 zombie {                                 -- YoungWoman: самая быстрая, руки вразлёт
   name = "sprinter", voice = voice("SPRINTER"), pic = bn.pic.ZOMBIE_SPRINTER, f = zframes(bn.pic.ZOMBIE_SPRINTER),
-  health = 28, radius = 76, height = 540 * 16, speed = 260, run_speed = 1250, runner = true, rep = 26,
+  health = 28, radius = 76, height = 595 * 16, speed = 260, run_speed = 1250, runner = true, rep = 26,
+  hit = { radius = 92, head = 100 * 16, head_radius = 50, head_mult = 300 },
   damage = { 4, 7 }, cooldown = { 15, 35 }, grab = { 35, 5, 4 },
 }
 zombie {                                 -- Soldier: крепкий, заметив — бежит
   name = "soldier", voice = voice("SOLDIER"), pic = bn.pic.ZOMBIE_SOLDIER, f = zframes(bn.pic.ZOMBIE_SOLDIER),
-  health = 80, radius = 80, height = 570 * 16, speed = 230, run_speed = 950, runner = true, rep = 26, stagger = 9,
+  health = 80, radius = 80, height = 600 * 16, speed = 230, run_speed = 950, runner = true, rep = 26, stagger = 9,
+  hit = HIT,
   damage = { 8, 12 }, cooldown = { 25, 50 }, grab = { 30, 7, 5 },
 }
 zombie {                                 -- Brute: тяжёлый, рывки вблизи, бьёт сверху; отбиться — 10 толчков
   name = "brute", voice = voice("BRUTE"), pic = bn.pic.ZOMBIE_BRUTE, f = zframes(bn.pic.ZOMBIE_BRUTE),
-  health = 170, radius = 96, height = 620 * 16, speed = 210, run_speed = 1150, charge = { 132, 270 }, rep = 26,
+  health = 170, radius = 96, height = 690 * 16, speed = 210, run_speed = 1150, charge = { 132, 270 }, rep = 26,
+  hit = { radius = 124, head = 110 * 16, head_radius = 60, head_mult = 300 },
   stagger = 16, damage = { 14, 20 }, cooldown = { 35, 60 }, grab = { 25, 10, 8 },
 }
 

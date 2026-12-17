@@ -355,13 +355,15 @@ static void action_tick(bn_sim_state *s, int32_t p, bn_pgame *pg, const bn_weapo
 }
 
 /* Наклон прицела: Z на 16384 единиц XY. horiz — сдвиг горизонта в пикселях кадра 640×400
- * (фокус ≈ 320 пикселей). Автоприцел — по высоте на ближайшего врага в конусе ±4°. */
+ * (фокус ≈ 320 пикселей). Автоприцел — по высоте на ближайшего врага в конусе ±4°; если свой прицел и так
+ * попадает в его рост (DEVLOG #060: в голову, в ноги), наклон остаётся свой. */
 static int32_t aim_slope(bn_sim_state *s, int32_t p, int32_t ex, int32_t ey, int32_t ez)
 {
     bn_game *g = G(s);
     bn_world *w = s->world;
     const bn_player *pl = &s->players[p];
-    int32_t vz = (int32_t)(-(int64_t)pl->horiz * 16 * 16384 / 320);
+    const int32_t own = (int32_t)(-(int64_t)pl->horiz * 16 * 16384 / 320);
+    int32_t vz = own;
     int64_t best = (int64_t)1 << 62;
     for (int32_t pass = 0; pass < 2; ++pass)
     for (int32_t j = w->head_stat[pass ? BN_STAT_DECOR : BN_STAT_ACTOR]; j >= 0; j = w->next_stat[j]) {
@@ -379,7 +381,8 @@ static int32_t aim_slope(bn_sim_state *s, int32_t p, int32_t ex, int32_t ey, int
         if (!bn_cansee(w, ex, ey, ez, pl->sector, sp->x, sp->y, cz, sp->sectnum)) continue;
         best = d2;
         const int64_t d = (int64_t)bn_isqrt64((uint64_t)d2) + 1;
-        vz = (int32_t)bn_muldiv64((int64_t)cz - ez, 16384, d);
+        const int64_t zat = ez + bn_muldiv64(own, d, 16384), half = (int64_t)sp->yrepeat * 128;
+        vz = zat >= cz - half && zat <= cz + half ? own : (int32_t)bn_muldiv64((int64_t)cz - ez, 16384, d);
     }
     (void)g;
     return vz;

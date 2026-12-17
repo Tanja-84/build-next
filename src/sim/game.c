@@ -144,12 +144,23 @@ void bn_game_lerp_apply(bn_game *g, bn_world *w, int32_t alpha_q16)
         g->body_keep[p][1] = sp->yrepeat;
         sp->xrepeat = sp->yrepeat = (uint8_t)g->body_rep;
     }
+    for (int32_t i = 0; i < g->nactors_hi && i < BN_GAME_MAX_ACTORS; ++i) {   /* DEVLOG #060: рост попаданий → кадры */
+        const bn_actor *a = &g->actors[i];
+        g->act_keep[i] = 0;
+        if (a->sprite < 0 || !bn_act_is_enemy(a->kind) || !bn_sprite_is_used(w, a->sprite)) continue;
+        bn_sprite *sp = &w->sprites[a->sprite];
+        if (sp->yrepeat == sp->xrepeat) continue;
+        g->act_keep[i] = sp->yrepeat;
+        sp->yrepeat = sp->xrepeat;
+    }
     g->lerp_applied = 1;
 }
 
 void bn_game_lerp_restore(bn_game *g, bn_world *w)
 {
     if (!g->lerp_applied) return;
+    for (int32_t i = 0; i < g->nactors_hi && i < BN_GAME_MAX_ACTORS; ++i)
+        if (g->act_keep[i]) { w->sprites[g->actors[i].sprite].yrepeat = g->act_keep[i]; g->act_keep[i] = 0; }
     for (int32_t p = BN_MAX_PLAYERS - 1; p >= 0; --p) {
         const int32_t j = g->body_spr[p] - 1;
         if (j < 0 || !g->body_rep || !bn_sprite_is_used(w, j)) continue;

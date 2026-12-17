@@ -41,6 +41,10 @@ typedef struct {
     int32_t snd_die;
     int     hook_think, hook_wake, hook_pain, hook_die;   /* ссылки VM, 0 — нет */
     int     hook_release;     /* DEVLOG #059: захват кончился (release(a, shoved): отбросили — true) */
+    /* DEVLOG #060: рост для попадания (hit = { radius, head, head_radius, head_mult }): пули и чужие тела видят спрайт
+     * высотой height (yrepeat = height/256) и радиусом hit_radius, рисуется он с rep; голова — верхние head Z не дальше
+     * head_radius от оси, урон в неё ×head_mult/100 */
+    int32_t hit, hit_radius, head, head_radius, head_mult;
 } bn_enemy_def;
 
 /* M15 (ADR-0023): анимация «в руках» — подряд идущие тайлы pic … pic + n − 1. Кадр k начинается на тике

@@ -107,7 +107,8 @@ enum { BN_EV_SOUND = 1, BN_EV_MESSAGE = 2, BN_EV_FX = 3 };
 enum { BN_FX_BULLET = 1,      /* пуля попала: материал, точка, поверхность, направление выстрела */
        BN_FX_MELEE,           /* удар ногой или рукой достал тело: where — 0 пинок, 1 толчок */
        BN_FX_DEATH,           /* враг погиб: точка — ноги, направление — от убийцы */
-       BN_FX_EXPLOSION };     /* M15.8: взрыв — точка, where — сектор, vz — радиус */
+       BN_FX_EXPLOSION,       /* M15.8: взрыв — точка, where — сектор, vz — радиус */
+       BN_FX_HEADSHOT };      /* DEVLOG #060: пуля в голову — как BN_FX_BULLET, крови больше */
 /* материал попадания (из тайла поверхности или вида тела) */
 enum { BN_MAT_CONCRETE = 0, BN_MAT_BRICK, BN_MAT_TILE, BN_MAT_DIRT, BN_MAT_METAL, BN_MAT_WOOD, BN_MAT_GLASS,
        BN_MAT_FLESH, BN_MAT_WATER, BN_MAT_COUNT };
@@ -278,6 +279,10 @@ typedef struct {
     int32_t   body_spr[BN_MAX_PLAYERS];
     int32_t   body_rep;
     uint8_t   body_keep[BN_MAX_PLAYERS][2];
+    /* DEVLOG #060: враги с ростом для попадания (bn.actor{ hit = … }): yrepeat живого спрайта — по высоте тела (тайл 64:
+     * столкновения и пули), а кадры (тайлы 128) рисуются с xrepeat — lerp_apply подменяет yrepeat на время кадра,
+     * прежний — в act_keep[актёр] (0 — не подменён) */
+    uint8_t   act_keep[BN_GAME_MAX_ACTORS];
 } bn_game;
 
 /* ---- жизненный цикл (вызывает bn_sim) ---- */

@@ -643,7 +643,8 @@ static void check_pic_free(lua_State *L, const bn_scripts *sc, int32_t pic)
 }
 
 /* bn.actor{ name, pic, health, radius, height, rep, step?, lift?, flies?, falls?, machine?,
- *           frames = { die, die_count }, sounds = { die }, think, wake?, pain?, die? } → номер */
+ *           frames = { die, die_count }, sounds = { die }, hit = { radius?, head?, head_radius?, head_mult? }?,
+ *           think, wake?, pain?, die?, release? } → номер */
 static int r_actor(lua_State *L)
 {
     bn_scripts *sc = sc_of(L);
@@ -673,6 +674,15 @@ static int r_actor(lua_State *L)
     const int so = sub_table(L, 1, "sounds");
     d.snd_die = so ? get_int(L, so, "die", 0, BN_SND_NONE, 0, BN_SND_COUNT - 1) : BN_SND_NONE;
     if (so) lua_pop(L, 1);
+    const int ht = sub_table(L, 1, "hit");             /* DEVLOG #060: рост для попадания и голова */
+    if (ht) {
+        d.hit = 1;
+        d.hit_radius = get_int(L, ht, "radius", 0, d.radius, 8, 1020);
+        d.head = get_int(L, ht, "head", 0, 0, 0, d.height);
+        d.head_radius = get_int(L, ht, "head_radius", 0, d.hit_radius / 2, 8, 1020);
+        d.head_mult = get_int(L, ht, "head_mult", 0, 250, 100, 1000);
+        lua_pop(L, 1);
+    }
     d.hook_think = get_hook(L, 1, "think", 1);
     d.hook_wake = get_hook(L, 1, "wake", 0);
     d.hook_pain = get_hook(L, 1, "pain", 0);

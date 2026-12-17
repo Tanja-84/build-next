@@ -154,6 +154,11 @@ static void enemy_setup(bn_sim_state *s, int32_t j, int32_t def)
     sp->cstat = BN_SPR_BLOCK | BN_SPR_HITSCAN;
     sp->clipdist = (uint8_t)(d->radius / 4);
     sp->xrepeat = sp->yrepeat = (uint8_t)d->repeat;
+    if (d->hit) {                                      /* DEVLOG #060: для пуль и тел — рост, рисуется с rep */
+        const int32_t yr = (d->height + 255) / 256;
+        sp->yrepeat = (uint8_t)(yr < 1 ? 1 : yr > 255 ? 255 : yr);
+        sp->clipdist = (uint8_t)(d->hit_radius / 4);
+    }
     const int32_t ai = bn_act_alloc(g, j, (uint8_t)(BN_ACT_ENEMY0 + def));
     if (ai < 0) return;
     bn_actor *a = &g->actors[ai];
@@ -371,6 +376,7 @@ static void enemy_die(bn_sim_state *s, int32_t ai, int32_t attacker)
     a->state = BN_ES_DYING;
     a->timer = 0;
     sp->cstat = 0;
+    sp->yrepeat = sp->xrepeat;                         /* DEVLOG #060: труп — в размере кадров (рост попаданий не нужен) */
     if (sp->statnum != BN_STAT_ACTOR) bn_sprite_change_stat(w, a->sprite, BN_STAT_ACTOR);
     const bn_enemy_def *d = edef(s, a);
     if (d->snd_die) bn_g_sound_sprite(g, w, (uint16_t)d->snd_die, a->sprite);
@@ -552,6 +558,22 @@ static void whiz_by(bn_sim_state *s, int32_t shooter, int32_t x, int32_t y, int3
     }
 }
 
+/* DEVLOG #060: пуля в голову врага (зона head сверху спрайта, не дальше head_radius от оси) — множитель урона, %;
+ * иначе 100. Точка попадания по «щиту» лежит в плоскости через ось, поперёк луча: смещение от оси — по XY. */
+static int32_t head_mult(const bn_sim_state *s, const bn_rayhit *h)
+{
+    const int32_t ai = G(s)->actor_of[h->sprite];
+    if (ai < 0 || !bn_act_is_enemy(G(s)->actors[ai].kind)) return 100;
+    const bn_enemy_def *d = edef(s, &G(s)->actors[ai]);
+    if (!d || d->head <= 0) return 100;
+    const bn_sprite *sp = &s->world->sprites[h->sprite];
+    const int32_t h_z = (int32_t)sp->yrepeat * 256;
+    const int32_t top = sp->z + ((sp->cstat & BN_SPR_CENTER) ? h_z / 2 : 0) - h_z;
+    if (h->z >= top + d->head) return 100;
+    const int64_t dx = (int64_t)h->x - sp->x, dy = (int64_t)h->y - sp->y;
+    return dx * dx + dy * dy <= (int64_t)d->head_radius * d->head_radius ? d->head_mult : 100;
+}
+
 int32_t bn_g_shoot_hitscan(bn_sim_state *s, int32_t shooter, int32_t x, int32_t y, int32_t z, int32_t sect,
                            bn_angle ang, int32_t vz, int32_t damage)
 {
@@ -565,9 +587,10 @@ int32_t bn_g_shoot_hitscan(bn_sim_state *s, int32_t shooter, int32_t x, int32_t 
     int32_t where;
     if (h.type == BN_HIT_SPRITE) {
         const uint8_t mat = impact_mat(s, &h, &surf, &where);
+        const int32_t mult = head_mult(s, &h);
         bn_g_sound_at(G(s), mat_sound(mat), h.x, h.y, h.z);
-        bn_g_fx(G(s), BN_FX_BULLET, h.x, h.y, h.z, mat, surf, where, h.sprite, ang, vz);
-        bn_g_damage_sprite(s, h.sprite, damage, shooter);
+        bn_g_fx(G(s), mult > 100 ? BN_FX_HEADSHOT : BN_FX_BULLET, h.x, h.y, h.z, mat, surf, where, h.sprite, ang, vz);
+        bn_g_damage_sprite(s, h.sprite, (int32_t)((int64_t)damage * mult / 100), shooter);
         return h.sprite;
     }
     if (h.type != BN_HIT_NONE && !h.sky) {

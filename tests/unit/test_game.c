@@ -22,7 +22,7 @@
 #define Z16(u) ((u) * 16)
 /* Эталон: 2 минуты боя бота на арене. Одинаков на native (gcc, clang) и wasm — ловит
  * платформенные расхождения (например, порядок вычисления аргументов с ГПСЧ). */
-#define BN_BATTLE_FNV UINT64_C(0x2981c4b7a539bd17)
+#define BN_BATTLE_FNV UINT64_C(0x9fcd7adb234a1a2e)
 
 static bn_world *g_map, *g_w;
 static bn_sim_state g_sim;
@@ -528,6 +528,55 @@ static void test_zombie_grab(void)
     BN_CHECK_EQ_I64(pg()->grab_by, 0);
 }
 
+/* DEVLOG #060: рост для попадания и голова. Зомби: пуля видит его по росту модели (height 595), голова — верхние
+ * 100 единиц; прицел игрока в рост не подменяется автоприцелом. Пистолет: 9…14, в голову ×3. Цель спит —
+ * автоприцел её не ищет, выстрел идёт ровно по прицелу. */
+static int32_t shot_at(int32_t zx, int32_t aim_up)
+{
+    reset_map();
+    const int32_t z = add_spr(g_w, BN_PIC_ZOMBIE, (bn_coord)zx, 512, 0, 0);
+    start(512, 512, 0);
+    face_point(zx, 512);
+    const bn_actor *a = actor_of(z);
+    if (!a) return -1;
+    const int32_t h0 = a->health;
+    const int64_t d = zx - 512, ez = bn_player_eye_z(pl()) + Z16(8);
+    const int64_t zaim = (int64_t)g_w->sprites[z].z - Z16(aim_up);
+    const int64_t vz = (zaim - ez) * 16384 / d;
+    bn_input in[BN_MAX_PLAYERS];
+    memset(in, 0, sizeof in);
+    in[0].ang = (uint16_t)(pl()->ang >> 16);
+    in[0].horiz = (int16_t)(-vz * 320 / (16 * 16384));
+    in[0].buttons = BN_BTN_FIRE;
+    bn_sim_tick(&g_sim, in);
+    in[0].buttons = 0;
+    bn_sim_tick(&g_sim, in);
+    return h0 - actor_of(z)->health;
+}
+
+static void test_zombie_hitbox(void)
+{
+    const bn_sprite *sp = NULL;
+    reset_map();
+    const int32_t z = add_spr(g_w, BN_PIC_ZOMBIE, 1100, 512, 0, 0);
+    start(512, 512, 0);
+    sp = &g_w->sprites[z];
+    BN_CHECK_EQ_I64(sp->xrepeat, 26);                              /* кадры — с rep */
+    BN_CHECK_EQ_I64(sp->yrepeat, 38);                              /* пули и тела — по росту 595 */
+    BN_CHECK_EQ_I64(sp->clipdist * 4, 100);
+    bn_game_lerp_apply(&g_sim.game, g_w, 65536);                   /* кадр: рисуется с rep */
+    BN_CHECK_EQ_I64(sp->yrepeat, 26);
+    bn_game_lerp_restore(&g_sim.game, g_w);
+    BN_CHECK_EQ_I64(sp->yrepeat, 38);
+    const int32_t head = shot_at(1100, 560), chest = shot_at(1100, 400), legs = shot_at(1100, 120);
+    const int32_t over = shot_at(1100, 640);
+    printf("zombie hitbox: head %d, chest %d, legs %d, over the head %d\n", (int)head, (int)chest, (int)legs, (int)over);
+    BN_CHECK(head >= 27 && head <= 42);                            /* выше тайла 64 (416) — раньше мимо */
+    BN_CHECK(chest >= 9 && chest <= 14);
+    BN_CHECK(legs >= 9 && legs <= 14);
+    BN_CHECK_EQ_I64(over, 0);                                      /* выше роста — мимо (спящих автоприцел не ищет) */
+}
+
 static void test_battle_determinism(void)
 {
     int32_t k1 = 0, k2 = 0;
@@ -555,6 +604,7 @@ int main(void)
     BN_RUN(test_roofrun_guns);
     BN_RUN(test_hero_body);
     BN_RUN(test_zombie_grab);
+    BN_RUN(test_zombie_hitbox);
     BN_RUN(test_zoo_lamp_and_demolish);
     bn_world_destroy(g_w);
     bn_world_destroy(g_map);

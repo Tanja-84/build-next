@@ -433,7 +433,7 @@ static void on_event(bn_wfx *fx, const bn_world *w, const bn_event *e)
     if (e->sprite < 0 && e->surf == BN_SURF_SPRITE) sect = bn_updatesector(w, e->x, e->y, sect >= 0 && sect < w->numsectors ? sect : -1);
     if (sect < 0 || sect >= w->numsectors) return;
     if (!fx->art) {
-        if (e->id == BN_FX_BULLET) puff(fx, w, e, sect, d);
+        if (e->id == BN_FX_BULLET || e->id == BN_FX_HEADSHOT) puff(fx, w, e, sect, d);
         return;
     }
     const v3 n = surf_normal(w, e, d);
@@ -476,6 +476,13 @@ static void on_event(bn_wfx *fx, const bn_world *w, const bn_event *e)
             else if (e->surf == BN_SURF_FLOOR || e->surf == BN_SURF_CEIL)
                 plane_decal(fx, w, 0, e->surf == BN_SURF_CEIL, e->x, e->y, sect, hole, rep, rep, HOLE_LIFE);
         }
+        break;
+    case BN_FX_HEADSHOT:                                /* DEVLOG #060: в голову — фонтан, ошмётки, брызги за спину */
+        if (mat != BN_MAT_FLESH) { sparks(fx, w, x, y, z, sect, d, n, rrange(fx, 8, 12)); break; }
+        if (!fx->blood) break;
+        blood_spray(fx, w, x, y, z, sect, d, e->ang, (uint8_t)rrange(fx, 18, 23), rrange(fx, 2, 3), rrange(fx, 9, 14));
+        chunks(fx, w, x, y, z, sect, d, rrange(fx, 1, 3));
+        blood_behind(fx, w, x, y, z, sect, d, 1);
         break;
     case BN_FX_MELEE:
         if (mat != BN_MAT_FLESH) { sparks(fx, w, x, y, z, sect, d, n, rrange(fx, 8, 12)); break; }
