@@ -240,6 +240,9 @@
         st.innerHTML = '<b>работает</b>';
         st.className = 'ok';
         setInterval(function () {
+          /* DEVLOG #059: окно Module заменяют при смене режима на странице (новый экземпляр движка, DEVLOG #052) —
+             до его запуска функций ещё нет; раньше здесь была ошибка страницы (чаще с бо́льшим пакетом контента) */
+          if (typeof Module._bn_debug_tick !== 'function') return;
           document.getElementById('tick').textContent = Module._bn_debug_tick();
           document.getElementById('tps').textContent = Module._bn_debug_tps();
           document.getElementById('fps').textContent = Module._bn_debug_fps();
