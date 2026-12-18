@@ -227,6 +227,11 @@ const GPU_PSNR_MIN = 35;
   await stPage.goto(svUrl);
   await stPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
   const st = { first: stLogs.find(l => l.startsWith('[bn] settings: /save/settings.cfg not found')) || null };
+  /* DEVLOG #068: в браузере по умолчанию — true color 1278×720 (версия настроек 3), но WebGL на процессоре (SwiftShader
+     здесь) — классика: строка «drawn by the processor» и renderer = classic в файле */
+  st.cfg0 = await stPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
+  st.soft = stLogs.find(l => l.startsWith('[bn] settings: WebGL is drawn by the processor')) || null;
+  st.device = stLogs.find(l => l.startsWith('[bn] WebGL device:')) || null;
   await stPage.focus('#canvas');
   const f4saved = stPage.evaluate(() => new Promise(r => { Module.onSettingsSaved = r; }));
   await stPage.keyboard.press('F4');
@@ -457,7 +462,7 @@ const GPU_PSNR_MIN = 35;
               `walkthrough done ${ed.walk.done} in ${ed.walk.ticks} ticks; IndexedDB save ${ed.saved}, reload ${ed.reloaded}; ` +
               `export ${ed.download}; F9 play ticks ${ed.playTicks}`);
   console.log(`save: ${sv.save}; IndexedDB ${sv.stored}; page reopened, found ${sv.found}; ${sv.load}`);
-  console.log(`settings: first run ${!!st.first}, F4 stored ${st.f4} (${st.renderer}), edited ${st.edited}; reopened: ${st.loaded}; ` +
+  console.log(`settings: first run ${!!st.first} (${st.device}; ${(st.cfg0 || '').match(/renderer = \w+/)}), F4 stored ${st.f4} (${st.renderer}), edited ${st.edited}; reopened: ${st.loaded}; ` +
               `saves after F6 ${st.f6saves}, after K ${st.ksaves}`);
   mn.acc = /fov = 100 /.test(mn.cfg) && /subtitles = 1 /.test(mn.cfg) && /fps_limit = 1 /.test(mn.cfg);
   console.log(`menu: open ${mn.open}, paused ${mn.paused}, ${mn.renderer}, forward=K ${/bind forward += K /.test(mn.cfg)}, ` +
@@ -488,7 +493,9 @@ const GPU_PSNR_MIN = 35;
   if (!mn.acc) fail.push('menu: field of view / subtitles not stored, or the fps limit not back on');
   if (!mn.fpsOff || !mn.fpsOn) fail.push(`menu: Limit FPS to 60 did not switch in a browser (${mn.fpsOff}/${mn.fpsOn})`);
   if (!mn.saved || !mn.closedAfterSave || !mn.resumed) fail.push(`menu: slot save or return to the game failed (${mn.saved})`);
-  if (!st.first || st.f4 !== true || !/true color/.test(st.renderer || '')) fail.push(`settings: defaults or F4 not stored (${st.first}, ${st.f4}, ${st.renderer})`);
+  if (!st.first || !/version = 3/.test(st.cfg0 || '') || !st.soft || !/renderer = classic/.test(st.cfg0 || ''))
+    fail.push(`settings: browser default (true color; WebGL on the processor - classic) wrong (${st.first}, ${st.device}, ${st.soft}, ${(st.cfg0 || '').match(/renderer = \w+/)})`);
+  if (st.f4 !== true || !/true color/.test(st.renderer || '')) fail.push(`settings: F4 not stored (${st.f4}, ${st.renderer})`);
   if (st.edited !== true || !/renderer truecolor, 0 warning/.test(st.loaded || '')) fail.push(`settings: not restored after reopening (${st.loaded})`);
   if (st.f6saves !== 0 || st.ksaves !== 1) fail.push(`settings: rebinding quick_save to K failed (F6 ${st.f6saves}, K ${st.ksaves})`);
   const svM = /save: tick (\d+) .*sim hash (0x[0-9a-f]+)/.exec(sv.save || '');

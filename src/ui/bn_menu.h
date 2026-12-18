@@ -46,7 +46,8 @@ enum {
     BN_MCMD_MAIN_MENU,                /* DEVLOG #052: в главное меню движка (Games, Settings) */
     BN_MCMD_START,                    /* запустить режим arg (bn_modes_get) */
     BN_MCMD_HOST,                     /* сетевая игра: создать на arg игроков */
-    BN_MCMD_JOIN                      /* сетевая игра: присоединиться к адресу bn_menu.addr */
+    BN_MCMD_JOIN,                     /* сетевая игра: присоединиться к адресу bn_menu.addr */
+    BN_MCMD_FULLSCREEN                /* DEVLOG #068: браузер — страница во весь экран (или назад) */
 };
 typedef struct { int32_t cmd, arg; } bn_menu_cmd;
 
@@ -60,6 +61,7 @@ typedef struct {
     int32_t      net;                              /* сетевая игра: идёт дальше, пока открыто меню */
     int32_t      title;                            /* DEVLOG #052: это главное меню (корень — Games, Settings; не закрывается) */
     int32_t      editor;                           /* меню открыто в редакторе (F10): без сохранений и «уровень заново» */
+    int32_t      web_fullscreen;                   /* DEVLOG #068: браузер — страница сейчас во весь экран */
     char         res_name[3][32];                  /* подписи BN_RENDER_* («CLASSIC 426X240») */
     bn_menu_slot slot[BN_MENU_SLOTS + 1];
 } bn_menu_env;
@@ -82,6 +84,8 @@ typedef struct {
 void        bn_menu_init(bn_menu *m, bn_settings *cfg);
 void        bn_menu_open(bn_menu *m);
 void        bn_menu_close(bn_menu *m);
+/* DEVLOG #068: курсор на пункт «Main menu» (если он есть на экране). */
+void     bn_menu_select_main_menu(bn_menu *m);
 void        bn_menu_note(bn_menu *m, const char *text);      /* сообщение внизу (например, «SAVE FAILED») */
 static inline int bn_menu_is_open(const bn_menu *m) { return m->screen != BN_MENU_CLOSED; }
 static inline int bn_menu_capturing(const bn_menu *m) { return m->screen == BN_MENU_CONTROLS && m->capture != 0; }

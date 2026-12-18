@@ -281,10 +281,16 @@
         if (p && p.catch) p.catch(function () {});
       }
     });
-    document.getElementById('fs').addEventListener('click', function () {
-      var el = document.getElementById('stage');
-      if (el.requestFullscreen) el.requestFullscreen();
-    });
+    /* во весь экран — блок с картинкой; DEVLOG #068: и пункт «Fullscreen» главного меню движка (Module.onFullscreen) —
+       повторно — назад */
+    function toggleFullscreen() {
+      var d = document, el = document.getElementById('stage');
+      if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+      var f = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (f) { var r = f.call(el); if (r && r.catch) r.catch(function () {}); }
+    }
+    Module.onFullscreen = toggleFullscreen;
+    document.getElementById('fs').addEventListener('click', toggleFullscreen);
     window.addEventListener('error', function (e) {
       document.getElementById('status').textContent = 'ошибка: ' + e.message;
     });

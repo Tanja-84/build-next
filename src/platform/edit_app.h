@@ -29,6 +29,8 @@ int      bn_edapp_init(const bn_edapp_cfg *cfg, bn_world *w);
 void     bn_edapp_shutdown(void);
 /* События кадра; размер окна — в пикселях drawable. */
 void     bn_edapp_events(const bn_plat_events *ev, int32_t win_w, int32_t win_h);
+/* DEVLOG #068: точка окна (пиксели drawable) на кнопке-подсказке «MAIN MENU - F10» внизу справа — 1. */
+int32_t  bn_edapp_hint_hit(int32_t px, int32_t py, int32_t win_w, int32_t win_h);
 void     bn_edapp_tick(uint32_t keys);            /* раз в тик симуляции: полёт камеры 3D */
 void     bn_edapp_render(void);
 const bn_palette *bn_edapp_palette(void);

@@ -16,12 +16,13 @@ enum {
     IT_FPS_LIMIT, IT_FOV, IT_SUBS, IT_FLASH, IT_SHAKE, IT_SENS, IT_INVERT,     /* M11.4 */
     IT_MAINMENU,                      /* DEVLOG #048; #052 — в главное меню движка */
     IT_GAMES, IT_HOST, IT_JOIN,       /* DEVLOG #052 */
+    IT_WEBFULL,                       /* DEVLOG #068: браузер — во весь экран с главного экрана */
     IT_MODE0 = 40,                    /* + номер режима (bn_modes_get) */
     IT_SLOT0 = 60,                    /* + номер ячейки (0 — быстрое сохранение); выше всех пунктов настроек */
     IT_CTL0 = 100                     /* + действие BN_CTL_* */
 };
 
-_Static_assert(IT_JOIN < IT_MODE0 && IT_MODE0 + 16 <= IT_SLOT0 && IT_SLOT0 + BN_MENU_SLOTS < IT_CTL0, "menu item ids overlap");
+_Static_assert(IT_WEBFULL < IT_MODE0 && IT_MODE0 + 16 <= IT_SLOT0 && IT_SLOT0 + BN_MENU_SLOTS < IT_CTL0, "menu item ids overlap");
 
 #define MAX_ITEMS (BN_CTL_COUNT + 4)
 
@@ -55,6 +56,10 @@ static int32_t items(const bn_menu *m, item *it)
         it[n - 1].pulse = 1;                                  /* DEVLOG #067: белый ↔ красный, как PLAY THE LEVEL STRIDER */
         add(it, &n, IT_SETTINGS, "Settings", NULL, NULL);
         add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
+        if (m->env.web) {                                     /* DEVLOG #068: в браузере — во весь экран отсюда */
+            add(it, &n, IT_WEBFULL, "Fullscreen", m->env.web_fullscreen ? "on" : "off", NULL);
+            it[n - 1].desc = "the whole screen for the game (esc or this item - back to the page)";
+        }
         if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
         break;
     case BN_MENU_GAMES:
@@ -198,6 +203,12 @@ void bn_menu_open(bn_menu *m)
     if (m->screen == BN_MENU_MAIN) m->sel = index_of(m, IT_CONTINUE);
 }
 void bn_menu_close(bn_menu *m) { go(m, BN_MENU_CLOSED, 0); }
+/* DEVLOG #068: курсор — на «Main menu» (меню открыли щелчком по подсказке редактора «MAIN MENU - F10») */
+void bn_menu_select_main_menu(bn_menu *m)
+{
+    const int32_t i = index_of(m, IT_MAINMENU);
+    if (i >= 0) m->sel = i;
+}
 void bn_menu_note(bn_menu *m, const char *text) { snprintf(m->note, sizeof m->note, "%s", text ? text : ""); }
 
 static bn_menu_cmd cmd(int32_t c, int32_t arg) { bn_menu_cmd r = { c, arg }; return r; }
@@ -276,6 +287,7 @@ static bn_menu_cmd activate(bn_menu *m)
     case IT_QUIT:     return cmd(BN_MCMD_QUIT, 0);
     case IT_MAINMENU: bn_menu_close(m); return cmd(BN_MCMD_MAIN_MENU, 0);
     case IT_GAMES:    go(m, BN_MENU_GAMES, 0); return cmd(BN_MCMD_NONE, 0);
+    case IT_WEBFULL:  return cmd(BN_MCMD_FULLSCREEN, 0);
     case IT_HOST:     return cmd(BN_MCMD_HOST, m->players);
     case IT_JOIN:
         if (!m->addr[0]) { bn_menu_note(m, "TYPE THE HOST ADDRESS FIRST"); return cmd(BN_MCMD_NONE, 0); }

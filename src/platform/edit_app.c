@@ -32,6 +32,8 @@ static struct {
     int32_t      macro_wait;            /* «wait N»: сколько кадров ещё ждать */
     bn_tutor    *tut;                   /* M14: «Мастерская» */
     int32_t      tut_demo;              /* макрос — показ урока (F3): по окончании откатить */
+    int32_t      hint[4];               /* DEVLOG #068: кнопка «MAIN MENU - F10» в кадре: x, y, ширина, высота */
+    int32_t      hint_hover;            /* указатель над ней */
 } E;
 
 bn_edui *bn_edapp_ui(void) { return E.ui; }
@@ -238,9 +240,18 @@ static void export_map(void)
     bn_wbuf_free(&b);
 }
 
+/* DEVLOG #068: точка окна (пиксели drawable) — на кнопке-подсказке «MAIN MENU - F10»? */
+int32_t bn_edapp_hint_hit(int32_t px, int32_t py, int32_t win_w, int32_t win_h)
+{
+    int32_t fx, fy;
+    if (!E.ui || E.hint[2] <= 0 || !to_frame(px, py, win_w, win_h, &fx, &fy)) return 0;
+    return fx >= E.hint[0] && fx < E.hint[0] + E.hint[2] && fy >= E.hint[1] && fy < E.hint[1] + E.hint[3];
+}
+
 void bn_edapp_events(const bn_plat_events *ev, int32_t win_w, int32_t win_h)
 {
     if (!E.ui) return;
+    E.hint_hover = bn_edapp_hint_hit(ev->ptr_x, ev->ptr_y, win_w, win_h);
     if (E.macro) {
         int stop = 0;
         for (int32_t i = 0; E.tut_demo && i < ev->nkeys; ++i)             /* Esc или F3 — прервать показ */
@@ -309,14 +320,27 @@ void bn_edapp_tick(uint32_t keys)
 
 /* DEVLOG #067 (автор: «где бы мы там бы ни были, всегда… внизу… подсказка Main Menu - F10»): в любом виде редактора —
  * 2D, 3D, браузер тайлов, справка F1, «Мастерская», «уровень строит себя» — внизу справа, в строке подсказок,
- * «MAIN MENU - F10» пульсирует белым ↔ красным, как пункты меню. Рисуется после всего, поверх. */
+ * «MAIN MENU - F10» пульсирует белым ↔ красным, как пункты меню. Рисуется после всего, поверх.
+ * DEVLOG #068: это кнопка — щелчок открывает меню, как F10 (main_loop.c, menu_frame); под указателем — в рамке. */
 static void draw_main_menu_hint(bn_frame8 *f)
 {
     static const char s[] = "MAIN MENU - F10";
     const bn_palette *p = bn_edapp_palette();
     const int32_t w = (int32_t)(sizeof s - 1) * 4, x = f->width - w - 8, y = f->height - 9;
-    bn_sw8_fill_rect(f, x - 4, y - 2, w + 8, 10, bn_pal_nearest(p, 14, 16, 22, BN_PAL_TRANSPARENT));
-    bn_sw8_text(f, x, y, 1, bn_app_pulse_color(p), s);
+    const uint8_t pulse = bn_app_pulse_color(p);
+    E.hint[0] = x - 4;
+    E.hint[1] = y - 2;
+    E.hint[2] = w + 8;
+    E.hint[3] = 10;
+    bn_sw8_fill_rect(f, E.hint[0], E.hint[1], E.hint[2], E.hint[3], bn_pal_nearest(p, 14, 16, 22, BN_PAL_TRANSPARENT));
+    if (E.hint_hover) {                                     /* рамка: это можно нажать */
+        const int32_t x0 = E.hint[0], y0 = E.hint[1], x1 = x0 + E.hint[2] - 1, y1 = y0 + E.hint[3] - 1;
+        bn_sw8_line(f, x0, y0, x1, y0, pulse);
+        bn_sw8_line(f, x0, y1, x1, y1, pulse);
+        bn_sw8_line(f, x0, y0, x0, y1, pulse);
+        bn_sw8_line(f, x1, y0, x1, y1, pulse);
+    }
+    bn_sw8_text(f, x, y, 1, pulse, s);
 }
 
 void bn_edapp_render(void)

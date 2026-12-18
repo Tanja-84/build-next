@@ -336,6 +336,7 @@ static struct {
     /* M11.2: настройки и привязки клавиш */
     bn_settings   cfg;
     char          cfg_path[600];    /* пусто — без файла (без окна и без --config) */
+    int32_t       tc_by_default;    /* DEVLOG #068: true color браузера — умолчание этого запуска (не выбор игрока) */
     uint64_t      ctl_prev;         /* действия прошлого кадра (нажатие — фронт) */
     uint32_t      keys_latch;       /* нажатое с прошлого тика: тик видит и короткое нажатие, и колесо */
     /* M11.3: меню по Esc */
@@ -2733,20 +2734,24 @@ static void settings_load(void)
 {
     bn_settings_default(&g.cfg);
     /* DEVLOG #053: программа с окном на компьютере — по умолчанию true color 1278×720 (720p, видеокарта; нет её —
-     * сама классика) и во весь экран. Браузер и запуски без окна (проверки) — классика 426×240 в окне, как было. */
-    const int pc = !bn_plat_is_web() && !g.args.headless;
-    if (pc) {
-        g.cfg.renderer = BN_RENDER_TRUECOLOR;
-        g.cfg.fullscreen = 1;
-    }
+     * сама классика) и во весь экран. DEVLOG #068 (автор: «для веб версии… по умолчанию было разрешение то, что
+     * больше»): и браузер — true color (во весь экран там — кнопкой страницы). Запуски без окна (проверки) —
+     * классика 426×240, как было. */
+    const int pc = !bn_plat_is_web() && !g.args.headless, web = bn_plat_is_web() && !g.args.headless;
+    if (pc || web) g.cfg.renderer = BN_RENDER_TRUECOLOR;
+    if (pc) g.cfg.fullscreen = 1;
     const char *path = g.args.config ? g.args.config : (g.args.headless || bn_plat_is_web() ? NULL : "settings.cfg");
-    if (!path) return;
+    if (!path) {                                /* браузер без файла настроек (редактор, «Мастерская», второй движок */
+        g.tc_by_default = web;                  /* на странице): тот же выбор по WebGL, только без записи */
+        return;
+    }
     snprintf(g.cfg_path, sizeof g.cfg_path, "%s", path);
     size_t size = 0;
     uint8_t *data = read_file(path, &size);
     if (!data) {
         printf("[bn] settings: %s not found, writing the defaults\n", path);
         settings_save();
+        g.tc_by_default = web;                  /* DEVLOG #068: WebGL на процессоре — классика (сразу после запуска GL) */
         return;
     }
     char warn[2048];
@@ -2769,6 +2774,15 @@ static void settings_load(void)
             printf("[bn] settings: version 1 -> 2: full screen by default on a computer now (F11 - a window)\n");
         }
         settings_save();                        /* version = 2: дальше выбор игрока (F4, F11, меню) не трогается */
+    }
+    if (web && g.cfg.version < 3) {             /* DEVLOG #068: браузер — classic был умолчанием, теперь true color */
+        if (g.cfg.renderer == BN_RENDER_CLASSIC) {
+            g.cfg.renderer = BN_RENDER_TRUECOLOR;
+            g.tc_by_default = 1;
+            printf("[bn] settings: version %d -> 3: the default view in a browser is true color 1278x720 now (F4 - classic)\n",
+                   (int)g.cfg.version);
+        }
+        settings_save();                        /* version = 3: дальше выбор игрока не трогается */
     }
     int32_t key, a, b;
     if (bn_bind_conflict(&g.cfg.bind, &key, &a, &b))
@@ -2808,6 +2822,46 @@ static uint32_t keys_of(uint64_t ctl, uint64_t ctl_no_wheel)
  * Esc (или потеря захвата мыши в браузере — Esc там у браузера) открывает меню. Одиночная игра стоит
  * (часы держатся, долга нет), сетевая идёт дальше: свой игрок стоит. Мышь в меню свободна: щелчок по
  * строке, колесо — по списку. Клавиши игры, пока меню открыто, не действуют. */
+#if defined(__EMSCRIPTEN__)
+/* DEVLOG #068: пункт «Fullscreen» главного меню в браузере — страница во весь экран или назад. Страница решает, что
+ * растянуть (Module.onFullscreen: демо и shell — блок с картинкой); без неё — родитель холста. Нажатие Enter или
+ * щелчок по пункту — жест пользователя: браузер ещё несколько секунд разрешает полный экран. */
+EM_JS(void, bn_js_fullscreen, (void), {
+    try {
+        if (Module.onFullscreen) { Module.onFullscreen(); return; }
+        var d = document;
+        if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+        var c = Module.canvas, el = (c && c.parentElement) || d.documentElement;
+        var f = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (f) { var r = f.call(el); if (r && r.catch) r.catch(function () {}); }
+    } catch (e) {}
+})
+EM_JS(int, bn_js_is_fullscreen, (void), {
+    return (document.fullscreenElement || document.webkitFullscreenElement) ? 1 : 0;
+})
+/* DEVLOG #068: WebGL рисует процессор (SwiftShader, llvmpipe…) — true color там идёт по кадру в секунду. Имя устройства —
+ * через WEBGL_debug_renderer_info (без него — то, что браузер называет сам). */
+EM_JS(int, bn_js_software_webgl, (void), {
+    try {
+        var gl = (typeof GLctx !== 'undefined') ? GLctx : null;
+        if (!gl) return 0;
+        var ext = gl.getExtension('WEBGL_debug_renderer_info');
+        var name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+        (Module.print || console.log)('[bn] WebGL device: ' + name);
+        return /swiftshader|llvmpipe|softpipe|software|basic render|lavapipe/i.test(name) ? 1 : 0;
+    } catch (e) { return 0; }
+})
+#endif
+
+static int32_t web_fullscreen_now(void)
+{
+#if defined(__EMSCRIPTEN__)
+    return bn_js_is_fullscreen();
+#else
+    return 0;
+#endif
+}
+
 static void menu_env(void)
 {
     static char ns[64], nl[64], nr[64];
@@ -2826,6 +2880,7 @@ static void menu_env(void)
     e->net = g.net.active != 0;
     e->title = g.args.title;                     /* DEVLOG #052: главное меню — корень Games, Settings */
     e->editor = g.editing;                       /* меню по F10 в редакторе */
+    e->web_fullscreen = web_fullscreen_now();    /* DEVLOG #068 */
     const int32_t fw = g.frame.width, fh = g.frame.height, k = g.args.gpu_scale;
     snprintf(e->res_name[BN_RENDER_CLASSIC], sizeof e->res_name[0], "classic %dx%d", (int)fw, (int)fh);
     snprintf(e->res_name[BN_RENDER_GPU], sizeof e->res_name[0], "gpu palette %dx%d", (int)fw, (int)fh);
@@ -2948,6 +3003,12 @@ static void menu_command(bn_menu_cmd c)
         start_session("join", a);
         break;
     }
+    case BN_MCMD_FULLSCREEN:                     /* DEVLOG #068: браузер — во весь экран с главного экрана */
+#if defined(__EMSCRIPTEN__)
+        bn_js_fullscreen();
+        printf("[bn] menu: fullscreen %s\n", web_fullscreen_now() ? "off" : "on");
+#endif
+        break;
     default:
         break;
     }
@@ -2958,14 +3019,25 @@ static int menu_frame(const bn_plat_events *ev)
 {
     if (g.args.headless) { g.prev_captured = ev->mouse_captured; return 0; }
     if (g.args.title && !bn_menu_is_open(&g.menu)) menu_open(0);   /* главное меню не закрывается */
-    int esc = 0, f10 = 0;
+    int esc = 0, f10 = 0, hint = 0;
     for (int32_t i = 0; i < ev->nkeys; ++i) { esc |= ev->keyq[i].key == BN_K_ESC; f10 |= ev->keyq[i].key == BN_K_F10; }
+    if (g.editing && !bn_menu_is_open(&g.menu) && ev->nbuttons > 0) {   /* DEVLOG #068: щелчок по «MAIN MENU - F10» */
+        int32_t ww = 0, wh = 0;
+        bn_plat_drawable_size(&ww, &wh);
+        for (int32_t i = 0; i < ev->nbuttons; ++i)
+            if (ev->btnq[i].button == 1 && ev->btnq[i].down && bn_edapp_hint_hit(ev->btnq[i].x, ev->btnq[i].y, ww, wh)) hint = 1;
+        f10 |= hint;
+    }
     const int lost = g.prev_captured && !ev->mouse_captured && !g.editing;
     g.prev_captured = ev->mouse_captured;
     if (!bn_menu_is_open(&g.menu)) {
         /* игра — Esc (или мышь отпущена); редактор и «Мастерская» — F10 (Esc там — отмена действия, DEVLOG #052) */
         if (g.editing ? !f10 : (!esc && !lost)) return 0;
         menu_open(!esc && !g.editing);
+        if (hint) {                                  /* курсор — сразу на «Main menu»: Enter или щелчок — туда */
+            bn_menu_select_main_menu(&g.menu);
+            printf("[bn] menu: opened by a click on MAIN MENU - F10\n");
+        }
         memcpy(g.menu_held_prev, ev->held, sizeof g.menu_held_prev);
         g.menu_ptr_x = ev->ptr_x;
         g.menu_ptr_y = ev->ptr_y;
@@ -3037,6 +3109,7 @@ static void draw_menu(void)
     c.note = bn_pal_nearest(p, 240, 170, 60, BN_PAL_TRANSPARENT);
     c.shadow = bn_pal_nearest(p, 0, 0, 0, BN_PAL_TRANSPARENT);
     c.pulse = bn_app_pulse_color(p);     /* DEVLOG #066–#067: PLAY THE LEVEL STRIDER, Games, Main menu */
+    g.menu.env.web_fullscreen = web_fullscreen_now();   /* DEVLOG #068: «Fullscreen on/off» — как сейчас у страницы */
     bn_menu_layout(&g.menu, g.frame.width, g.frame.height, ui_scale());
     bn_menu_draw(&g.menu, &g.frame, &c);
 }
@@ -3987,6 +4060,15 @@ int main(int argc, char **argv)
     bn_plat_config cfg = { "Build-Next", g.args.win_w, g.args.win_h, g.args.headless, g.args.fps_limit, fs };
     if (!bn_plat_init(&cfg)) return 1;
 #if defined(__EMSCRIPTEN__)
+    /* DEVLOG #068: в браузере умолчание — true color; но если WebGL рисует процессор, умолчание — классика. Решается
+     * сразу после создания контекста GL — до того, как сессия, редактор и уроки прочтут вид (выбор игрока не
+     * трогается; --renderer и ?gfx= действуют на этот запуск поверх файла) */
+    if (g.tc_by_default && bn_js_software_webgl()) {
+        g.cfg.renderer = BN_RENDER_CLASSIC;
+        printf("[bn] settings: WebGL is drawn by the processor - the classic 426x240 view by default (F4 - true color)\n");
+        settings_save();                          /* без файла настроек (редактор) — ничего не пишет */
+    }
+    g.tc_by_default = 0;
     const int rc = session_start();
     if (rc >= 0) {                                /* не началась: из меню — назад в главное меню страницы */
         session_free();

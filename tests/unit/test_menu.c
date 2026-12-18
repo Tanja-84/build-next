@@ -403,8 +403,13 @@ static void test_title(void)
     BN_CHECK_EQ_I64(key(BN_K_ESC).cmd, BN_MCMD_NONE);                /* главное меню не закрывается */
     BN_CHECK(bn_menu_is_open(&g_m) && g_m.screen == BN_MENU_TITLE);
     g_m.env.web = 1;
-    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 3);                        /* в браузере нет «Quit» */
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 4);                        /* в браузере нет «Quit», есть «Fullscreen» (#068) */
+    BN_CHECK_EQ_I64(find("Quit"), -1);
+    select_item("Fullscreen");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_FULLSCREEN);       /* страница во весь экран */
+    BN_CHECK(bn_menu_is_open(&g_m) && g_m.screen == BN_MENU_TITLE);
     g_m.env.web = 0;
+    BN_CHECK_EQ_I64(find("Fullscreen"), -1);                        /* программа: полный экран — в Settings, F11 */
     select_item("Quit");
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_QUIT);
     /* настройки из главного меню — назад в него же */
@@ -481,6 +486,11 @@ static void test_title(void)
     BN_CHECK_EQ_I64(find("Save game"), -1);
     snap(640, 400, 2);
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_CLOSE);
+    /* DEVLOG #068: щелчок по «MAIN MENU - F10» — меню с курсором на «Main menu»; Enter — в главное меню */
+    bn_menu_open(&g_m);
+    bn_menu_select_main_menu(&g_m);
+    BN_CHECK_EQ_I64(g_m.sel, 0);
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_MAIN_MENU);
     g_m.env.editor = 0;
 }
 
