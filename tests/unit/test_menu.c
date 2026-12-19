@@ -25,7 +25,7 @@
 #include "ui/bn_captions.h"
 #include "sim/bn_sounds.h"
 
-#define BN_MENU_FNV UINT64_C(0x4893ecd56c364ca7)
+#define BN_MENU_FNV UINT64_C(0x41910d63bee9200d)
 
 static bn_settings g_cfg;
 static bn_menu g_m;
@@ -83,9 +83,13 @@ static void test_main(void)
     BN_CHECK_EQ_I64(find("Main menu"), 0);
     BN_CHECK_EQ_I64(g_m.sel, find("Continue"));
     g_m.env.web = 1;
-    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 8);                        /* в браузере нет «Quit» */
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 9);                        /* в браузере нет «Quit», есть «Fullscreen» */
     BN_CHECK_EQ_I64(find("Quit"), -1);
     BN_CHECK_EQ_I64(find("Main menu"), 0);
+    BN_CHECK_EQ_I64(find("Fullscreen"), find("Controls") + 1);     /* DEVLOG #069: во весь экран — и из игры */
+    select_item("Fullscreen");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_FULLSCREEN);
+    BN_CHECK(bn_menu_is_open(&g_m) && g_m.screen == BN_MENU_MAIN);
     select_item("Main menu");
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_MAIN_MENU);
     BN_CHECK(!bn_menu_is_open(&g_m));
@@ -187,9 +191,11 @@ static void test_settings(void)
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_SETTINGS);
     BN_CHECK_EQ_I64(g_cfg.fps_counter, 1);
     g_m.env.web = 1;
-    select_item("Fullscreen");
-    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_NONE);              /* полный экран в браузере — у браузера */
+    select_item("Fullscreen");                                       /* DEVLOG #069: в браузере — полный экран страницы */
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_FULLSCREEN);
     BN_CHECK_EQ_I64(g_cfg.fullscreen, 0);
+    BN_CHECK_EQ_I64(g_m.screen, BN_MENU_SETTINGS);
+    BN_CHECK_EQ_I64(key(BN_K_RIGHT).cmd, BN_MCMD_FULLSCREEN);        /* в настройках ← → — как Enter */
     select_item("Limit FPS to 60");                                  /* DEVLOG #051: и в браузере тоже */
     BN_CHECK_EQ_I64(g_cfg.fps_limit, 1);
     text_of(g_m.sel, t, v);
@@ -491,6 +497,17 @@ static void test_title(void)
     bn_menu_select_main_menu(&g_m);
     BN_CHECK_EQ_I64(g_m.sel, 0);
     BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_MAIN_MENU);
+    /* DEVLOG #069: в браузере в меню редактора — «Fullscreen» (полный экран страницы), «Quit» нет */
+    g_m.env.web = 1;
+    bn_menu_open(&g_m);
+    BN_CHECK_EQ_I64(bn_menu_count(&g_m), 5);
+    BN_CHECK_EQ_I64(find("Quit"), -1);
+    BN_CHECK_EQ_I64(find("Fullscreen"), find("Controls") + 1);
+    select_item("Fullscreen");
+    BN_CHECK_EQ_I64(key(BN_K_ENTER).cmd, BN_MCMD_FULLSCREEN);
+    BN_CHECK(bn_menu_is_open(&g_m));
+    bn_menu_close(&g_m);
+    g_m.env.web = 0;
     g_m.env.editor = 0;
 }
 

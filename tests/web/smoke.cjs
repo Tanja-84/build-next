@@ -239,12 +239,16 @@ const GPU_PSNR_MIN = 35;
   st.renderer = stLogs.find(l => l.startsWith('[bn] renderer:')) || null;
   st.edited = await stPage.evaluate(() => new Promise(r => {
     const FS = Module.FS, t = new TextDecoder().decode(FS.readFile('/save/settings.cfg'));
-    FS.writeFile('/save/settings.cfg', t.replace(/^bind quick_save .*$/m, 'bind quick_save = K'));
+    /* DEVLOG #069: и файл прошлой версии с субтитрами (3, subtitles = 1) — браузер выключит их один раз */
+    FS.writeFile('/save/settings.cfg', t.replace(/^bind quick_save .*$/m, 'bind quick_save = K').replace(/^version = \d+/m, 'version = 3')
+                                        .replace(/^subtitles = \d/m, 'subtitles = 1'));
     FS.syncfs(false, err => r(!err));
   }));
   await stPage.goto(svUrl);
   await stPage.waitForFunction(() => typeof Module !== 'undefined' && Module._bn_debug_tick && Module._bn_debug_tick() > 30, null, { timeout: 30000 });
   st.loaded = stLogs.find(l => l.startsWith('[bn] settings: /save/settings.cfg, renderer')) || null;
+  st.subsOff = stLogs.find(l => l.startsWith('[bn] settings: version 3 -> 4: subtitles for sounds are off')) || null;
+  st.cfg1 = await stPage.evaluate(() => new TextDecoder().decode(Module.FS.readFile('/save/settings.cfg')));
   await stPage.focus('#canvas');
   const savesBefore = () => stLogs.filter(l => l.startsWith('[bn] save: tick')).length;
   await stPage.keyboard.press('F6');
@@ -462,7 +466,7 @@ const GPU_PSNR_MIN = 35;
               `walkthrough done ${ed.walk.done} in ${ed.walk.ticks} ticks; IndexedDB save ${ed.saved}, reload ${ed.reloaded}; ` +
               `export ${ed.download}; F9 play ticks ${ed.playTicks}`);
   console.log(`save: ${sv.save}; IndexedDB ${sv.stored}; page reopened, found ${sv.found}; ${sv.load}`);
-  console.log(`settings: first run ${!!st.first} (${st.device}; ${(st.cfg0 || '').match(/renderer = \w+/)}), F4 stored ${st.f4} (${st.renderer}), edited ${st.edited}; reopened: ${st.loaded}; ` +
+  console.log(`settings: first run ${!!st.first} (${st.device}; ${(st.cfg0 || '').match(/renderer = \w+/)}), F4 stored ${st.f4} (${st.renderer}), edited ${st.edited}; reopened: ${st.loaded}, ${st.subsOff}; ` +
               `saves after F6 ${st.f6saves}, after K ${st.ksaves}`);
   mn.acc = /fov = 100 /.test(mn.cfg) && /subtitles = 1 /.test(mn.cfg) && /fps_limit = 1 /.test(mn.cfg);
   console.log(`menu: open ${mn.open}, paused ${mn.paused}, ${mn.renderer}, forward=K ${/bind forward += K /.test(mn.cfg)}, ` +
@@ -493,10 +497,13 @@ const GPU_PSNR_MIN = 35;
   if (!mn.acc) fail.push('menu: field of view / subtitles not stored, or the fps limit not back on');
   if (!mn.fpsOff || !mn.fpsOn) fail.push(`menu: Limit FPS to 60 did not switch in a browser (${mn.fpsOff}/${mn.fpsOn})`);
   if (!mn.saved || !mn.closedAfterSave || !mn.resumed) fail.push(`menu: slot save or return to the game failed (${mn.saved})`);
-  if (!st.first || !/version = 3/.test(st.cfg0 || '') || !st.soft || !/renderer = classic/.test(st.cfg0 || ''))
-    fail.push(`settings: browser default (true color; WebGL on the processor - classic) wrong (${st.first}, ${st.device}, ${st.soft}, ${(st.cfg0 || '').match(/renderer = \w+/)})`);
+  /* DEVLOG #068: true color (на программном WebGL — classic); DEVLOG #069: субтитры выключены, файл — версии 4 */
+  if (!st.first || !/version = 4/.test(st.cfg0 || '') || !st.soft || !/renderer = classic/.test(st.cfg0 || '') || !/subtitles = 0/.test(st.cfg0 || ''))
+    fail.push(`settings: browser defaults (true color; WebGL on the processor - classic; no subtitles) wrong (${st.first}, ${st.device}, ${st.soft}, ${(st.cfg0 || '').match(/(renderer|subtitles) = \w+/g)})`);
   if (st.f4 !== true || !/true color/.test(st.renderer || '')) fail.push(`settings: F4 not stored (${st.f4}, ${st.renderer})`);
   if (st.edited !== true || !/renderer truecolor, 0 warning/.test(st.loaded || '')) fail.push(`settings: not restored after reopening (${st.loaded})`);
+  if (!st.subsOff || !/subtitles = 0/.test(st.cfg1 || '') || !/version = 4/.test(st.cfg1 || '') || !/renderer = truecolor/.test(st.cfg1 || ''))
+    fail.push(`settings: version 3 with subtitles = 1 not moved to 4 with subtitles off (${st.subsOff}, ${(st.cfg1 || '').match(/(version|renderer|subtitles) = \w+/g)})`);
   if (st.f6saves !== 0 || st.ksaves !== 1) fail.push(`settings: rebinding quick_save to K failed (F6 ${st.f6saves}, K ${st.ksaves})`);
   const svM = /save: tick (\d+) .*sim hash (0x[0-9a-f]+)/.exec(sv.save || '');
   if (sv.stored !== true || !svM) fail.push(`save: F6 did not save to IndexedDB (${sv.stored}, ${sv.save})`);

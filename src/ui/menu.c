@@ -44,6 +44,14 @@ static void add(item *it, int32_t *n, int32_t id, const char *text, const char *
 /* Корень меню: главное меню (в нём) или меню игры. */
 static int32_t root_screen(const bn_menu *m) { return m->env.title ? BN_MENU_TITLE : BN_MENU_MAIN; }
 
+/* DEVLOG #068–#069: браузер — во весь экран страницы (главное меню, меню игры и редактора, Settings); включённый
+ * остаётся при смене режима, назад — этим же пунктом (или долгим Esc) */
+static void add_web_full(item *it, int32_t *n, const bn_menu *m)
+{
+    add(it, n, IT_WEBFULL, "Fullscreen", m->env.web_fullscreen ? "on" : "off", NULL);
+    it[*n - 1].desc = "the whole screen - in every game and the editor (again - back)";
+}
+
 static int32_t items(const bn_menu *m, item *it)
 {
     int32_t n = 0;
@@ -56,10 +64,7 @@ static int32_t items(const bn_menu *m, item *it)
         it[n - 1].pulse = 1;                                  /* DEVLOG #067: белый ↔ красный, как PLAY THE LEVEL STRIDER */
         add(it, &n, IT_SETTINGS, "Settings", NULL, NULL);
         add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
-        if (m->env.web) {                                     /* DEVLOG #068: в браузере — во весь экран отсюда */
-            add(it, &n, IT_WEBFULL, "Fullscreen", m->env.web_fullscreen ? "on" : "off", NULL);
-            it[n - 1].desc = "the whole screen for the game (esc or this item - back to the page)";
-        }
+        if (m->env.web) add_web_full(it, &n, m);              /* DEVLOG #068: в браузере — во весь экран отсюда */
         if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
         break;
     case BN_MENU_GAMES:
@@ -93,6 +98,7 @@ static int32_t items(const bn_menu *m, item *it)
             add(it, &n, IT_CONTINUE, "Back to the editor", NULL, NULL);
             add(it, &n, IT_SETTINGS, "Settings", NULL, NULL);
             add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
+            if (m->env.web) add_web_full(it, &n, m);          /* DEVLOG #069: и в редакторе */
             if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
             break;
         }
@@ -101,6 +107,7 @@ static int32_t items(const bn_menu *m, item *it)
         add(it, &n, IT_LOAD, "Load game", NULL, m->env.no_load);
         add(it, &n, IT_SETTINGS, "Settings", NULL, NULL);
         add(it, &n, IT_CONTROLS, "Controls", NULL, NULL);
+        if (m->env.web) add_web_full(it, &n, m);              /* DEVLOG #069: и в игре */
         add(it, &n, IT_INTERNET, "Internet game", "later", k_internet_why);   /* заглушка ADR-0016 */
         add(it, &n, IT_RESTART, "Restart level", NULL, m->env.no_restart);
         if (!m->env.web) add(it, &n, IT_QUIT, "Quit", NULL, NULL);
@@ -122,8 +129,8 @@ static int32_t items(const bn_menu *m, item *it)
             m->env.gpu ? NULL : "NO GPU: ONLY THE CLASSIC RESOLUTION");
         add(it, &n, IT_FPS_LIMIT, "Limit FPS to 60", c->fps_limit ? "on" : "off - unlimited", NULL);
         add(it, &n, IT_FPS, "Frame counter", c->fps_counter ? "on" : "off", NULL);
-        add(it, &n, IT_FULL, "Fullscreen", c->fullscreen ? "on" : "off",
-            m->env.web ? "IN A BROWSER: ITS OWN FULLSCREEN (F11)" : NULL);
+        if (m->env.web) add_web_full(it, &n, m);              /* DEVLOG #069: в браузере — полный экран страницы */
+        else add(it, &n, IT_FULL, "Fullscreen", c->fullscreen ? "on" : "off", NULL);
         add(it, &n, IT_SCAN, "Scanlines", c->scanlines ? "on" : "off", NULL);
         snprintf(num, sizeof num, "%d", (int)c->fov);
         add(it, &n, IT_FOV, "Field of view", num, NULL);
@@ -265,6 +272,7 @@ static bn_menu_cmd change(bn_menu *m, int32_t id, int32_t dir, int wrap)
     case IT_INVERT: c->invert_mouse = !c->invert_mouse; break;
     case IT_FOV:  c->fov = step(c->fov, dir, 5, BN_FOV_MIN, BN_FOV_MAX, wrap); break;
     case IT_SENS: c->mouse_sens = step(c->mouse_sens, dir, 10, BN_SENS_MIN, BN_SENS_MAX, wrap); break;
+    case IT_WEBFULL: return cmd(BN_MCMD_FULLSCREEN, 0);  /* ← → — как Enter */
     default: return cmd(BN_MCMD_NONE, 0);
     }
     return cmd(BN_MCMD_SETTINGS, 0);

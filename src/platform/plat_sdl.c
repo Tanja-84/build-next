@@ -9,7 +9,24 @@
 #include <stdio.h>
 #include <string.h>
 #if defined(__EMSCRIPTEN__)
+#include <emscripten/em_js.h>
 #include <emscripten/html5.h>
+
+/* DEVLOG #069: во весь экран в браузере разворачивает страница (блок с картинкой, кнопка страницы или пункт
+ * Fullscreen меню), а SDL3 и при создании окна (ApplyWindowFlags → SDL_SetWindowFullscreen(false)), и при его
+ * закрытии (SDL_DestroyWindow) «выходит из полного экрана» — emscripten_exit_fullscreen, даже если полный экран не
+ * его окна. Смена режима (новый экземпляр движка на той же странице) выкидывала в окно. На эти два места выход из
+ * полного экрана для движка — пустой: полный экран остаётся за страницей. */
+EM_JS(void, bn_js_hold_page_fullscreen, (int on), {
+    var d = document;
+    if (on) {
+        if (d.exitFullscreen) d.exitFullscreen = function () { return Promise.resolve(); };
+        if (d.webkitExitFullscreen) d.webkitExitFullscreen = function () {};
+    } else {
+        delete d.exitFullscreen;                         /* снова метод документа (Document.prototype) */
+        delete d.webkitExitFullscreen;
+    }
+})
 #endif
 
 #if defined(_WIN32)
@@ -74,9 +91,15 @@ int bn_plat_init(const bn_plat_config *cfg)
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
 
+#if defined(__EMSCRIPTEN__)
+    bn_js_hold_page_fullscreen(1);                /* DEVLOG #069: создание окна тоже «выходит из полного экрана» */
+#endif
     g_win = SDL_CreateWindow(cfg->title, cfg->width, cfg->height,
                              SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                              (cfg->fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+#if defined(__EMSCRIPTEN__)
+    bn_js_hold_page_fullscreen(0);
+#endif
     if (!g_win) { fprintf(stderr, "[bn] SDL_CreateWindow: %s\n", SDL_GetError()); return 0; }
     g_gl = SDL_GL_CreateContext(g_win);
     if (!g_gl) { fprintf(stderr, "[bn] SDL_GL_CreateContext: %s\n", SDL_GetError()); return 0; }
@@ -92,11 +115,17 @@ int bn_plat_init(const bn_plat_config *cfg)
 void bn_plat_shutdown(void)
 {
     bn_plat_audio_close();
+#if defined(__EMSCRIPTEN__)
+    bn_js_hold_page_fullscreen(1);
+#endif
     if (g_gl)  SDL_GL_DestroyContext(g_gl);
     if (g_win) SDL_DestroyWindow(g_win);
     g_gl = NULL;
     g_win = NULL;
     SDL_Quit();
+#if defined(__EMSCRIPTEN__)
+    bn_js_hold_page_fullscreen(0);
+#endif
 }
 
 uint64_t bn_plat_time_ns(void) { return SDL_GetTicksNS(); }

@@ -2775,14 +2775,19 @@ static void settings_load(void)
         }
         settings_save();                        /* version = 2: дальше выбор игрока (F4, F11, меню) не трогается */
     }
-    if (web && g.cfg.version < 3) {             /* DEVLOG #068: браузер — classic был умолчанием, теперь true color */
-        if (g.cfg.renderer == BN_RENDER_CLASSIC) {
+    if (web && g.cfg.version < BN_SETTINGS_VERSION) {   /* файл браузера прежней версии — новые умолчания, один раз */
+        if (g.cfg.version < 3 && g.cfg.renderer == BN_RENDER_CLASSIC) {   /* DEVLOG #068: был classic, теперь true color */
             g.cfg.renderer = BN_RENDER_TRUECOLOR;
             g.tc_by_default = 1;
             printf("[bn] settings: version %d -> 3: the default view in a browser is true color 1278x720 now (F4 - classic)\n",
                    (int)g.cfg.version);
         }
-        settings_save();                        /* version = 3: дальше выбор игрока не трогается */
+        if (g.cfg.version < 4 && g.cfg.subtitles) {   /* DEVLOG #069: субтитры в браузере — по умолчанию выключены */
+            g.cfg.subtitles = 0;
+            printf("[bn] settings: version %d -> 4: subtitles for sounds are off by default in a browser (Settings - on)\n",
+                   (int)g.cfg.version);
+        }
+        settings_save();                        /* version = BN_SETTINGS_VERSION: дальше выбор игрока не трогается */
     }
     int32_t key, a, b;
     if (bn_bind_conflict(&g.cfg.bind, &key, &a, &b))
@@ -3015,6 +3020,15 @@ static void menu_command(bn_menu_cmd c)
 }
 
 /* Ввод меню за кадр. 1 — меню открыто: игре клавиш и мыши не давать. */
+/* Клавиша назначена какому-нибудь действию (Settings → Controls)? */
+static int key_bound(int32_t key)
+{
+    for (int32_t c = 0; c < BN_CTL_COUNT; ++c)
+        for (int32_t k = 0; k < BN_BIND_KEYS; ++k)
+            if (g.cfg.bind.key[c][k] == key) return 1;
+    return 0;
+}
+
 static int menu_frame(const bn_plat_events *ev)
 {
     if (g.args.headless) { g.prev_captured = ev->mouse_captured; return 0; }
@@ -3032,8 +3046,10 @@ static int menu_frame(const bn_plat_events *ev)
     g.prev_captured = ev->mouse_captured;
     if (!bn_menu_is_open(&g.menu)) {
         /* игра — Esc (или мышь отпущена); редактор и «Мастерская» — F10 (Esc там — отмена действия, DEVLOG #052) */
-        if (g.editing ? !f10 : (!esc && !lost)) return 0;
-        menu_open(!esc && !g.editing);
+        /* DEVLOG #069: в игре и F10 (если не назначена действию) — во весь экран Firefox и Safari Esc отдают себе */
+        if (!g.editing && f10 && key_bound(BN_K_F10)) f10 = 0;
+        if (g.editing ? !f10 : (!esc && !f10 && !lost)) return 0;
+        menu_open(!esc && !f10 && !g.editing);
         if (hint) {                                  /* курсор — сразу на «Main menu»: Enter или щелчок — туда */
             bn_menu_select_main_menu(&g.menu);
             printf("[bn] menu: opened by a click on MAIN MENU - F10\n");

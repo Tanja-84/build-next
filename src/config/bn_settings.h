@@ -2,7 +2,7 @@
  * bn_settings.h — настройки игрока (M11.2): текстовый файл settings.cfg.
  *
  *   # комментарий
- *   version = 3
+ *   version = 4
  *   renderer = classic            # classic | truecolor | gpu (DEVLOG #053: программа с окном на компьютере —
  *                                 # truecolor и fullscreen = 1 по умолчанию; DEVLOG #068: и браузер — truecolor;
  *                                 # это решает приложение, здесь — classic, 0)
@@ -35,8 +35,9 @@
 
 /* 1 — M11.2–M11.4 (строки M11.4 добавлены, старые файлы читаются с умолчаниями); 2 — DEVLOG #053: на компьютере
  * по умолчанию truecolor и во весь экран; файл версии 1 с прежними умолчаниями (classic, окно) приложение переводит;
- * 3 — DEVLOG #068: и в браузере по умолчанию truecolor (файл браузера версии 1–2 с classic приложение переводит) */
-#define BN_SETTINGS_VERSION 3
+ * 3 — DEVLOG #068: и в браузере по умолчанию truecolor (файл браузера версии 1–2 с classic приложение переводит);
+ * 4 — DEVLOG #069: в браузере субтитры выключены (файл браузера версии 1–3 с subtitles = 1 приложение переводит) */
+#define BN_SETTINGS_VERSION 4
 #define BN_SETTINGS_EXTRA   2048
 #define BN_SENS_MIN         10
 #define BN_SENS_MAX         400

@@ -42,7 +42,7 @@
     <span>3D-кадр <b id="rus">—</b> мс</span>
     <span id="offline" hidden></span>
     <button id="fs" type="button">Fullscreen</button>
-    <span id="help-game">без параметров — главное меню движка (Games — все режимы, Settings) · клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl — огонь · правая кнопка — прицел (снайперская — оптика; мачете и топор — блок) · V — мачете, топор (держать огонь — тяжёлый удар) · R — перезарядка · F — пинок · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · Esc — меню (пауза, сохранения, настройки, клавиши) · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
+    <span id="help-game">без параметров — главное меню движка (Games — все режимы, Settings) · клик — мышь · WASD — ходьба · Shift — бег · кнопка мыши, Ctrl — огонь · правая кнопка — прицел (снайперская — оптика; мачете и топор — блок) · V — мачете, топор (держать огонь — тяжёлый удар) · R — перезарядка · F — пинок · 1 2 3, Q, колесо — оружие · пробел — прыжок · C — присесть · E — использовать · J — джетпак · N — свободная камера · F3 — вид · Esc или F10 — меню (пауза, сохранения, настройки, клавиши, Fullscreen) · Fullscreen — во весь экран во всех режимах (держать Esc — выйти) · F6 — сохранить · F7 — загрузить · ?map=zoo — «Зоопарк эффектов» · ?mod=strider — мод «Шагоход» (F5 с ?dev=1 — перезагрузить сценарии) · ?edit=1 — редактор карт</span>
     <span id="help-edit" hidden>редактор: F1 — подсказка · пробел — угол сектора · Enter — 2D/3D · Tab — свойства · Ctrl+Z/Y — отмена/повтор · Ctrl+S — сохранить в браузере (IndexedDB) · Ctrl+E — скачать BNMAP · F9 — играть / назад · ?edit=new — пустая карта · ?edit=tutorial — «Мастерская»: уроки (F2 — дальше, F3 — показать, F6 — список) · ?macro=slice.journal — собрать «срез» по журналу</span>
   </div>
   <script>
@@ -69,8 +69,11 @@
       var m = Q.get('macro');
       return m && /^[A-Za-z0-9_.-]+$/.test(m) && m.indexOf('..') < 0 ? m : null;
     }
-    var Module = {
+    /* DEVLOG #069: Module — на каждый запуск свой (makeModule): во весь экран смена режима идёт без перезагрузки страницы
+       (перезагрузка выкидывает из полного экрана), новый экземпляр движка — в том же блоке #stage */
+    function makeModule() { return {
       canvas: document.getElementById('canvas'),
+      onFullscreen: function () { toggleFullscreen(); },   /* DEVLOG #068–#069: пункт Fullscreen меню движка */
       /* ?map=slice|zoo|testbed|overlap|grid:N|showcase|traps|portals, ?view=3d|map|card, ?cam=x,y,z,ang,horiz,
        * ?walk=1 (бот: срез или экскурсия по порталам), &takeover=1 (клавиша — управление игроку),
        * ?renderer=gpu|truecolor (M9: GPU «Millennium» палитрой или true color; F4 — меньшее разрешение
@@ -115,8 +118,7 @@
         if (q.get('fps')) a.push('--fps');                                         /* счётчик кадров на экране (F8) */
         var fr = /^(\d+)x(\d+)$/.exec(q.get('frame') || '');                     /* ADR-0012: ?frame=640x400 — классика */
         if (fr) a.push('--frame', fr[1] + 'x' + fr[2]);
-        if (EDIT ? !fr || fr[1] * 10 <= fr[2] * 16 : fr && fr[1] * 10 <= fr[2] * 16)
-          document.getElementById('stage').classList.add('classic');
+        document.getElementById('stage').classList.toggle('classic', !!(EDIT ? !fr || fr[1] * 10 <= fr[2] * 16 : fr && fr[1] * 10 <= fr[2] * 16));
         return a;
       })(),
       /* ?mod=NAME (M6): файлы мода — по списку mods/NAME/mod.txt — в виртуальную ФС до main() */
@@ -172,11 +174,12 @@
         if (Q.get('content') === '0') { a.push('--content', 'none'); return; }
         Module.addRunDependency('content');
         Module.FS.mkdirTree('/content');
+        var M = Module;                                   /* музыка приходит после старта — в свой экземпляр */
         function getContent(f) {
           return fetch('content/' + f).then(function (r) {
             if (!r.ok) throw new Error('content/' + f + ': HTTP ' + r.status);
             return r.arrayBuffer();
-          }).then(function (b) { Module.FS.writeFile('/content/' + f, new Uint8Array(b)); return b.byteLength; });
+          }).then(function (b) { M.FS.writeFile('/content/' + f, new Uint8Array(b)); return b.byteLength; });
         }
         var music = [];
         getContent('content.txt').then(function () {
@@ -232,7 +235,9 @@
         if (q === undefined) { console.error('[shell] unknown mode ' + id); q = ''; }
         var keep = new URLSearchParams();
         ['renderer', 'fps', 'frame', 'gpuscale', 'content', 'dev'].forEach(function (k) { if (Q.get(k) !== null) keep.set(k, Q.get(k)); });
-        location.search = [q ? q + '&mode=' + id : '', keep.toString()].filter(Boolean).join('&');
+        var qs = [q ? q + '&mode=' + id : '', keep.toString()].filter(Boolean).join('&');
+        if (fsNow()) restartInPage(qs);                   /* DEVLOG #069: во весь экран — без перезагрузки */
+        else location.search = qs;
       },
       print: function (t) { console.log(t); },
       printErr: function (t) { console.error(t); },
@@ -241,7 +246,8 @@
         var st = document.getElementById('status');
         st.innerHTML = '<b>работает</b>';
         st.className = 'ok';
-        setInterval(function () {
+        clearInterval(statTimer);
+        statTimer = setInterval(function () {
           /* DEVLOG #059: окно Module заменяют при смене режима на странице (новый экземпляр движка, DEVLOG #052) —
              до его запуска функций ещё нет; раньше здесь была ошибка страницы (чаще с бо́льшим пакетом контента) */
           if (typeof Module._bn_debug_tick !== 'function') return;
@@ -252,25 +258,35 @@
           document.getElementById('rus').textContent = us ? (us / 1000).toFixed(2) : '—';
         }, 250);
       }
-    };
+    }; }
+    var Module = makeModule(), statTimer = 0;
+    function applyModeUi() {                                /* подсказки и заголовок — по режиму (игра или редактор) */
+      document.getElementById('help-game').hidden = !!EDIT;
+      document.getElementById('help-edit').hidden = !EDIT;
+      document.title = EDIT ? 'Build-Next — редактор' : 'Build-Next';
+    }
+    applyModeUi();
+    function restartInPage(qs) {                            /* DEVLOG #069: следующий режим — новый экземпляр движка здесь же */
+      history.replaceState(null, '', qs ? '?' + qs : location.pathname);
+      Q = new URLSearchParams(location.search);
+      EDIT = Q.get('edit');
+      applyModeUi();
+      var st = document.getElementById('status');
+      st.textContent = 'загрузка…';
+      st.className = '';
+      Module = makeModule();
+      createBuildNext(Module);
+    }
     /* Захват мыши: requestPointerLock работает только из обработчика жеста пользователя,
        поэтому его вызывает оболочка. SDL3 сам видит pointer lock и шлёт относительное
        движение (movementX/Y); отпускает — Esc (браузер). */
-    if (EDIT) {
-      document.getElementById('help-game').hidden = true;
-      document.getElementById('help-edit').hidden = false;
-      document.title = 'Build-Next — редактор';
-      /* браузерные сочетания (сохранить страницу, поиск, справка) — редактору */
-      window.addEventListener('keydown', function (e) {
+    window.addEventListener('keydown', function (e) {             /* по режиму, который играет сейчас (DEVLOG #069) */
+      if (EDIT) {                                                  /* браузерные сочетания (сохранить, поиск, справка) — редактору */
         var k = e.key.toLowerCase();
         if ((e.ctrlKey || e.metaKey) && 'secqzyv'.indexOf(k) >= 0 && k.length === 1) e.preventDefault();
         if (/^F([1-9]|10)$/.test(e.key) || e.key === "Tab" || e.key === " ") e.preventDefault();   /* M14: F2–F6 — «Мастерской», F10 — меню (DEVLOG #052) */
-      }, true);
-    } else {
-      window.addEventListener('keydown', function (e) {          /* F-клавиши — игре (их можно переназначить) */
-        if (/^F([2-8]|10|12)$/.test(e.key)) e.preventDefault();   /* M11.1–M11.2: клавиши игры, не браузера */
-      }, true);
-    }
+      } else if (/^F([2-8]|10|12)$/.test(e.key)) e.preventDefault();   /* M11.1–M11.2: F-клавиши — игре, не браузеру */
+    }, true);
     document.getElementById('canvas').addEventListener('click', function (e) {
       var c = e.currentTarget;
       c.focus();
@@ -281,16 +297,26 @@
         if (p && p.catch) p.catch(function () {});
       }
     });
-    /* во весь экран — блок с картинкой; DEVLOG #068: и пункт «Fullscreen» главного меню движка (Module.onFullscreen) —
-       повторно — назад */
+    /* во весь экран — блок с картинкой; DEVLOG #068–#069: и пункт «Fullscreen» меню движка (главное меню, меню игры и
+       редактора, Settings — Module.onFullscreen); повторно — назад. Включённый остаётся при смене режима. */
+    function fsNow() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
     function toggleFullscreen() {
       var d = document, el = document.getElementById('stage');
-      if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+      if (fsNow()) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
       var f = el.requestFullscreen || el.webkitRequestFullscreen;
       if (f) { var r = f.call(el); if (r && r.catch) r.catch(function () {}); }
     }
-    Module.onFullscreen = toggleFullscreen;
     document.getElementById('fs').addEventListener('click', toggleFullscreen);
+    /* DEVLOG #069: во весь экран Esc — игре и редактору (меню, отмена), а не браузеру: Keyboard Lock (Chrome, Edge, Opera);
+       выйти — держать Esc или пункт Fullscreen. Firefox и Safari Esc отдают себе — меню в игре там и по F10. */
+    function escToGame() {
+      var kb = navigator.keyboard;
+      if (!kb || !kb.lock) return;
+      if (fsNow()) { var p = kb.lock(['Escape']); if (p && p.catch) p.catch(function () {}); }
+      else kb.unlock();
+    }
+    document.addEventListener('fullscreenchange', escToGame);
+    document.addEventListener('webkitfullscreenchange', escToGame);
     window.addEventListener('error', function (e) {
       document.getElementById('status').textContent = 'ошибка: ' + e.message;
     });
