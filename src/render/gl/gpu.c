@@ -544,10 +544,9 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->t_secl.tex = new_texture();
     {   /* DEVLOG #071: uniform-буфер источников — сразу полного размера блока (WebGL2 требует буфер не меньше блока
          * у каждого вызова рисования этой программы, даже без света) */
-        static const float zero[LIGHT_UBO_FLOATS];
-        glGenBuffers(1, &g->ubo_lights);
+        glGenBuffers(1, &g->ubo_lights);                       /* нули: g->ubo_data после calloc */
         glBindBuffer(GL_UNIFORM_BUFFER, g->ubo_lights);
-        glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)sizeof zero, zero, GL_DYNAMIC_DRAW);
+        glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)sizeof g->ubo_data, g->ubo_data, GL_DYNAMIC_DRAW);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
         g->ubo_block = glGetUniformBlockIndex(g->prog, "BnLights");
         if (g->ubo_block != GL_INVALID_INDEX) glUniformBlockBinding(g->prog, g->ubo_block, LIGHT_UBO_BINDING);
