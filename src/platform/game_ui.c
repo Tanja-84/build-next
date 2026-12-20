@@ -322,7 +322,7 @@ void bn_ui_audio_frame(bn_ui *ui, const bn_sim_state *s, const bn_camera *l, int
     if (!ui->audio_ok) return;
     static int16_t buf[2 * 4096];
     const int32_t queued = bn_plat_audio_queued();
-    int32_t n = AUDIO_TARGET - queued;
+    int32_t n = bn_plat_audio_target(AUDIO_TARGET) - queued;     /* DEVLOG #071: в браузере цель растёт после провалов */
     if (n <= 0) return;
     if (n > 4096) n = 4096;
     bn_mixer_mix(m, buf, n);

@@ -4,7 +4,8 @@
  *   - сетка: открытые грани, жадное слияние только при равных цвете и равномерном AO, площадь
  *     граней сетки = число открытых граней модели;
  *   - встроенные модели и их сетки — эталон native = wasm (BN_VOX_FNV);
- *   - KVX и MagicaVoxel .vox: запись → чтение даёт ту же модель; битые файлы — ошибка.
+ *   - KVX и MagicaVoxel .vox: запись → чтение даёт ту же модель; битые файлы — ошибка;
+ *   - таблица AO граней (DEVLOG #071): у каждой грани каждого вокселя тот же байт, что считает bn_vox_face_ao.
  *
  * Эталоны BN_*_FNV меняются только намеренно и с записью в DEVLOG (CLAUDE.md, п. 7).
  */
@@ -210,12 +211,97 @@ static void test_files(void)
     }
 }
 
+/* DEVLOG #071: таблица AO против прямого счёта — все клетки (и пустые: грань «вокселя» не обязана быть открытой),
+ * все 6 граней; без таблицы bn_vox_face_ao8 считает на месте — тоже тот же байт. Возвращает число расхождений. */
+static int64_t ao_table_mismatch(bn_voxmodel *m)
+{
+    int64_t bad = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        uint8_t *keep = m->ao;
+        if (pass == 1) m->ao = NULL;
+        for (int32_t x = 0; x < m->sx; ++x)
+            for (int32_t y = 0; y < m->sy; ++y)
+                for (int32_t z = 0; z < m->sz; ++z)
+                    for (int32_t f = 0; f < 6; ++f) {
+                        uint8_t ao[4];
+                        bn_vox_face_ao(m, x, y, z, f, ao);
+                        bad += bn_vox_face_ao8(m, x, y, z, f) != bn_vox_ao_pack(ao);
+                    }
+        m->ao = keep;
+    }
+    return bad;
+}
+
+/* исходная формула bn_vox_ao_shade (M9.6): Σ aoₖ·wᵤ·wᵥ по четырём углам — эталон для упакованной (DEVLOG #071) */
+static int32_t ref_ao_shade(const uint8_t ao[4], int32_t u_q16, int32_t v_q16)
+{
+    if (u_q16 < 0) u_q16 = 0;
+    if (u_q16 > 65536) u_q16 = 65536;
+    if (v_q16 < 0) v_q16 = 0;
+    if (v_q16 > 65536) v_q16 = 65536;
+    const int64_t u = u_q16, v = v_q16, iu = 65536 - u, iv = 65536 - v;
+    const int64_t sum = (int64_t)ao[0] * iu * iv + (int64_t)ao[1] * u * iv + (int64_t)ao[2] * iu * v + (int64_t)ao[3] * u * v;
+    const int64_t occl = ((int64_t)3 << 32) - sum;
+    return (int32_t)((occl * BN_VOX_AO_SHADE + ((int64_t)1 << 31)) >> 32);
+}
+
+static void test_ao_table(void)
+{
+    /* добавка тени по байту = исходная формула: все 256 байтов × сетка (u, v) с шагом 512 и края (вне 0…65536 — тоже) */
+    {
+        static const int32_t extra[] = { -70000, -1, 1, 255, 32767, 32769, 65535, 65537, 140000 };
+        int64_t bad = 0, n = 0;
+        for (int32_t b = 0; b < 256; ++b) {
+            const uint8_t ao[4] = { (uint8_t)(b & 3), (uint8_t)((b >> 2) & 3), (uint8_t)((b >> 4) & 3), (uint8_t)(b >> 6) };
+            for (int32_t i = 0; i < 129 + 9; ++i)
+                for (int32_t j = 0; j < 129 + 9; ++j) {
+                    const int32_t u = i < 129 ? i * 512 : extra[i - 129], v = j < 129 ? j * 512 : extra[j - 129];
+                    bad += bn_vox_ao8_shade((uint8_t)b, u, v) != ref_ao_shade(ao, u, v);
+                    bad += bn_vox_ao_shade(ao, u, v) != ref_ao_shade(ao, u, v);
+                    ++n;
+                }
+        }
+        printf("AO shade: %lld points, mismatches %lld\n", (long long)n, (long long)bad);
+        BN_CHECK_EQ_I64(bad, 0);
+    }
+    /* встроенные модели (test_builtin уже собрал набор) */
+    for (int32_t k = 0; k < g_vs.count; ++k) {
+        BN_CHECK(g_vs.models[k].ao != NULL);
+        BN_CHECK_EQ_I64(ao_table_mismatch(&g_vs.models[k]), 0);
+    }
+    /* случайные модели: плотность 1/8 … 7/8, размеры от 1 (вырожденные слои) до 9; свой ЛКГ — тест повторяем */
+    uint32_t rng = 12345u;
+    int64_t bad = 0, cells = 0;
+    for (int32_t n = 0; n < 60; ++n) {
+        rng = rng * 1664525u + 1013904223u;
+        const int32_t sx = 1 + (int32_t)((rng >> 8) % 9u), sy = 1 + (int32_t)((rng >> 12) % 9u), sz = 1 + (int32_t)((rng >> 16) % 9u);
+        const uint32_t dens = 1u + (uint32_t)n % 7u;
+        bn_voxmodel m;
+        BN_CHECK(bn_voxmodel_init(&m, sx, sy, sz) == 0);
+        for (int32_t x = 0; x < sx; ++x)
+            for (int32_t y = 0; y < sy; ++y)
+                for (int32_t z = 0; z < sz; ++z) {
+                    rng = rng * 1664525u + 1013904223u;
+                    if ((rng >> 29) < dens) bn_vox_set(&m, x, y, z, (uint8_t)(1u + (rng >> 20) % 200u));
+                }
+        BN_CHECK(bn_voxmodel_prepare(&m) == 0);
+        BN_CHECK(m.ao != NULL);
+        bad += ao_table_mismatch(&m);
+        cells += (int64_t)sx * sy * sz;
+        bn_voxmodel_free(&m);
+    }
+    printf("AO table: %lld cells of 60 random models and %d builtin, mismatches %lld\n", (long long)cells,
+           (int)g_vs.count, (long long)bad);
+    BN_CHECK_EQ_I64(bad, 0);
+}
+
 int main(void)
 {
     bn_pal_make_base(&g_pd);
     BN_RUN(test_ao);
     BN_RUN(test_mesh);
     BN_RUN(test_builtin);
+    BN_RUN(test_ao_table);
     BN_RUN(test_files);
     bn_voxset_free(&g_vs);
     BN_TEST_MAIN_END();

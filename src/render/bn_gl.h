@@ -114,6 +114,11 @@
   #define GL_ONE_MINUS_SRC_ALPHA   0x0303
   #define GL_ONE                   1
   #define GL_LINEAR                0x2601
+  #define GL_UNIFORM_BUFFER        0x8A11
+  #define GL_INVALID_INDEX         0xFFFFFFFFu
+  #define GL_TEXTURE_COMPARE_MODE  0x884C
+  #define GL_TEXTURE_COMPARE_FUNC  0x884D
+  #define GL_COMPARE_REF_TO_TEXTURE 0x884E
 
   /* X-список функций: (возвращаемый тип, имя, аргументы) */
   #define BN_GL_FUNCS(X) \
@@ -190,7 +195,10 @@
     X(void,           glDeleteQueries,     (GLsizei n, const GLuint *ids)) \
     X(void,           glBeginQuery,        (GLenum target, GLuint id)) \
     X(void,           glEndQuery,          (GLenum target)) \
-    X(void,           glGetQueryObjectuiv, (GLuint id, GLenum pname, GLuint *out))
+    X(void,           glGetQueryObjectuiv, (GLuint id, GLenum pname, GLuint *out)) \
+    X(GLuint,         glGetUniformBlockIndex, (GLuint prog, const GLchar *name)) \
+    X(void,           glUniformBlockBinding, (GLuint prog, GLuint index, GLuint binding)) \
+    X(void,           glBindBufferBase,    (GLenum target, GLuint index, GLuint buf))
 
   #define BN_GL_DECLARE(ret, name, args) \
     typedef ret (BN_APIENTRY *bn_pfn_##name) args; \
@@ -204,6 +212,9 @@
   #define glBeginQuery         bn_glBeginQuery
   #define glEndQuery           bn_glEndQuery
   #define glGetQueryObjectuiv  bn_glGetQueryObjectuiv
+  #define glGetUniformBlockIndex bn_glGetUniformBlockIndex   /* DEVLOG #071: источники света — uniform-буфер */
+  #define glUniformBlockBinding bn_glUniformBlockBinding
+  #define glBindBufferBase     bn_glBindBufferBase
   #define glViewport           bn_glViewport
   #define glClearColor         bn_glClearColor
   #define glClear              bn_glClear

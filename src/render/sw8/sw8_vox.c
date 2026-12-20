@@ -29,8 +29,11 @@ void bn_voxmodel_free(bn_voxmodel *m)
 {
     free(m->data);
     free(m->dist);
+    free(m->ao);
     memset(m, 0, sizeof *m);
 }
+
+static void layer_ao(const bn_voxmodel *m, const int32_t q[3], int32_t a, int32_t u, int32_t v, uint8_t ao[4]);
 
 /* Расстояние Чебышёва (L∞) раздельно по осям: d(p) = min по x' max(|x − x'|, min по y' max(|y − y'|,
  * min по z' |z − z'|)) по полным вокселям, с потолком BN_VOX_DISTCAP. */
@@ -77,8 +80,23 @@ int bn_voxmodel_prepare(bn_voxmodel *m)
                 }
                 m->dist[IDX(x, y, z)] = (uint8_t)best;
             }
-#undef IDX
     free(tmp);
+    /* DEVLOG #071: AO граней — по клетке перед гранью и оси (см. bn_voxmodel.ao); тот же layer_ao, что у bn_vox_face_ao */
+    free(m->ao);
+    m->ao = (uint8_t *)malloc(n * 3);
+    if (m->ao) {
+        for (int32_t x = 0; x < sx; ++x)
+            for (int32_t y = 0; y < sy; ++y)
+                for (int32_t z = 0; z < sz; ++z) {
+                    const int32_t q[3] = { x, y, z };
+                    for (int32_t a = 0; a < 3; ++a) {
+                        uint8_t ao[4];
+                        layer_ao(m, q, a, (a + 1) % 3, (a + 2) % 3, ao);
+                        m->ao[IDX(x, y, z) * 3 + (size_t)a] = bn_vox_ao_pack(ao);
+                    }
+                }
+    }
+#undef IDX
     return 0;
 }
 
@@ -102,8 +120,14 @@ void bn_vox_face_ao(const bn_voxmodel *m, int32_t x, int32_t y, int32_t z, int32
     int32_t a, s, u, v, n[3];
     bn_vox_face_axes(face, &a, &s, &u, &v);
     axis_step(a, s, n);
-    const int32_t qx = x + n[0], qy = y + n[1], qz = z + n[2];     /* слой за гранью */
-    const int32_t q[3] = { qx, qy, qz }, dim[3] = { m->sx, m->sy, m->sz };
+    const int32_t q[3] = { x + n[0], y + n[1], z + n[2] };          /* слой за гранью */
+    layer_ao(m, q, a, u, v, ao);
+}
+
+/* AO углов грани по оси a, которая смотрит в клетку q: соседи q в плоскости осей u, v (знак нормали не важен) */
+static void layer_ao(const bn_voxmodel *m, const int32_t q[3], int32_t a, int32_t u, int32_t v, uint8_t ao[4])
+{
+    const int32_t qx = q[0], qy = q[1], qz = q[2], dim[3] = { m->sx, m->sy, m->sz };
     if (q[a] >= 0 && q[a] < dim[a] && q[u] >= 1 && q[u] < dim[u] - 1 && q[v] >= 1 && q[v] < dim[v] - 1) {
         /* все 8 соседей в модели — прямая адресация (быстрый путь SW8; итог тот же) */
         const ptrdiff_t st[3] = { (ptrdiff_t)m->sy * m->sz, m->sz, 1 };
@@ -132,14 +156,7 @@ void bn_vox_face_ao(const bn_voxmodel *m, int32_t x, int32_t y, int32_t z, int32
 
 int32_t bn_vox_ao_shade(const uint8_t ao[4], int32_t u_q16, int32_t v_q16)
 {
-    if (u_q16 < 0) u_q16 = 0;
-    if (u_q16 > 65536) u_q16 = 65536;
-    if (v_q16 < 0) v_q16 = 0;
-    if (v_q16 > 65536) v_q16 = 65536;
-    const int64_t u = u_q16, v = v_q16, iu = 65536 - u, iv = 65536 - v;
-    const int64_t sum = (int64_t)ao[0] * iu * iv + (int64_t)ao[1] * u * iv + (int64_t)ao[2] * iu * v + (int64_t)ao[3] * u * v;
-    const int64_t occl = ((int64_t)3 << 32) - sum;                  /* Q32 */
-    return (int32_t)((occl * BN_VOX_AO_SHADE + ((int64_t)1 << 31)) >> 32);
+    return bn_vox_ao8_shade(bn_vox_ao_pack(ao), u_q16, v_q16);     /* формула — в sw8_vox.h (DEVLOG #071) */
 }
 
 /* ---- набор ---- */

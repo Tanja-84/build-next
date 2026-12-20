@@ -48,6 +48,11 @@ typedef struct {
      * куб клеток с полуразмером d − 1 вокруг клетки пуст — луч SW8 перепрыгивает его. Считается
      * bn_voxmodel_prepare (набор — при добавлении модели); NULL — без прыжков. */
     uint8_t *dist;
+    /* DEVLOG #071: AO граней заранее. AO грани зависит только от клетки q перед ней (слой за гранью) и оси нормали a:
+     * у граней +a вокселя q − e_a и −a вокселя q + e_a соседи одни и те же. ao[3·клетка(q) + a] — четыре угла по
+     * 2 бита (угол k — биты 2k, как bn_vox_face_ao); клетка q вне модели (только по оси a) — 0xFF, всё открыто.
+     * 3 байта на клетку; считает bn_voxmodel_prepare; NULL — AO считается на месте (тот же результат). */
+    uint8_t *ao;
 } bn_voxmodel;
 
 #define BN_VOX_DISTCAP 8
@@ -62,7 +67,8 @@ typedef struct bn_voxset {
 /* ---- модель ---- */
 int  bn_voxmodel_init(bn_voxmodel *m, int32_t sx, int32_t sy, int32_t sz);   /* пустая; привязка — центр основания */
 void bn_voxmodel_free(bn_voxmodel *m);
-/* Карта расстояний (dist) — после того как модель заполнена. 0 — успех. */
+/* Карта расстояний (dist) и таблица AO (ao) — после того как модель заполнена. 0 — успех (таблица AO
+ * необязательна: без памяти под неё — NULL, AO считается на месте). */
 int  bn_voxmodel_prepare(bn_voxmodel *m);
 
 static inline int bn_vox_inside(const bn_voxmodel *m, int32_t x, int32_t y, int32_t z)
@@ -108,6 +114,40 @@ void bn_vox_face_ao(const bn_voxmodel *m, int32_t x, int32_t y, int32_t z, int32
 /* Добавка тени AO в точке грани (u, v — доли грани, Q16 0..65536): билинейно по углам,
  * (3 − ao)·BN_VOX_AO_SHADE строк, с округлением. Так же считает шейдер GPU. */
 int32_t bn_vox_ao_shade(const uint8_t ao[4], int32_t u_q16, int32_t v_q16);
+/* AO четырёх углов, упакованные в байт (угол k — биты 2k). */
+static inline uint8_t bn_vox_ao_pack(const uint8_t ao[4])
+{
+    return (uint8_t)(ao[0] | (ao[1] << 2) | (ao[2] << 4) | (ao[3] << 6));
+}
+/* DEVLOG #071: bn_vox_ao_shade по упакованному байту — то же число: Σ aoₖ·wᵤ·wᵥ = (ao₀·iu + ao₁·u)·iv + (ao₂·iu + ao₃·u)·v
+ * (дистрибутивность в целых, Q16 · Q16 = Q32 без переполнения int64). Все углы открыты (0xFF) — добавки нет. */
+static inline int32_t bn_vox_ao8_shade(uint8_t ao8, int32_t u_q16, int32_t v_q16)
+{
+    if (ao8 == 0xFF) return 0;
+    if (u_q16 < 0) u_q16 = 0;
+    if (u_q16 > 65536) u_q16 = 65536;
+    if (v_q16 < 0) v_q16 = 0;
+    if (v_q16 > 65536) v_q16 = 65536;
+    const int64_t u = u_q16, v = v_q16, iu = 65536 - u, iv = 65536 - v;
+    const int64_t top = (int64_t)(ao8 & 3u) * iu + (int64_t)((ao8 >> 2) & 3u) * u;
+    const int64_t bot = (int64_t)((ao8 >> 4) & 3u) * iu + (int64_t)(ao8 >> 6) * u;
+    const int64_t occl = ((int64_t)3 << 32) - (top * iv + bot * v);          /* Q32 */
+    return (int32_t)((occl * BN_VOX_AO_SHADE + ((int64_t)1 << 31)) >> 32);
+}
+/* DEVLOG #071: AO грани face вокселя (x, y, z) байтом — из таблицы модели (m->ao), без неё — bn_vox_face_ao. */
+static inline uint8_t bn_vox_face_ao8(const bn_voxmodel *m, int32_t x, int32_t y, int32_t z, int32_t face)
+{
+    const int32_t a = face >> 1, sg = (face & 1) ? -1 : 1;
+    if (!m->ao) {
+        uint8_t ao[4];
+        bn_vox_face_ao(m, x, y, z, face, ao);
+        return bn_vox_ao_pack(ao);
+    }
+    int32_t q[3] = { x, y, z };
+    q[a] += sg;
+    if (!bn_vox_inside(m, q[0], q[1], q[2])) return 0xFF;
+    return m->ao[(((size_t)q[0] * (size_t)m->sy + (size_t)q[1]) * (size_t)m->sz + (size_t)q[2]) * 3 + (size_t)a];
+}
 
 /* ---- набор ---- */
 void bn_voxset_init(bn_voxset *vs);

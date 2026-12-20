@@ -303,3 +303,16 @@ void bn_mixer_mix(bn_mixer *m, int16_t *out, int32_t frames)
     }
     m->clock += (uint32_t)frames;
 }
+
+int32_t bn_audio_qtarget_update(bn_audio_qtarget *q, int32_t base, uint64_t under, uint64_t played, int loop_ran)
+{
+    if (under > q->under_seen) {                                  /* был провал */
+        if (loop_ran) q->extra = q->extra + BN_AUDIO_Q_STEP < BN_AUDIO_Q_EXTRA ? q->extra + BN_AUDIO_Q_STEP : BN_AUDIO_Q_EXTRA;
+        q->under_seen = under;
+        q->quiet_from = played;
+    } else if (q->extra > 0 && played >= q->quiet_from + (uint64_t)BN_AUDIO_Q_QUIET) {
+        q->extra = q->extra > BN_AUDIO_Q_STEP / 2 ? q->extra - BN_AUDIO_Q_STEP / 2 : 0;
+        q->quiet_from = played;
+    }
+    return base + q->extra;
+}

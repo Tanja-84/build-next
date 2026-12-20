@@ -41,10 +41,8 @@ int bn_voxmesh_build(bn_voxmesh *out, const bn_voxmodel *m)
                     p[a] = i; p[u] = cu; p[v] = cv;
                     uint32_t key = 0;
                     if (bn_vox_face_open(m, p[0], p[1], p[2], face)) {
-                        uint8_t ao[4];
-                        bn_vox_face_ao(m, p[0], p[1], p[2], face, ao);
-                        const uint32_t pk = (uint32_t)ao[0] | ((uint32_t)ao[1] << 2) | ((uint32_t)ao[2] << 4) | ((uint32_t)ao[3] << 6);
-                        const int uni = ao[0] == ao[1] && ao[1] == ao[2] && ao[2] == ao[3];
+                        const uint32_t pk = bn_vox_face_ao8(m, p[0], p[1], p[2], face);   /* DEVLOG #071: таблица */
+                        const int uni = pk == 0x00u || pk == 0x55u || pk == 0xAAu || pk == 0xFFu;   /* 4 угла равны */
                         key = KEY_ON | ((uint32_t)bn_vox_get(m, p[0], p[1], p[2]) << 1) | (pk << 9) | (uni ? KEY_UNIFORM : 0u);
                     }
                     mask[cu + cv * nu] = key;

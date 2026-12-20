@@ -43,6 +43,8 @@
  *   - (M9) GPU-бэкенд «Millennium» (WebGL2) против SW8 на тестовых картах: PSNR не ниже
  *     GPU_PSNR_MIN = BN_GPU_PSNR_MIN в src/platform/main_loop.c; с M9.4 — и виды с зеркалами,
  *     порталами, «спиралью» (перекрывающиеся секторы), и маршрут бота через порталы (решает движок);
+ *   - (DEVLOG #071) звук — AudioWorklet (не устаревший ScriptProcessorNode SDL3): контекст 44 100 Гц играет, процессор
+ *     берёт отсчёты микшера в темпе звуковых часов; провалы выхода — справочно;
  *   - страница без ошибок JS и WebGL;
  *   - темп симуляции ровно 60 тиков/с: по логам движка (каждое секундное окно) и по
  *     приросту времени симуляции с дробной частью тика за время часов того же кадра.
@@ -123,6 +125,14 @@ const GPU_PSNR_MIN = 35;
   await page.waitForTimeout(100);
   const c1 = await page.evaluate(() => [Module._bn_debug_cam(0), Module._bn_debug_cam(1), Module._bn_debug_cam(2)]);
   const renderUs = await page.evaluate(() => Module._bn_debug_render_us());
+  /* DEVLOG #071: звук после жеста (нажатие W) — 2 с: сыграно данных (done) и тишины (under) у процессора AudioWorklet */
+  const audioNow = () => page.evaluate(() => {
+    const A = Module.bnAudio;
+    return A ? { done: A.done, under: A.under, now: performance.now(), state: A.state, ctx: A.ctx.state, rate: A.ctx.sampleRate } : null;
+  });
+  const au0 = await audioNow();
+  await page.waitForTimeout(2000);
+  const au1 = await audioNow();
   /* Приёмка M4 в браузере: 10 минут игры двух ботов на карте traps (36 000 тиков) — та же
    * свёртка хэшей по тикам, что в native и под node (tests/unit/test_replay.c). Replay занимает
    * главный поток (в CI — до ~0,3 с), поэтому посекундные отчёты темпа берём только до него. */
@@ -454,6 +464,10 @@ const GPU_PSNR_MIN = 35;
               `precise ${precise.toFixed(3)} tps; engine tps=${t1.tps} fps=${t1.fps} dropped=${t1.dropped}`);
 
   console.log(`view=${view} camera ${c0} -> ${c1}; 3D render ${(renderUs / 1000).toFixed(2)} ms/frame (SW8 426x240)`);
+  const auSec = au0 && au1 ? (au1.now - au0.now) / 1000 : 0;
+  const auPlayed = auSec ? (au1.done - au0.done) / auSec : 0, auOut = auSec ? (au1.done + au1.under - au0.done - au0.under) / auSec : 0;
+  console.log(`audio: ${au1 ? `AudioWorklet ${au1.ctx}, ${au1.rate} Hz, played ${auPlayed.toFixed(0)} frames/s, output ` +
+              `${auOut.toFixed(0)} frames/s, underruns ${au1.under - au0.under} frames in ${auSec.toFixed(1)} s` : 'no AudioWorklet'}`);
   console.log(`replay traps 36000 ticks x 2 bots: ${replay.hex} in ${replay.ms.toFixed(0)} ms (expected ${REPLAY_TRAPS_FNV})`);
   console.log(`slice walkthrough: done ${slice.done} in ${slice.ticks} ticks, ${slice.hex} in ${slice.ms.toFixed(0)} ms (expected ${SLICE_FNV})`);
   console.log(`portals tour: done ${tour.done} in ${tour.ticks} ticks, ${tour.hex} in ${tour.ms.toFixed(0)} ms (expected ${TOUR_PORTALS_FNV}); ` +
@@ -530,6 +544,11 @@ const GPU_PSNR_MIN = 35;
   if (replay.hex !== REPLAY_TRAPS_FNV) fail.push(`replay hash ${replay.hex} != ${REPLAY_TRAPS_FNV} (native)`);
   if (view === 0 && !(c1[0] > c0[0] + 100)) fail.push(`camera did not move forward on W: ${c0} -> ${c1}`);
   if (view === 0 && renderUs === 0) fail.push('3D render time not reported');
+  /* DEVLOG #071: звук — свой вывод AudioWorklet; выход идёт в темпе часов (±20 %), микшер успевает его кормить (≥ ½) */
+  if (!logs.some(l => l.startsWith('[bn] audio: AudioWorklet (Web Audio thread), 44100 Hz')) || logs.some(l => /ScriptProcessorNode/.test(l)))
+    fail.push('audio: not the AudioWorklet output (ScriptProcessorNode or no audio)');
+  else if (!au1 || au1.state !== 1 || au1.ctx !== 'running' || au1.rate !== 44100 || Math.abs(auOut - 44100) > 0.2 * 44100 || auPlayed < 0.5 * 44100)
+    fail.push(`audio: the AudioWorklet does not play the mixer (${JSON.stringify(au1)}, played ${auPlayed.toFixed(0)}/s, output ${auOut.toFixed(0)}/s)`);
   if (errors.length) fail.push('errors:\n  ' + errors.join('\n  '));
   if (Math.abs(precise - 60) > 0.05) fail.push(`precise tps ${precise.toFixed(3)} != 60`);
   /* грубая независимая проверка по performance.now(): допуск — два кадра тиков на интервал */

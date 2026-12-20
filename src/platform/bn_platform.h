@@ -127,6 +127,8 @@ void     bn_plat_set_menu(int32_t on);
 int      bn_plat_audio_open(int32_t rate);        /* 1 — открыт */
 void     bn_plat_audio_close(void);
 int32_t  bn_plat_audio_queued(void);              /* кадров в очереди устройства */
+/* DEVLOG #071: цель очереди: native — base; браузер (AudioWorklet) — base + запас после провалов (bn_audio_qtarget) */
+int32_t  bn_plat_audio_target(int32_t base);
 void     bn_plat_audio_put(const int16_t *frames, int32_t n);
 
 #endif /* BN_PLATFORM_H */

@@ -267,6 +267,31 @@ static void test_pack(void)
 
 /* DEVLOG #070: пакет по частям (браузер докачивает музыку посреди игры) — при любом бюджете шага банк тот же, что при
  * загрузке целиком, до последнего шага банк не меняется, ошибки — те же. */
+/* DEVLOG #071: адаптивная цель очереди вывода (браузер): провал при работавшем цикле — +шаг до потолка; провал при
+ * стоявшем цикле — запас прежний; 10 с без провалов — −полшага, не ниже базы; провалы без роста счётчика не считаются. */
+static void test_qtarget(void)
+{
+    bn_audio_qtarget q;
+    memset(&q, 0, sizeof q);
+    const int32_t B = 3072;
+    uint64_t played = 0, under = 0;
+    BN_CHECK_EQ_I64(bn_audio_qtarget_update(&q, B, under, played, 1), B);            /* без провалов — база */
+    under += 300; played += 1000;
+    BN_CHECK_EQ_I64(bn_audio_qtarget_update(&q, B, under, played, 1), B + BN_AUDIO_Q_STEP);
+    BN_CHECK_EQ_I64(bn_audio_qtarget_update(&q, B, under, played, 1), B + BN_AUDIO_Q_STEP);   /* тот же счётчик */
+    under += 128;
+    BN_CHECK_EQ_I64(bn_audio_qtarget_update(&q, B, under, played, 0), B + BN_AUDIO_Q_STEP);   /* цикл стоял */
+    for (int i = 0; i < 10; ++i) { under += 1; (void)bn_audio_qtarget_update(&q, B, under, played, 1); }
+    BN_CHECK_EQ_I64(q.extra, BN_AUDIO_Q_EXTRA);                                     /* потолок */
+    played += BN_AUDIO_Q_QUIET - 1;
+    BN_CHECK_EQ_I64(bn_audio_qtarget_update(&q, B, under, played, 1), B + BN_AUDIO_Q_EXTRA);  /* ещё не 10 с */
+    played += 1;
+    BN_CHECK_EQ_I64(bn_audio_qtarget_update(&q, B, under, played, 1), B + BN_AUDIO_Q_EXTRA - BN_AUDIO_Q_STEP / 2);
+    for (int i = 0; i < 20; ++i) { played += BN_AUDIO_Q_QUIET; (void)bn_audio_qtarget_update(&q, B, under, played, 1); }
+    BN_CHECK_EQ_I64(q.extra, 0);                                                    /* назад к базе, не ниже */
+    BN_CHECK_EQ_I64(bn_audio_qtarget_update(&q, B, under, played, 1), B);
+}
+
 static void test_pack_steps(void)
 {
     enum { NS = 3001, NM = 22051 };
@@ -338,6 +363,7 @@ int main(void)
     BN_RUN(test_adpcm);
     BN_RUN(test_pack);
     BN_RUN(test_pack_steps);
+    BN_RUN(test_qtarget);
     bn_soundbank_free(&g_bank);
     BN_TEST_MAIN_END();
 }

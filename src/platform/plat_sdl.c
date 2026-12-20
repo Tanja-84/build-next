@@ -3,6 +3,7 @@
  * Native: OpenGL 3.3 core. Web: OpenGL ES 3.0 = WebGL2.
  */
 #include "bn_platform.h"
+#include "audio/bn_audio.h"
 #include <SDL3/SDL.h>
 #define SDL_MAIN_HANDLED   /* main() свой: SDL не переименовывает его */
 #include <SDL3/SDL_main.h>
@@ -554,9 +555,150 @@ void *bn_plat_gl_getproc(const char *name)
 
 static SDL_AudioStream *g_audio;
 
-int bn_plat_audio_open(int32_t rate)
+#if defined(__EMSCRIPTEN__)
+/* DEVLOG #071: звук в браузере — AudioWorklet. SDL3 под Emscripten выводит звук через ScriptProcessorNode (API
+ * устарело): его onaudioprocess идёт на главном потоке (там же SDL переводит int16 во float и меняет частоту), а
+ * браузер держит два его буфера по 2048 отсчётов — ≈ 85–93 мс задержки сверх нашей очереди. Здесь отсчёты смешивает тот же
+ * микшер (главный поток, по кадрам — как на native), а играет их процессор AudioWorklet на потоке звука страницы:
+ * кусок кадра уходит туда сообщением с передачей буфера (transfer, без копии), сыгранный буфер возвращается в
+ * запас. Потоки wasm, SharedArrayBuffer и заголовки COOP/COEP не нужны. Контекст — 44 100 Гц: частоту устройства
+ * меняет браузер. Без AudioWorklet (не HTTPS, старый браузер, отказ загрузки модуля) — прежний путь SDL. */
+static int     g_web_audio;   /* 0 — нет (или SDL), 1 — AudioWorklet открыт, 2 — готов и записан в журнал */
+static int32_t g_audio_rate;
+static bn_audio_qtarget g_audio_q;   /* адаптивная цель очереди (bn_audio_qtarget_update) */
+
+EM_JS(int, bn_js_audio_open, (int rate), {
+    try {
+        if (typeof AudioWorkletNode === 'undefined' || !self.isSecureContext) return 0;
+        var C = self.AudioContext || self.webkitAudioContext;
+        if (!C) return 0;
+        var ctx = new C({ latencyHint: 'interactive', sampleRate: rate });
+        if (!ctx.audioWorklet || ctx.sampleRate !== rate) { ctx.close(); return 0; }
+        /* процессор: очередь кусков int16 стерео; блок 128 отсчётов; кончился кусок — буфер назад с числом сыгранных
+         * отсчётов и номером отсчёта звуковых часов, на котором он кончился (currentFrame + место в блоке); нет данных —
+         * тишина (после первого куска — счётчик провалов) */
+        var src = [
+            "class BnOut extends AudioWorkletProcessor {",
+            "  constructor() {",
+            "    super(); this.q = []; this.c = null; this.p = 0; this.done = 0; this.under = 0; this.on = true;",
+            "    this.port.onmessage = (e) => { if (e.data.f) this.q.push(e.data); else this.on = false; };",
+            "  }",
+            "  process(inputs, outputs) {",
+            "    const o = outputs[0], L = o[0], R = o.length > 1 ? o[1] : o[0], n = L.length;",
+            "    let i = 0;",
+            "    while (i < n) {",
+            "      if (!this.c) { this.c = this.q.length ? this.q.shift() : null; this.p = 0; if (!this.c) break; }",
+            "      const f = this.c.f, m = Math.min(n - i, this.c.n - this.p);",
+            "      for (let k = 0, j = 2 * this.p; k < m; ++k, j += 2) { L[i + k] = f[j] / 32768; R[i + k] = f[j + 1] / 32768; }",
+            "      i += m; this.p += m;",
+            "      if (this.p >= this.c.n) {",
+            "        this.done += this.c.n;",
+            "        this.port.postMessage({ f: f, done: this.done, under: this.under, at: currentFrame + i }, [f.buffer]);",
+            "        this.c = null;",
+            "      }",
+            "    }",
+            "    if (i < n) { for (let k = i; k < n; ++k) { L[k] = 0; R[k] = 0; } if (this.done > 0) this.under += n - i; }",
+            "    return this.on;",
+            "  }",
+            "}",
+            "registerProcessor('bn-out', BnOut);"
+        ].join('\n');
+        var A = { ctx: ctx, node: null, sent: 0, done: 0, at: -1, under: 0, pool: [], pend: [], state: 0, resuming: false,
+                  check: 0, quiet_until: 0, events: ['pointerdown', 'keydown', 'touchend'] };
+        /* политика автозапуска: контекст до жеста пользователя — suspended; resume — в обработчике жеста */
+        A.resume = function () {
+            if (A.ctx.state !== 'suspended' || A.resuming) return;
+            A.resuming = true;
+            A.ctx.resume().then(function () { A.resuming = false; }, function () { A.resuming = false; });
+        };
+        A.events.forEach(function (t) { document.addEventListener(t, A.resume, true); });
+        var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        ctx.audioWorklet.addModule(url).then(function () {
+            URL.revokeObjectURL(url);
+            if (Module.bnAudio !== A) return;                         /* закрыт, пока модуль грузился */
+            var node = new AudioWorkletNode(ctx, 'bn-out', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+            node.port.onmessage = function (e) {
+                var d = e.data;
+                A.done = d.done; A.at = d.at; A.under = d.under;
+                if (A.pool.length < 8) A.pool.push(d.f);
+            };
+            node.connect(ctx.destination);
+            A.node = node;
+            A.at = Math.round(ctx.currentTime * ctx.sampleRate);         /* отсюда играет первый кусок */
+            for (var i = 0; i < A.pend.length; ++i) node.port.postMessage(A.pend[i], [A.pend[i].f.buffer]);
+            A.pend = [];
+            A.state = 1;
+        }, function (err) { URL.revokeObjectURL(url); A.err = String(err); A.state = -1; });
+        Module.bnAudio = A;
+        if (navigator.userActivation && navigator.userActivation.hasBeenActive) A.resume();
+        return 1;
+    } catch (e) {
+        return 0;
+    }
+})
+
+/* 0 — модуль процессора ещё грузится, 1 — играет, −1 — отказ */
+EM_JS(int, bn_js_audio_state, (void), { var A = Module.bnAudio; return A ? A.state : -1; })
+
+/* отсчётов отдано и ещё не сыграно. Процессор сообщает о целых кусках (≈ кадр игры), поэтому сыгранное после
+ * последнего сообщения — по звуковым часам контекста: done + (сейчас − at), не больше отданного (данные кончились —
+ * процессор играет тишину, часы идут дальше). Без этого очередь казалась больше на кусок, и при 25 кадрах/с микшер
+ * недокармливал её (провалы ~25 %, Chromium + SwiftShader). */
+EM_JS(double, bn_js_audio_queued, (void), {
+    var A = Module.bnAudio;
+    if (!A) return 0;
+    var played = A.done;
+    if (A.node && A.at >= 0 && A.ctx.state === 'running') {
+        var now = Math.round(A.ctx.currentTime * A.ctx.sampleRate);
+        if (now > A.at) played += now - A.at;
+    }
+    return played < A.sent ? A.sent - played : 0;
+})
+
+/* счётчики выхода для адаптивной цели: провалы, сыграно (по сообщениям процессора), цикл кадров шёл без пауз.
+ * Пауза цикла дольше max_ms (наибольшая очередь: её не покрыть никаким запасом — вкладка скрыта, страница висела) —
+ * провалы ещё 500 мс не считаются: процессор сообщает о провале с концом следующего куска (кадр-два после паузы). */
+EM_JS(double, bn_js_audio_under, (void), { var A = Module.bnAudio; return A ? A.under : 0; })
+EM_JS(double, bn_js_audio_done, (void), { var A = Module.bnAudio; return A ? A.done : 0; })
+EM_JS(int, bn_js_audio_loop_ran, (double max_ms), {
+    var A = Module.bnAudio;
+    if (!A) return 0;
+    var now = performance.now();
+    if (A.check && now - A.check > max_ms) A.quiet_until = now + 500;
+    A.check = now;
+    return document.hidden || now < A.quiet_until ? 0 : 1;
+})
+
+/* задержка выхода контекста (baseLatency + outputLatency), мс — для журнала */
+EM_JS(double, bn_js_audio_latency_ms, (void), {
+    var A = Module.bnAudio;
+    return A ? ((A.ctx.baseLatency || 0) + (A.ctx.outputLatency || 0)) * 1000 : 0;
+})
+
+EM_JS(void, bn_js_audio_put, (const int16_t *p, int n), {
+    var A = Module.bnAudio;
+    if (!A || n <= 0) return;
+    var f = A.pool.pop() || new Int16Array(8192);              /* кусок — до 4096 отсчётов стерео */
+    new Uint8Array(f.buffer, 0, 4 * n).set(HEAPU8.subarray(p, p + 4 * n));
+    var msg = { f: f, n: n };
+    A.sent += n;
+    if (A.node) A.node.port.postMessage(msg, [f.buffer]); else A.pend.push(msg);
+    if (navigator.userActivation && navigator.userActivation.hasBeenActive) A.resume();
+})
+
+EM_JS(void, bn_js_audio_close, (void), {
+    var A = Module.bnAudio;
+    if (!A) return;
+    Module.bnAudio = null;
+    Module.bnAudioLast = { sent: A.sent, done: A.done, under: A.under, state: A.state };   /* для тестов */
+    A.events.forEach(function (t) { document.removeEventListener(t, A.resume, true); });
+    try { if (A.node) { A.node.port.postMessage({ stop: 1 }); A.node.disconnect(); } } catch (e) {}
+    A.ctx.close().catch(function () {});
+})
+#endif
+
+static int audio_sdl_open(int32_t rate)
 {
-    if (g_headless || g_audio) return g_audio != NULL;
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) { fprintf(stderr, "[bn] audio: %s\n", SDL_GetError()); return 0; }
     SDL_AudioSpec spec;
     spec.format = SDL_AUDIO_S16;
@@ -568,18 +710,82 @@ int bn_plat_audio_open(int32_t rate)
     return 1;
 }
 
+int bn_plat_audio_open(int32_t rate)
+{
+    if (g_headless) return 0;
+#if defined(__EMSCRIPTEN__)
+    if (g_web_audio) return 1;
+    if (!g_audio && bn_js_audio_open(rate)) {
+        g_web_audio = 1;
+        g_audio_rate = rate;
+        memset(&g_audio_q, 0, sizeof g_audio_q);
+        return 1;
+    }
+    if (!g_audio) printf("[bn] audio: no AudioWorklet here, ScriptProcessorNode (SDL)\n");
+#endif
+    if (g_audio) return 1;
+    return audio_sdl_open(rate);
+}
+
 void bn_plat_audio_close(void)
 {
+#if defined(__EMSCRIPTEN__)
+    if (g_web_audio) bn_js_audio_close();
+    g_web_audio = 0;
+#endif
     if (g_audio) SDL_DestroyAudioStream(g_audio);
     g_audio = NULL;
 }
 
 int32_t bn_plat_audio_queued(void)
 {
+#if defined(__EMSCRIPTEN__)
+    if (g_web_audio) {
+        const int st = bn_js_audio_state();
+        if (st >= 0) {
+            if (st == 1 && g_web_audio == 1) {
+                g_web_audio = 2;
+                printf("[bn] audio: AudioWorklet (Web Audio thread), %d Hz, output latency %.0f ms\n", (int)g_audio_rate,
+                       bn_js_audio_latency_ms());
+            }
+            const double q = bn_js_audio_queued();
+            return q > 0.0 ? (int32_t)q : 0;
+        }
+        /* модуль процессора не загрузился — прежний путь SDL */
+        printf("[bn] audio: AudioWorklet failed, ScriptProcessorNode (SDL)\n");
+        bn_js_audio_close();
+        g_web_audio = 0;
+        if (!audio_sdl_open(g_audio_rate)) return INT32_MAX;          /* звука нет: микшер не кормит */
+    }
+#endif
     return g_audio ? SDL_GetAudioStreamQueued(g_audio) / 4 : 0;
+}
+
+int32_t bn_plat_audio_target(int32_t base)
+{
+#if defined(__EMSCRIPTEN__)
+    if (g_web_audio == 2) {
+        const int32_t was = g_audio_q.extra;
+        const double max_ms = (double)(base + BN_AUDIO_Q_EXTRA) * 1000.0 / (double)g_audio_rate;   /* ≈ 139 мс */
+        const int32_t t = bn_audio_qtarget_update(&g_audio_q, base, (uint64_t)bn_js_audio_under(),
+                                                  (uint64_t)bn_js_audio_done(), bn_js_audio_loop_ran(max_ms));
+        if (g_audio_q.extra != was)
+            printf("[bn] audio: output queue %d ms (%s)\n", (int)((int64_t)t * 1000 / g_audio_rate),
+                   g_audio_q.extra > was ? "an underrun while the page ran" : "no underruns for 10 s");
+        return t;
+    }
+#endif
+    return base;
 }
 
 void bn_plat_audio_put(const int16_t *frames, int32_t n)
 {
+#if defined(__EMSCRIPTEN__)
+    if (g_web_audio) {
+        for (int32_t at = 0; at < n; at += 4096)                       /* кусок процессора — до 4096 отсчётов */
+            bn_js_audio_put(frames + 2 * at, n - at < 4096 ? n - at : 4096);
+        return;
+    }
+#endif
     if (g_audio && n > 0) SDL_PutAudioStreamData(g_audio, frames, n * 4);
 }

@@ -194,11 +194,12 @@ void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxm
                         bn_vox_face_axes(face, &a, &sg, &u, &v);
                         const int64_t fu = (mq[u] - ((int64_t)p[u] << VQ)) >> (VQ - 16);
                         const int64_t fv = (mq[v] - ((int64_t)p[v] << VQ)) >> (VQ - 16);
-                        uint8_t ao[4];
-                        bn_vox_face_ao(m, p[0], p[1], p[2], face, ao);
+                        /* DEVLOG #071: AO — байт из таблицы модели, добавка тени — без вызова и без умножений, если
+                         * все углы открыты */
                         const int32_t s = base + bn_vox_face_shade(face) +
-                                          bn_vox_ao_shade(ao, (int32_t)max64(min64(fu, 65536), 0),
-                                                          (int32_t)max64(min64(fv, 65536), 0));
+                                          bn_vox_ao8_shade(bn_vox_face_ao8(m, p[0], p[1], p[2], face),
+                                                           (int32_t)max64(min64(fu, 65536), 0),
+                                                           (int32_t)max64(min64(fv, 65536), 0));
                         const uint8_t col = bn_pal_lookup(r->pd, sp->pal, s)[c];
                         uint8_t *dst = r->f->pixels + (size_t)y * (size_t)pitch + (size_t)x;
                         if (mode == 0) *dst = col;

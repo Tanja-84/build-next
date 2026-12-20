@@ -71,6 +71,15 @@ typedef struct { int32_t q0, nq, oi0, noi, ti0, nti, om0, nom; } gview;
 /* Таблица данных RGBA32F и её копия на CPU: в GPU уходят только изменившиеся строки. */
 typedef struct { GLuint tex; int32_t rows; float *shadow; size_t shadow_cap; } table;
 
+/* Свет true color (M9.5, ADR-0013). DEVLOG #071: источники кадра — в uniform-буфере `BnLights` (world.frag): 2 vec4 на
+ * источник — (x, y, z/16, радиус), (r, g, b, ячейка атласа теней или −1). Номер источника в списке сектора — байт
+ * (номер + 1, 0 — конец списка), поэтому источников не больше 255. Блок — 255 · 32 = 8160 байт (минимум WebGL2 —
+ * 16 384); размер массива в шейдере — тот же. */
+#define MAX_LIGHTS        255
+#define LIGHT_UBO_FLOATS  (MAX_LIGHTS * 8)
+#define LIGHT_UBO_BINDING 0
+#define SECTOR_LIGHTS     16        /* источников на сектор: 16 байт — один texel RGBA32UI */
+
 /* DEVLOG #070: счётчик конвейера GL_ARB_pipeline_statistics_query (GL 4.6 — ядро) и результат запроса */
 #define BN_GL_FRAGMENT_SHADER_INVOCATIONS 0x82F4
 #define BN_GL_QUERY_RESULT                0x8866
@@ -156,13 +165,21 @@ struct bn_gpu {
                                          * (линейные средние), средняя строка (доля высоты: 0 — верх) */
     size_t    tile_fb_cap;
     int32_t   tile_fb_dirty;
-    table     t_lights, t_seclist, t_lidx;
-    float    *lbuf, *slbuf, *libuf;
-    size_t    lbuf_cap, slbuf_cap, libuf_cap;
+    float    *lbuf;                     /* источник — 3 texel (12 float): точка, радиус, цвет, сектор, ячейка теней */
+    size_t    lbuf_cap;
     int32_t  *lpair, *lqueue, *lseen, *lcount;
     size_t    lpair_cap, lqueue_cap, lseen_cap, lcount_cap;
     int32_t   lgen, nlights, lights_on;
-    GLint     u_lights, u_seclist, u_lidx, u_lights_on;
+    GLint     u_lights_on;
+    /* DEVLOG #071: источники для шейдера — uniform-буфер (2 vec4 на источник), списки секторов — texel RGBA32UI на
+     * сектор (до 16 номеров по байту): на источник в пикселе ни одной выборки текстуры */
+    GLuint    ubo_lights;
+    GLuint    ubo_block;                 /* номер блока BnLights в программе (GL_INVALID_INDEX — нет) */
+    float     ubo_data[LIGHT_UBO_FLOATS]; /* что лежит в буфере: грузятся только изменившиеся источники */
+    table     t_secl;
+    uint32_t *secl;
+    size_t    secl_cap;
+    GLint     u_seclights;
     /* M9.5 свечение: яркое → половинный размер → размытие X, Y → в тон */
     GLuint    prog_bloom, tex_bl[2], fbo_bl[2];
     int32_t   bw, bh, bloom_on;
@@ -469,9 +486,7 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->u_emissive = glGetUniformLocation(g->prog, "u_emissive");
     g->u_palrgb = glGetUniformLocation(g->prog, "u_palrgb");
     g->u_pallin = glGetUniformLocation(g->prog, "u_pallin");
-    g->u_lights = glGetUniformLocation(g->prog, "u_lights");
-    g->u_seclist = glGetUniformLocation(g->prog, "u_seclist");
-    g->u_lidx = glGetUniformLocation(g->prog, "u_lidx");
+    g->u_seclights = glGetUniformLocation(g->prog, "u_seclights");
     g->u_lights_on = glGetUniformLocation(g->prog, "u_lights_on");
     g->lights_on = 1;
     g->tile_fb_dirty = 1;
@@ -526,9 +541,17 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->tex_own = new_texture();
     g->tex_runs = new_texture();
     g->tex_out = new_texture();
-    g->t_lights.tex = new_texture();
-    g->t_seclist.tex = new_texture();
-    g->t_lidx.tex = new_texture();
+    g->t_secl.tex = new_texture();
+    {   /* DEVLOG #071: uniform-буфер источников — сразу полного размера блока (WebGL2 требует буфер не меньше блока
+         * у каждого вызова рисования этой программы, даже без света) */
+        static const float zero[LIGHT_UBO_FLOATS];
+        glGenBuffers(1, &g->ubo_lights);
+        glBindBuffer(GL_UNIFORM_BUFFER, g->ubo_lights);
+        glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)sizeof zero, zero, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_UNIFORM_BUFFER, 0);
+        g->ubo_block = glGetUniformBlockIndex(g->prog, "BnLights");
+        if (g->ubo_block != GL_INVALID_INDEX) glUniformBlockBinding(g->prog, g->ubo_block, LIGHT_UBO_BINDING);
+    }
     g->tex_palrgb = new_texture();
     {   /* базовая палитра для true color (M9.5): RGBA8 256×1, sRGB */
         uint8_t rgba[256 * 4];
@@ -616,10 +639,10 @@ void bn_gpu_destroy(bn_gpu *g)
                        g->tex_inv };
     glDeleteTextures(15, tex);
     glDeleteTextures(1, &g->tex_pallin);
-    GLuint ltex[3] = { g->t_lights.tex, g->t_seclist.tex, g->t_lidx.tex };
-    glDeleteTextures(3, ltex);
-    free(g->tile_fb); free(g->lbuf); free(g->slbuf); free(g->libuf); free(g->lpair); free(g->lqueue); free(g->lseen);
-    free(g->lcount); free(g->t_lights.shadow); free(g->t_seclist.shadow); free(g->t_lidx.shadow);
+    glDeleteTextures(1, &g->t_secl.tex);
+    glDeleteBuffers(1, &g->ubo_lights);
+    free(g->tile_fb); free(g->lbuf); free(g->secl); free(g->lpair); free(g->lqueue); free(g->lseen);
+    free(g->lcount); free(g->t_secl.shadow);
     GLuint buf[6] = { g->vbo_p, g->vbo_w, g->vbo_s, g->ibo_p, g->ibo_w, g->ibo_s };
     glDeleteBuffers(6, buf);
     GLuint vao[4] = { g->vao_p, g->vao_w, g->vao_s, g->vao_e };
@@ -776,29 +799,37 @@ static int32_t vis_factor(uint8_t visibility)
     return v + 16;
 }
 
-/* Залить таблицу: новый размер — целиком, иначе только строки, которые отличаются от копии. */
-static int upload_table(table *t, const float *data, int32_t texels)
+/* Залить таблицу texel по 16 байт (RGBA32F или RGBA32UI): новый размер — целиком, иначе только строки, которые
+ * отличаются от копии загруженного (t->shadow, побайтно). */
+static int upload_table_fmt(table *t, const void *data_, int32_t texels, GLint ifmt, GLenum fmt, GLenum type)
 {
+    const uint8_t *data = (const uint8_t *)data_;
     const int32_t rows = texels > 0 ? (texels + TEXW - 1) / TEXW : 1;
-    const size_t row_f = (size_t)TEXW * 4;
+    const size_t row_b = (size_t)TEXW * 16;
     glBindTexture(GL_TEXTURE_2D, t->tex);
     if (rows > t->rows) {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, TEXW, rows, 0, GL_RGBA, GL_FLOAT, data);
+        glTexImage2D(GL_TEXTURE_2D, 0, ifmt, TEXW, rows, 0, fmt, type, data);
         t->rows = rows;
-        if (grow_f(&t->shadow, &t->shadow_cap, (size_t)rows * row_f)) return -1;
-        memcpy(t->shadow, data, (size_t)rows * row_f * sizeof(float));
+        if (grow_f(&t->shadow, &t->shadow_cap, (size_t)rows * row_b / sizeof(float))) return -1;
+        memcpy(t->shadow, data, (size_t)rows * row_b);
         return 0;
     }
+    uint8_t *sh = (uint8_t *)t->shadow;
     int32_t y = 0;
     while (y < rows) {
-        if (!memcmp(t->shadow + (size_t)y * row_f, data + (size_t)y * row_f, row_f * sizeof(float))) { ++y; continue; }
+        if (!memcmp(sh + (size_t)y * row_b, data + (size_t)y * row_b, row_b)) { ++y; continue; }
         int32_t e = y + 1;
-        while (e < rows && memcmp(t->shadow + (size_t)e * row_f, data + (size_t)e * row_f, row_f * sizeof(float))) ++e;
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y, TEXW, e - y, GL_RGBA, GL_FLOAT, data + (size_t)y * row_f);
-        memcpy(t->shadow + (size_t)y * row_f, data + (size_t)y * row_f, (size_t)(e - y) * row_f * sizeof(float));
+        while (e < rows && memcmp(sh + (size_t)e * row_b, data + (size_t)e * row_b, row_b)) ++e;
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y, TEXW, e - y, fmt, type, data + (size_t)y * row_b);
+        memcpy(sh + (size_t)y * row_b, data + (size_t)y * row_b, (size_t)(e - y) * row_b);
         y = e;
     }
     return 0;
+}
+
+static int upload_table(table *t, const float *data, int32_t texels)
+{
+    return upload_table_fmt(t, data, texels, GL_RGBA32F, GL_RGBA, GL_FLOAT);
 }
 
 static int32_t pic_index(const bn_gpu *g, int32_t picnum) { return (int32_t)((uint32_t)picnum % (uint32_t)g->ts->count); }
@@ -1215,12 +1246,10 @@ static int build_sprites(bn_gpu *g, const bn_world *w, int32_t W, int32_t H, int
 
 /* ---- свет (M9.5, ADR-0013) ---- */
 
-#define MAX_LIGHTS        256
 #define LIGHT_TEXELS      3
 #define SHADOW_FACE       256       /* грань куба теней, пиксели */
 #define SHADOW_SLOTS      4         /* источников с тенью: блоки 3×2 граней, атлас — 2×2 блока */
 #define LIGHT_SECTORS     64        /* секторов на источник (обход по проёмам) */
-#define SECTOR_LIGHTS     16        /* источников на сектор */
 
 /* Fullbright-пиксели тайла (240–254): сколько и их средний цвет (линейный). */
 static const float *tile_light(bn_gpu *g, int32_t pic)
@@ -1310,7 +1339,7 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
     const int32_t ns = w->numsectors;
     static lref refs[BN_MAXSPRITES];
     int32_t nref = 0;
-    for (int32_t j = 0; j < BN_MAXSPRITES && g->lights_on; ++j) {
+    for (int32_t j = 0; j < w->sprite_hiwater && g->lights_on; ++j) {     /* выше sprite_hiwater спрайтов нет */
         if (!bn_sprite_is_used(w, j)) continue;
         const bn_sprite *sp = &w->sprites[j];
         if ((sp->cstat & BN_SPR_INVISIBLE) || sp->xrepeat == 0 || sp->yrepeat == 0) continue;
@@ -1398,27 +1427,36 @@ static int build_lights(bn_gpu *g, const bn_world *w, const bn_camera *cam)
         }
         for (int32_t k = 0; k < ns_; ++k) g->lbuf[(size_t)k * LIGHT_TEXELS * 4 + 8] = (float)g->light_slot[k];
     }
-    /* списки по секторам: источники в порядке близости к камере, не больше SECTOR_LIGHTS */
+    /* списки по секторам: источники в порядке близости к камере (пары идут по k), не больше SECTOR_LIGHTS — байт
+     * k + 1 на месте номер n texel сектора (слово n / 4, байт n % 4), 0 — конец списка */
+    const size_t secl_words = ((size_t)(ns + TEXW - 1) / TEXW + 1) * TEXW * 4;
+    if (grow_u32(&g->secl, &g->secl_cap, secl_words)) return -1;
+    memset(g->secl, 0, secl_words * sizeof(uint32_t));
     memset(g->lcount, 0, (size_t)ns * sizeof(int32_t));
-    for (int32_t i = 0; i < npair; ++i) if (g->lcount[g->lpair[2 * i]] < SECTOR_LIGHTS) g->lcount[g->lpair[2 * i]]++;
-    if (!table_buf(&g->slbuf, &g->slbuf_cap, ns + 1)) return -1;
-    int32_t off = 0;
-    for (int32_t s = 0; s < ns; ++s) {
-        g->slbuf[4 * (size_t)s] = (float)off;
-        g->slbuf[4 * (size_t)s + 1] = 0.0f;
-        off += g->lcount[s];
-    }
-    if (!table_buf(&g->libuf, &g->libuf_cap, off + 1)) return -1;
     for (int32_t i = 0; i < npair; ++i) {
-        const int32_t s = g->lpair[2 * i];
-        float *sl = g->slbuf + 4 * (size_t)s;
-        if ((int32_t)sl[1] >= g->lcount[s]) continue;
-        g->libuf[4 * (size_t)((int32_t)sl[0] + (int32_t)sl[1])] = (float)g->lpair[2 * i + 1];
-        sl[1] += 1.0f;
+        const int32_t s = g->lpair[2 * i], n = g->lcount[s];
+        if (n >= SECTOR_LIGHTS) continue;
+        g->secl[4 * (size_t)s + (size_t)(n >> 2)] |= (uint32_t)(g->lpair[2 * i + 1] + 1) << (8 * (n & 3));
+        g->lcount[s] = n + 1;
     }
-    if (upload_table(&g->t_lights, g->lbuf, (nref + 1) * LIGHT_TEXELS)) return -1;
-    if (upload_table(&g->t_seclist, g->slbuf, ns + 1)) return -1;
-    return upload_table(&g->t_lidx, g->libuf, off + 1);
+    /* uniform-буфер: (x, y, z/16, радиус), (r, g, b, ячейка теней); грузится отрезок изменившихся источников */
+    int32_t lo = nref, hi = -1;
+    for (int32_t k = 0; k < nref; ++k) {
+        const float *row = g->lbuf + (size_t)k * LIGHT_TEXELS * 4;
+        const float u[8] = { row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[8] };
+        float *d = g->ubo_data + 8 * (size_t)k;
+        if (!memcmp(d, u, sizeof u)) continue;
+        memcpy(d, u, sizeof u);
+        if (k < lo) lo = k;
+        hi = k;
+    }
+    if (hi >= lo) {
+        glBindBuffer(GL_UNIFORM_BUFFER, g->ubo_lights);
+        glBufferSubData(GL_UNIFORM_BUFFER, (GLintptr)((size_t)lo * 8 * sizeof(float)),
+                        (GLsizeiptr)((size_t)(hi - lo + 1) * 8 * sizeof(float)), g->ubo_data + 8 * (size_t)lo);
+        glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    }
+    return upload_table_fmt(&g->t_secl, g->secl, ns + 1, GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT);
 }
 
 int32_t bn_gpu_light_count(const bn_gpu *g) { return g ? g->nlights : 0; }
@@ -1729,7 +1767,7 @@ static uint64_t alloc_signature(const bn_gpu *g)
 {
     uint64_t h = UINT64_C(1469598103934665603);
     const uint64_t v[] = { (uint64_t)g->t_planes.rows, (uint64_t)g->t_parts.rows, (uint64_t)g->t_sprites.rows,
-                           (uint64_t)g->t_lights.rows, (uint64_t)g->t_seclist.rows, (uint64_t)g->t_lidx.rows,
+                           (uint64_t)g->t_secl.rows,
                            (uint64_t)g->t_casters.rows, (uint64_t)g->runs_rows, (uint64_t)g->sv_cap, (uint64_t)g->six_cap };
     for (size_t i = 0; i < sizeof v / sizeof v[0]; ++i) h = (h ^ v[i]) * UINT64_C(1099511628211);
     return h;
@@ -1832,14 +1870,15 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     const GLuint zero[4] = { 0, 0, 0, 0 };
     glClearBufferuiv(GL_COLOR, 1, zero);
     glUseProgram(g->prog);
-    /* 14 — атлас теней (пока его нет — любая текстура: без теней он не читается); 15 — палитра в линейном цвете
-     * (DEVLOG #070; 16 блоков — минимум WebGL2) */
-    const GLuint tex[16] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
-                             g->tex_trans, g->tex_dst, 0, g->tex_own, g->tex_palrgb, g->t_lights.tex, g->t_seclist.tex,
-                             g->t_lidx.tex, g->tex_shadow ? g->tex_shadow : g->tex_palrgb, g->tex_pallin };
-    const GLint loc[16] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
-                            g->u_id, g->u_own, g->u_palrgb, g->u_lights, g->u_seclist, g->u_lidx, g->u_shadow, g->u_pallin };
-    for (int i = 0; i < 16; ++i) {
+    /* 12 — атлас теней (пока его нет — любая текстура: без теней он не читается); 13 — палитра в линейном цвете
+     * (DEVLOG #070; блоков не больше 16 — минимум WebGL2) */
+    const GLuint tex[14] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
+                             g->tex_trans, g->tex_dst, 0, g->tex_own, g->tex_palrgb, g->t_secl.tex,
+                             g->tex_shadow ? g->tex_shadow : g->tex_palrgb, g->tex_pallin };
+    const GLint loc[14] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
+                            g->u_id, g->u_own, g->u_palrgb, g->u_seclights, g->u_shadow, g->u_pallin };
+    glBindBufferBase(GL_UNIFORM_BUFFER, LIGHT_UBO_BINDING, g->ubo_lights);   /* DEVLOG #071: источники света */
+    for (int i = 0; i < 14; ++i) {
         glActiveTexture(GL_TEXTURE0 + (GLenum)i);
         glBindTexture(GL_TEXTURE_2D, tex[i]);              /* 8 (поверхности) — пока пусто: он пишется */
         glUniform1i(loc[i], i);

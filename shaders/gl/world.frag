@@ -54,9 +54,11 @@ uniform float u_emissive;     // множитель fullbright-цветов (240
 uniform sampler2D u_palrgb;   // RGBA8 256×1: базовая палитра (sRGB)
 uniform sampler2D u_pallin;   // RGBA32F 256×1: та же палитра в линейном цвете — pow(c, 2.2) заранее (DEVLOG #070)
 // M9.5 свет (ADR-0013): источники и их списки по секторам
-uniform sampler2D u_lights;   // 3 texel на источник: (x, y, z/16, радиус), (r, g, b, сектор), (ячейка атласа теней, −1 — без тени)
-uniform sampler2D u_seclist;  // texel на сектор: (начало списка, число)
-uniform sampler2D u_lidx;     // номера источников подряд (.x)
+// DEVLOG #071: источники — uniform-буфер (gpu.c, MAX_LIGHTS = 255): 2 vec4 на источник — (x, y, z/16, радиус),
+// (r, g, b, ячейка атласа теней, −1 — без тени); список сектора — один texel: до 16 номеров по байту (номер + 1,
+// 0 — конец), по близости к камере. На источник в пикселе — ни одной выборки текстуры.
+layout(std140) uniform BnLights { vec4 u_lt[2 * 255]; };
+uniform highp usampler2D u_seclights;
 uniform int   u_lights_on;
 uniform sampler2D u_shadow;   // M9.5 атлас теней: глубина = расстояние до источника / радиус; источник — блок 3×2 граней по 256
 uniform int   u_fog_on;       // M9.5 цветной туман сектора (цвет — в таблице плоскостей, texel 5 пола)
@@ -228,23 +230,27 @@ vec4 surface_out(int pal, int shade, float factor, int c, int mode)
     float a = mode == 0 ? 1.0 : (mode == 1 ? 1.0 / 3.0 : 2.0 / 3.0);
     vec3 rgb = tc_color(pal, s, c);
     if (u_lights_on != 0 && g_lit && g_sec >= 0) {
-        // свет источников сектора: albedo (цвет без тени) × цвет × (1 − (d/R)²)² × Ламберт
+        // свет источников сектора: albedo (цвет без тени) × цвет × (1 − (d/R)²)² × Ламберт. Источник, который не
+        // дотягивается до точки или светит в её спину, вклада не даёт — его цвет и тень не читаются.
         vec3 p = vec3(g_xy, g_z / 16.0), sum = vec3(0.0);
-        vec4 sl = fetch(u_seclist, g_sec);
-        int o = int(sl.x), n = int(sl.y);
+        bool has_n = dot(g_n, g_n) > 0.0;
+        uvec4 sl = texelFetch(u_seclights, ivec2(g_sec & 4095, g_sec >> 12), 0);
         for (int k = 0; k < 16; ++k) {
-            if (k >= n) break;
-            int li = int(fetch(u_lidx, o + k).x);
-            vec4 la = fetch(u_lights, 3 * li), lb = fetch(u_lights, 3 * li + 1), lc = fetch(u_lights, 3 * li + 2);
+            uint b = (sl[k >> 2] >> uint(8 * (k & 3))) & 255u;
+            if (b == 0u) break;
+            int li = 2 * int(b - 1u);
+            vec4 la = u_lt[li];
             vec3 L = la.xyz - p;
             float d2 = dot(L, L), r2 = la.w * la.w;
             if (d2 >= r2) continue;
             float t = 1.0 - d2 / r2;
-            float lam = dot(g_n, g_n) > 0.0 ? max(dot(g_n, L * inversesqrt(max(d2, 1.0))), 0.0) : 0.75;
-            float sh = lc.x >= 0.0 ? shadow_vis(int(lc.x), la.xyz, la.w, p) : 1.0;
+            float lam = has_n ? max(dot(g_n, L * inversesqrt(max(d2, 1.0))), 0.0) : 0.75;
+            if (lam <= 0.0) continue;
+            vec4 lb = u_lt[li + 1];
+            float sh = lb.w >= 0.0 ? shadow_vis(int(lb.w), la.xyz, la.w, p) : 1.0;
             sum += lb.rgb * (t * t * lam * sh);
         }
-        rgb += pal_lin(lookup(pal, 0, c)) * sum;
+        if (sum != vec3(0.0)) rgb += pal_lin(lookup(pal, 0, c)) * sum;
     }
     if (u_fog_on != 0 && g_sec >= 0 && factor > 0.0) {
         // цветной туман сектора: к затемнению Build с расстоянием прибавляется цвет тумана той же долей
