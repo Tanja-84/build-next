@@ -170,6 +170,22 @@
   проверить. Автору: в журнале страницы — строка `[bn] audio: AudioWorklet …`; «ScriptProcessorNode» — значит, путь SDL.
 - Свет на гранях вокселей вблизи остаётся самым дорогим в true color (vox-close +17,9 мс на llvmpipe).
 
+### Слияние, Windows, демо
+Автор: «Нужно сливать в main и билдить для Windows 7 и Windows 10. И на репозиторий демо-версии нужно тоже отправить
+веб версию в pages».
+- CI ветки сначала был зелёным в обязательных задачах, но `experimental (windows-2025)` (MSVC 2022, `/W4 /WX`) упал на
+  моём `static const float zero[…]` без инициализатора (C4132) — `win10-x64` упал бы так же. Исправлено (`1774695`:
+  буфер источников — из нулевого `g->ubo_data`); остальной новый код проверен clang `-Wconversion -Wshorten-64-to-32`
+  (аналог C4244) — чисто. CI на `1774695` — все задачи зелёные, и experimental Windows и macOS тоже.
+- Workflow `windows` на ветке (прогон 50624599380, `1774695`): `win7-x64` (MinGW-w64, импорт — только Windows 7, тесты
+  под Wine 51/51) и `win10-x64` (MSVC 2022 `/MT`, без VC++ Redistributable, тесты 51/51) — успешно; артефакты
+  `build-next-win7-x64`, `build-next-win10-x64`.
+- Демо (`build-next-demo`, `58a54da`): `build_next.js`, `build_next.wasm` этой сборки, `sw.js` пересобран, README
+  («Плавность»), BUILD-INFO; контент, мод, журнал, `offline.js` и иконки — без изменений. Chromium: все 9 режимов
+  страницы (title, strider, slice, portals, voxels, build, net, editor, tutor) — без ошибок страницы, 60 кадров/с,
+  `[bn] audio: AudioWorklet (Web Audio thread), 44100 Hz`, `frame pacing: … a frame every 1 refresh(es)`.
+- Обе ветки слиты в `main` перемоткой; push в `main` build-next снова запускает workflow `windows`.
+
 ### Дальше
 - [ ] Проверить звук и строку `output latency` в Chrome, Firefox и Safari (Windows, macOS, iPhone).
 - [ ] Обход сетки вокселей SW8 (теперь 83 % их времени) — маски столбцов; компиляция шейдеров без ожидания;
