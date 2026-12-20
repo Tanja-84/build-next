@@ -47,6 +47,7 @@ add_library(bn_core STATIC
   src/core/bn_hash.c
   src/core/bn_interp.c
   src/core/bn_keys.c
+  src/core/bn_pacer.c
   src/core/bn_rng.c
   src/core/bn_sintab_gen.c
   "${BN_GEN_DIR}/bn_sintab_data.c")
@@ -468,7 +469,7 @@ if(BN_BUILD_TESTS)
   add_test(NAME clean_room
            COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BnCleanRoom.cmake)
 
-  foreach(t fixed angle rng clock sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config menu tutor wfx)
+  foreach(t fixed angle rng clock pacer sim sw8 world geom mapio validate clip ray player replay fx game audio slice script mod pal render content edit edui portal mesh vox net save config menu tutor wfx)
     add_executable(test_${t} tests/unit/test_${t}.c)
     target_include_directories(test_${t} PRIVATE tests src)
     target_link_libraries(test_${t} PRIVATE bn_edrobot bn_edui bn_editor bn_content bn_menu bn_fx bn_sw8 bn_mesh bn_world bn_sim bn_net bn_config bn_audio bn_script bn_core)

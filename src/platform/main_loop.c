@@ -104,6 +104,7 @@
 #include "bn_file.h"
 #include "bn_app.h"
 #include "core/bn_clock.h"
+#include "core/bn_pacer.h"
 #include "core/bn_hash.h"
 #include "core/bn_fixed.h"
 #include "sim/bn_sim.h"
@@ -228,6 +229,8 @@ typedef struct {
 } bn_args;
 
 enum { VIEW_3D = 0, VIEW_MAP = 1, VIEW_CARD = 2, VIEW_COUNT = 3 };
+/* DEVLOG #070: кто держит темп кадров (frame_gate) — проверка VSync, VSync (кадр раз в N обновлений экрана), свой таймер */
+enum { PACE_PROBE = 0, PACE_VSYNC = 1, PACE_TIMER = 2 };
 
 static struct {
     bn_args       args;
@@ -323,6 +326,9 @@ static struct {
     int32_t       ncontent;
     int32_t       map_music;          /* дорожка музыки карты (map_music_track) */
     uint32_t      content_poll;       /* кадров до следующей проверки музыки, которая ещё не пришла */
+    bn_soundpack_loader music_ld;     /* DEVLOG #070: музыка, пришедшая посреди игры, — распаковка частями по кадрам */
+    uint8_t      *music_ld_data;      /* её файл (живёт до конца распаковки); NULL — распаковки нет */
+    int32_t       music_ld_file;      /* номер в content_files */
     char          mod_map[640];
     bn_scripts   *scripts;          /* набор текущей игры (встроенный или с модом) */
     int32_t       scripts_warned;
@@ -352,7 +358,14 @@ static struct {
     /* статистика */
     uint64_t      run_start_ns;     /* первый вызов часов */
     uint64_t      last_clock_ns;    /* время последнего кадра, учтённого часами */
-    uint64_t      next_frame_ns;    /* DEVLOG #051: когда пора рисовать следующий кадр (ограничитель 60 кадров/с) */
+    uint64_t      next_frame_ns;    /* DEVLOG #051: свой таймер (VSync не держит темп): когда пора следующий кадр */
+    bn_pacer      pacer;            /* DEVLOG #070: время кадра по сетке периода экрана, кадр раз в N обновлений */
+    int32_t       pace_mode;        /* PACE_*: кто держит темп кадров */
+    int32_t       pace_left;        /* PACE_PROBE: кадров проверки VSync осталось */
+    uint32_t      pace_grid0;       /* кадров на сетке у пейсера на начало окна (проверка и контроль VSync) */
+    uint32_t      pace_frames;      /* кадров в окне контроля VSync */
+    int32_t       pace_div;         /* делитель, о котором сказано в журнале */
+    uint64_t      frame_ns;         /* время этого кадра: часы симуляции, интерполяция, статистика */
     int64_t       last_sim_q16;     /* время симуляции на этом кадре: (tick << 16) + alpha */
     uint64_t      win_start_ns;     /* начало текущего секундного окна */
     int32_t       win_start_alpha;  /* доля тика на начале окна, Q16 */
@@ -718,7 +731,7 @@ static int32_t gpu_tour(bn_world *w, const char *label, const char *what, bn_tes
  * эффекты): прогрев, затем frames кадров; «CPU» — подготовка кадра на CPU (сетка и таблицы, оракул
  * SW8, спрайты, свет — без растеризации), «кадр» — до glFinish (у программных растеризаторов Mesa
  * llvmpipe и SwiftShader это работа CPU, не видеокарты). */
-typedef struct { double sw8, cpu[2], total[2]; bn_gpu_stats st[2]; int32_t w[2], h[2]; } gpu_bench_row;
+typedef struct { double sw8, cpu[2], total[2], frag[2]; bn_gpu_stats st[2]; int32_t w[2], h[2]; } gpu_bench_row;
 
 static void gpu_bench_cam(bn_world *w, const bn_camera *c, int32_t W, int32_t H, int32_t frames, bn_frame8 *fa,
                           gpu_bench_row *row)
@@ -748,6 +761,11 @@ static void gpu_bench_cam(bn_world *w, const bn_camera *c, int32_t W, int32_t H,
         bn_gpu_set_clock(g.gpu, NULL);
         row->cpu[mode] = (double)prep / 1e3 / frames;
         row->total[mode] = (double)total / 1e6 / frames;
+        /* DEVLOG #070: перерисовка — вызовов фрагментного шейдера прохода мира на пиксель кадра (native, если есть счётчик) */
+        bn_gpu_set_frag_stats(g.gpu, 1);
+        (void)bn_gpu_render(g.gpu, w, c, W * s, H * s, NULL);
+        row->frag[mode] = (double)bn_gpu_frag_world(g.gpu) / ((double)W * s * (double)H * s);
+        bn_gpu_set_frag_stats(g.gpu, 0);
     }
     bn_gpu_set_truecolor(g.gpu, g.use_gpu == 2, 0);
 }
@@ -779,9 +797,10 @@ static void gpu_bench_all(bn_world *w, int32_t W, int32_t H, int32_t frames, bn_
         gpu_bench_row r;
         gpu_bench_cam(w, &c, W, H, frames, fa, &r);
         printf("[bn] gpu-bench %-10s SW8 %dx%d %6.2f ms | palette: %3d draws %6d tris %2d views, CPU %6.2f ms, frame %6.2f ms"
-               " | true color %dx%d: %3d draws %6d tris, CPU %6.2f ms, frame %7.2f ms\n",
+               " | true color %dx%d: %3d draws %6d tris, CPU %6.2f ms, frame %7.2f ms | fragments per pixel %.2f / %.2f\n",
                cams[k].name, (int)W, (int)H, r.sw8, (int)r.st[0].draws, (int)r.st[0].triangles, (int)r.st[0].views, r.cpu[0],
-               r.total[0], (int)r.w[1], (int)r.h[1], (int)r.st[1].draws, (int)r.st[1].triangles, r.cpu[1], r.total[1]);
+               r.total[0], (int)r.w[1], (int)r.h[1], (int)r.st[1].draws, (int)r.st[1].triangles, r.cpu[1], r.total[1],
+               r.frag[0], r.frag[1]);
         peak_add(&r.st[1], "bench true color", k);
     }
 }
@@ -1948,6 +1967,15 @@ static void finish(void)
         printf("[bn] expect-tps %u: %s\n", g.args.expect_tps, ok ? "PASS" : "FAIL");
         if (!ok) g.exit_code = 1;
     }
+    if (!g.args.headless && g.pacer.frames > 1) {      /* DEVLOG #070: темп кадров за запуск */
+        const uint32_t mhz = bn_pacer_refresh_mhz(&g.pacer);
+        const uint32_t pct = (uint32_t)((uint64_t)g.pacer.on_grid * 100u / (uint32_t)(g.pacer.frames - 1));
+        printf("[bn] frame pacing: %s, display %u.%03u Hz, frames on the refresh grid %u%%, resyncs %u, skipped %u\n",
+               !g.args.fps_limit ? "no limit" : bn_plat_is_web() ? "browser frames" :
+               g.pace_mode == PACE_VSYNC ? "vertical sync" : g.pace_mode == PACE_TIMER ? "own timer" : "probe",
+               (unsigned)(mhz / 1000u), (unsigned)(mhz % 1000u), (unsigned)pct, (unsigned)g.pacer.resyncs,
+               (unsigned)g.pacer.skipped);
+    }
     if (g.args.dump_frame) { g.gpu_readback = 1; render_frame(); dump_sw8_frame(g.args.dump_frame); }
     if (!g.args.headless && g.sim.world)                          /* M15.4: оформление мира (проверка) */
         printf("[bn] world fx: art %d, events %u, particles %d, bullet marks %d, blood stains %d, no room %u\n", (int)g.wfx.art,
@@ -2190,11 +2218,46 @@ static void load_content_sounds(int32_t kinds_mask, int verbose)
     }
 }
 
+/* DEVLOG #070: работа распаковки музыки на кадр — байт суммы или отсчётов (≈ 0,5–1 мс в wasm; пакет целиком —
+ * до 22 мс, кадр терялся). Самый большой пакет (≈ 3,3 млн отсчётов) — за ≈ 0,5 с. */
+#define MUSIC_STEP_BUDGET 131072u
+
+static void music_loader_free(void)
+{
+    if (!g.music_ld_data) return;
+    bn_soundpack_loader_free(&g.music_ld);
+    free(g.music_ld_data);
+    g.music_ld_data = NULL;
+}
+
 static void content_poll_music(void)
 {
+    if (g.music_ld_data) {                           /* идёт распаковка — шаг на кадр */
+        char err[256];
+        const int rc = g.ui.bank_ok ? bn_soundpack_loader_step(&g.music_ld, &g.ui.bank, MUSIC_STEP_BUDGET, err, sizeof err) : -1;
+        if (rc == 1) return;
+        const int32_t i = g.music_ld_file;
+        if (rc) fprintf(stderr, "[bn] content: %s/%s: %s\n", g.content_dir, g.content_files[i].file, g.ui.bank_ok ? err : "no sound bank");
+        else printf("[bn] content: %s: sounds %d, music tracks %d (%.0f s in all packs)\n", g.content_files[i].file,
+                    (int)g.ui.bank.pack_sounds, (int)g.ui.bank.music_tracks, (double)g.ui.bank.pack_samples / BN_SFX_RATE);
+        g.content_files[i].done = 1;
+        music_loader_free();
+        return;
+    }
     if (!g.content_dir[0] || g.content_poll-- > 0) return;
     g.content_poll = 30;                             /* раз в ~полсекунды */
-    load_content_sounds(1 << CF_MUSIC, 0);
+    for (int32_t i = 0; i < g.ncontent; ++i) {       /* музыка, которая уже пришла: начать распаковку частями */
+        if (g.content_files[i].kind != CF_MUSIC || g.content_files[i].done) continue;
+        char path[800];
+        size_t size = 0;
+        snprintf(path, sizeof path, "%s/%s", g.content_dir, g.content_files[i].file);
+        uint8_t *d = read_file(path, &size);
+        if (!d) continue;                            /* ещё не пришла */
+        g.music_ld_data = d;
+        g.music_ld_file = i;
+        bn_soundpack_loader_init(&g.music_ld, d, size);
+        return;
+    }
 }
 
 /* Дорожка музыки карты: «срез» и карты из файлов (моды) — уровень; порталы, «Зоопарк», ловушки — свои;
@@ -2251,6 +2314,7 @@ static int dev_mode(void)
 }
 
 static void restart_level(void);
+static void pace_reset(const char *why);
 
 /* Ввод своего игрока на тик: бот маршрута (--walkthrough), клавиатура или свободная камера (стоим). */
 static void sample_local_input(bn_input *in)
@@ -2945,12 +3009,13 @@ static void menu_apply_settings(void)
     if (!g.args.headless && g.cfg.fps_limit != g.args.fps_limit) {   /* M11.4, DEVLOG #051 */
         g.args.fps_limit = g.cfg.fps_limit;
         bn_plat_set_vsync(g.args.fps_limit);
-        g.next_frame_ns = 0;
         printf("[bn] fps limit: %s\n", g.args.fps_limit ? "60 (and vertical sync)" : "off");
+        pace_reset("the limit is changed");
     }
     if (!bn_plat_is_web() && !g.args.headless && g.cfg.fullscreen != g.fullscreen) {
         g.fullscreen = g.cfg.fullscreen;
         bn_plat_set_fullscreen(g.fullscreen);
+        pace_reset("fullscreen is changed");
     }
     if (g.present) {
         g.scanlines = g.cfg.scanlines ? 60 : 0;
@@ -3221,29 +3286,114 @@ static void edit_resume(void)
     printf("[bn] editor: back to editing\n");
 }
 
-/* DEVLOG #051: ограничитель кадров — не больше 60 в секунду, как r_maxfps в EDuke32: свой таймер, а не только
- * вертикальная синхронизация драйвера (её драйвер может не включить — ноутбук с двумя видеокартами, окно
- * свёрнуто, — и тогда кадров тысячи, а вентиляторы на полную). Срок следующего кадра идёт ровно через 1/60 с
- * (в среднем ровно 60, без накопления ошибки); отстали больше чем на кадр — отсчёт заново.
- * Native ждёт до срока (SDL_DelayPrecise: сон по 1 мс, без нагрузки на процессор). Браузер ждать не может —
- * темп задаёт requestAnimationFrame (на экране 120 или 144 Гц — столько же кадров): ранний кадр пропускается
- * целиком, допуск 4 мс — на дрожание requestAnimationFrame (иначе на 60 Гц терялся бы каждый второй кадр).
- * Возвращает 0 — этот кадр пропустить. Без окна (тесты, сервер) — не ограничивает. */
+/* Темп кадров (DEVLOG #051, #070; docs/perf/PERFORMANCE.md §3).
+ *
+ * «Limit FPS to 60» — не больше ≈ 60 кадров в секунду (вентиляторы тише), но ровным темпом: кадр раз в N обновлений
+ * экрана, N — наибольшее, при котором кадров ещё не меньше 57 в секунду (bn_pacer_divisor): 60 Гц — каждый кадр
+ * экрана, 75–100 Гц — тоже, 120/144/165 Гц — каждый второй (60/72/82 кадра), 240 Гц — каждый четвёртый. Прежний
+ * таймер «ровно 1/60 с» (DEVLOG #051) на экране не ровно 60 Гц давал биения: при 60,05 Гц — пропущенный кадр раз в
+ * несколько секунд, при 75/144 Гц — интервалы 13 и 27, 14 и 21 мс вперемешку.
+ * Время кадра для часов и интерполяции — на сетке периода экрана (bn_pacer: DLL второго порядка), а не «сейчас»
+ * с шумом планировщика и огрублением таймера браузера: движение без дрожания.
+ *  - браузер: темп задаёт requestAnimationFrame, метка — время его кадра (document.timeline); кадр не на своём
+ *    обновлении экрана пропускается целиком;
+ *  - native: сначала проверка — держит ли VSync темп (PACE_PROBE: кадры идут через период экрана). Да — кадры
+ *    по экрану (PACE_VSYNC: при N ≥ 2 сон до середины периода перед нужным обновлением, SwapWindow дождётся его);
+ *    нет (драйвер не включил VSync, окно свёрнуто) — свой таймер 1/60 с, как в DEVLOG #051 (PACE_TIMER: сон до
+ *    срока, SDL_DelayPrecise). Проверка — заново при смене экрана, полного экрана и настройки.
+ * Без окна (тесты, сервер) — не ограничивает, время — bn_plat_time_ns. */
+#define PACE_CAP_HZ       60
+#define PACE_PROBE_FRAMES 60      /* проверка VSync: из последних 30 кадров на сетке — не меньше 24 */
+#define PACE_WINDOW       120     /* контроль VSync: меньше 3/4 кадров окна на сетке — свой таймер */
 #define FRAME_LIMIT_NS (NS_PER_SEC / 60)
-#define FRAME_EARLY_NS (4 * NS_PER_SEC / 1000)
+
+static void pace_reset(const char *why)
+{
+    uint32_t den = 0;
+    const uint32_t num = bn_plat_is_web() ? 0 : bn_plat_refresh_rate(&den);
+    bn_pacer_init(&g.pacer, bn_pacer_period_from_rate(num, den));
+    /* браузер: темп — requestAnimationFrame; native без VSync или без частоты экрана — свой таймер */
+    g.pace_mode = bn_plat_is_web() ? PACE_VSYNC : (g.pacer.fixed ? PACE_PROBE : PACE_TIMER);
+    g.pace_left = PACE_PROBE_FRAMES;
+    g.pace_grid0 = 0;
+    g.pace_frames = 0;
+    g.pace_div = 0;
+    g.next_frame_ns = 0;
+    if (g.args.headless || !why || bn_plat_is_web()) return;
+    if (g.pacer.fixed)
+        printf("[bn] frame pacing: %s, the display mode says %u.%03u Hz - checking vertical sync\n", why,
+               (unsigned)(bn_pacer_refresh_mhz(&g.pacer) / 1000u), (unsigned)(bn_pacer_refresh_mhz(&g.pacer) % 1000u));
+    else printf("[bn] frame pacing: %s, no vertical sync or no display rate - own timer, 60 fps\n", why);
+}
+
+/* Журнал: частота экрана и делитель — когда делитель стал известен или сменился. */
+static void pace_say(int32_t n)
+{
+    if (n <= 0 || n == g.pace_div) return;
+    g.pace_div = n;
+    const uint32_t mhz = bn_pacer_refresh_mhz(&g.pacer), fps10 = (mhz + 50u * (uint32_t)n) / (100u * (uint32_t)n);
+    printf("[bn] frame pacing: display %u.%02u Hz, a frame every %d refresh(es) - %u.%u fps, even\n", (unsigned)(mhz / 1000u),
+           (unsigned)(mhz % 1000u / 10u), (int)n, (unsigned)(fps10 / 10u), (unsigned)(fps10 % 10u));
+}
+
+/* Свой таймер (DEVLOG #051): срок следующего кадра — ровно через 1/60 с (без накопления ошибки); отстали больше
+ * чем на кадр — отсчёт заново. Native спит до срока. */
+static void timer_gate(void)
+{
+    const uint64_t now = bn_plat_time_ns();
+    if (!g.next_frame_ns || now > g.next_frame_ns + FRAME_LIMIT_NS) g.next_frame_ns = now;
+    if (now < g.next_frame_ns) bn_plat_sleep_ns(g.next_frame_ns - now);
+    g.next_frame_ns += FRAME_LIMIT_NS;
+}
+
+/* Время кадра (g.frame_ns) и решение, рисовать ли его: 0 — пропустить (браузер: не его обновление экрана). */
 static int frame_gate(void)
 {
-    if (!g.args.fps_limit || g.args.headless) { g.next_frame_ns = 0; return 1; }
-    uint64_t now = bn_plat_time_ns();
-    if (!g.next_frame_ns || now > g.next_frame_ns + FRAME_LIMIT_NS) g.next_frame_ns = now;
-    if (now < g.next_frame_ns) {
-        if (bn_plat_is_web()) {
-            if (now + FRAME_EARLY_NS < g.next_frame_ns) return 0;
-        } else {
-            bn_plat_sleep_ns(g.next_frame_ns - now);
-        }
+    if (g.args.headless) { g.frame_ns = bn_plat_time_ns(); return 1; }
+    g.frame_ns = bn_pacer_frame(&g.pacer, bn_plat_frame_time_ns());
+    if (!g.args.fps_limit) return 1;
+    if (bn_plat_is_web()) {
+        const int32_t n = bn_pacer_divisor(&g.pacer, PACE_CAP_HZ);
+        pace_say(n);
+        return bn_pacer_due(&g.pacer, n > 0 ? n : 1);
     }
-    g.next_frame_ns += FRAME_LIMIT_NS;
+    if (g.pace_mode == PACE_PROBE) {                     /* держит ли VSync темп: кадры — на сетке периода экрана */
+        if (g.pace_left == PACE_PROBE_FRAMES / 2) g.pace_grid0 = g.pacer.on_grid;
+        if (--g.pace_left > 0) return 1;
+        const uint32_t on = g.pacer.on_grid - g.pace_grid0;
+        if (g.pacer.period_q16 && on * 5u >= (uint32_t)(PACE_PROBE_FRAMES / 2) * 4u) {
+            g.pace_mode = PACE_VSYNC;
+            g.pace_grid0 = g.pacer.on_grid;
+            g.pace_frames = 0;
+            pace_say(bn_pacer_divisor(&g.pacer, PACE_CAP_HZ));
+        } else {
+            g.pace_mode = PACE_TIMER;
+            printf("[bn] frame pacing: vertical sync does not pace the frames - own timer, 60 fps\n");
+        }
+        return 1;
+    }
+    if (g.pace_mode == PACE_VSYNC) {
+        if (++g.pace_frames >= PACE_WINDOW) {            /* VSync перестал держать темп (окно свёрнуто, другой экран) */
+            const uint32_t on = g.pacer.on_grid - g.pace_grid0;
+            if (on * 4 < g.pace_frames * 3) {
+                g.pace_mode = PACE_TIMER;
+                printf("[bn] frame pacing: vertical sync stopped pacing the frames - own timer, 60 fps\n");
+                timer_gate();
+                return 1;
+            }
+            g.pace_grid0 = g.pacer.on_grid;
+            g.pace_frames = 0;
+        }
+        const int32_t n = bn_pacer_divisor(&g.pacer, PACE_CAP_HZ);
+        pace_say(n);
+        if (n >= 2) {                                    /* сон до середины периода перед нужным обновлением экрана */
+            const uint64_t wake = bn_pacer_wake_at(&g.pacer, n), now = bn_plat_time_ns();
+            if (wake > now && wake - now < NS_PER_SEC) bn_plat_sleep_ns(wake - now);
+        }
+        bn_pacer_due(&g.pacer, 1);                       /* кадр показан: от него — следующий срок */
+        return 1;
+    }
+    timer_gate();
     return 1;
 }
 
@@ -3253,6 +3403,7 @@ static void bn_frame(void)
     bn_plat_events ev;
     bn_plat_poll(&ev);
     if (ev.quit) { g.running = 0; g_quit = 1; }
+    if (ev.display_changed && !g.args.headless) pace_reset("the display is changed");   /* DEVLOG #070 */
     /* M11.3: меню по Esc — пока открыто, клавиши и мышь у него */
     const int in_menu = menu_frame(&ev);
     /* M11.4: доступность и угол обзора — из настроек (редактор — со своим обзором 90°, его указатель по нему) */
@@ -3290,6 +3441,7 @@ static void bn_frame(void)
         if (g.fullscreen) { g.fps_before_fs = g.fps_overlay; g.fps_overlay = 1; }
         else g.fps_overlay = g.fps_before_fs;
         if (!bn_plat_is_web()) { g.cfg.fullscreen = g.fullscreen; settings_save(); }   /* браузер: только по жесту */
+        pace_reset("fullscreen is changed");             /* DEVLOG #070: другой режим экрана — проверить темп заново */
     }
     if (ev.toggle_fps) {
         g.fps_overlay = !g.fps_overlay;
@@ -3400,7 +3552,7 @@ static void bn_frame(void)
     }
     g.keys_latch |= g.keys;
 
-    uint64_t now = bn_plat_time_ns();
+    uint64_t now = g.frame_ns;                       /* DEVLOG #070: время кадра на сетке экрана (frame_gate) */
     if (!g.clock.started) { g.run_start_ns = now; g.win_start_ns = now; g.win_start_alpha = 0; }
     int32_t due;
     if (in_menu && !g.net.active && g.clock.started && !g.args.title) {   /* M11.3: пауза (главное меню — без паузы) */
@@ -3756,6 +3908,7 @@ static int session_start(void)
         bn_plat_set_vsync(g.args.fps_limit);
         printf("[bn] fps limit: %s (settings)\n", g.args.fps_limit ? "60 (and vertical sync)" : "off");
     }
+    pace_reset(g.args.fps_limit ? "the session starts" : NULL);   /* DEVLOG #070 */
     /* вид при запуске — из настроек; замер и сверка видеокарты (--gpu-bench, --gpu-check) начинают с палитры, как
      * рассчитаны (DEVLOG #053: с true color по умолчанию на компьютере первый вид сверки снимался в true color) */
     if (!g.args.gpu_given && !g.args.gpu_check && !g.args.gpu_bench) g.args.gpu = g.cfg.renderer;
@@ -4001,6 +4154,7 @@ static int session_start(void)
 /* Всё, что держит сессия (окно, звуковое устройство и настройки — у программы). */
 static void session_free(void)
 {
+    music_loader_free();                          /* DEVLOG #070: недораспакованная музыка */
     bn_netapp_free(&g.net);
     bn_tunnel_stop(&g.tunnel);
     bn_gpu_destroy(g.gpu);

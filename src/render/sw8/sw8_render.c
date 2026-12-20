@@ -811,7 +811,14 @@ static void render_into(bn_sw8_renderer *r, bn_frame8 *f, const bn_world *w, con
         r->umost[x] = win_top ? win_top[x] : 0;
         r->dmost[x] = win_bot ? win_bot[x] : H - 1;
         if (r->umost[x] <= r->dmost[x]) r->open++;
-        r->col_ang[x] = bn_atan2(2 * (int64_t)x + 1 - 2 * (int64_t)r->view.cx, 2 * (int64_t)r->view.focal);
+    }
+    /* DEVLOG #070: углы колонок (небо) зависят только от W, cx и фокуса — CORDIC на колонку не в каждом кадре и виде */
+    if (r->col_ang_w != W || r->col_ang_cx != r->view.cx || r->col_ang_focal != r->view.focal) {
+        for (int32_t x = 0; x < W; ++x)
+            r->col_ang[x] = bn_atan2(2 * (int64_t)x + 1 - 2 * (int64_t)r->view.cx, 2 * (int64_t)r->view.focal);
+        r->col_ang_w = W;
+        r->col_ang_cx = r->view.cx;
+        r->col_ang_focal = r->view.focal;
     }
     r->nsils = r->sil_used = r->nmasks = r->nvspr = r->nviews = 0;
     if (r->vout && r->vid >= 0) {

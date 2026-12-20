@@ -74,10 +74,16 @@ void bn_adpcm_encode(const int16_t *pcm, int32_t n, uint8_t *out)
     }
 }
 
+/* Отсчёты from … from + n − 1 потока (состояние st — после отсчёта from − 1): распаковка частями даёт те же отсчёты. */
+static void adpcm_decode_part(adpcm_state *st, const uint8_t *in, uint32_t from, uint32_t n, int16_t *pcm)
+{
+    for (uint32_t i = from; i < from + n; ++i) pcm[i] = adpcm_step(st, (uint32_t)(in[i >> 1] >> ((i & 1) * 4)) & 15u);
+}
+
 void bn_adpcm_decode(const uint8_t *in, int32_t n, int16_t *pcm)
 {
     adpcm_state st = { 0, 0 };
-    for (int32_t i = 0; i < n; ++i) pcm[i] = adpcm_step(&st, (uint32_t)(in[i >> 1] >> ((i & 1) * 4)) & 15u);
+    if (n > 0) adpcm_decode_part(&st, in, 0, (uint32_t)n, pcm);
 }
 
 /* ---- запись пакета ---- */
@@ -123,21 +129,38 @@ int bn_soundpack_write(const bn_soundpack_entry *e, int32_t n, bn_wbuf *out)
 
 /* ---- загрузка в банк ---- */
 
-#define FAIL(...) do { if (err && errlen) snprintf(err, errlen, __VA_ARGS__); free(ent); return -1; } while (0)
-
+/* DEVLOG #070: пакет загружается по частям (bn_soundpack_loader) — сумма, заголовок, распаковка с бюджетом на шаг, затем
+ * запись в банк разом. Браузер докачивает музыку посреди игры: целиком пакет распаковывался до 22 мс (wasm) — кадр
+ * терялся; шагами по ~0,5–1 мс — нет. bn_soundbank_load_pack — тот же загрузчик без бюджета: результат и ошибки прежние. */
 typedef struct { uint8_t kind, codec; uint16_t id, volume; uint32_t samples, bytes; } entry;
 
-int bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char *err, size_t errlen)
+enum { LD_START = 0, LD_HASH, LD_HEADER, LD_DECODE, LD_COMMIT, LD_DONE, LD_FAILED = -1 };
+
+#define FAIL(...) do { if (err && errlen) snprintf(err, errlen, __VA_ARGS__); bn_soundpack_loader_free(L); \
+                       L->stage = LD_FAILED; return -1; } while (0)
+
+void bn_soundpack_loader_init(bn_soundpack_loader *L, const void *data, size_t size)
 {
-    const uint8_t *p = (const uint8_t *)data;
-    entry *ent = NULL;
-    if (err && errlen) err[0] = '\0';
-    if (size < HEADER_BYTES + 8 || memcmp(p, k_magic, 8) != 0) FAIL("not a BNSOUNDS pack");
-    uint64_t want = 0;
-    for (int i = 7; i >= 0; --i) want = (want << 8) | p[size - 8 + (size_t)i];
-    if (bn_hash_bytes(BN_HASH_INIT, p, size - 8) != want) FAIL("checksum mismatch: the pack is damaged");
+    memset(L, 0, sizeof *L);
+    L->p = (const uint8_t *)data;
+    L->size = size;
+    L->stage = LD_START;
+}
+
+void bn_soundpack_loader_free(bn_soundpack_loader *L)
+{
+    free(L->ent);
+    free(L->store);
+    L->ent = NULL;
+    L->store = NULL;
+}
+
+/* Заголовок и таблица записей (всё проверяется до распаковки), память под отсчёты. */
+static int load_header(bn_soundpack_loader *L, const bn_soundbank *b, char *err, size_t errlen)
+{
+    const uint8_t *p = L->p;
     bn_rbuf r;
-    bn_rbuf_init(&r, p, size - 8);
+    bn_rbuf_init(&r, p, L->size - 8);
     bn_rbuf_skip(&r, 8);
     const uint32_t version = bn_rbuf_u32(&r), count = bn_rbuf_u32(&r), flags = bn_rbuf_u32(&r);
     if (version != 1u && version != PACK_VERSION) FAIL("unsupported BNSOUNDS version %ld", (long)version);
@@ -145,7 +168,8 @@ int bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char 
     if (flags != 0) FAIL("unknown pack flags 0x%lx", (long)flags);
     if (count == 0 || count > MAX_ENTRIES) FAIL("bad entry count %ld", (long)count);
     if (bn_rbuf_left(&r) < (size_t)count * ENTRY_BYTES) FAIL("truncated entry table");
-    ent = (entry *)calloc(count, sizeof *ent);
+    entry *ent = (entry *)calloc(count, sizeof *ent);
+    L->ent = ent;
     if (!ent) FAIL("out of memory");
     size_t data_bytes = 0, samples = 0;
     for (uint32_t i = 0; i < count; ++i) {
@@ -177,34 +201,103 @@ int bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char 
         samples += e->samples;
     }
     if (r.failed || bn_rbuf_left(&r) != data_bytes) FAIL("data size mismatch");
-    int16_t *store = (int16_t *)malloc(samples * sizeof(int16_t));
-    if (!store) FAIL("out of memory");
+    L->store = (int16_t *)malloc(samples * sizeof(int16_t));
+    if (!L->store) FAIL("out of memory");
+    L->count = count;
+    L->samples = samples;
+    L->dpos = r.pos;
+    L->at = 0;
+    L->cur = L->done = 0;
+    L->pred = L->index = 0;
+    return 0;
+}
 
-    /* применить: всё проверено — распаковать и заменить звуки и дорожки банка (поверх прежних) */
+int bn_soundpack_loader_step(bn_soundpack_loader *L, bn_soundbank *b, uint32_t budget, char *err, size_t errlen)
+{
+    if (err && errlen && L->stage == LD_START) err[0] = '\0';
+    if (L->stage == LD_DONE) return 0;
+    if (L->stage == LD_FAILED) return -1;
+    if (L->stage == LD_START) {
+        if (L->size < HEADER_BYTES + 8 || memcmp(L->p, k_magic, 8) != 0) FAIL("not a BNSOUNDS pack");
+        L->hash = BN_HASH_INIT;
+        L->pos = 0;
+        L->stage = LD_HASH;
+    }
+    if (L->stage == LD_HASH) {                                   /* сумма FNV-1a — частями (поток) */
+        const size_t left = L->size - 8 - L->pos, n = left < budget ? left : budget;
+        L->hash = bn_hash_bytes(L->hash, L->p + L->pos, n);
+        L->pos += n;
+        budget -= (uint32_t)n;
+        if (L->pos < L->size - 8) return 1;
+        uint64_t want = 0;
+        for (int i = 7; i >= 0; --i) want = (want << 8) | L->p[L->size - 8 + (size_t)i];
+        if (L->hash != want) FAIL("checksum mismatch: the pack is damaged");
+        L->stage = LD_HEADER;
+    }
+    if (L->stage == LD_HEADER) {
+        if (load_header(L, b, err, errlen)) return -1;
+        L->stage = LD_DECODE;
+    }
+    if (L->stage == LD_DECODE) {                                 /* распаковка: не больше budget отсчётов за шаг */
+        const entry *ent = (const entry *)L->ent;
+        while (L->cur < L->count) {
+            const entry *e = &ent[L->cur];
+            if (budget == 0) return 1;
+            const uint32_t left = e->samples - L->done, n = left < budget ? left : budget;
+            const uint8_t *d = L->p + L->dpos;
+            int16_t *out = L->store + L->at;
+            if (e->codec == BN_SND_CODEC_PCM16) {
+                for (uint32_t k = L->done; k < L->done + n; ++k) out[k] = (int16_t)(uint16_t)(d[2 * k] | (d[2 * k + 1] << 8));
+            } else {
+                adpcm_state st = { L->pred, L->index };
+                adpcm_decode_part(&st, d, L->done, n, out);
+                L->pred = st.pred;
+                L->index = st.index;
+            }
+            L->done += n;
+            budget -= n;
+            if (L->done == e->samples) {                         /* запись готова — следующая с начала потока */
+                L->at += e->samples;
+                L->dpos += e->bytes;
+                L->cur++;
+                L->done = 0;
+                L->pred = L->index = 0;
+            }
+        }
+        L->stage = LD_COMMIT;
+    }
+    /* применить: всё проверено и распаковано — заменить звуки и дорожки банка (поверх прежних) разом */
+    if (b->npacks >= BN_SOUND_PACKS_MAX) FAIL("too many sound packs (max %d)", BN_SOUND_PACKS_MAX);
     if (b->npacks == 0) memcpy(b->synth, b->sfx, sizeof b->synth);
+    const entry *ent = (const entry *)L->ent;
     size_t at = 0;
-    const uint8_t *d = p + r.pos;
-    for (uint32_t i = 0; i < count; ++i) {
+    for (uint32_t i = 0; i < L->count; ++i) {
         const entry *e = &ent[i];
-        int16_t *out = store + at;
-        if (e->codec == BN_SND_CODEC_PCM16)
-            for (uint32_t k = 0; k < e->samples; ++k) out[k] = (int16_t)(uint16_t)(d[2 * k] | (d[2 * k + 1] << 8));
-        else
-            bn_adpcm_decode(d, (int32_t)e->samples, out);
         bn_sample *s = e->kind == BN_SND_KIND_SFX ? &b->sfx[e->id] : &b->music[e->id];
-        s->data = out;
+        s->data = L->store + at;
         s->len = (int32_t)e->samples;
         s->volume = e->volume;
         at += e->samples;
-        d += e->bytes;
     }
-    b->pack_storage[b->npacks++] = store;
+    b->pack_storage[b->npacks++] = L->store;
+    L->store = NULL;                                             /* теперь — у банка */
     b->pack_sounds = b->music_tracks = 0;
     for (int32_t k = 1; k < BN_SND_COUNT; ++k) b->pack_sounds += b->sfx[k].data != b->synth[k].data;
     for (int32_t k = 0; k < BN_MUSIC_TRACKS; ++k) b->music_tracks += b->music[k].len > 0;
-    b->pack_samples += (int32_t)samples;
-    free(ent);
+    b->pack_samples += (int32_t)L->samples;
+    bn_soundpack_loader_free(L);
+    L->stage = LD_DONE;
     return 0;
+}
+
+int bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char *err, size_t errlen)
+{
+    bn_soundpack_loader L;
+    bn_soundpack_loader_init(&L, data, size);
+    int rc;
+    while ((rc = bn_soundpack_loader_step(&L, b, UINT32_MAX, err, errlen)) == 1) {}
+    bn_soundpack_loader_free(&L);
+    return rc;
 }
 
 void bn_soundbank_clear_packs(bn_soundbank *b)

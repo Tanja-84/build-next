@@ -76,6 +76,24 @@ typedef struct {
 /* Пакет поверх банка (и поверх прежних пакетов: его записи заменяют те же звуки и дорожки): всё или
  * ничего (при ошибке банк не меняется, текст — в err). 0 — успех. */
 int    bn_soundbank_load_pack(bn_soundbank *b, const void *data, size_t size, char *err, size_t errlen);
+/* DEVLOG #070: тот же пакет — по частям, без рывка посреди игры (браузер докачивает музыку после запуска). init —
+ * данные пакета (живут до конца загрузки); step — работа не больше чем на budget байт суммы или отсчётов распаковки:
+ * 1 — ещё, 0 — готово (звуки и дорожки пакета в банке разом, как у bn_soundbank_load_pack), −1 — ошибка (err);
+ * free — бросить загрузку (после 0 и −1 вызывать не обязательно). */
+typedef struct {
+    const uint8_t *p;
+    size_t   size, pos;
+    int32_t  stage;
+    uint64_t hash;
+    void    *ent;                    /* таблица записей (внутренняя) */
+    uint32_t count, cur, done;       /* записей, текущая, распаковано её отсчётов */
+    int32_t  pred, index;            /* состояние IMA ADPCM текущей записи */
+    int16_t *store;
+    size_t   at, dpos, samples;
+} bn_soundpack_loader;
+void   bn_soundpack_loader_init(bn_soundpack_loader *L, const void *data, size_t size);
+int    bn_soundpack_loader_step(bn_soundpack_loader *L, bn_soundbank *b, uint32_t budget, char *err, size_t errlen);
+void   bn_soundpack_loader_free(bn_soundpack_loader *L);
 /* Убрать все пакеты: снова синтезированные звуки, музыки из файлов нет. Голоса микшера со звуками
  * пакетов перед этим надо остановить (bn_mixer_stop_all). */
 void   bn_soundbank_clear_packs(bn_soundbank *b);

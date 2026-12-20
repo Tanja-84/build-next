@@ -265,6 +265,71 @@ static void test_pack(void)
     bn_soundbank_free(&b);
 }
 
+/* DEVLOG #070: пакет по частям (браузер докачивает музыку посреди игры) — при любом бюджете шага банк тот же, что при
+ * загрузке целиком, до последнего шага банк не меняется, ошибки — те же. */
+static void test_pack_steps(void)
+{
+    enum { NS = 3001, NM = 22051 };
+    static int16_t s1[NS], s2[NS], mu[NM];
+    make_signal(s1, NS, 2);
+    make_signal(s2, NS, 5);
+    make_signal(mu, NM, 9);
+    const bn_soundpack_entry e[3] = {
+        { BN_SND_KIND_SFX, BN_SND_PISTOL, BN_SND_CODEC_PCM16, 200, s1, NS },
+        { BN_SND_KIND_MUSIC, 2, BN_SND_CODEC_ADPCM, 150, mu, NM },
+        { BN_SND_KIND_SFX, BN_SND_GLASS, BN_SND_CODEC_ADPCM, 180, s2, NS },
+    };
+    bn_wbuf w;
+    bn_wbuf_init(&w);
+    BN_CHECK(bn_soundpack_write(e, 3, &w) == 0);
+    char err[256];
+    bn_soundbank ref;
+    BN_CHECK(bn_soundbank_make(&ref) == 0);
+    BN_CHECK(bn_soundbank_load_pack(&ref, w.data, w.size, err, sizeof err) == 0);
+    const uint64_t want = bn_soundbank_hash(&ref);
+    static const uint32_t budgets[] = { 1, 7, 4096, 100000 };
+    for (unsigned i = 0; i < sizeof budgets / sizeof budgets[0]; ++i) {
+        bn_soundbank b;
+        BN_CHECK(bn_soundbank_make(&b) == 0);
+        const uint64_t before = bn_soundbank_hash(&b);
+        bn_soundpack_loader L;
+        bn_soundpack_loader_init(&L, w.data, w.size);
+        int rc, steps = 0, unchanged = 1;
+        while ((rc = bn_soundpack_loader_step(&L, &b, budgets[i], err, sizeof err)) == 1) {
+            steps++;
+            if (b.npacks != 0) unchanged = 0;
+        }
+        unchanged &= before != 0;
+        BN_CHECK_EQ_I64(rc, 0);
+        BN_CHECK(unchanged);
+        BN_CHECK_EQ_U64(bn_soundbank_hash(&b), want);
+        BN_CHECK_EQ_I64(b.music[2].len, NM);
+        BN_CHECK(memcmp(b.music[2].data, ref.music[2].data, NM * sizeof(int16_t)) == 0);
+        printf("pack in steps of %u: %d steps, bank as loaded at once\n", (unsigned)budgets[i], steps + 1);
+        bn_soundpack_loader_free(&L);
+        bn_soundbank_free(&b);
+    }
+    /* испорченный пакет по частям: ошибка та же, банк не меняется; брошенная загрузка — без утечек (ASan) */
+    w.data[50] ^= 1;
+    bn_soundbank b;
+    BN_CHECK(bn_soundbank_make(&b) == 0);
+    bn_soundpack_loader L;
+    bn_soundpack_loader_init(&L, w.data, w.size);
+    int rc;
+    while ((rc = bn_soundpack_loader_step(&L, &b, 333, err, sizeof err)) == 1) {}
+    BN_CHECK_EQ_I64(rc, -1);
+    BN_CHECK(strstr(err, "checksum mismatch") != NULL);
+    BN_CHECK_EQ_I64(b.npacks, 0);
+    w.data[50] ^= 1;
+    bn_soundpack_loader_init(&L, w.data, w.size);
+    for (int k = 0; k < 5; ++k) BN_CHECK_EQ_I64(bn_soundpack_loader_step(&L, &b, 2000, err, sizeof err), 1);   /* не до конца */
+    bn_soundpack_loader_free(&L);
+    BN_CHECK_EQ_I64(b.npacks, 0);
+    bn_soundbank_free(&b);
+    bn_soundbank_free(&ref);
+    bn_wbuf_free(&w);
+}
+
 int main(void)
 {
     BN_RUN(test_bank);
@@ -272,6 +337,7 @@ int main(void)
     BN_RUN(test_mix);
     BN_RUN(test_adpcm);
     BN_RUN(test_pack);
+    BN_RUN(test_pack_steps);
     bn_soundbank_free(&g_bank);
     BN_TEST_MAIN_END();
 }

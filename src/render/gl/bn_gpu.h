@@ -54,6 +54,10 @@ void    bn_gpu_destroy(bn_gpu *g);
 void    bn_gpu_tiles_changed(bn_gpu *g);
 /* M9.7: часы (нс) для замера подготовки кадра на CPU (prep_us, oracle_us); NULL — не мерить. */
 void    bn_gpu_set_clock(bn_gpu *g, uint64_t (*now_ns)(void));
+/* DEVLOG #070: замер перерисовки (только native, --gpu-bench): вызовы фрагментного шейдера в проходе мира (виды, спрайты,
+ * решётки) по счётчику GL_ARB_pipeline_statistics_query. Запрос ждёт кадра — не для игры. 0 — счётчика нет. */
+void     bn_gpu_set_frag_stats(bn_gpu *g, int on);
+uint64_t bn_gpu_frag_world(const bn_gpu *g);
 /* Изменились пиксели одного тайла («камера в тайл») — залить только его. */
 void    bn_gpu_tile_updated(bn_gpu *g, int32_t picnum);
 /* Кадр W×H из камеры в свой кадровый буфер (текстура R8, строки снизу вверх). 0 — успех. */

@@ -70,6 +70,7 @@ struct bn_sw8_renderer {
     int32_t clip_top[BN_SW8_MAXW], clip_bot[BN_SW8_MAXW];   /* окно отсечения спрайта */
     int32_t spanstart[BN_SW8_MAXH];
     uint32_t col_ang[BN_SW8_MAXW];   /* угол центра колонки относительно взгляда (BAM) */
+    int32_t  col_ang_w, col_ang_cx, col_ang_focal;   /* DEVLOG #070: для каких W, cx, focal посчитан col_ang (W 0 — ни для каких) */
     /* силуэты стен и маски (проход 1 → проход 2) */
     bn_sw8_sil sils[BN_SW8_MAXSILS];
     int32_t    nsils, sil_used;

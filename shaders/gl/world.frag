@@ -52,6 +52,7 @@ uniform int   u_tc;
 uniform int   u_tc_exact;     // 1 — тень Build ступенями (сверка с SW8), 0 — без ступенек
 uniform float u_emissive;     // множитель fullbright-цветов (240–254) — для свечения
 uniform sampler2D u_palrgb;   // RGBA8 256×1: базовая палитра (sRGB)
+uniform sampler2D u_pallin;   // RGBA32F 256×1: та же палитра в линейном цвете — pow(c, 2.2) заранее (DEVLOG #070)
 // M9.5 свет (ADR-0013): источники и их списки по секторам
 uniform sampler2D u_lights;   // 3 texel на источник: (x, y, z/16, радиус), (r, g, b, сектор), (ячейка атласа теней, −1 — без тени)
 uniform sampler2D u_seclist;  // texel на сектор: (начало списка, число)
@@ -152,8 +153,7 @@ int blend(int mode, int c)
 // полупрозрачного тогда повторяет таблицу transluc палитры: ⅓·fg + ⅔·bg в sRGB)
 vec3 pal_lin(int i)
 {
-    vec3 c = texelFetch(u_palrgb, ivec2(i, 0), 0).rgb;
-    return u_tc_exact != 0 ? c : pow(c, vec3(2.2));
+    return u_tc_exact != 0 ? texelFetch(u_palrgb, ivec2(i, 0), 0).rgb : texelFetch(u_pallin, ivec2(i, 0), 0).rgb;
 }
 
 // M9.5: цвет true color. Тень s — та же, что у SW8 (shade + глубина·factor/4096), но непрерывная:

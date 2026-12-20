@@ -71,6 +71,10 @@ typedef struct { int32_t q0, nq, oi0, noi, ti0, nti, om0, nom; } gview;
 /* Таблица данных RGBA32F и её копия на CPU: в GPU уходят только изменившиеся строки. */
 typedef struct { GLuint tex; int32_t rows; float *shadow; size_t shadow_cap; } table;
 
+/* DEVLOG #070: счётчик конвейера GL_ARB_pipeline_statistics_query (GL 4.6 — ядро) и результат запроса */
+#define BN_GL_FRAGMENT_SHADER_INVOCATIONS 0x82F4
+#define BN_GL_QUERY_RESULT                0x8866
+
 struct bn_gpu {
     int32_t fov;                     /* M11.4: угол обзора (0 — 90), тот же, что у SW8 */
     const bn_tileset *ts;
@@ -86,6 +90,15 @@ struct bn_gpu {
     /* M9.6 (ADR-0014): сетки моделей вокселей (все модели набора в одном буфере) */
     GLuint vao_v, vbo_v, ibo_v;
     uint64_t (*now)(void);          /* M9.7: часы для замера подготовки кадра (NULL — нет) */
+    /* DEVLOG #070: glGetError — синхронный вызов (в WebGL — запрос к процессу GPU браузера и ожидание очереди команд;
+     * MDN «WebGL best practices»: не звать в кадре). Ошибки проверяются в первые кадры после выделения или перестройки
+     * ресурсов (кадровые буферы, атлас, сетки, рост таблиц и буферов), а в отладочной сборке — в каждом кадре. */
+    int32_t  frag_on;               /* DEVLOG #070: считать вызовы фрагментного шейдера прохода мира (--gpu-bench, native) */
+    GLuint   q_frag;
+    uint64_t frag_world;
+    int32_t  err_check;             /* сколько ещё кадров проверять */
+    int32_t  err_strict;            /* проверять каждый кадр */
+    uint64_t alloc_sig;             /* «подпись» размеров ресурсов прошлого кадра: изменилась — было выделение */
     GLint  u_vox_reset;
     const bn_voxset *vox_set;
     uint32_t vox_gen;
@@ -136,6 +149,8 @@ struct bn_gpu {
     GLenum    hdr_fmt;
     GLuint    prog_post, fbo_out, tex_out, tex_palrgb, tex_inv;
     GLint     up_hdr, up_exact, up_inv, up_palrgb, u_tc, u_tc_exact, u_emissive, u_palrgb;
+    GLuint    tex_pallin;                /* DEVLOG #070: палитра в линейном цвете (RGBA32F 256×1) — pow 2.2 заранее */
+    GLint     u_pallin;
     /* M9.5 свет (ADR-0013): источники — спрайты с fullbright-пикселями, списки по секторам */
     float    *tile_fb;                /* тайл → 8 float: число fullbright-пикселей (−1 — не считан), r, g, b
                                          * (линейные средние), средняя строка (доля высоты: 0 — верх) */
@@ -294,6 +309,7 @@ static void put_tile(bn_gpu *g, int32_t pic)
 
 static void upload_tiles(bn_gpu *g)
 {
+    g->err_check = 3;                                   /* DEVLOG #070: атлас заново — проверить ошибки GL */
     const bn_tileset *ts = g->ts;
     const int32_t n = ts->count;
     int32_t *order = (int32_t *)malloc((size_t)(n ? n : 1) * sizeof(int32_t));
@@ -388,6 +404,10 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     if (!g) return NULL;
     g->ts = ts;
     g->pd = pd;
+    g->err_check = 3;
+#if !defined(NDEBUG)
+    g->err_strict = 1;
+#endif
     g->prog = link_program(bn_shader_world_vert, bn_shader_world_frag);
     if (!g->prog) { free(g); return NULL; }
     g->prog_own = link_program(bn_shader_owner_vert, bn_shader_owner_frag);
@@ -448,6 +468,7 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
     g->u_tc_exact = glGetUniformLocation(g->prog, "u_tc_exact");
     g->u_emissive = glGetUniformLocation(g->prog, "u_emissive");
     g->u_palrgb = glGetUniformLocation(g->prog, "u_palrgb");
+    g->u_pallin = glGetUniformLocation(g->prog, "u_pallin");
     g->u_lights = glGetUniformLocation(g->prog, "u_lights");
     g->u_seclist = glGetUniformLocation(g->prog, "u_seclist");
     g->u_lidx = glGetUniformLocation(g->prog, "u_lidx");
@@ -519,6 +540,17 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     }
+    g->tex_pallin = new_texture();
+    {   /* DEVLOG #070: та же палитра в линейном цвете — (c/255)^2,2 один раз здесь, а не до трёх pow на фрагмент */
+        float lin[256 * 4];
+        for (int i = 0; i < 256; ++i) {
+            for (int k = 0; k < 3; ++k) lin[4 * i + k] = powf((float)pd->pal.rgb[i][k] / 255.0f, 2.2f);
+            lin[4 * i + 3] = 1.0f;
+        }
+        glBindTexture(GL_TEXTURE_2D, g->tex_pallin);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 256, 1, 0, GL_RGBA, GL_FLOAT, lin);
+    }
     upload_tiles(g);
     upload_lookup(g);
     GLuint vao[4], buf[6];
@@ -576,10 +608,14 @@ bn_gpu *bn_gpu_create(const bn_tileset *ts, const bn_paldata *pd)
 void bn_gpu_destroy(bn_gpu *g)
 {
     if (!g) return;
+#if !defined(__EMSCRIPTEN__)
+    if (g->q_frag) glDeleteQueries(1, &g->q_frag);
+#endif
     GLuint tex[15] = { g->t_planes.tex, g->t_parts.tex, g->t_sprites.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup,
                        g->tex_trans, g->tex_dst, g->tex_color, g->tex_id, g->tex_own, g->tex_runs, g->tex_out, g->tex_palrgb,
                        g->tex_inv };
     glDeleteTextures(15, tex);
+    glDeleteTextures(1, &g->tex_pallin);
     GLuint ltex[3] = { g->t_lights.tex, g->t_seclist.tex, g->t_lidx.tex };
     glDeleteTextures(3, ltex);
     free(g->tile_fb); free(g->lbuf); free(g->slbuf); free(g->libuf); free(g->lpair); free(g->lqueue); free(g->lseen);
@@ -876,6 +912,7 @@ static int ensure_vox(bn_gpu *g)
     const bn_voxset *vs = g->ts->vox;
     if (!vs) { g->vox_ready = 0; g->vox_set = NULL; return 0; }
     if (g->vox_ready && g->vox_set == vs && g->vox_gen == vs->gen) return 0;
+    g->err_check = 3;                                   /* DEVLOG #070: сетки моделей заново */
     bn_voxmesh mesh;
     memset(&mesh, 0, sizeof mesh);
     svert *vb = NULL;
@@ -1481,6 +1518,7 @@ static int render_shadows(bn_gpu *g, const bn_world *w, bn_gpu_stats *st)
 {
     const int32_t aw = 2 * 3 * SHADOW_FACE, ah = 2 * 2 * SHADOW_FACE;
     if (!g->tex_shadow) {
+        g->err_check = 3;                               /* DEVLOG #070: атлас теней */
         g->tex_shadow = new_texture();
         glBindTexture(GL_TEXTURE_2D, g->tex_shadow);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, aw, ah, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
@@ -1581,6 +1619,7 @@ static int render_shadows(bn_gpu *g, const bn_world *w, bn_gpu_stats *st)
 static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
 {
     if (g->fbo && g->fw == w && g->fh == h && g->fbo_tc == g->tc) return 0;
+    g->err_check = 3;                                   /* DEVLOG #070: кадровые буферы заново */
     if (!g->fbo) glGenFramebuffers(1, &g->fbo);
     if (!g->fbo_s) glGenFramebuffers(1, &g->fbo_s);
     if (!g->tex_color) g->tex_color = new_texture();
@@ -1671,6 +1710,31 @@ static int ensure_fbo(bn_gpu *g, int32_t w, int32_t h)
 
 void bn_gpu_set_clock(bn_gpu *g, uint64_t (*now_ns)(void)) { if (g) g->now = now_ns; }
 
+void bn_gpu_set_frag_stats(bn_gpu *g, int on)
+{
+    if (!g) return;
+#if !defined(__EMSCRIPTEN__)
+    g->frag_on = on ? 1 : 0;
+    g->frag_world = 0;
+#else
+    (void)on;
+#endif
+}
+
+uint64_t bn_gpu_frag_world(const bn_gpu *g) { return g ? g->frag_world : 0; }
+
+/* DEVLOG #070: размеры ресурсов, которые растут по ходу игры (таблицы, отрезки владельцев, буферы спрайтов): изменились
+ * — было выделение памяти GL, и в ближайших кадрах проверяются ошибки. */
+static uint64_t alloc_signature(const bn_gpu *g)
+{
+    uint64_t h = UINT64_C(1469598103934665603);
+    const uint64_t v[] = { (uint64_t)g->t_planes.rows, (uint64_t)g->t_parts.rows, (uint64_t)g->t_sprites.rows,
+                           (uint64_t)g->t_lights.rows, (uint64_t)g->t_seclist.rows, (uint64_t)g->t_lidx.rows,
+                           (uint64_t)g->t_casters.rows, (uint64_t)g->runs_rows, (uint64_t)g->sv_cap, (uint64_t)g->six_cap };
+    for (size_t i = 0; i < sizeof v / sizeof v[0]; ++i) h = (h ^ v[i]) * UINT64_C(1099511628211);
+    return h;
+}
+
 int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W, int32_t H, bn_gpu_stats *stats)
 {
     bn_gpu_stats st;
@@ -1691,7 +1755,7 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
         rebuilt = bn_mapmesh_update(&g->mesh, w);
         if (rebuilt < 0) return -1;
     }
-    if (rebuilt > 0) g->geom_gen++;                    /* M9.7: сдвиг точек — атлас теней заново */
+    if (rebuilt > 0) { g->geom_gen++; g->err_check = 3; }   /* M9.7: сдвиг точек — атлас теней заново; #070: сетка */
     if (update_parts(g, w, rebuilt > 0)) return -1;
     if (rebuilt > 0 && upload_planes_mesh(g, w)) return -1;
     st.rebuilt = rebuilt;
@@ -1745,6 +1809,14 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     }
     if (g->tc && !g->tc_exact && g->shadows_on && g->nlights > 0 && render_shadows(g, w, &st)) return -1;
 
+#if !defined(__EMSCRIPTEN__)
+    if (g->frag_on) {                                  /* DEVLOG #070: замер перерисовки (GL_ARB_pipeline_statistics_query) */
+        if (!g->q_frag) glGenQueries(1, &g->q_frag);
+        while (glGetError() != GL_NO_ERROR) {}
+        glBeginQuery(BN_GL_FRAGMENT_SHADER_INVOCATIONS, g->q_frag);
+        if (glGetError() != GL_NO_ERROR) g->frag_on = 0;   /* счётчика нет */
+    }
+#endif
     /* кадр, глубина и поверхности в пикселе (целочисленный буфер чистится отдельно) */
     glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
     glViewport(0, 0, W, H);
@@ -1760,13 +1832,14 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     const GLuint zero[4] = { 0, 0, 0, 0 };
     glClearBufferuiv(GL_COLOR, 1, zero);
     glUseProgram(g->prog);
-    /* 14 — атлас теней (пока его нет — любая текстура: без теней он не читается) */
-    const GLuint tex[15] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
+    /* 14 — атлас теней (пока его нет — любая текстура: без теней он не читается); 15 — палитра в линейном цвете
+     * (DEVLOG #070; 16 блоков — минимум WebGL2) */
+    const GLuint tex[16] = { g->t_planes.tex, g->t_parts.tex, g->tex_atlas, g->tex_tiles, g->tex_lookup, g->t_sprites.tex,
                              g->tex_trans, g->tex_dst, 0, g->tex_own, g->tex_palrgb, g->t_lights.tex, g->t_seclist.tex,
-                             g->t_lidx.tex, g->tex_shadow ? g->tex_shadow : g->tex_palrgb };
-    const GLint loc[15] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
-                            g->u_id, g->u_own, g->u_palrgb, g->u_lights, g->u_seclist, g->u_lidx, g->u_shadow };
-    for (int i = 0; i < 15; ++i) {
+                             g->t_lidx.tex, g->tex_shadow ? g->tex_shadow : g->tex_palrgb, g->tex_pallin };
+    const GLint loc[16] = { g->u_planes, g->u_parts, g->u_atlas, g->u_tiles, g->u_lookup, g->u_sprites, g->u_trans, g->u_dst,
+                            g->u_id, g->u_own, g->u_palrgb, g->u_lights, g->u_seclist, g->u_lidx, g->u_shadow, g->u_pallin };
+    for (int i = 0; i < 16; ++i) {
         glActiveTexture(GL_TEXTURE0 + (GLenum)i);
         glBindTexture(GL_TEXTURE_2D, tex[i]);              /* 8 (поверхности) — пока пусто: он пишется */
         glUniform1i(loc[i], i);
@@ -1921,11 +1994,20 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     }
     st.sprites = nq;
     st.views = vs->nviews;
+#if !defined(__EMSCRIPTEN__)
+    if (g->frag_on) {
+        GLuint n = 0;
+        glEndQuery(BN_GL_FRAGMENT_SHADER_INVOCATIONS);
+        glGetQueryObjectuiv(g->q_frag, BN_GL_QUERY_RESULT, &n);    /* ждёт кадра: только замер */
+        g->frag_world = n;
+    }
+#endif
     glDisable(GL_DEPTH_TEST);
     if (g->tc && g->tc_exact && !g->tex_inv) {
         /* точный режим (сверка с SW8): ячейка 5 бит на канал → ближайший цвет палитры среди
          * не-fullbright — так же, как таблица transluc (sw8_pal.c, make_transluc) */
         uint8_t *inv = (uint8_t *)malloc(32 * 32 * 32);
+        g->err_check = 3;                               /* DEVLOG #070 */
         if (inv) {
             for (int32_t b = 0; b < 32; ++b)                /* строка b, столбец r·32 + g */
                 for (int32_t r = 0; r < 32; ++r)
@@ -1987,10 +2069,17 @@ int bn_gpu_render(bn_gpu *g, const bn_world *w, const bn_camera *cam, int32_t W,
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
     if (stats) *stats = st;
-    const GLenum err = glGetError();
-    if (err != GL_NO_ERROR) {
-        fprintf(stderr, "[bn] gpu: GL error 0x%04x\n", (unsigned)err);
-        return -1;
+    /* DEVLOG #070: ошибки GL — только после выделений (подпись размеров ресурсов изменилась) и в отладке */
+    const uint64_t sig = alloc_signature(g);
+    if (sig != g->alloc_sig) { g->alloc_sig = sig; g->err_check = 3; }
+    if (g->err_check > 0 || g->err_strict) {
+        if (g->err_check > 0) g->err_check--;
+        const GLenum err = glGetError();
+        if (err != GL_NO_ERROR) {
+            fprintf(stderr, "[bn] gpu: GL error 0x%04x\n", (unsigned)err);
+            g->err_check = 3;
+            return -1;
+        }
     }
     return 0;
 }

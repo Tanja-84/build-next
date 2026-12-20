@@ -89,6 +89,10 @@ void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxm
     const int64_t one = (int64_t)1 << (VQ + TQ);
     /* по строкам (один раз): Z луча на единицу глубины в модели (вверх), шаг сетки, вход и выход по Z */
     int64_t *rd = r->vox_row[0], *rdel = r->vox_row[1], *rlo = r->vox_row[2], *rhi = r->vox_row[3];
+    /* DEVLOG #070: строки, где луч может попасть в рамку модели по Z дальше ближней плоскости (rlo < rhi, rhi > tnear),
+     * — от ry1 до ry2; остальные строки не проходят проверку пикселя ниже ни в одной колонке (tin ≥ rlo, tout ≤ rhi),
+     * поэтому не перебираются. Кадр тот же: отбрасывается ровно то, что отбросила бы проверка пикселя. */
+    int32_t ry1 = y2 + 1, ry2 = y1 - 1;
     for (int32_t y = y1; y <= y2; ++y) {
         /* Z на единицу глубины: (2y + 1 − 2·горизонт)·16 / (2·focal_y) — Q24 Z-единиц */
         const int64_t dzq = bn_muldiv64((2 * (int64_t)y + 1 - 2 * (int64_t)vw->horizon) * 16, (int64_t)1 << 40,
@@ -106,10 +110,15 @@ void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxm
             rlo[y] = ta; rhi[y] = tb;
             rdel[y] = one / (dz > 0 ? dz : -dz);
         }
+        if (rlo[y] < rhi[y] && rhi[y] > tnear) {
+            if (ry1 > y2) ry1 = y;
+            ry2 = y;
+        }
     }
+    if (ry1 > ry2) { r->stats.sprites++; return; }
 
     for (int32_t x = x1; x <= x2; ++x) {
-        const int32_t ya = bn_max32(r->clip_top[x], y1), yb = bn_min32(r->clip_bot[x], y2);
+        const int32_t ya = bn_max32(r->clip_top[x], ry1), yb = bn_min32(r->clip_bot[x], ry2);
         if (ya > yb) continue;
         /* луч колонки на единицу глубины: мир (Q30) → модель (Q24 вокселя); вход и выход по X, Y */
         const int64_t rq = bn_shl64(2 * (int64_t)x + 1 - 2 * (int64_t)vw->cx, 30) / (2 * (int64_t)vw->focal);
@@ -127,10 +136,18 @@ void bn_sw8i_draw_voxel(bn_sw8_renderer *r, const bn_sw8_vspr *vs, const bn_voxm
                 int64_t ta = bn_shl64(-m0[i], TQ) / d[i], tb = bn_shl64((size[i] << VQ) - m0[i], TQ) / d[i];
                 if (ta > tb) { const int64_t q = ta; ta = tb; tb = q; }
                 lo[i] = ta; hi[i] = tb;
-                del[i] = one / (d[i] > 0 ? d[i] : -d[i]);
             }
         }
         if (!colok) continue;
+        /* DEVLOG #070: колонка мимо рамки модели по X и Y (вход позже выхода) или выход ближе ближней плоскости — у всех
+         * её пикселей tin ≥ max(lo₀, lo₁) ≥ tout или tout ≤ tnear: проверка пикселя не прошла бы ни разу. Типичный
+         * случай — модель у камеры (угол за ближней плоскостью): рамка — весь экран, модель — в его части. */
+        {
+            const int64_t ca0 = lo[0] > lo[1] ? lo[0] : lo[1], cb0 = hi[0] < hi[1] ? hi[0] : hi[1];
+            if (cb0 <= ca0 || cb0 <= tnear) continue;
+        }
+        for (int32_t i = 0; i < 2; ++i)
+            if (d[i] != 0) del[i] = one / (d[i] > 0 ? d[i] : -d[i]);
         const int64_t dxy = (d[0] < 0 ? -d[0] : d[0]) > (d[1] < 0 ? -d[1] : d[1]) ? (d[0] < 0 ? -d[0] : d[0]) : (d[1] < 0 ? -d[1] : d[1]);
         for (int32_t y = ya; y <= yb; ++y) {
             d[2] = rd[y]; lo[2] = rlo[y]; hi[2] = rhi[y]; del[2] = rdel[y];

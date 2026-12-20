@@ -185,7 +185,12 @@
     X(void,           glFramebufferRenderbuffer, (GLenum target, GLenum att, GLenum rbtarget, GLuint rb)) \
     X(void,           glCopyTexSubImage2D, (GLenum target, GLint level, GLint xoff, GLint yoff, GLint x, GLint y, GLsizei w, GLsizei h)) \
     X(void,           glDrawBuffers,       (GLsizei n, const GLenum *bufs)) \
-    X(void,           glClearBufferuiv,    (GLenum buffer, GLint drawbuffer, const GLuint *value))
+    X(void,           glClearBufferuiv,    (GLenum buffer, GLint drawbuffer, const GLuint *value)) \
+    X(void,           glGenQueries,        (GLsizei n, GLuint *ids)) \
+    X(void,           glDeleteQueries,     (GLsizei n, const GLuint *ids)) \
+    X(void,           glBeginQuery,        (GLenum target, GLuint id)) \
+    X(void,           glEndQuery,          (GLenum target)) \
+    X(void,           glGetQueryObjectuiv, (GLuint id, GLenum pname, GLuint *out))
 
   #define BN_GL_DECLARE(ret, name, args) \
     typedef ret (BN_APIENTRY *bn_pfn_##name) args; \
@@ -194,6 +199,11 @@
   #undef BN_GL_DECLARE
 
   /* Код пишет обычные имена gl*, а на native они ведут на загруженные указатели. */
+  #define glGenQueries         bn_glGenQueries      /* DEVLOG #070: счётчики конвейера (--gpu-bench, native) */
+  #define glDeleteQueries      bn_glDeleteQueries
+  #define glBeginQuery         bn_glBeginQuery
+  #define glEndQuery           bn_glEndQuery
+  #define glGetQueryObjectuiv  bn_glGetQueryObjectuiv
   #define glViewport           bn_glViewport
   #define glClearColor         bn_glClearColor
   #define glClear              bn_glClear

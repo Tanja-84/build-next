@@ -27,6 +27,26 @@ EM_JS(void, bn_js_hold_page_fullscreen, (int on), {
         delete d.webkitExitFullscreen;
     }
 })
+
+/* DEVLOG #070: контекст WebGL — с powerPreference: 'high-performance' (ноутбук с двумя видеокартами: браузер берёт
+ * мощную — как NvOptimusEnablement у .exe). SDL3 этого поля не задаёт (Emscripten оставляет 'default'), поэтому
+ * getContext холстов дополняет его сам; обёртка ставится один раз и держит исходный метод в замыкании (Emscripten
+ * может запомнить её у холста — обход Safari, — и она работает и для следующих экземпляров движка на странице). */
+EM_JS(void, bn_js_webgl_high_performance, (void), {
+    var P = HTMLCanvasElement.prototype;
+    if (P.bnHighPerformance) return;
+    var orig = P.getContext;
+    P.getContext = function (type, attrs) {
+        if (type === 'webgl2' || type === 'webgl') {
+            var a = {};
+            for (var k in (attrs || {})) a[k] = attrs[k];
+            if (!a.powerPreference || a.powerPreference === 'default') a.powerPreference = 'high-performance';
+            attrs = a;
+        }
+        return orig.call(this, type, attrs);
+    };
+    P.bnHighPerformance = true;
+})
 #endif
 
 #if defined(_WIN32)
@@ -40,6 +60,9 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 static SDL_Window   *g_win;
 static float         g_mouse_fx, g_mouse_fy;   /* дробный остаток движения мыши */
 static SDL_GLContext g_gl;
+#if !defined(__EMSCRIPTEN__)
+static int32_t       g_vsync;                   /* DEVLOG #070: SwapWindow ждёт обновления экрана (SetSwapInterval(1) удался) */
+#endif
 static int32_t       g_headless;
 static int32_t       g_editor;                  /* M7: режим редактора */
 static int32_t       g_ptr_x = -1, g_ptr_y = -1;
@@ -90,6 +113,12 @@ int bn_plat_init(const bn_plat_config *cfg)
 #endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+    /* DEVLOG #070: окну альфа не нужна (вывод пишет альфу 1): в браузере — WebGL alpha: false, холст непрозрачен и
+     * не смешивается со страницей при каждом показе (MDN «WebGL best practices»); native — формат без лишнего канала */
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
+#if defined(__EMSCRIPTEN__)
+    bn_js_webgl_high_performance();
+#endif
 
 #if defined(__EMSCRIPTEN__)
     bn_js_hold_page_fullscreen(1);                /* DEVLOG #069: создание окна тоже «выходит из полного экрана» */
@@ -108,6 +137,7 @@ int bn_plat_init(const bn_plat_config *cfg)
     /* На web темп задаёт requestAnimationFrame через emscripten_set_main_loop. */
     if (!SDL_GL_SetSwapInterval(cfg->vsync ? 1 : 0))
         fprintf(stderr, "[bn] SDL_GL_SetSwapInterval: %s\n", SDL_GetError());
+    else g_vsync = cfg->vsync ? 1 : 0;
 #endif
     return 1;
 }
@@ -129,6 +159,48 @@ void bn_plat_shutdown(void)
 }
 
 uint64_t bn_plat_time_ns(void) { return SDL_GetTicksNS(); }
+
+#if defined(__EMSCRIPTEN__)
+/* DEVLOG #070: сколько мс назад началось текущее обновление страницы — время кадра requestAnimationFrame
+ * (document.timeline.currentTime, общий с performance.now() отсчёт) против «сейчас». Вне кадра или без
+ * timeline — 0 (метка «сейчас»). */
+EM_JS(double, bn_js_frame_age_ms, (void), {
+    var tl = document.timeline, t = tl ? tl.currentTime : null;
+    if (typeof t !== 'number' || !isFinite(t)) return 0;
+    var age = performance.now() - t;
+    return age > 0 && age < 100 ? age : 0;
+})
+#endif
+
+uint64_t bn_plat_frame_time_ns(void)
+{
+    const uint64_t now = SDL_GetTicksNS();
+#if defined(__EMSCRIPTEN__)
+    const uint64_t age = (uint64_t)(bn_js_frame_age_ms() * 1e6);
+    return now > age ? now - age : now;
+#else
+    return now;
+#endif
+}
+
+uint32_t bn_plat_refresh_rate(uint32_t *den)
+{
+    *den = 0;
+#if !defined(__EMSCRIPTEN__)
+    if (!g_win || !g_vsync) return 0;
+    const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_win));
+    if (!m) return 0;
+    if (m->refresh_rate_numerator > 0 && m->refresh_rate_denominator > 0) {
+        *den = (uint32_t)m->refresh_rate_denominator;
+        return (uint32_t)m->refresh_rate_numerator;
+    }
+    if (m->refresh_rate > 0.0f) {
+        *den = 1000;
+        return (uint32_t)(m->refresh_rate * 1000.0f + 0.5f);
+    }
+#endif
+    return 0;
+}
 void     bn_plat_sleep_ms(uint32_t ms) { SDL_Delay(ms); }
 void     bn_plat_sleep_ns(uint64_t ns) { SDL_DelayPrecise(ns); }
 
@@ -399,6 +471,10 @@ void bn_plat_poll(bn_plat_events *ev)
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
             g_ptr_x = g_ptr_y = -1;
             break;
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+            ev->display_changed = 1;                 /* DEVLOG #070 */
+            break;
         case SDL_EVENT_MOUSE_WHEEL:
             ev->wheel += e.wheel.y > 0 ? 1 : (e.wheel.y < 0 ? -1 : 0);
             if (e.wheel.y > 0) bn_keyset_add(latch, BN_K_WHEEL_UP);
@@ -457,8 +533,10 @@ void bn_plat_set_fullscreen(int32_t on)
 void bn_plat_set_vsync(int32_t on)
 {
 #if !defined(__EMSCRIPTEN__)
+    g_vsync = 0;
     if (g_win && !SDL_GL_SetSwapInterval(on ? 1 : 0))
         fprintf(stderr, "[bn] SDL_GL_SetSwapInterval: %s\n", SDL_GetError());
+    else if (g_win) g_vsync = on ? 1 : 0;
 #else
     (void)on;
 #endif
