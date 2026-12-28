@@ -14,14 +14,17 @@
 #define T_TERR   296          /* 272 */
 #define T_BLD    568          /* 320: здания по требованию */
 #define T_BLD_N  320
-#define T_S24    888          /* 36 ячеек по 9 */
-#define T_S32    1212         /* 20 ячеек по 16 */
+#define T_S6     888          /* 29 ячеек по 6: кадры бойцов обрезаны по контуру */
+#define T_S9     1062         /* 22 по 9 */
+#define T_S16    1260         /* 17 по 16 */
 #define T_MINI   1664         /* 64 + 16 запас: под неиспользуемыми рядами окна */
 #define T_FREE2  1776         /* 16 */
 #define T_PORT   1972         /* 36 */
 #define T_FREE3  2008         /* 40 */
-#define NS24 36
-#define NS32 20
+#define NS6  29
+#define NS9  22
+#define NS16 17
+#define NSLOT (NS6 + NS9 + NS16)
 
 /* ---------- карта ---------- */
 #define MW 64
@@ -178,7 +181,9 @@ enum { NO_OK, NO_ICHOR, NO_MEAT, NO_QUEUE, NO_TECH, NO_PLACE, NO_FULL };
 enum { UPG_ATK = 200, UPG_ARM, UPG_ECO };
 
 /* ---------- картинка ---------- */
-typedef struct { u32 off; u8 sz, nw, na, nd, dirs; } UGfx;
+typedef struct { u16 fi; u8 sz, nw, na, nd, dirs; } UGfx;      /* fi — первый кадр в UNIT_FRM */
+typedef struct { u16 at, size; s8 ox, oxf, oy; u8 nt; } UFrm;   /* кадр: плитка в UNIT_GFX, размер для VDP, сдвиги от бойца (oxf — отражённый), плиток */
+#define FRM ((const UFrm *)(const void *)A16(UNIT_FRM))
 extern const UGfx ugfx[UG_COUNT];
 typedef struct { u32 off; u16 map, nt; u8 w, h, ov; } BGfx;
 extern const BGfx bgfx[BG_COUNT];

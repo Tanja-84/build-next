@@ -137,11 +137,6 @@ chain_units:
     move.w  %d0,(%a3)+
     move.b  %d4,(%a2,%d2.w)
     addq.w  #1,%d4
-    bra.s   8f
-7:  cmpa.l  #spec_list+16,%a6   | особый: четыре спрайта или летун с тенью
-    bcc.s   8f
-    move.l  %a5,%d2
-    move.w  %d2,(%a6)+
 8:  lea     64(%a5),%a5
     lea     12(%a4),%a4
     dbra    %d7,1b
@@ -149,6 +144,17 @@ chain_units:
     clr.w   (%a6)
 9:  movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
+7:  btst    #2,10(%a4)
+    bne.s   5f
+    cmpa.l  #spec_list+16,%a6   | особый: четыре спрайта или летун с тенью
+    bcc.s   8b
+    move.l  %a5,%d2
+    move.w  %d2,(%a6)+
+    bra.s   8b
+5:  cmpi.w  #66,%d4             | труп: самая дальняя корзина; последние места в списке — живым
+    bcc.s   8b
+    moveq   #0,%d2
+    bra.s   2b
 
 | void z80_blast(const u8 *src, u8 *dst, u16 n) — команды в память Z80 побайтно
         .globl z80_blast

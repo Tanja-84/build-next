@@ -40,12 +40,8 @@ def run(name, scr, n, keys, mouse=None):
     os.makedirs(os.path.join(BUILD, 'xcheck'), exist_ok=True); p = os.path.join(BUILD, 'xcheck', 'rom_%d.bin' % os.getpid()); open(p, 'wb').write(patched()); m = MD(rom=p); g = GX(rom=p, ref=m); os.remove(p); m.L.md_dbg_zwait(0)
     ks = []
     for q in keys: k, f = q.split(':'); f, l = (f.split('+') + ['3'])[:2]; ks.append((KEY[k], int(f), int(l)))
-    pad = lambda t: sum({k for k, f, l in ks if f <= t < f + l}); mouse = mouse or {}; H = ([], []); V = [0, 0]; b, a = scr; used = (set(), set()); base = [None, None]; t = [0, 0]
-    def tick(e, i):   # в бою счёт идёт по шагам мира: когда тяжело, игра пропускает рисование, но не время
-        w = e.r16('b_frame')
-        if not w: return e.r16('frame_no') if base[i] is None else t[i]
-        if base[i] is None: base[i] = e.r16('frame_no') - w
-        return base[i] + w
+    pad = lambda t: sum({k for k, f, l in ks if f <= t < f + l}); mouse = mouse or {}; H = ([], []); V = [0, 0]; b, a = scr; used = (set(), set()); t = [0, 0]
+    def tick(e, i): return e.r16('frame_no')           # на стенде каждый шаг мира рисуется (dbg_sync), поэтому счёт кадров и есть время игры
     def step(i):
         e = (m, g)[i]; q = mouse.get(t[i]) if t[i] not in used[i] else None; used[i].add(t[i]); keep = max([f for f in mouse if f <= t[i]], default=None); btn = mouse[keep][2] if keep is not None else 0; mv = (q[0], q[1], btn) if q else (0, 0, btn)
         if b and V[i] < 16: e.w16('dbg_boot', b); e.w16('dbg_arg', a); e.w16('dbg_sync', 1)
