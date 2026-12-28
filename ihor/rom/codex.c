@@ -46,7 +46,7 @@ void codex_open(u8 i) {
     page_open(NOPIC, 0, 0, 0, NULL); page_mid(2, e->name, vwf_len(e->name) < 150); page_pal(0, 3, PP_RED); page_rule(3); vwf_pitch = 12;
     if (e->kind < 2) { /* лицо или боец крупным планом: своя палитра занимает строку выделения */
         u16 keep[16]; copy_words(keep, &pal_panel[16], 16);
-        if (e->kind == 0) { port_forget(); port_char(e->pic, 0); } else { fc = (u8)(e->pic < 54 ? e->pic / 9 : 6); port_load(e->pic, fc); }
+        while (dma_room() < 576) page_idle(); if (e->kind == 0) { port_forget(); port_char(e->pic, 0); } else { fc = (u8)(e->pic < 54 ? e->pic / 9 : 6); port_load(e->pic, fc); }
         copy_words(&pal_dst[48], &pal_panel[16], 16); copy_words(&pal_panel[16], keep, 16); page_idle(); port_forget();
         for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_PLANE_B, 17 + x, 6 + y, ATTR(3, 1, T_PORT + y * 6 + x)); page_para(10, 92, e->text, 10);
     } else page_para(10, 44, e->text, 13);

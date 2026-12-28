@@ -18,6 +18,7 @@ static void talk_port(u8 who, u8 fr) { if (who != NARR) port_char(who, fr); }
 /* страница читает это прямо из памяти: крупные субтитры и кнопки ответов для телефона */
 const char *volatile sub_name, *volatile sub_text, *volatile sub_op[3]; volatile u8 sub_cur;
 static u8 cur_who; const char *talk_cap;                    /* подпись золотом над словами рассказчика */
+static void idle_only(void) { spr_begin(); idle_draw(); frame_end(); }
 static void idle(void) { vwf_flush(); spr_begin(); idle_draw(); frame_end(); }   /* холст уходит в видеопамять порциями: досылаем, пока ждём */
 static int pressed(void) { int p; if (cine_on && (pad_down & K_START)) cine_skip = 1; p = (pad_down & (K_A | K_C | K_START | K_B)) || (mouse_down & (MB_L | MB_R)); pad_down = pad_up = 0; mouse_down = 0; mouse_dx = mouse_dy = 0; return p; }
 static void talk_begin(u8 who) {
@@ -26,7 +27,7 @@ static void talk_begin(u8 who) {
     if (cvx != x0) { talk_layout(x0); cur_who = 254; }
     if (who == NARR) { if (cur_who != who && talk_cap) txt8n(VRAM_WINDOW, 5, 20, talk_cap, 3, 34); cur_who = who; return; }
     if (who != cur_who) {
-        plane_rect(VRAM_WINDOW, 1, 21, 6, 6, ATTR(0, 1, T_UI + UIT_FILL)); port_char(who, 0); cur_who = who; idle();
+        plane_rect(VRAM_WINDOW, 1, 21, 6, 6, ATTR(0, 1, T_UI + UIT_FILL)); while (dma_room() < 576) idle_only(); port_char(who, 0); cur_who = who; idle();
         for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 1 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x));
         txt8n(VRAM_WINDOW, 10, 20, chars[who].name, 3, 29);
     }

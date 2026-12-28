@@ -37,11 +37,7 @@ extern u8 big_buf[MCELLS * 5];
 #define m_bld  (big_buf + MCELLS * 2)
 #define m_fog  (big_buf + MCELLS * 3)
 #define m_pass (big_buf + MCELLS * 4)
-#ifndef HOST
 extern u8 m_dist[MCELLS] __attribute__((section(".bss.zhi")));
-#else
-extern u8 m_dist[MCELLS];
-#endif
 /* m_pass: кому клетка закрыта и что на ней */
 enum { PB_FOOT = 0x80, PB_ELF = 0x40, PB_SHIP = 0x20, PB_SOFT = 0x10, PB_ICHOR = 8, PB_BUILD = 4, PB_BLD = 2, PB_HOVER = 1 };
 /* m_bld: 0 пусто; 1..63 здание; +64 — его крыша над клеткой; 128+сторона — стена */

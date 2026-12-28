@@ -11,9 +11,5 @@ typedef unsigned int u32;  typedef signed int s32;
 #define ABS(a) ((a) < 0 ? -(a) : (a))
 #define INLINE static inline __attribute__((always_inline))
 #define NOINLINE __attribute__((noinline))
-#ifdef HOST
-#include <string.h>
-#else
 void *memset(void *d, int c, unsigned long n); void *memcpy(void *d, const void *s, unsigned long n);
-#endif
 #endif

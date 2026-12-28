@@ -12,6 +12,7 @@ static Slot slots[NS24 + NS32];           /* сначала ячейки 24x24, 
 static u8 khash[256], hand24, hand32; static u16 now;
 void gfx_reset(void) { u16 i; for (i = 0; i < NS24 + NS32; i++) { slots[i].key = 0xFFFF; slots[i].used = 0; } memset(khash, 0, sizeof khash); now = 10; hand24 = 0; hand32 = NS24; }
 static u16 slot_tile(u16 s) { return (u16)(s < NS24 ? T_S24 + s * 9 : T_S32 + (s - NS24) * 16); }
+static u8 miss, crowd, march;                                      /* промахи кеша за кадр; толпа: все одного рода шагают в ногу, иначе видеопамяти не хватает */
 u16 gfx_frame(u16 g, u16 fr, u8 *hint) {
     const UGfx *q; u16 key = (u16)((g << 8) | fr), s = *hint, i, lo, hi, words; u8 h, *kh;
     if (s < NS24 + NS32 && slots[s].key == key) goto hit;
@@ -19,7 +20,7 @@ u16 gfx_frame(u16 g, u16 fr, u8 *hint) {
     s = *kh; if (slots[s].key == key) { *hint = (u8)s; goto hit; }
     s = khash[h ^ 0x80]; if (slots[s].key == key) { *hint = (u8)s; goto hit; }
     q = &ugfx[g]; if (q->sz >= 4) { lo = NS24; hi = NS24 + NS32; words = 256; s = hand32; } else { lo = 0; hi = NS24; words = (u16)(q->sz * q->sz * 16); s = hand24; }
-    if (dma_room() < words) return 0;
+    miss++; if (dma_room() < words) return 0;
     for (i = 14; i; i--) { if (++s >= hi) s = lo; if ((u16)(now - slots[s].used) > 1) break; }   /* кадры бойцов подтверждаются через раз: моложе двух кадров не трогать */
     if (!i) return 0;
     if (lo) hand32 = (u8)s; else hand24 = (u8)s;
@@ -174,7 +175,7 @@ static void prep(Unit *u, Look *q, u16 i) {
     const UGfx *g; u16 fr, tl, at, fl; u8 d, dm, act = u->act, h, ph, sz; s16 oy = 0;
     /* фаза: сторона и кадр. Не сменилась — вид прежний, осталось продлить место в кеше */
     switch (act) {
-    case ACT_STEP: ph = (u8)(8 | (((u->tick >> 2) + i) & 7)); break;
+    case ACT_STEP: ph = crowd ? (u8)(8 | ((march + u->type) & 7)) : (u8)(8 | (((u->tick >> 2) + i) & 7)); break;
     case ACT_STAND: ph = (u8)((u->frame & 0x80) ? 3 + (u->frame & 1) : u->frame & 0x40 ? 7 : 0); break;
     case ACT_SWING: ph = u->timer >= 6 ? 2 : 1; break;
     case ACT_CORPSE: ph = u->timer > 90 ? 6 + ((u->timer >> 1) & 1) : 5; break;
@@ -247,7 +248,7 @@ static NOINLINE void draw_special(u16 id) { /* 64x64 из четырёх спр�
 }
 void scene_draw(void) {
     u16 i, n0; Unit *u; Look *q; const Unit *end = &units[unit_hi];
-    now++;
+    now++; if (miss > 6) crowd = 90; else if (crowd) crowd--; miss = 0; march = (u8)(b_frame >> 3);
     mask_panel(); field_sprites();
     for (i = 0; i < NSIDE; i++) { sd_at[i] = (u16)(side[i].pal << 13); sd_see[i] = side[i].share; }
     for (i = (u16)(1 + (now & 1)), u = &units[i], q = &look[i]; u <= end; u += 2, q += 2, i += 2) { if (u->act == ACT_FREE) q->attr = 0; else prep(u, q, i); }

@@ -1,10 +1,9 @@
 /* hw.h — железо Mega Drive: VDP, DMA, спрайты, палитры, ввод, шина Z80.
- * На 68000 — прямые обращения к портам; под HOST — вызовы эмулятора (проверка кода санитайзерами). */
+ * Прямые обращения к портам, без прослоек. */
 #ifndef HW_H
 #define HW_H
 #include "types.h"
 
-#ifndef HOST
 INLINE void vdp_ctrl(u16 v)   { *(volatile u16 *)0xC00004 = v; }
 INLINE void vdp_ctrl32(u32 v) { *(volatile u32 *)0xC00004 = v; }
 INLINE void vdp_data(u16 v)   { *(volatile u16 *)0xC00000 = v; }
@@ -17,17 +16,7 @@ INLINE void irq_enable(void)  { __asm__ volatile("move.w #0x2000,%sr"); }
 #define A8(off)  (assets_data + (off))
 #define A16(off) ((const u16 *)(const void *)(assets_data + (off)))
 extern const u8 assets_data[];
-#else
-void vdp_ctrl(u16 v); void vdp_ctrl32(u32 v); void vdp_data(u16 v); void vdp_data32(u32 v); u16 vdp_stat(void); void psg_out(u8 v);
-static inline u16 irq_save(void) { return 0; } static inline void irq_restore(u16 s) { (void)s; } static inline void irq_enable(void) {}
-extern u8 *host_assets8; extern u16 *host_assets16;
-#define A8(off)  (host_assets8 + (off))
-#define A16(off) (host_assets16 + ((off) >> 1))
 void copy_words(u16 *d, const u16 *s, u16 n); void fill_words(u16 *d, u16 v, u16 n); void lz_unpack(const u16 *s, u16 *d);
-#endif
-#ifndef HOST
-void copy_words(u16 *d, const u16 *s, u16 n); void fill_words(u16 *d, u16 v, u16 n); void lz_unpack(const u16 *s, u16 *d);
-#endif
 
 /* Раскладка VRAM (общая для всех экранов): таблицы в конце, тайлы — с нуля. */
 #define VRAM_PLANE_A 0xC000  /* 64x32 */
@@ -59,11 +48,7 @@ void display_on(void); void display_off(void);
 extern u8 pal_split; extern u16 pal_panel[64];             /* палитра нижней панели */
 void split_on(u8 line); void split_off(void); void sh_mode(int on);
 INLINE u16 vdp_line(void) {
-#ifndef HOST
     return *(volatile u8 *)0xC00008;
-#else
-    return 0;
-#endif
 }
 
 /* DMA: очередь (уйдёт в ближайший VBlank) и немедленная */
@@ -73,6 +58,7 @@ u16  dma_room(void);                  /* сколько слов ещё влез
 #define DMA_ARENA 1536
 u16 *dma_alloc(u16 words);            /* память до ближайшего VBlank */
 void dma_now(const void *src, u16 vram, u16 words);
+u16  vdp_lock(void);                  /* закрыть прерывания под запись в VDP: не мешая смене палитры панели */
 void vram_fill(u16 vram, u16 val, u16 words);
 void plane_put(u16 plane, u16 x, u16 y, u16 v);
 void plane_rect(u16 plane, u16 x, u16 y, u16 w, u16 h, u16 v);   /* залить одним словом */

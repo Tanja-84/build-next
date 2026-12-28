@@ -12,7 +12,7 @@ void ai_side(u8 sd, u16 first, u16 period, u8 size) {
     Ai *a = ai_of(sd); a->on = 1; a->size = size; a->period = period; side[sd].ai = 1; a->group = 100;
     { static const u8 lim[4] = {32, 24, 18, 16}; u16 i, n = 0; for (i = 0; i < 4; i++) n += ais[i].on; for (i = 0; i < 4; i++) if (ais[i].on) ais[i].max = lim[n - 1]; }   /* чем больше держав, тем меньше полки: 68000 один на всех */
     if (difficulty == 0) { first += first >> 1; period += period >> 1; a->period = period; } else if (difficulty == 2) { first -= first >> 2; a->period = (u16)(period - (period >> 2)); }
-    a->next = b_frame + (u32)first * 60; side[sd].handicap = difficulty == 0 ? 6 : difficulty == 2 ? 11 : 8;
+    a->next = b_frame + (u32)first * 60; side[sd].handicap = difficulty == 0 ? 6 : difficulty == 2 ? 10 : 8;
 }
 void ai_cap(u8 sd, u8 n) { ai_of(sd)->max = (u8)(difficulty == 0 ? n - (n >> 2) : difficulty == 2 ? n + (n >> 2) : n); }   /* потолок войска */
 void ai_target(u8 sd, u16 c) { ai_of(sd)->target = c; }

@@ -323,6 +323,22 @@ lz_unpack:
 5:  movem.l (%sp)+,%d2-%d5/%a2
     rts
 
+| void dma_flush(const DmaJob *j, u16 n) — готовые задания прямо в порт VDP; последнее слово команды идёт из RAM, как требует Sega
+    .globl dma_flush
+dma_flush:
+    move.l  4(%sp),%a0
+    move.w  10(%sp),%d0
+    beq.s   2f
+    subq.w  #1,%d0
+    lea     0xC00004,%a1
+1:  move.l  (%a0)+,(%a1)
+    move.l  (%a0)+,(%a1)
+    move.l  (%a0)+,(%a1)
+    move.w  (%a0)+,(%a1)
+    move.w  (%a0)+,(%a1)
+    dbra    %d0,1b
+2:  rts
+
 | ожидание VBlank — отдельная процедура, чтобы профилировщик видел свободное время
     .globl idle_wait
 idle_wait:

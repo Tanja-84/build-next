@@ -9,16 +9,17 @@ const Char chars[CH_N] = {
 static u8 port_id = 255, port_fr;
 void port_forget(void) { port_id = 255; }
 void port_char(u8 who, u8 fr) {
-    if (port_id == who && port_fr == fr) return;
+    if ((port_id == who && port_fr == fr) || dma_room() < 576) return;       /* гашение занято: попросят ещё раз */
     if (port_id != who) copy_words(&pal_panel[16], A16(PORT_PAL + who * 32), 16);
     dma_push(A16(PORT_GFX + ((u32)who * 3 + fr) * 1152), T_PORT * 32, 576); port_id = who; port_fr = fr;
 }
-void port_load(u8 id, u8 fac) { /* герой — лицом, остальные — крупным планом своей же модели */
+u8 port_load(u8 id, u8 fac) { /* герой — лицом, остальные — крупным планом своей же модели; 0 — нет места в гашении */
     static const u8 face[12] = {CH_VELENA, CH_ZHMYH, CH_SELIE, CH_OZRIK, CH_URGA, CH_COUNT, CH_AGATA, CH_LORENZ, CH_GROB, CH_AELVIN, CH_MUTE, CH_MIRA}; u16 i;
+    if (dma_room() < 576) return 0;
     port_id = 255;
-    if (id >= UG_H_VELENA && id <= UG_H_MIRA) { port_char(face[id - UG_H_VELENA], 0); port_id = 255; return; }
+    if (id >= UG_H_VELENA && id <= UG_H_MIRA) { port_char(face[id - UG_H_VELENA], 0); port_id = 255; return 1; }
     copy_words(&pal_panel[16], uni_pal, 16); for (i = 0; i < 3; i++) pal_panel[16 + 11 + i] = team_ramp[fac][i];
-    dma_push(A16(UPORT_GFX + (u32)id * 1152), T_PORT * 32, 576);
+    dma_push(A16(UPORT_GFX + (u32)id * 1152), T_PORT * 32, 576); return 1;
 }
 /* отклик отряда: говорит первый выделенный; герой — своим голосом, боец — голосом своей армии */
 void bark(u8 k) {

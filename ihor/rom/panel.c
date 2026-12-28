@@ -208,7 +208,7 @@ static void info_clear(void) { u16 y; for (y = 21; y < 27; y++) plane_rect(VRAM_
 static u8 shown_port = 255;
 static void portrait(u8 id, u8 fac, u8 on) {
     u16 x, y; if (!on) { shown_port = 255; return; }
-    if (shown_port != id) { port_load(id, fac); shown_port = id; }
+    if (shown_port != id && port_load(id, fac)) shown_port = id;
     for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 9 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x));
 }
 static void info(int full) {

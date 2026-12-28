@@ -2,26 +2,10 @@
 #include "battle.h"
 
 typedef struct { u16 head, tail; u16 q[1024]; } BfsQ;
-#ifndef HOST
 u8 m_dist[MCELLS] __attribute__((section(".bss.zhi"), aligned(4)));
 static BfsQ bq __attribute__((section(".bss.zhi"), aligned(4)));
 u16 bfs_run(BfsQ *q, u16 n); void grid_init(u32 *dst, const u32 *src, u16 shift, u16 n);
 #define ENC(c) ((u16)(u32)&m_dist[c])
-#else
-u8 m_dist[MCELLS]; static BfsQ bq;
-#define ENC(c) (c)
-static u16 bfs_run(BfsQ *b, u16 n) {
-    static const s16 o[4] = {-64, 64, -1, 1};
-    while (n--) {
-        u16 c, i; u8 d;
-        if (b->head == b->tail) return 0;
-        c = b->q[b->head >> 1]; b->head = (b->head + 2) & 0x7FE; d = (u8)(m_dist[c] + 1); if (d & 0x80) d = 1;
-        for (i = 0; i < 4; i++) { u16 k = (u16)(c + o[i]); if (k < MCELLS && !m_dist[k]) { m_dist[k] = d; b->q[b->tail >> 1] = k; b->tail = (b->tail + 2) & 0x7FE; } }
-    }
-    return 1;
-}
-static void grid_init(u32 *d, const u32 *s, u16 sh, u16 n) { u16 i; for (i = 0; i < n * 4; i++) d[i] = ((s[i] << sh) & 0x80808080u); }
-#endif
 
 typedef struct { u16 goal; u8 cls, bld; } PathReq;
 #define PQ 24
