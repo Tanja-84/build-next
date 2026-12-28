@@ -32,9 +32,9 @@ def patched():
         q = re.match(r'\s*([0-9a-f]+):\s+(1[02468ace]39|1[13579bdf]39) 00c0 0008', l)      # move.b 0xC00008,Dn → moveq #0,Dn
         if q: a = int(q[1], 16); n = (int(q[2], 16) >> 9) & 7; D[a:a + 6] = bytes([0x70 | n << 1, 0]) + b'\x4e\x71' * 2; k += 1
     assert k >= 2, k
-    for l in dis('path_idle'):                                                                # запас проходов: 90 → 24, иначе кадр не поместится
-        q = re.match(r'\s*([0-9a-f]+):\s+(7[0-9a-f])5a\s', l) or re.match(r'\s*([0-9a-f]+):\s+(3[0-9a-f]3c) 005a', l)
-        if q: a = int(q[1], 16); D[a + (1 if len(q[2]) == 2 else 3)] = 24; k += 100
+    for l in dis('path_idle'):                                                                # запас проходов: 90 (или 89, если счёт до нуля) → 24, иначе кадр не поместится
+        q = re.match(r'\s*([0-9a-f]+):\s+(7[0-9a-f])(5a|59)\s', l) or re.match(r'\s*([0-9a-f]+):\s+(3[0-9a-f]3c) 00(5a|59)', l)
+        if q: a = int(q[1], 16); D[a + (1 if len(q[2]) == 2 else 3)] = 24 - (q[3] == '59'); k += 100
     return bytes(D) if k >= 100 else sys.exit('в path_idle не найден запас проходов')
 def run(name, scr, n, keys, mouse=None):
     os.makedirs(os.path.join(BUILD, 'xcheck'), exist_ok=True); p = os.path.join(BUILD, 'xcheck', 'rom_%d.bin' % os.getpid()); open(p, 'wb').write(patched()); m = MD(rom=p); g = GX(rom=p, ref=m); os.remove(p); m.L.md_dbg_zwait(0)
@@ -48,12 +48,14 @@ def run(name, scr, n, keys, mouse=None):
         return base[i] + w
     def step(i):
         e = (m, g)[i]; q = mouse.get(t[i]) if t[i] not in used[i] else None; used[i].add(t[i]); keep = max([f for f in mouse if f <= t[i]], default=None); btn = mouse[keep][2] if keep is not None else 0; mv = (q[0], q[1], btn) if q else (0, 0, btn)
-        if b and V[i] < 16: e.w16('dbg_boot', b); e.w16('dbg_arg', a)
+        if b and V[i] < 16: e.w16('dbg_boot', b); e.w16('dbg_arg', a); e.w16('dbg_sync', 1)
         if i: e.frame(1, pad(t[i]), mouse=(mv[0], -mv[1], mv[2])); pic = e.lv()      # у libretro вниз — плюс, у самой мыши — минус
         else:
             if mouse: e.L.md_mouse(1, *mv)
             e.frame(1, pad(t[i])); pic = levels(e)
-        V[i] += 1; t[i] = tick(e, i); h = hash(pic.tobytes())
+        V[i] += 1; t[i] = tick(e, i)
+        if e.r8('pal_split'): pic = pic.copy(); pic[e.r8('split_ln')] = 0          # строка смены палитр: где именно она погаснет, решает команда, на которой процессор застало прерывание
+        h = hash(pic.tobytes())
         if not H[i] or H[i][-1][0] != h: H[i].append((h, pic, t[i]))
     while min(t) < n and max(V) < n * 4 + 400: step(0 if t[0] <= t[1] else 1)
     # у каждого нашего кадра должен найтись точно такой же чужой рядом по времени игры

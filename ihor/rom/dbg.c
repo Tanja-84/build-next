@@ -3,7 +3,7 @@
 #include "hero.h"
 #include "script.h"
 #ifdef DEBUG
-volatile u16 dbg_cmd, dbg_a, dbg_b, dbg_c; volatile s16 dbg_r; volatile u16 dbg_boot, dbg_arg;
+volatile u16 dbg_cmd, dbg_a, dbg_b, dbg_c; volatile s16 dbg_r; volatile u16 dbg_boot, dbg_arg, dbg_sync;
 void dbg_tick(void) {
     u16 i, a = dbg_a, b = dbg_b, c = dbg_c; s16 r = -1;
     if (!dbg_cmd) return;

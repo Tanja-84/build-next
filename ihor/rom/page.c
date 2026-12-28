@@ -51,7 +51,7 @@ void page_head(const char *t, const char *sub) { /* под заголовком 
     static const u8 rw[24] = {[0 ... 11] = 1, [12 ... 23] = 0x88}; page_title(t); if (sub) page_mid(13, sub, 0); page_pal(2, 1, PP_RED); vwf_ramp = rw; vwf_ramp_n = 3;
 }
 void page_show(void) { /* картина и лист проявляются вместе */
-    page_flush(); if (pal_split) { u16 m; memset(pal_cur, 0, 128); display_on(); pal_fade(12); for (m = 1; m < 8; m++) { pal_clamp(pal_panel, paper[0], m); page_idle(); page_idle(); } }
+    page_flush(); if (pal_split) { u16 m; memset(pal_cur, 0, 128); display_on(); pal_fade(12); for (m = 1; m < 8; m++) { pal_dim(pal_panel, paper[0], m); page_idle(); page_idle(); } }
     else { display_on(); pal_fade(12); } while (pal_busy()) page_idle(); pad_down = 0; mouse_down = 0;
 }
 /* чернила выцветают до бумаги и проступают снова: слова на листе меняются без полос и без темноты. Рамка своими красками стоит на месте */

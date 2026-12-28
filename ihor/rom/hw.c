@@ -138,27 +138,25 @@ void vint_c(void) {
     input_poll();
 }
 
+/* Затухание: за семь шагов каждый канал проходит свою долю пути. Цвет темнеет, а не сереет: у шага на единицу всё сперва одинаково серое */
+#define MR(d, s) (((d) * (s) * 2 + 7) / 14)
+#define MX(s) {-MR(7, s), -MR(6, s), -MR(5, s), -MR(4, s), -MR(3, s), -MR(2, s), -MR(1, s), 0, MR(1, s), MR(2, s), MR(3, s), MR(4, s), MR(5, s), MR(6, s), MR(7, s)}
+static const s8 mix7[8][15] = {MX(0), MX(1), MX(2), MX(3), MX(4), MX(5), MX(6), MX(7)};
+static u16 pal_from[64];
+static u16 pal_mix(u16 a, u16 b, const s8 *m) { s16 r = (a >> 1) & 7, g = (a >> 5) & 7, l = (a >> 9) & 7; r += m[((b >> 1) & 7) - r]; g += m[((b >> 5) & 7) - g]; l += m[((b >> 9) & 7) - l]; return (u16)((r << 1) | (g << 5) | (l << 9)); }
 static void pal_tick(void) {
-    u16 i, ch = 0;
+    u16 i; const s8 *m;
     if (!pal_step) return;
     if (pal_wait) { pal_wait--; return; }
-    pal_wait = pal_every;
-    for (i = 0; i < 64; i++) {
-        u16 a = pal_cur[i], b = pal_dst[i];
-        if (a == b) continue;
-        ch = 1;
-        if ((a & 0x00E) < (b & 0x00E)) a += 0x002; else if ((a & 0x00E) > (b & 0x00E)) a -= 0x002;
-        if ((a & 0x0E0) < (b & 0x0E0)) a += 0x020; else if ((a & 0x0E0) > (b & 0x0E0)) a -= 0x020;
-        if ((a & 0xE00) < (b & 0xE00)) a += 0x200; else if ((a & 0xE00) > (b & 0xE00)) a -= 0x200;
-        pal_cur[i] = a;
-    }
-    if (ch) pal_dirty = 1; else pal_step = 0;
+    pal_wait = pal_every; m = mix7[pal_step] + 7;
+    for (i = 0; i < 64; i++) pal_cur[i] = pal_from[i] == pal_dst[i] ? pal_dst[i] : pal_mix(pal_from[i], pal_dst[i], m);
+    pal_dirty = 1; if (++pal_step > 7) pal_step = 0;
 }
 void pal_set(u16 line, const u16 *c) { copy_words(&pal_dst[line * 16], c, 16); }
 void pal_now(void) { copy_words(pal_cur, pal_dst, 64); pal_dirty = 1; pal_step = 0; }
-void pal_fade(u16 frames) { pal_step = 1; pal_every = (u16)(frames / 7); pal_wait = 0; }
+void pal_fade(u16 frames) { copy_words(pal_from, pal_cur, 64); pal_step = 1; pal_every = (u16)(frames / 7); pal_wait = 0; }
 void pal_black(void) { fill_words(pal_dst, 0, 64); }
-void pal_clamp(u16 *o, const u16 *c, u16 m) { u16 k; for (k = 0; k < 64; k++) { u16 v = *c++, r = (v >> 1) & 7, g = (v >> 5) & 7, b = (v >> 9) & 7; *o++ = (u16)(((r < m ? r : m) << 1) | ((g < m ? g : m) << 5) | ((b < m ? b : m) << 9)); } }
+void pal_dim(u16 *o, const u16 *c, u16 m) { u16 k; const s8 *t = mix7[m] + 7; for (k = 0; k < 64; k++) { u16 v = *c++; *o++ = v ? pal_mix(0, v, t) : 0; } }
 int pal_busy(void) { return pal_step; }
 
 void frame_post(void) { /* отдать кадр и не ждать */

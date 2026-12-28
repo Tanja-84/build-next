@@ -43,17 +43,23 @@ static void credit_tick(void) {
 /* Мир идёт 60 шагов в секунду. Не успели к лучу — следующий шаг не рисуем: картинка пожертвует кадром, время — нет.
  * Опоздавший кадр луча не ждёт: его заберёт ближайшее гашение, а мир тем временем считает дальше. */
 static u16 due; static u8 skipped, mini_t;
+#ifdef DEBUG
+extern volatile u16 dbg_sync;                                  /* стенд: каждый шаг мира рисуется, и ничто не зависит от скорости (tools/xcheck/frames.py) */
+#define LATE (!dbg_sync && (s16)(vbl_count - due) >= 0)
+#else
+#define LATE ((s16)(vbl_count - due) >= 0)
+#endif
 static void step(int input) {
     dbg_tick(); talk_sweep();
     if (input) ctrl_tick();
     units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick(); feed_tick(); credit_tick(); pulse_tick();
     due++;
-    if ((s16)(vbl_count - due) >= 0 && !skipped) { skipped = 1; panel_tick(); }
+    if (LATE && !skipped) { skipped = 1; panel_tick(); }
     else {
         int late; skipped = 0; frame_sync(); map_view();
         spr_begin(); panel_sprites(); scene_draw();
         panel_tick(); if (++mini_t & 1) mini_tick();
-        late = (s16)(vbl_count - due) >= 0; path_idle(late); if (late) frame_post(); else frame_end();
+        late = LATE; path_idle(late); if (late) frame_post(); else frame_end();
         if ((s16)(vbl_count - due) > 2 || (s16)(vbl_count - due) < 0) due = vbl_count;     /* больше двух кадров не навёрстываем */
     }
     b_frame++; if (!(b_frame % 60)) b_time++;

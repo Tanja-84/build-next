@@ -119,14 +119,14 @@ void cine_open(void) {
     screen_off(); font_load(2); txt_blank = T_UI + UIT_FLAT; dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2); dma_now(A16(SHROUD_TILES), T_SHROUD * 32, SHROUD_TILES_SIZE / 2); vram_fill(0xBFE0, 0, 16);
     panel_pal(FC_DOGS); copy_words(keep, pal_panel, 64); memset(pal_panel, 0, sizeof pal_panel);
     plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); vdp_ctrl(0x9294); split_on(159); idle_draw = pic_draw; cine_on = 1; port_forget(); frame_end(); display_on();
-    for (i = 0; i < 16; i++) { pal_clamp(pal_panel, keep, i >> 1); spr_begin(); frame_end(); }
+    for (i = 0; i < 16; i++) { pal_dim(pal_panel, keep, i >> 1); spr_begin(); frame_end(); }
 }
 void cine_close(void) { if (!cine_on) return; pic_out_all(); screen_off(); }
 static void dim(int all) { /* all — вместе с картиной гаснет и низ экрана */
     u16 old = pfx, keep[64], m = all ? 14 : 0; copy_words(keep, pal_panel, 64);
     if (pfx & (PF_BEAT | PF_BOLT)) copy_words(pal_cur, base_pal, 64);
     pfx &= (u16)~(PF_FIRE | PF_BEAT | PF_BOLT); pal_black(); pal_fade(all ? 14 : 10);
-    while (pal_busy() || m) { if (m) { m--; pal_clamp(pal_panel, keep, m >> 1); } spr_begin(); pic_draw(); frame_end(); }
+    while (pal_busy() || m) { if (m) { m--; pal_dim(pal_panel, keep, m >> 1); } spr_begin(); pic_draw(); frame_end(); }
     pfx = 0; over_off(); if (old & PF_DRIFT) mist_put(0); hs_mode = 0; scr_by = scr_bx = 0;
 }
 void pic_out(void) { dim(0); }
