@@ -4,7 +4,7 @@ import hashlib, itertools, re, subprocess, sys
 from multiprocessing.pool import ThreadPool
 from mdart import *
 ART = os.path.join(ROOT, 'art'); OUT = os.path.join(BUILD, 'art'); os.makedirs(OUT, exist_ok=True)
-SS = 3; NPAL = {'TITLE': 3, 'MAP': 3, 'LOGO': 1, 'KOTEL': 1}; USES = {'BODY': ['MAP'], 'KOTEL': ['LOGO']}; CHUNK = 20480; SEAM = '4'           # цена шва между тайлами с разными палитрами
+SS = 3; NPAL = {'TITLE': 3, 'MAP': 3, 'LOGO': 1, 'KOTEL': 1}; USES = {'BODY': ['MAP'], 'KOTEL': ['LOGO'], 'SEED': ['COURT'], 'LIFT': ['TUESDAY']}; CHUNK = 20480; SEAM = '4'           # цена шва между тайлами с разными палитрами
 # семья: одно место, разные люди. Палитры общие, а в картридж кладутся только тайлы, которых нет у первой картины семьи.
 # Здесь же одиночки с живым пламенем: ему нужны свои четыре краски
 FAM = {'CAMP': ['CAMP2'], 'CAMPS': ['CAMPS2', 'CAMPS3', 'CAMPZ'], 'CAMPW': ['CAMPW2'], 'CAMPB': [], 'CAMPN2': ['CAMPN', 'CAMPN3'], 'CAMPR': ['CAMPR2'], 'KITCHEN': [], 'TAVERN': [], 'HILL': [], 'SIEGE': [], 'WARS': [], 'PUMPS': []}
