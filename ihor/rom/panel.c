@@ -1,0 +1,366 @@
+/* panel.c — нижняя панель (слой окна), курсор, выделение, приказы падом и мышью. */
+#include "battle.h"
+#include "hero.h"
+#include "ui.h"
+
+s16 cur_x = 160, cur_y = 80; u8 cur_kind, place_bt = 255, cmd_wait, sel_bld; u16 sel_n, event_cell;
+enum { PA_NONE, PA_MOVE, PA_AMOVE, PA_STOP, PA_HOLD, PA_PATROL, PA_SKILL, PA_SPELL, PA_BUILD, PA_TRAIN, PA_CANCEL, PA_REPAIR, PA_SELL, PA_RALLY, PA_PAGE, PA_HARVEST, PA_RETURN };
+typedef struct { u8 act, arg, icon, ok; } Btn;
+static Btn btn[8]; static u16 icon_cur[8]; static u8 page, dirty, hot = 255, last_hot, in_panel, pslot, tick8, use_mouse;
+static char mbuf[34]; static u16 mtime; static u8 mdirty;
+static s16 dx0, dy0; static u8 dragging, held_a; static u16 last_tap, tap_unit; static u16 speed_t;
+static struct { u16 cell; u8 t, kind; } mark;
+static u8 focus;                                  /* чей портрет и сведения: боец */
+
+#define COL_INFO 15
+static void wtile(u16 x, u16 y, u16 t) { plane_put(VRAM_WINDOW, x, y, ATTR(0, 1, t)); }
+
+/* ---------- события ---------- */
+void msg(const char *s) { char *d = mbuf; u16 n = 0; while (*s && n < 31) { *d++ = *s++; n++; } *d = 0; mtime = 260; mdirty = 1; }
+void msg_at(const char *s, u16 c) { msg(s); event_cell = c; }
+
+/* ---------- выделение ---------- */
+void panel_refresh(void) { dirty = 1; look_dirty = 2; }
+void sel_clear(void) { u16 i; for (i = 1; i <= unit_hi; i++) units[i].sel = 0; sel_n = 0; sel_bld = 0; page = 0; dirty = 1; look_dirty = 2; }
+void sel_add(Unit *u) { if (!u->sel && ALIVE(u) && u->act != ACT_INSIDE) { u->sel = 1; sel_n++; sel_bld = 0; focus = (u8)unit_id(u); page = 0; dirty = 1; look_dirty = 2; } }
+static Unit *first_sel(void) { u16 i; if (focus && units[focus].sel && ALIVE(&units[focus])) return &units[focus]; for (i = 1; i <= unit_hi; i++) if (units[i].sel && ALIVE(&units[i])) { focus = (u8)i; return &units[i]; } return NULL; }
+u8 cursor_over(void) {
+    s16 mx = cur_x + cam_x, my = cur_y + cam_y; u16 i, best = 0; s16 bd = 200; u16 c; u8 b;
+    if (cur_y >= 160) return 0;
+    for (i = 1; i <= unit_hi; i++) {
+        const Unit *u = &units[i]; s16 dx, dy, r = ugfx[u->type].sz == 3 ? 10 : ugfx[u->type].sz == 4 ? 13 : 9;
+        if (!ALIVE(u) || u->act == ACT_INSIDE || !u->vis || (u->type == UG_N_MAGGOT && !u->frame) || ((u->buff & BF_HIDE) && u->side != SD_ME)) continue;
+        dx = (s16)((u->x >> 4) - mx); dy = (s16)((u->y >> 4) - 5 - my); if (UTYPE(u)->fl & UF_FLY) dy -= 18;
+        dx = ABS(dx); dy = ABS(dy); if (dx > r || dy > r + 2) continue;
+        dx += dy; if (dx < bd) { bd = dx; best = i; }
+    }
+    if (best) return (u8)best;
+    c = CELL(mx >> 4, my >> 4); b = m_bld[c];
+    if (b && !(b & BC_WALL) && (m_fog[c] & FOG_SEEN)) return (u8)(TB + (b & 63));
+    return 0;
+}
+static void sel_box(s16 x0, s16 y0, s16 x1, s16 y1) {
+    u16 i, army = 0; s16 t;
+    if (x0 > x1) { t = x0; x0 = x1; x1 = t; }
+    if (y0 > y1) { t = y0; y0 = y1; y1 = t; }
+    sel_clear();
+    for (i = 1; i <= unit_hi; i++) { const Unit *u = &units[i]; if (ALIVE(u) && u->side == SD_ME && u->act != ACT_INSIDE && (u->x >> 4) >= x0 && (u->x >> 4) <= x1 && (u->y >> 4) >= y0 && (u->y >> 4) <= y1 && !(UTYPE(u)->fl & UF_HARV)) army++; }
+    for (i = 1; i <= unit_hi && sel_n < 24; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == SD_ME && (u->x >> 4) >= x0 && (u->x >> 4) <= x1 && (u->y >> 4) >= y0 && (u->y >> 4) <= y1 && (!army || !(UTYPE(u)->fl & UF_HARV))) sel_add(u); }
+    if (sel_n) { sfx(SFX_SELECT); bark(0); }
+}
+static void sel_type(u8 type) { u16 i; sel_clear(); for (i = 1; i <= unit_hi && sel_n < 24; i++) { Unit *u = &units[i]; s16 x = (s16)((u->x >> 4) - cam_x), y = (s16)((u->y >> 4) - cam_y); if (ALIVE(u) && u->side == SD_ME && u->type == type && x >= 0 && x < 320 && y >= 0 && y < 160) sel_add(u); } }
+static void sel_army(int all) { u16 i; sel_clear(); for (i = 1; i <= unit_hi && sel_n < 40; i++) { Unit *u = &units[i]; s16 x = (s16)((u->x >> 4) - cam_x), y = (s16)((u->y >> 4) - cam_y); if (ALIVE(u) && u->side == SD_ME && !(UTYPE(u)->fl & (UF_HARV | UF_CIV)) && (all || (x >= 0 && x < 320 && y >= 0 && y < 160))) sel_add(u); } sfx(sel_n ? SFX_SELECT : SFX_DENY); }
+static void next_hero(void) { static u8 h; u8 k; for (k = 0; k < NHERO; k++) { h = (u8)((h + 1) % NHERO); if (herob[h].unit) { sel_clear(); sel_add(&units[herob[h].unit]); cam_center(units[herob[h].unit].cell); sfx(SFX_SELECT); return; } } sfx(SFX_DENY); }
+
+/* ---------- приказ по точке ---------- */
+static void give(u8 o, u16 c, u8 tg, u8 kind) {
+    if (!sel_n) return;
+    order_group(SD_ME, o, c, tg); sfx(SFX_ORDER); bark(o == O_ATTACK || o == O_AMOVE ? 2 : 1);
+    mark.cell = c; mark.t = 18; mark.kind = kind;
+}
+static void smart(void) { /* «умный» щелчок */
+    u8 t = cursor_over(); u16 c = CELL((cur_x + cam_x) >> 4, (cur_y + cam_y) >> 4); const Unit *f = first_sel();
+    if (!f || f->side != SD_ME) return;
+    if (t) {
+        u8 sd = t < TB ? units[t].side : blds[t - TB].side;
+        if (FOES(SD_ME, sd) || (t < TB && sd == SD_NEUT && UTYPE(&units[t])->fl & UF_BEAST) || (t >= TB && sd == SD_NEUT && blds[t - TB].type == BT_CAGE)) { give(O_ATTACK, c, t, 1); return; }
+        if (t >= TB && sd == SD_ME && blds[t - TB].type == BT_REF) { u16 i, any = 0; for (i = 1; i <= unit_hi; i++) if (units[i].sel && (UTYPE(&units[i])->fl & UF_HARV)) { order(&units[i], O_RETURN, c, 0); any = 1; } if (any) { sfx(SFX_ORDER); return; } }
+        if (t < TB && sd != SD_ME) { give(O_FOLLOW, c, t, 0); return; }
+    }
+    if (m_bld[c] & BC_WALL && FOES(SD_ME, m_bld[c] & 7)) { give(O_AMOVE, c, 0, 1); return; }
+    give(O_MOVE, c, 0, 0);
+}
+void cmd_target(u8 w) { cmd_wait = w; }
+static void poke(Unit *u) { /* животных и своих можно «достать» */
+    static u8 who, n; u8 id = (u8)unit_id(u);
+    if (who != id) { who = id; n = 0; }
+    n++;
+    if (UTYPE(u)->fl & UF_BEAST) {
+        sfx(u->type == UG_N_SHEEP ? SFX_SHEEP : u->type == UG_N_COW ? SFX_COW : u->type == UG_N_CHICKEN ? SFX_CHICKEN : u->type == UG_N_WOLF ? SFX_WOLF : SFX_CROW);
+        if (n >= 9 && (u->type == UG_N_SHEEP || u->type == UG_N_COW || u->type == UG_N_CHICKEN)) { u16 c = u->cell; n = 0; unit_kill(u, 2); splash(c, 1, 60, W_FIRE, SD_X, 0); shake = 16; sfx(SFX_BIGBOOM); msg("ВЫ САМИ ВИНОВАТЫ"); }
+    } else if (n > 4 && u->side == SD_ME) { bark(3); n = 0; }
+}
+static void click(int right) {
+    u16 c = CELL((cur_x + cam_x) >> 4, (cur_y + cam_y) >> 4); u8 t;
+    if (cur_y >= 160) { if (panel_click(cur_x, cur_y, right)) return; return; }
+    if (place_bt != 255) {
+        if (right) { place_bt = 255; sfx(SFX_BACK); return; }
+        if (place_bt == BT_WALL) { if (side[SD_ME].ichor >= btype[BT_WALL].cost && wall_put(SD_ME, c)) { side[SD_ME].ichor -= btype[BT_WALL].cost; sfx(SFX_PLACE); } else sfx(SFX_DENY); return; }
+        { u16 x = CX(c), y = CY(c); const BType *b = &btype[place_bt]; if (x >= (b->w >> 1)) x -= b->w >> 1; if (y >= (b->h >> 1)) y -= b->h >> 1;
+          if (side[SD_ME].ichor < b->cost) { msg("НЕ ХВАТАЕТ ИХОРА"); sfx(SFX_DENY); return; }
+          if (!bld_can(SD_ME, place_bt, x, y)) { msg(place_bt == BT_DOCK ? "ВЕРФЬ СТОИТ НА КРОМКЕ ВОДЫ" : "ЗДЕСЬ НЕ ПОСТРОИТЬ"); sfx(SFX_DENY); return; }
+          if (!bld_new(place_bt, SD_ME, x, y, 0)) { sfx(SFX_DENY); return; }
+          side[SD_ME].ichor -= b->cost; place_bt = 255; sfx(SFX_PLACE); dirty = 1; }
+        return;
+    }
+    if (cmd_wait && !right) {
+        u8 w = cmd_wait; cmd_wait = 0; t = cursor_over();
+        if (w == PA_AMOVE) { if (t && (t >= TB || units[t].side != SD_ME)) give(O_ATTACK, c, t, 1); else give(O_AMOVE, c, 0, 1); }
+        else if (w == PA_MOVE) give(O_MOVE, c, 0, 0);
+        else if (w == PA_PATROL) give(O_PATROL, c, 0, 0);
+        else if (w == PA_HARVEST) give(O_HARVEST, c, 0, 0);
+        else if (w == PA_RALLY && sel_bld) { blds[sel_bld].rally = c; mark.cell = c; mark.t = 24; mark.kind = 0; sfx(SFX_OK); }
+        return;
+    }
+    if (cmd_wait) { cmd_wait = 0; return; }
+    t = cursor_over();
+    if (!right) {
+        if (t && t < TB && units[t].side == SD_ME) {
+            u16 now = vbl_count;
+            if (tap_unit == t && (u16)(now - last_tap) < 24) { sel_type(units[t].type); sfx(SFX_SELECT); }
+            else { poke(&units[t]); sel_clear(); sel_add(&units[t]); sfx(SFX_SELECT); bark(0); }
+            tap_unit = t; last_tap = now; return;
+        }
+        if (t >= TB && blds[t - TB].side == SD_ME) {
+            const Unit *f = first_sel(); if (sel_n && f && (UTYPE(f)->fl & UF_HARV) && blds[t - TB].type == BT_REF) { smart(); return; }
+            sel_clear(); sel_bld = (u8)(t - TB); sfx(SFX_SELECT); dirty = 1; return;
+        }
+        if (sel_n && first_sel() && first_sel()->side == SD_ME && !use_mouse) { smart(); return; }
+        if (t && t < TB) { poke(&units[t]); if (ALIVE(&units[t])) { sel_clear(); units[t].sel = 1; sel_n = 1; focus = t; dirty = 1; } return; }
+        if (t >= TB) { sel_clear(); sel_bld = (u8)(t - TB); dirty = 1; return; }
+        if (use_mouse || sel_bld) { sel_clear(); }
+    } else { if (sel_n) smart(); else if (sel_bld && blds[sel_bld].side == SD_ME) { blds[sel_bld].rally = c; mark.cell = c; mark.t = 24; mark.kind = 0; sfx(SFX_OK); } }
+}
+
+/* ---------- кнопки панели ---------- */
+static void setb(u8 i, u8 act, u8 arg, u16 icon, u8 ok) { if (i < 8) { btn[i].act = act; btn[i].arg = arg; btn[i].icon = (u8)icon; btn[i].ok = ok; } }
+static u8 unit_icon(u8 t) { return (u8)(t < UG_N_MAGGOT ? IC_U_DOGS_HARV + t : t < UG_N_DRAGON ? IC_U_DOGS_HARV + t - 1 : IC_U_N_SERPENT); }
+static u8 bld_icon(u8 bt, u8 fac) { return (u8)(IC_B0_0 + (fac < 6 ? fac : 0) * 11 + bt); }
+static void rebuild(void) {
+    u8 i, n = 0; const Unit *u = first_sel();
+    memset(btn, 0, sizeof btn);
+    if (sel_n && u && u->side == SD_ME) {
+        const UType *t = UTYPE(u);
+        if (t->fl & UF_HARV) { setb(0, PA_HARVEST, 0, IC_HARVEST, 1); setb(1, PA_RETURN, 0, IC_BACK, 1); setb(2, PA_STOP, 0, IC_STOP, 1); }
+        else if (!(t->fl & UF_NOATK)) { setb(0, PA_AMOVE, 0, IC_ATTACK, 1); setb(1, PA_STOP, 0, IC_STOP, 1); setb(2, PA_HOLD, 0, IC_HOLD, 1); setb(3, PA_PATROL, 0, IC_PATROL, 1); }
+        if (u->hero) for (i = 0; i < 3; i++) setb((u8)(4 + i), PA_SKILL, i, skills[u->hero - 1][i].icon, !herob[u->hero - 1].cd[i] && u->load >= skills[u->hero - 1][i].mana);
+        else if (t->spell) setb(4, PA_SPELL, t->spell, (u16)(IC_SP_TONIC + t->spell - 1), u->load >= 60);
+    } else if (sel_bld && blds[sel_bld].side == SD_ME && blds[sel_bld].state != BS_FREE) {
+        const Bld *b = &blds[sel_bld]; u8 f = side[SD_ME].fac;
+        if (b->state == BS_BUILD) { setb(7, PA_SELL, 0, IC_CANCEL, 1); return; }
+        if (b->type == BT_HQ) {
+            u8 list[10], c = 0; for (i = BT_MEAT; i <= BT_WALL; i++) if (tech_mask & (1ul << i)) list[c++] = i;
+            if (c > 8) { u8 per = 7, st = (u8)(page * per); for (i = 0; i < per && st + i < c; i++) setb(i, PA_BUILD, list[st + i], bld_icon(list[st + i], f), (u8)(bld_avail(SD_ME, list[st + i]) && side[SD_ME].ichor >= btype[list[st + i]].cost)); setb(7, PA_PAGE, 0, page ? IC_BACK : IC_MOVE, 1); }
+            else for (i = 0; i < c; i++) setb(i, PA_BUILD, list[i], bld_icon(list[i], f), (u8)(bld_avail(SD_ME, list[i]) && side[SD_ME].ichor >= btype[list[i]].cost));
+        } else {
+            u8 out[6]; n = bld_units(b, out);
+            for (i = 0; i < n && i < 5; i++) { u16 cost = out[i] >= UPG_ATK ? upg_cost(SD_ME, out[i]) : utype[out[i]].cost; setb(i, PA_TRAIN, out[i], out[i] >= UPG_ATK ? (u16)(IC_UPG_ATK + out[i] - UPG_ATK) : unit_icon(out[i]), side[SD_ME].ichor >= cost); }
+            if (b->qn) setb(5, PA_CANCEL, 0, IC_CANCEL, 1); else if (n) setb(5, PA_RALLY, 0, IC_RALLY, 1);
+            setb(6, PA_REPAIR, 0, IC_REPAIR, b->hp < b->maxhp); setb(7, PA_SELL, 0, IC_CHEST, 1);
+        }
+    }
+}
+static void deny(int why) { static const char *const w[] = {"", "НЕ ХВАТАЕТ ИХОРА", "МАЛО МЯСА. НУЖНА БОЙНЯ", "ОЧЕРЕДЬ ПОЛНА", "ПОКА НЕДОСТУПНО", "ЗДЕСЬ НЕЛЬЗЯ"}; msg(w[why]); sfx(SFX_DENY); }
+void panel_key(u8 i) {
+    const Btn *b = &btn[i & 7]; Unit *u = first_sel(); u16 k; int r;
+    switch (b->act) {
+    case PA_NONE: return;
+    case PA_MOVE: case PA_AMOVE: case PA_PATROL: case PA_HARVEST: case PA_RALLY: cmd_wait = b->act; msg(b->act == PA_AMOVE ? "УКАЖИТЕ, КОГО БИТЬ" : b->act == PA_PATROL ? "ДОКУДА ХОДИТЬ?" : b->act == PA_HARVEST ? "ГДЕ КОПАТЬ?" : "ГДЕ СБОР?"); sfx(SFX_CLICK); in_panel = 0; break;
+    case PA_STOP: order_group(SD_ME, O_NONE, 0, 0); sfx(SFX_CLICK); break;
+    case PA_HOLD: order_group(SD_ME, O_HOLD, 0, 0); sfx(SFX_CLICK); msg("СТОИМ НАСМЕРТЬ"); break;
+    case PA_RETURN: for (k = 1; k <= unit_hi; k++) if (units[k].sel) order(&units[k], O_RETURN, 0, 0); sfx(SFX_CLICK); break;
+    case PA_SKILL: if (u) hero_skill(u, b->arg); break;
+    case PA_SPELL: { u8 t = 0; if (!u) break; if (u->load < 60) { msg("НЕ ХВАТАЕТ МАНЫ"); sfx(SFX_DENY); break; } if (b->arg != SP_TONIC && b->arg != SP_RAGE) { t = u->target ? u->target : u->atgt ? u->atgt : scan_foe(u, 6); if (!t || t >= TB) { msg("НЕКОГО"); sfx(SFX_DENY); break; } } else t = (u8)unit_id(u); if (spell_cast(u, b->arg, t ? units[t].cell : u->cell, t)) u->load -= 60; break; }
+    case PA_BUILD: if (!bld_avail(SD_ME, b->arg)) { u16 q; for (q = 0; q < BT_WALL; q++) if ((btype[b->arg].need >> q) & 1) { char s[40], *d = fmt_s(s, "СНАЧАЛА: "); fmt_s(d, btype[q].name); msg(s); } sfx(SFX_DENY); break; } if (side[SD_ME].ichor < btype[b->arg].cost) { deny(NO_ICHOR); break; } place_bt = b->arg; sfx(SFX_CLICK); if (in_panel || !use_mouse) { in_panel = 0; cur_x = 160; cur_y = 90; } msg(btype[b->arg].hint); break;
+    case PA_TRAIN: r = bld_train(&blds[sel_bld], b->arg); if (r) deny(r); else sfx(SFX_OK); dirty = 1; break;
+    case PA_CANCEL: bld_untrain(&blds[sel_bld]); sfx(SFX_BACK); dirty = 1; break;
+    case PA_REPAIR: blds[sel_bld].repair ^= 1; sfx(SFX_CLICK); msg(blds[sel_bld].repair ? "ЧИНИМ" : "ТАК СОЙДЁТ"); break;
+    case PA_SELL: { static u8 sure; static u16 when; if (sure != sel_bld || (u16)(vbl_count - when) > 120) { sure = sel_bld; when = vbl_count; msg("ПРОДАТЬ? ЕЩЁ РАЗ — ДА"); sfx(SFX_CLICK); break; } sure = 0; side[SD_ME].ichor += btype[blds[sel_bld].type].cost >> 1; sfx(SFX_COIN); side[SD_ME].razed--; bld_destroy(sel_bld); break; }
+    case PA_PAGE: page ^= 1; dirty = 1; sfx(SFX_PAGE); break;
+    }
+    dirty = 1;
+}
+static u8 slot_at(s16 x, s16 y) { if (x < 224 || y < 168 || y >= 216) return 255; return (u8)((x - 224) / 24 + (y >= 192 ? 4 : 0)); }
+int panel_click(s16 x, s16 y, int right) {
+    u8 s;
+    if (x < 64) { /* мини-карта */
+        s16 mx = (s16)(x - (64 - map_w) / 2), my = (s16)(y - 160 - (64 - map_h) / 2);
+        if (mx < 1) mx = 1;
+        if (mx > map_w - 2) mx = map_w - 2;
+        if (my < 1) my = 1;
+        if (my > map_h - 2) my = map_h - 2;
+        if (right && sel_n) give(O_MOVE, CELL(mx, my), 0, 0);
+        else if (cmd_wait == PA_AMOVE) { cmd_wait = 0; give(O_AMOVE, CELL(mx, my), 0, 1); }
+        else cam_center(CELL(mx, my));
+        return 1;
+    }
+    s = slot_at(x, y); if (s != 255) { panel_key(s); return 1; }
+    if (x >= 72 && x < 120 && sel_n == 1 && first_sel()) { cam_center(first_sel()->cell); return 1; }
+    return 0;
+}
+
+/* ---------- рисование панели ---------- */
+static void frame_static(void) {
+    u16 x, y;
+    for (y = 20; y < 28; y++) for (x = 0; x < 40; x++) wtile(x, y, x < 8 ? T_MINI + (y - 20) * 8 + x : x == 8 ? T_UI + (y == 21 || y == 26 ? UIT_VRIVET : UIT_VBAR) : T_UI + UIT_FLAT);
+    for (y = 0; y < 2; y++) for (x = 0; x < 4; x++) { u16 k = (u16)(T_ICON + (y * 4 + x) * 9), i; for (i = 0; i < 9; i++) wtile((u16)(28 + x * 3 + i % 3), (u16)(21 + y * 3 + i / 3), T_UI + UIT_FILL); (void)k; }
+}
+static void icon_tiles(u8 i) { /* плашка значка: палитра 2 — доступен, 3 — тускло */
+    u16 k = (u16)(T_ICON + i * 9), j, x = (u16)(28 + (i & 3) * 3), y = (u16)(21 + (i >> 2) * 3);
+    if (!btn[i].act) { for (j = 0; j < 9; j++) wtile(x + j % 3, y + j / 3, T_UI + UIT_FILL); icon_cur[i] = 0xFFFF; return; }
+    for (j = 0; j < 9; j++) plane_put(VRAM_WINDOW, x + j % 3, y + j / 3, ATTR(btn[i].ok ? 2 : 3, 1, k + j));
+    if (icon_cur[i] != btn[i].icon) { dma_push(A16(ICONS + (u32)btn[i].icon * 288), (u16)(k * 32), 144); icon_cur[i] = btn[i].icon; }
+}
+static void gauge(u16 x, u16 y, u16 n, s16 v, s16 mx, u16 t0) { u16 k = mx > 0 && v > 0 ? (u16)(((u32)(u16)v * (n * 8)) / (u16)mx) : 0, i; if (k > n * 8) k = n * 8; for (i = 0; i < n; i++) { u16 q = k > 8 ? 8 : k; wtile(x + i, y, t0 + q); k -= q; } }
+static void info_clear(void) { u16 y; for (y = 21; y < 27; y++) plane_rect(VRAM_WINDOW, 9, y, 19, 1, ATTR(0, 1, T_UI + UIT_FLAT)); }
+static u8 shown_port = 255;
+static void portrait(u8 id, u8 on) {
+    u16 x, y; if (!on) { shown_port = 255; return; }
+    if (shown_port != id) { port_load(id); shown_port = id; }
+    for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 9 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x));
+}
+static void info(int full) {
+    const Unit *u = first_sel(); char s[24], *d;
+    if (sel_n == 1 && u) {
+        const UType *t = UTYPE(u);
+        if (full) { info_clear(); portrait(u->type, 1); txt8n(VRAM_WINDOW, 16, 21, t->name, 0, 12); }
+        gauge(16, 22, 8, u->hp, u->maxhp, T_UI + UIT_HP0); d = fmt_u(s, (u32)(u->hp > 0 ? u->hp : 0)); txt8n(VRAM_WINDOW, 24, 22, s, 0, 4);
+        if (u->hero || t->spell) { gauge(16, 23, 8, u->load, 100, T_UI + UIT_MP0); fmt_u(s, u->load); txt8n(VRAM_WINDOW, 24, 23, s, 0, 4); }
+        else if (t->fl & UF_HARV) { gauge(16, 23, 8, u->load, 200, T_UI + UIT_PR0); fmt_u(s, u->load); txt8n(VRAM_WINDOW, 24, 23, s, 0, 4); }
+        if (full || u->hero) {
+            static const char *const rk[4] = {"НОВОБРАНЕЦ", "БЫВАЛЫЙ", "МАТЁРЫЙ", "ЛЕГЕНДА"};
+            static const char *const an[6] = {"ЛЁГКАЯ", "СРЕДНЯЯ", "ТЯЖЁЛАЯ", "ЗДАНИЕ", "ВОЗДУХ", "КОРАБЛЬ"};
+            if (u->hero) { const HeroSt *h = &heroes[u->hero - 1]; d = fmt_s(s, "УРОВЕНЬ "); fmt_u(d, h->level); txt8n(VRAM_WINDOW, 16, 24, s, 0, 12); d = fmt_u(s, h->xp); d = fmt_s(d, "/"); d = fmt_u(d, hero_need(h->level)); fmt_s(d, " ОП"); txt8n(VRAM_WINDOW, 16, 25, h->level >= 10 ? "ДАЛЬШЕ НЕКУДА" : s, 0, 12); }
+            else { if (!(t->fl & UF_NOATK)) { d = fmt_s(s, "УРОН "); fmt_u(d, t->dmg); txt8n(VRAM_WINDOW, 16, 24, s, 0, 12); txt8n(VRAM_WINDOW, 16, 26, rk[u->rank & 3], 0, 12); } txt8n(VRAM_WINDOW, 16, 25, an[t->arm], 0, 12); }
+        }
+        if (u->hero) { d = fmt_s(s, "УРОН "); fmt_u(d, hero_dmg(u)); txt8n(VRAM_WINDOW, 16, 26, s, 0, 12); }
+    } else if (sel_n > 1) {
+        if (full) { /* состав отряда */
+            u16 i, row = 0; u8 seen[16]; info_clear(); portrait(0, 0);
+            for (i = 1; i <= unit_hi && row < 6; i++) { u16 k, n = 0; if (!units[i].sel || !ALIVE(&units[i])) continue; for (k = 0; k < row; k++) if (seen[k] == units[i].type) break; if (k < row) continue; seen[row] = units[i].type; for (k = i; k <= unit_hi; k++) if (units[k].sel && ALIVE(&units[k]) && units[k].type == units[i].type) n++; d = fmt_u(s, n); d = fmt_s(d, n < 10 ? "  " : " "); fmt_s(d, UTYPE(&units[i])->name); txt8n(VRAM_WINDOW, 10, 21 + row, s, 0, 18); row++; }
+        }
+    } else if (sel_bld && blds[sel_bld].state != BS_FREE) {
+        const Bld *b = &blds[sel_bld];
+        if (full) { info_clear(); portrait(0, 0); txt8n(VRAM_WINDOW, 10, 21, btype[b->type].name, 0, 17); if (b->type < BT_WALL) txt8n(VRAM_WINDOW, 10, 22, fac_name[side[b->side].fac], 0, 17); }
+        gauge(10, 23, 11, b->hp, b->maxhp, T_UI + UIT_HP0); fmt_u(s, (u32)(b->hp > 0 ? b->hp : 0)); txt8n(VRAM_WINDOW, 22, 23, s, 0, 5);
+        if (b->state == BS_BUILD) { txt8n(VRAM_WINDOW, 10, 25, "СТРОИТСЯ", 0, 17); gauge(10, 26, 16, (s16)b->prog, (s16)b->need, T_UI + UIT_PR0); }
+        else if (b->qn && b->side == SD_ME) { u8 q = b->queue[0]; d = fmt_s(s, q == UPG_ATK ? "КЛИНКИ" : q == UPG_ARM ? "БРОНЯ" : q == UPG_ECO ? "ДОБЫЧА" : utype[q].name); if (b->qn > 1) { d = fmt_s(d, " +"); fmt_u(d, b->qn - 1); } txt8n(VRAM_WINDOW, 10, 25, s, 0, 17); gauge(10, 26, 16, (s16)b->prog, (s16)b->need, T_UI + UIT_PR0); }
+        else if (full && b->side == SD_ME) { txt8n(VRAM_WINDOW, 10, 25, "", 0, 17); plane_rect(VRAM_WINDOW, 10, 26, 16, 1, ATTR(0, 1, T_UI + UIT_FLAT)); }
+    } else if (full) { /* ничего не выбрано: цели задания */
+        u16 i; info_clear(); portrait(0, 0);
+        for (i = 0; i < 6 && goal_line[i]; i++) txt8n(VRAM_WINDOW, 10, 21 + i, goal_line[i], 0, 18);
+    }
+}
+static void hint_line(void) {
+    char s[48], *d = s; const Btn *b; u16 cost = 0;
+    if (hot > 7 || !btn[hot].act) { if (mtime) txt8n(VRAM_WINDOW, 9, 27, mbuf, 0, 31); else txt8n(VRAM_WINDOW, 9, 27, "", 0, 31); return; }
+    b = &btn[hot];
+    switch (b->act) {
+    case PA_BUILD: cost = btype[b->arg].cost; d = fmt_s(d, btype[b->arg].name); break;
+    case PA_TRAIN: if (b->arg >= UPG_ATK) { cost = upg_cost(SD_ME, b->arg); d = fmt_s(d, b->arg == UPG_ATK ? "ОСТРЕЕ КЛИНКИ" : b->arg == UPG_ARM ? "КРЕПЧЕ БРОНЯ" : "БОЛЬШЕ ИХОРА"); } else { cost = utype[b->arg].cost; d = fmt_s(d, utype[b->arg].name); d = fmt_s(d, "  МЯСО "); d = fmt_u(d, utype[b->arg].meat); } break;
+    case PA_SKILL: { const Unit *u = first_sel(); if (!u || !u->hero) return; d = fmt_s(d, skills[u->hero - 1][b->arg].name); d = fmt_s(d, "  МАНА "); d = fmt_u(d, skills[u->hero - 1][b->arg].mana); break; }
+    case PA_SPELL: { static const char *const sn[] = {"", "ТОНИК ОТ ВСЕГО", "ПРОПОВЕДЬ", "ЯРОСТЬ", "КОРНИ", "ОГНЕННЫЙ ШАР", "ЧУЖАЯ ВОЛЯ"}; d = fmt_s(d, sn[b->arg]); break; }
+    default: { static const char *const an[] = {"", "ИДТИ", "АТАКОВАТЬ", "СТОЯТЬ", "ДЕРЖАТЬ МЕСТО", "ПАТРУЛЬ", "", "", "", "", "ОТМЕНИТЬ", "ЧИНИТЬ", "ПРОДАТЬ ЗА ПОЛЦЕНЫ", "ТОЧКА СБОРА", "ЕЩЁ ЗДАНИЯ", "ДОБЫВАТЬ ИХОР", "ВЕРНУТЬСЯ С ГРУЗОМ"}; d = fmt_s(d, an[b->act]); } }
+    if (cost) { d = fmt_s(d, "  ИХОР "); d = fmt_u(d, cost); }
+    txt8n(VRAM_WINDOW, 9, 27, s, 0, 31);
+}
+u8 mini_fast; static s32 ichor_shown; static u16 meat_shown;
+void panel_init(void) {
+    static const u16 ui_pal[16] = {0x000, 0x000, 0x422, 0x644, 0xCEE, 0x024, 0x046, 0x28C, 0x062, 0x0A2, 0x0CE, 0x620, 0xE84, 0x22C, 0x866, 0x000};
+    static const u16 uni[16] = {0x000, 0x002, 0x644, 0xA88, 0xCEE, 0x026, 0x24A, 0x6AE, 0x060, 0x4C6, 0x2CE, 0, 0, 0, 0x48E, 0xEC4};
+    u16 i; memset(icon_cur, 255, sizeof icon_cur); memset(btn, 0, sizeof btn);
+    copy_words(&pal_panel[0], ui_pal, 16); copy_words(&pal_panel[16], uni, 16); copy_words(&pal_panel[32], uni, 16);
+    for (i = 0; i < 3; i++) pal_panel[32 + 11 + i] = pal_panel[16 + 11 + i] = team_ramp[side[SD_ME].fac][i];
+    for (i = 0; i < 16; i++) { u16 c = pal_panel[32 + i], g = (u16)((((c >> 1) & 7) + ((c >> 5) & 7) * 2 + ((c >> 9) & 7)) >> 3); pal_panel[48 + i] = (u16)((g << 1) | (g << 5) | ((g + (g > 0 && g < 7)) << 9)); }
+    dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2);
+    frame_static(); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; mark.t = 0; shown_port = 255; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
+}
+void panel_restore(void) { memset(icon_cur, 255, sizeof icon_cur); frame_static(); vram_fill(T_MINI * 32, 0x1111, 64 * 16); mini_fast = 16; shown_port = 255; dirty = 1; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; }
+void panel_tick(void) {
+    char s[24], *d; u8 i;
+    if (sel_n && !first_sel()) { sel_n = 0; dirty = 1; }
+    if (dirty) { rebuild(); info(1); for (i = 0; i < 8; i++) icon_tiles(i); dirty = 0; hint_line(); }
+    else { tick8++; if ((tick8 & 15) == 3) { Btn old[8]; memcpy(old, btn, sizeof btn); rebuild(); for (i = 0; i < 8; i++) if (old[i].act != btn[i].act || old[i].icon != btn[i].icon || old[i].ok != btn[i].ok) icon_tiles(i); } else if ((tick8 & 15) == 11) info(0); }
+    if (side[SD_ME].ichor != ichor_shown || (u16)(side[SD_ME].meat * 256 + side[SD_ME].cap) != meat_shown) {
+        s32 v = side[SD_ME].ichor, q = v - ichor_shown; if (ichor_shown < 0) ichor_shown = v; else if (q > 40 || q < -40) ichor_shown += q >> 3; else if (q) ichor_shown += q > 0 ? 1 + (q > 8) * 4 : -1 - (q < -8) * 4;
+        fmt_u(s, (u32)ichor_shown); txt8n(VRAM_WINDOW, 11, 20, s, 0, 7);
+        meat_shown = (u16)(side[SD_ME].meat * 256 + side[SD_ME].cap); d = fmt_u(s, side[SD_ME].meat); d = fmt_s(d, "/"); fmt_u(d, side[SD_ME].cap); txt8n(VRAM_WINDOW, 20, 20, s, 0, 7);
+    }
+    if (hot != last_hot || mdirty) { last_hot = hot; mdirty = 0; hint_line(); }
+    if (mtime && !--mtime) mdirty = 1;
+}
+
+/* ---------- спрайты панели и курсора: зовётся первой, они выше всех ---------- */
+static void corners(s16 x0, s16 y0, s16 x1, s16 y1, u16 t) { u16 a = ATTR(2, 1, T_FX + t); spr_put(x0, y0, SPR_SIZE(1, 1), a); spr_put((s16)(x1 - 8), y0, SPR_SIZE(1, 1), a | T_HF); spr_put(x0, (s16)(y1 - 8), SPR_SIZE(1, 1), a | T_VF); spr_put((s16)(x1 - 8), (s16)(y1 - 8), SPR_SIZE(1, 1), a | T_HF | T_VF); }
+void panel_sprites(void) {
+    s16 x, y; u8 k = cur_kind;
+    if (!hide_cursor) { u16 o = (k == 0) ? 0 : 8; spr_put((s16)(cur_x - o), (s16)(cur_y - o), SPR_SIZE(2, 2), ATTR(2, 1, T_FX + k * 4)); }
+    spr_put(80, 160, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_DROP)); spr_put(152, 160, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_MEAT));
+    if (in_panel || (hot < 8 && btn[hot].act)) { u8 i = in_panel ? pslot : hot; x = (s16)(224 + (i & 3) * 24); y = (s16)(168 + (i >> 2) * 24); corners(x, y, (s16)(x + 24), (s16)(y + 24), FXT_CORNER); }
+    /* рамка обзора на мини-карте */
+    x = (s16)((cam_x >> 4) + (64 - map_w) / 2); y = (s16)(160 + (cam_y >> 4) + (64 - map_h) / 2); corners((s16)(x - 1), (s16)(y - 1), (s16)(x + 22), (s16)(y + 12), FXT_CORNER);
+    if (event_cell && mtime > 160 && (mtime & 8)) spr_put((s16)(CX(event_cell) + (64 - map_w) / 2 - 4), (s16)(156 + CY(event_cell) + (64 - map_h) / 2), SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_CORNER_E));
+}
+void field_sprites(void) { /* поверх поля: разметка стройки, рамка выделения, метка приказа */
+    if (place_bt != 255 && cur_y < 160) {
+        const BType *b = &btype[place_bt]; u16 x = (u16)((cur_x + cam_x) >> 4), y = (u16)((cur_y + cam_y) >> 4), i, j; int ok;
+        if (x >= (b->w >> 1)) x -= b->w >> 1;
+        if (y >= (b->h >> 1)) y -= b->h >> 1;
+        ok = place_bt == BT_WALL ? (m_pass[CELL(x, y)] & PB_BUILD) && !m_bld[CELL(x, y)] : bld_can(SD_ME, place_bt, x, y);
+        for (j = 0; j < b->h; j++) for (i = 0; i < b->w; i++) { u16 c = CELL(x + i, y + j); int g = ok || ((place_bt == BT_DOCK || (m_pass[c] & PB_BUILD)) && !(m_bld[c] & 0xBF) && !m_unit[c]); spr_put((s16)((x + i) * 16 - cam_x), (s16)((y + j) * 16 - cam_y), SPR_SIZE(2, 2), ATTR(2, 1, T_FX + (ok ? FXT_CELL_OK : g ? FXT_CELL_OK : FXT_CELL_NO))); }
+    }
+    if (dragging) { s16 x0 = (s16)(dx0 - cam_x), y0 = (s16)(dy0 - cam_y), x1 = cur_x, y1 = cur_y, t; if (x0 > x1) { t = x0; x0 = x1; x1 = t; } if (y0 > y1) { t = y0; y0 = y1; y1 = t; } if (x1 - x0 > 10 || y1 - y0 > 10) corners(x0, y0, (s16)(x1 < x0 + 16 ? x0 + 16 : x1), (s16)(y1 < y0 + 16 ? y0 + 16 : y1), FXT_CORNER); }
+    if (mark.t) { mark.t--; spr_put((s16)(CX(mark.cell) * 16 - cam_x), (s16)(CY(mark.cell) * 16 - cam_y), SPR_SIZE(2, 2), ATTR(2, 1, T_FX + (mark.kind ? FXT_CUR_ATTACK : (mark.t & 8) ? FXT_CUR_MARK0 : FXT_CUR_MARK1))); }
+    if (sel_bld && blds[sel_bld].state != BS_FREE) { const Bld *b = &blds[sel_bld]; s16 x = (s16)(b->x * 16 - cam_x), y = (s16)(b->y * 16 - cam_y); if (x > -48 && x < 320 && y > -48 && y < 160) corners((s16)(x - 1), (s16)(y - 4), (s16)(x + b->w * 16 + 1), (s16)(y + b->h * 16 + 1), b->side == SD_ME ? FXT_CORNER : FXT_CORNER_E); if (b->side == SD_ME && b->rally && b->type != BT_HQ && b->type < BT_WALL) { s16 rx = (s16)(CX(b->rally) * 16 - cam_x), ry = (s16)(CY(b->rally) * 16 - cam_y); if (rx > -16 && rx < 320 && ry > -16 && ry < 160 && b->type != BT_MEAT && b->type != BT_TOWER) spr_put(rx, ry, SPR_SIZE(2, 2), ATTR(2, 1, T_FX + ((b_frame & 16) ? FXT_CUR_MARK0 : FXT_CUR_MARK1))); } }
+}
+
+/* ---------- ввод ---------- */
+void ctrl_init(void) { pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = mouse_up = 0; }
+void ctrl_tick(void) {
+    u16 k = pad_held, d = pad_down, up = pad_up; u8 md = mouse_down, mu = mouse_up; s16 mx = mouse_dx, my = mouse_dy, sx = 0, sy = 0; u8 pressed = 0, released = 0;
+    pad_down = pad_up = 0; mouse_down = mouse_up = 0; mouse_dx = mouse_dy = 0;
+    if (mx || my || md) { use_mouse = 1; in_panel = 0; }
+    if (k & 15) use_mouse = 0;
+    if (in_panel) { /* пад ходит по кнопкам */
+        if (d & K_LEFT) pslot = (pslot & 4) | ((pslot - 1) & 3);
+        if (d & K_RIGHT) pslot = (pslot & 4) | ((pslot + 1) & 3);
+        if (d & (K_UP | K_DOWN)) pslot ^= 4;
+        if (d & 15) sfx(SFX_CLICK);
+        hot = pslot; cur_kind = 0; cur_x = (s16)(224 + (pslot & 3) * 24 + 14); cur_y = (s16)(168 + (pslot >> 2) * 24 + 14);
+        if (d & K_A) panel_key(pslot);
+        if (d & (K_B | K_C)) { in_panel = 0; hot = 255; cur_x = 160; cur_y = 80; sfx(SFX_BACK); }
+        if (d & K_START) b_pause = 1;
+        return;
+    }
+    if (!use_mouse) {
+        if (k & 15) { s16 v; if (speed_t < 40) speed_t++; v = (s16)(1 + (speed_t >> 3)); if (k & K_B) v += 3; if (k & K_LEFT) cur_x -= v; if (k & K_RIGHT) cur_x += v; if (k & K_UP) cur_y -= v; if (k & K_DOWN) cur_y += v; } else speed_t = 0;
+        if (cur_x < 6) { sx = cur_x - 6; cur_x = 6; } if (cur_x > 313) { sx = cur_x - 313; cur_x = 313; }
+        if (cur_y < 6) { sy = cur_y - 6; cur_y = 6; } if (cur_y > 153) { sy = cur_y - 153; cur_y = 153; }
+        if (sx || sy) { if (speed_t > 20) { sx = (s16)(sx + (sx > 0) - (sx < 0)); sy = (s16)(sy + (sy > 0) - (sy < 0)); } }
+    } else {
+        cur_x += mx; cur_y += my;
+        if (cur_x < 0) cur_x = 0;
+        if (cur_x > 319) cur_x = 319;
+        if (cur_y < 0) cur_y = 0;
+        if (cur_y > 223) cur_y = 223;
+        if (cur_x < 4) sx = -6; else if (cur_x > 315) sx = 6;
+        if (cur_y < 4) sy = -6; else if (cur_y > 219) sy = 6;
+    }
+    if (sx || sy) { if (sx > 8) sx = 8; if (sx < -8) sx = -8; if (sy > 8) sy = 8; if (sy < -8) sy = -8; cam_x += sx; cam_y += sy; cam_clamp(); }
+    hot = cur_y >= 160 ? slot_at(cur_x, cur_y) : 255;
+    pressed = (u8)((d & K_A) != 0 || (md & MB_L)); released = (u8)((up & K_A) != 0 || (mu & MB_L));
+    if (pressed) { held_a = 1; dx0 = cur_x + cam_x; dy0 = cur_y + cam_y; if (cur_y >= 160) { held_a = 0; click(0); } else if (cmd_wait || place_bt != 255) { held_a = place_bt == BT_WALL ? 2 : 0; click(0); } }
+    if (held_a == 2 && place_bt == BT_WALL) { static u16 lw; u16 c = CELL((cur_x + cam_x) >> 4, (cur_y + cam_y) >> 4); if (c != lw && !m_bld[c]) { lw = c; if (side[SD_ME].ichor >= btype[BT_WALL].cost && wall_put(SD_ME, c)) { side[SD_ME].ichor -= btype[BT_WALL].cost; sfx(SFX_PLACE); } } }
+    if (held_a == 1) { s16 ax = (s16)(cur_x + cam_x - dx0), ay = (s16)(cur_y + cam_y - dy0); if (ABS(ax) > 7 || ABS(ay) > 7) dragging = 1; }
+    if (cur_x < 64 && cur_y >= 160 && (mouse_held & MB_L)) panel_click(cur_x, cur_y, 0);
+    if (released) { if (held_a == 1) { if (dragging) sel_box(dx0, dy0, cur_x + cam_x, cur_y + cam_y); else click(0); } held_a = 0; dragging = 0; }
+    if (md & MB_R) click(1);
+    if (d & K_B) { if (place_bt != 255 || cmd_wait) { place_bt = 255; cmd_wait = 0; sfx(SFX_BACK); } else if (sel_n || sel_bld) { sel_clear(); sfx(SFX_BACK); } }
+    if (d & K_C) { if (btn[0].act || btn[5].act || btn[7].act) { in_panel = 1; pslot = btn[0].act ? 0 : btn[5].act ? 5 : 7; sfx(SFX_CLICK); } else { u16 q = bld_near(CELL(cam_x >> 4, cam_y >> 4), SD_ME, BT_HQ); if (q) { sel_clear(); sel_bld = (u8)q; dirty = 1; in_panel = 1; pslot = 0; sfx(SFX_SELECT); } } }
+    if (d & K_X) { static u16 lx; sel_army((u16)(vbl_count - lx) < 24); lx = vbl_count; }
+    if (d & K_Y) next_hero();
+    if (d & K_Z && sel_n && cur_y < 160) { cmd_wait = PA_AMOVE; click(0); }
+    if (d & K_MODE && event_cell) cam_center(event_cell);
+    if (d & K_START || md & MB_S) b_pause = 1;
+    /* вид курсора: проверка под ним дорогая — раз в 4 кадра */
+    if ((b_frame & 3) && cur_y < 160 && place_bt == 255 && !cmd_wait) return;
+    if (cur_y >= 160 || place_bt != 255) cur_kind = 0;
+    else if (cmd_wait == PA_AMOVE) cur_kind = 3;
+    else if (cmd_wait) cur_kind = 2;
+    else {
+        u8 t = cursor_over(); const Unit *f = sel_n ? first_sel() : NULL; u16 c = CELL((cur_x + cam_x) >> 4, (cur_y + cam_y) >> 4);
+        if (t) { u8 sd = t < TB ? units[t].side : blds[t - TB].side; cur_kind = f && f->side == SD_ME && FOES(SD_ME, sd) ? 3 : 1; }
+        else if (f && f->side == SD_ME) { u8 m = pass_mask(UTYPE(f)); cur_kind = (UTYPE(f)->fl & UF_HARV) && (m_pass[c] & PB_ICHOR) && (m_fog[c] & FOG_SEEN) ? 4 : (m_fog[c] & FOG_SEEN) && (m_pass[c] & m) ? 5 : 2; }
+        else cur_kind = 0;
+    }
+}

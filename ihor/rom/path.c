@@ -1,0 +1,110 @@
+/* path.c — поиск путей: одна волна на всех, заявки с общей целью обслуживаются разом. */
+#include "battle.h"
+
+typedef struct { u16 head, tail; u16 q[1024]; } BfsQ;
+#ifndef HOST
+u8 m_dist[MCELLS] __attribute__((section(".bss.zhi"), aligned(4)));
+static BfsQ bq __attribute__((section(".bss.zhi"), aligned(4)));
+u16 bfs_run(BfsQ *q, u16 n); void grid_init(u32 *dst, const u32 *src, u16 shift);
+#define ENC(c) ((u16)(u32)&m_dist[c])
+#else
+u8 m_dist[MCELLS]; static BfsQ bq;
+#define ENC(c) (c)
+static u16 bfs_run(BfsQ *b, u16 n) {
+    static const s16 o[4] = {-64, 64, -1, 1};
+    while (n--) {
+        u16 c, i; u8 d;
+        if (b->head == b->tail) return 0;
+        c = b->q[b->head >> 1]; b->head = (b->head + 2) & 0x7FE; d = (u8)(m_dist[c] + 1); if (d & 0x80) d = 1;
+        for (i = 0; i < 4; i++) { u16 k = (u16)(c + o[i]); if (k < MCELLS && !m_dist[k]) { m_dist[k] = d; b->q[b->tail >> 1] = k; b->tail = (b->tail + 2) & 0x7FE; } }
+    }
+    return 1;
+}
+static void grid_init(u32 *d, const u32 *s, u16 sh) { u16 i; for (i = 0; i < 1024; i++) d[i] = ((s[i] << sh) & 0x80808080u); }
+#endif
+
+typedef struct { u16 goal; u8 cls, bld; } PathReq;
+#define PQ 24
+static PathReq pq[PQ]; static u8 pq_n;
+static PathReq cur; static u8 run, have, spare;       /* волна идёт; поле готово; такт проверки */
+static u16 fail_n;
+
+static u8 cls_of(const Unit *u) { u8 m = pass_mask(UTYPE(u)); return m == PB_FOOT ? 0 : m == PB_ELF ? 1 : m == PB_SHIP ? 2 : 7; }
+static const u8 cls_mask[8] = {PB_FOOT, PB_ELF, PB_SHIP, 0, 0, 0, 0, PB_HOVER};
+
+void path_reset(void) { pq_n = 0; run = have = 0; bq.head = bq.tail = 0; }
+u16 path_queue(void) { return pq_n; }
+static void seed(u16 c) { if (c < MCELLS && !m_dist[c]) { m_dist[c] = 1; bq.q[bq.tail >> 1] = ENC(c); bq.tail = (bq.tail + 2) & 0x7FE; } }
+static void start(void) {
+    u8 i;
+    if (!pq_n) return;
+    cur = pq[0]; pq_n--; for (i = 0; i < pq_n; i++) pq[i] = pq[i + 1];
+    grid_init((u32 *)(void *)m_dist, (const u32 *)(const void *)m_pass, cur.cls);
+    bq.head = bq.tail = 0;
+    if (cur.bld) { /* цель — здание: волна идёт от клеток вокруг него */
+        const Bld *b = &blds[cur.bld]; u16 k;
+        if (b->state != BS_FREE) {
+            for (k = 0; k < b->w; k++) { seed((u16)(CELL(b->x + k, b->y) - MW)); seed(CELL(b->x + k, b->y + b->h)); }
+            for (k = 0; k < b->h; k++) { seed((u16)(CELL(b->x, b->y + k) - 1)); seed(CELL(b->x + b->w, b->y + k)); }
+        }
+    } else { m_dist[cur.goal] = 0; seed(cur.goal); }
+    run = 1; have = 0;
+}
+/* снять путь с поля: до 32 шагов вниз по волне */
+static int extract(Unit *u) {
+    u16 c = u->cell, n = 0, k; u8 d = m_dist[c], last = 9;
+    s16 gx = (s16)CX(cur.goal), gy = (s16)CY(cur.goal);
+    if (!d || (d & 0x80)) return 0;
+    while (n < 32) {
+        u8 d1 = (u8)(d == 1 ? 127 : d - 1), d2 = (u8)(d1 == 1 ? 127 : d1 - 1), best = 9; s16 bs = -99;
+        if (c == cur.goal) break;
+        for (k = 0; k < 8; k++) {
+            u16 q = (u16)(c + dir_off[k]); u8 v = m_dist[q]; s16 s;
+            if (k & 1) { if (v != d2 || (m_dist[c + dir_off[(k - 1) & 7]] & 0x80) || (m_dist[c + dir_off[(k + 1) & 7]] & 0x80)) continue; s = 6; }
+            else { if (v != d1) continue; s = 0; }
+            if (k == last) s += 3;
+            { s16 dx = gx - (s16)CX(c), dy = gy - (s16)CY(c); if ((dx > 0) == (dir_x[k] > 0) && (dx < 0) == (dir_x[k] < 0)) s += 2; if ((dy > 0) == (dir_y[k] > 0) && (dy < 0) == (dir_y[k] < 0)) s += 2; }
+            if (s > bs) { bs = s; best = (u8)k; }
+        }
+        if (best == 9) break;
+        if (n & 1) u->path[n >> 1] |= (u8)(best << 4); else u->path[n >> 1] = best;
+        n++; c = (u16)(c + dir_off[best]); d = m_dist[c]; last = best;
+    }
+    u->pn = (u8)n; u->pi = 0;
+    return 1;
+}
+static void finish(void) {
+    u16 i; run = 0; have = 1;
+    for (i = 1; i <= unit_hi; i++) {
+        Unit *u = &units[i];
+        if (!u->pwait || u->act == ACT_FREE) continue;
+        if (u->goal == cur.goal && cls_of(u) == cur.cls) { u->pwait = 0; if (!extract(u)) { u->pn = 0; u->pi = 0; u->stuck += 4; fail_n++; } }
+    }
+}
+void path_cancel(Unit *u) { u->pwait = 0; u->pn = u->pi = 0; }
+void path_ask(Unit *u, u16 goal, u8 bld) {
+    u8 c = cls_of(u), i;
+    u->goal = goal; u->pn = u->pi = 0;
+    if (u->cell == goal) { u->pwait = 0; return; }
+    if (!bld && (m_pass[goal] & cls_mask[c])) { u16 g = free_near(goal, cls_mask[c], 8); if (g != 0xFFFF) { goal = g; u->goal = g; } }
+    if (have && cur.goal == goal && cur.cls == c && cur.bld == bld && m_dist[u->cell] && !(m_dist[u->cell] & 0x80)) { u->pwait = 0; extract(u); return; }
+    u->pwait = 1;
+    if (run && cur.goal == goal && cur.cls == c && cur.bld == bld) return;
+    for (i = 0; i < pq_n; i++) if (pq[i].goal == goal && pq[i].cls == c && pq[i].bld == bld) return;
+    if (pq_n >= PQ) { u->pwait = 0; u->stuck++; return; }
+    pq[pq_n].goal = goal; pq[pq_n].cls = c; pq[pq_n].bld = bld; pq_n++;
+}
+/* волна дошла до всех, кто ждёт? */
+static int reached(void) {
+    u16 i; for (i = 1; i <= unit_hi; i++) { const Unit *u = &units[i]; if (u->pwait && u->act != ACT_FREE && u->goal == cur.goal && cls_of(u) == cur.cls && !m_dist[u->cell]) return 0; }
+    return 1;
+}
+void path_idle(void) {
+    u16 guard = 40;
+    if (!run && !pq_n) return;
+    do {
+        if (!run) { if (!pq_n) return; start(); }
+        if (!bfs_run(&bq, 24)) finish();
+        else if (!(++spare & 3) && reached()) finish();
+    } while (--guard && vdp_line() < 196);
+}
