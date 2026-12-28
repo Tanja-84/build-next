@@ -198,7 +198,7 @@ void fx_tick(void);
 void scene_draw(void);                                        /* спрайты кадра */
 
 /* ---------- панель и управление ---------- */
-void panel_init(void); void panel_tick(void); void panel_refresh(void); void panel_restore(void); void panel_goals(void);
+void panel_init(void); void panel_tick(void); void panel_refresh(void); void panel_restore(int lost); void panel_goals(void);
 void msg(const char *s);                                      /* строка событий */
 void msg_at(const char *s, u16 cell);
 extern s16 cur_x, cur_y; extern u8 cur_kind; extern u8 place_bt; extern u16 event_cell;

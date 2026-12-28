@@ -41,25 +41,26 @@ static const Entry en[] = {
     {"Как воевать", 0, 2, 0, "A — выбрать или приказать, B — отменить, C — команды. Зажми A и веди — рамка. X — всё войско, Y — герои, Z — идти в атаку, MODE — где стреляют. Стрелы плохи против лат, пули хороши, магии всё равно. Осадные — для стен. Лимит мяса растёт от боен."}};
 #define NE (sizeof en / sizeof *en)
 static int known(u8 i) { return g.magic == 0 ? en[i].at == 0 : g.mission >= en[i].at || (g.flags & GF_CHEAT); }
-void codex_open(u8 i) {
+static void entry(u8 i) { /* статья на чистом листе */
     const Entry *e = &en[i]; u16 y, x; u8 fc;
-    page_open(NOPIC, 0, 0, 0, NULL); page_mid(2, e->name, vwf_len(e->name) < 150); page_pal(0, 3, PP_RED); page_rule(3); vwf_pitch = 12;
+    page_mid(2, e->name, vwf_len(e->name) < 150); page_pal(0, 3, PP_RED); page_rule(3); vwf_pitch = 12;
     if (e->kind < 2) { /* лицо или боец крупным планом: своя палитра занимает строку выделения */
         u16 keep[16]; copy_words(keep, &pal_panel[16], 16);
         while (dma_room() < 576) page_idle(); if (e->kind == 0) { port_forget(); port_char(e->pic, 0); } else { fc = (u8)(e->pic < 54 ? e->pic / 9 : 6); port_load(e->pic, fc); }
         copy_words(&pal_dst[48], &pal_panel[16], 16); copy_words(&pal_panel[16], keep, 16); page_idle(); port_forget();
         for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_PLANE_B, 17 + x, 6 + y, ATTR(3, 1, T_PORT + y * 6 + x)); page_para(10, 92, e->text, 10);
     } else page_para(10, 44, e->text, 13);
-    page_show(); sfx(SFX_PAGE); page_wait(); page_close();
 }
 void codex_screen(void) {
-    u8 cur = 0, top = 0; mus_play(MUS_WORLD); if (!g.magic) memset(&g, 0, sizeof g);
+    u8 cur = 0, top = 0, first = 1; mus_play(MUS_WORLD); if (!g.magic) memset(&g, 0, sizeof g);
     for (;;) {
         const char *it[12]; u8 n = 0, i, c; char t[32], *d; u8 kn = 0; for (i = 0; i < NE; i++) kn += known(i) != 0;
-        d = fmt_s(t, "КОДЕКС: "); d = fmt_u(d, kn); d = fmt_s(d, " из "); fmt_u(d, NE); page_open(NOPIC, 0, 0, 0, t); page_rule(2);
+        d = fmt_s(t, "КОДЕКС: "); d = fmt_u(d, kn); d = fmt_s(d, " из "); fmt_u(d, NE); if (first) page_open(NOPIC, 0, 0, 0, t); else page_title(t); page_rule(2); vwf_pitch = 11;
         for (i = top; i < NE && n < 10; i++) it[n++] = known(i) ? en[i].name : "· · ·"; it[n] = top + 10 < (u8)NE ? "Дальше" : "К началу"; n++;
-        page_show(); c = page_menu(it, n, 3, cur, 2, NULL); page_close(); if (c == 255) break;
-        if (c == n - 1) { top = top + 10 < (u8)NE ? (u8)(top + 10) : 0; cur = 0; continue; } cur = c; if (known((u8)(top + c))) codex_open((u8)(top + c)); else sfx(SFX_DENY);
+        page_list(it, n, 3, cur, 2); if (first) page_show(); else page_ready(); first = 0;
+        for (;;) { c = page_menu(n, 3, cur, 2); if (c == 255 || c == n - 1 || known((u8)(top + c))) break; cur = c; sfx(SFX_DENY); }
+        if (c == 255) break; page_turn(); if (c == n - 1) { top = top + 10 < (u8)NE ? (u8)(top + 10) : 0; cur = 0; continue; }
+        cur = c; entry((u8)(top + c)); sfx(SFX_PAGE); page_ready(); page_wait(); page_turn();
     }
-    mus_fade();
+    page_close(); mus_fade();
 }

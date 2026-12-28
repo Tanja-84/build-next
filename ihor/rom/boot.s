@@ -228,12 +228,44 @@ __modsi3:
 memset:
     move.l  4(%sp),%a0
     move.l  8(%sp),%d0
-    move.l  12(%sp),%d1
-    beq.s   2f
-    subq.l  #1,%d1
-1:  move.b  %d0,(%a0)+
-    dbra    %d1,1b
-2:  move.l  4(%sp),%d0
+    move.l  12(%sp),%d1         | n < 64 КБ
+    cmpi.w  #16,%d1
+    bcs.s   6f                  | мелочь — байтами
+    move.l  %d2,-(%sp)
+    move.b  %d0,%d2
+    lsl.w   #8,%d0
+    move.b  %d2,%d0
+    move.w  %d0,%d2
+    swap    %d0
+    move.w  %d2,%d0
+    move.w  %a0,%d2
+    lsr.w   #1,%d2
+    bcc.s   1f                  | адрес чётный
+    move.b  %d0,(%a0)+
+    subq.w  #1,%d1
+1:  move.w  %d1,%d2
+    lsr.w   #5,%d2
+    beq.s   3f
+    subq.w  #1,%d2
+2:  .rept 8
+    move.l  %d0,(%a0)+
+    .endr
+    dbra    %d2,2b
+3:  move.w  %d1,%d2
+    lsr.w   #2,%d2
+    andi.w  #7,%d2
+    beq.s   5f
+    subq.w  #1,%d2
+4:  move.l  %d0,(%a0)+
+    dbra    %d2,4b
+5:  move.l  (%sp)+,%d2
+    andi.w  #3,%d1
+6:  tst.w   %d1
+    beq.s   8f
+    subq.w  #1,%d1
+7:  move.b  %d0,(%a0)+
+    dbra    %d1,7b
+8:  move.l  4(%sp),%d0
     move.l  %d0,%a0
     rts
     .globl memcpy
@@ -301,6 +333,63 @@ fill_words:
 2:  move.l  %d0,(%a0)+
     dbra    %d1,2b
 3:  rts
+
+| void vwf_paint(u32 *o, const u8 *q, u16 stride, u16 n, const u32 *c, const u32 *expand) — n тайлов текста подряд:
+| буква поверх тени, тень — тот же рисунок, сдвинутый на точку вправо и вниз. c: фон, фон^буква, фон^тень
+    .globl vwf_paint
+vwf_paint:
+    movem.l %d2-%d7/%a2-%a4,-(%sp)
+    move.l  40(%sp),%a0
+    move.l  44(%sp),%a4
+    move.w  50(%sp),%a3
+    move.w  54(%sp),%d7
+    move.l  56(%sp),%a1
+    movem.l (%a1),%d3-%d5
+    move.l  60(%sp),%a2
+    subq.w  #1,%d7
+1:  swap    %d7                 | старшее слово — тайлы, младшее — строки
+    move.w  #7,%d7
+    move.l  %a4,%a1
+    suba.w  %a3,%a1
+    move.b  -1(%a1),%d6
+    lsr.b   #1,%d6
+    move.b  (%a1),%d6
+    roxr.b  #1,%d6              | строка над тайлом, сдвинутая вправо
+    adda.w  %a3,%a1
+2:  moveq   #0,%d0
+    move.b  (%a1),%d0
+    moveq   #0,%d1
+    move.b  %d6,%d1
+    move.b  -1(%a1),%d6
+    lsr.b   #1,%d6
+    move.b  %d0,%d6
+    roxr.b  #1,%d6
+    move.l  %d3,%d2
+    tst.b   %d0
+    beq.s   3f
+    not.b   %d0                 | тень видна там, где нет буквы
+    and.b   %d0,%d1
+    not.b   %d0
+    add.w   %d0,%d0
+    add.w   %d0,%d0
+    move.l  (%a2,%d0.w),%d0
+    and.l   %d4,%d0
+    eor.l   %d0,%d2
+3:  tst.b   %d1
+    beq.s   4f
+    add.w   %d1,%d1
+    add.w   %d1,%d1
+    move.l  (%a2,%d1.w),%d1
+    and.l   %d5,%d1
+    eor.l   %d1,%d2
+4:  move.l  %d2,(%a0)+
+    adda.w  %a3,%a1
+    dbra    %d7,2b
+    addq.l  #1,%a4
+    swap    %d7
+    dbra    %d7,1b
+    movem.l (%sp)+,%d2-%d7/%a2-%a4
+    rts
 
 | void lz_unpack(const u16 *src, u16 *dst) — LZ по словам: управляющее слово 16 бит,
 | 0 — слово как есть, 1 — ссылка (смещение-1 в 11 битах << 5 | длина-2 в 5 битах). 0xFFFF — конец.

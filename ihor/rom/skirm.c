@@ -31,19 +31,18 @@ static void sk_script(void) {
         if (side[s].nbld || side[s].nunit) left++; else if (!(ms_var[0] & (1 << i))) { ms_var[0] |= (s16)(1 << i); msg(bye[rnd_n(4)]); sfx(SFX_WIN); } }
     if (!left) victory(); if (!side[SD_ME].nbld && army_of(SD_ME) == 0) defeat("Здесь были вы.");
 }
-static void line(u8 row, const char *a, const char *b) { vwf_pitch = 16; vwf_xy(0, (u16)(row * 8 + 4)); vwf_line_clear(); page_str(10, (u16)(row * 8 + 4), a); page_right(294, (u16)(row * 8 + 4), b); }
-static void all(void) { const SkMap *m = &maps[o_map]; line(3, "Карта", m->name); line(5, "Ваша армия", fac_n[o_fac]); line(7, "Герой", hero_n[o_hero]); line(9, "Первый враг", fac_n[o_foe[0]]); line(11, "Второй враг", m->np > 2 ? fac_n[o_foe[1]] : "не поместится"); line(13, "Третий враг", m->np > 3 ? fac_n[o_foe[2]] : "не поместится"); line(15, "Ихор", rich_n[o_rich]); line(17, "Сложность", df[difficulty]); vwf_pitch = 11; vwf_xy(0, 180); vwf_line_clear(); page_mid(180, m->hint, 0); }
+static void all(int fresh) { const SkMap *m = &maps[o_map]; page_line(3, "Карта", m->name); page_line(5, "Ваша армия", fac_n[o_fac]); page_line(7, "Герой", hero_n[o_hero]); page_line(9, "Первый враг", fac_n[o_foe[0]]); page_line(11, "Второй враг", m->np > 2 ? fac_n[o_foe[1]] : "не поместится"); page_line(13, "Третий враг", m->np > 3 ? fac_n[o_foe[2]] : "не поместится"); page_line(15, "Ихор", rich_n[o_rich]); page_line(17, "Сложность", df[difficulty]); { static u8 shown; if (!fresh && shown == o_map) return; shown = o_map; } vwf_pitch = 11; vwf_xy(0, 180); vwf_edit(big_buf + 12000); page_mid(180, m->hint, 0); vwf_done(); }
 void skirmish(void) {
     static const u8 rw[10] = {3, 5, 7, 9, 11, 13, 15, 17, 19, 25}; u8 c = 8, was; 
     for (;;) {
-        s16 st = 0; was = 255; mus_play(MUS_WORLD); page_open(NOPIC, 0, 0, 0, "СХВАТКА"); page_rule(2); all(); page_mid(156, "В бой!", 0); page_pal(22, 2, PP_DIM); page_show();
+        s16 st = 0; was = c; mus_play(MUS_WORLD); page_open(NOPIC, 0, 0, 0, "СХВАТКА"); page_rule(2); all(1); page_mid(156, "В бой!", 0); page_pal(22, 2, PP_DIM); page_rect(0, rw[c], 38, 2, PP_SEL); page_show();
         while (!st) {
-            s8 d = 0; if (was != c) { if (was != 255) page_rect(0, rw[was], 38, 2, PP_INK); page_rect(0, rw[c], 38, 2, PP_SEL); was = c; } vwf_flush(); page_idle();
+            s8 d = 0; if (was != c) { page_rect(0, rw[was], 38, 2, PP_INK); page_rect(0, rw[c], 38, 2, PP_SEL); was = c; } vwf_flush(); page_idle();
             if (pad_down & K_UP) { c = (u8)((c + 8) % 9); sfx(SFX_CLICK); } if (pad_down & K_DOWN) { c = (u8)((c + 1) % 9); sfx(SFX_CLICK); }
             if (ptr_move() || mouse_down) { s16 k = (s16)((cur_y >> 3) - pg_y - 1); u8 i; for (i = 0; i < 9; i++) if (k == rw[i] || k == rw[i] + 1) { c = i; if (mouse_down & MB_L) d = i < 8 && cur_x < 160 ? -1 : 1; } }
             if (pad_down & K_LEFT) d = -1; if (pad_down & (K_RIGHT | K_A | K_C)) d = 1; if ((pad_down & K_B) || (mouse_down & MB_R)) st = -1; if ((pad_down & K_START) || (d && c == 8)) st = 1;
             pad_down = 0; mouse_down = 0;
-            if (d && !st) { switch (c) { case 0: o_map = (u8)((o_map + NMAP + d) % NMAP); break; case 1: o_fac = (u8)((o_fac + 6 + d) % 6); break; case 2: o_hero = (u8)((o_hero + 7 + d) % 7); break; case 3: o_foe[0] = (u8)((o_foe[0] + 7 + d) % 7); break; case 4: o_foe[1] = (u8)((o_foe[1] + 8 + d) % 8); break; case 5: o_foe[2] = (u8)((o_foe[2] + 8 + d) % 8); break; case 6: o_rich = (u8)((o_rich + 3 + d) % 3); break; case 7: difficulty = (u8)((difficulty + 3 + d) % 3); break; } sfx(SFX_CLICK); all(); }
+            if (d && !st) { switch (c) { case 0: o_map = (u8)((o_map + NMAP + d) % NMAP); break; case 1: o_fac = (u8)((o_fac + 6 + d) % 6); break; case 2: o_hero = (u8)((o_hero + 7 + d) % 7); break; case 3: o_foe[0] = (u8)((o_foe[0] + 7 + d) % 7); break; case 4: o_foe[1] = (u8)((o_foe[1] + 8 + d) % 8); break; case 5: o_foe[2] = (u8)((o_foe[2] + 8 + d) % 8); break; case 6: o_rich = (u8)((o_rich + 3 + d) % 3); break; case 7: difficulty = (u8)((difficulty + 3 + d) % 3); break; } sfx(SFX_CLICK); all(0); }
         }
         sfx(st > 0 ? SFX_OK : SFX_BACK); page_close(); if (st < 0) break;
         { const SkMap *m = &maps[o_map]; u8 i, k; HeroSt keep[NHERO]; u8 r; copy_words((u16 *)(void *)keep, (const u16 *)(const void *)heroes, sizeof keep / 2); memset(&sb, 0, sizeof sb);

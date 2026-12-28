@@ -74,8 +74,8 @@ void quest_run(u8 id) {
         const QNode *p = &q[n]; const char *it[4]; u8 map[4], k = 0, c, r0; u16 y;
         if (!first) page_swap(p->pic == SC_SAME ? NOPIC : p->pic, p->row, p->fx);
         vwf_pitch = 11; y = page_para(4, 2, p->text, 7); r0 = (u8)((y + 9) >> 3); for (i = 0; i < 4; i++) if (p->o[i].t && can(&p->o[i])) { it[k] = p->o[i].t; map[k++] = i; }
-        if (r0 + k * 2 > pg_h) r0 = (u8)(pg_h - k * 2); if (first) { page_show(); first = 0; } else page_flush();
-        do c = page_menu(it, k, r0, 0, k * 2 + r0 <= pg_h ? 2 : 1, NULL); while (c == 255);
+        if (r0 + k * 2 > pg_h) r0 = (u8)(pg_h - k * 2); page_list(it, k, r0, 0, 2); if (first) { page_show(); first = 0; } else page_ready();
+        do c = page_menu(k, r0, 0, 2); while (c == 255);
         { const QOpt *o = &p->o[map[c]]; n = o->to;
           switch (o->eff) {
           case E_PAY: g.gold = g.gold > o->arg * 10u ? (u16)(g.gold - o->arg * 10u) : 0; sfx(SFX_COIN); break; case E_GAIN: g.gold += o->arg * 10u; sfx(SFX_COIN); break;

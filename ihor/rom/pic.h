@@ -19,6 +19,7 @@ void pic_fx(u16 fx);                                          /* эффекты 
 u16  pic_near(u8 r, u8 g, u8 b); extern u16 base_pal[64];      /* ближайшая краска картины: строка*16 + номер */
 void pic_draw(void);                                          /* кадр эффектов; зовётся между spr_begin и frame_end */
 void pic_out(void);                                           /* картина гаснет, панель остаётся */
+void pic_out_all(void);                                       /* гаснет всё сразу */
 void pic_frames(u16 n);                                       /* жить n кадров; кнопка прерывает */
 void screen_off(void);                                        /* всё в чёрное, экран чист, окно убрано */
 #define T_FULL 136

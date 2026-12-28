@@ -83,6 +83,7 @@ extern u16 pal_cur[64], pal_dst[64];
 void pal_set(u16 line, const u16 *c);          /* целевая палитра линии */
 void pal_now(void);                            /* применить цель сразу */
 void pal_fade(u16 frames);                     /* плавно к цели */
+void pal_clamp(u16 *o, const u16 *c, u16 m);   /* 64 краски не ярче уровня m */
 void pal_black(void);                          /* цель — чёрный */
 int  pal_busy(void);
 extern u8 pal_dirty;

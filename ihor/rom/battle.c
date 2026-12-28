@@ -150,7 +150,7 @@ static void pause_menu(void) {
         pad_down = pad_up = 0; mouse_down = 0;
     }
     if (was != opt_music * 2 + opt_sfx) opts_save();
-    b_pause = 0; sfx(SFX_BACK); mus_duck(0); panel_restore(); pad_down = pad_up = 0; mouse_down = 0;
+    b_pause = 0; sfx(SFX_BACK); mus_duck(0); panel_restore(0); pad_down = pad_up = 0; mouse_down = 0;
 }
 
 /* ---------- отклики ---------- */
@@ -163,7 +163,7 @@ static void banner(int win) { /* кинолента поперёк поля: к�
     static const u8 rw[40] = {4, 4, 4, 4, 4, 4, 4, 10, 10, 10, 10, 10, 14, 14, 14, 7, 7, 6, 6, 6, 6, 6, 6, 6, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4}, rl[40] = {14, 14, 14, 14, 14, 14, 14, 14, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3};
     const char *s = win ? "ПОБЕДА" : "ПОРАЖЕНИЕ", *q = win ? "Выжившие получат ещё одну войну." : lose_why ? lose_why : "Зато какие были планы."; u16 i, j, x = (u16)((cam_x >> 3) & 63), y = (u16)((cam_y >> 3) + 6);
     port_forget(); plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL));
-    vwf_init(36, 5, sg, 4, 5, 1, NULL); vwf_ramp = win ? rw : rl;
+    vwf_init(36, 5, sg, 4, 5, 1, NULL); vwf_ramp = win ? rw : rl; vwf_ramp_n = 5;
     vram_fill((T_FREE3 + 38) * 32, 0x1111, 32); vram_fill((T_FREE3 + 39) * 32 + 24, win ? 0xAAAA : 0x5555, 2);
     band_y = (u16)(48 - (cam_y & 7)); band_h = 56;
     for (i = 0; i < 41; i++) { plane_put(VRAM_PLANE_A, x + i, y, ATTR(1, 1, T_FREE3 + 39)); plane_put(VRAM_PLANE_A, x + i, y + 6, ATTR(1, 1, T_FREE3 + 39) | T_VF); }

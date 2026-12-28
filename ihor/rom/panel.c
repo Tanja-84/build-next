@@ -194,25 +194,31 @@ int panel_click(s16 x, s16 y, int right) {
 }
 
 /* ---------- рисование панели ---------- */
-static void frame_static(void) {
+static void frame_static(u8 mini, u8 y0) {
     u16 x, y;
-    for (y = 20; y < 28; y++) for (x = 0; x < 40; x++) wtile(x, y, x < 8 ? T_MINI + (y - 20) * 8 + x : x == 8 ? T_UI + (y == 21 || y == 26 ? UIT_VRIVET : UIT_VBAR) : T_UI + UIT_FLAT);
-    for (y = 0; y < 2; y++) for (x = 0; x < 4; x++) { u16 k = (u16)(T_ICON + (y * 4 + x) * 9), i; for (i = 0; i < 9; i++) wtile((u16)(28 + x * 3 + i % 3), (u16)(21 + y * 3 + i / 3), T_UI + UIT_FILL); (void)k; }
+    for (y = y0; y < 28; y++) for (x = mini ? 0 : 8; x < 40; x++) wtile(x, y, x < 8 ? T_MINI + (y - 20) * 8 + x : x == 8 ? T_UI + (y == 21 || y == 26 ? UIT_VRIVET : UIT_VBAR) : T_UI + UIT_FLAT);
+    plane_rect(VRAM_WINDOW, 28, 21, 12, 6, ATTR(0, 1, T_UI + UIT_FILL));
 }
+/* клетки w x h на панели: сразу или тем же гашением, что и сами тайлы, — чтобы старый рисунок не мелькнул в новой рамке */
+static int cells_dma(u16 x, u16 y, u16 w, u16 h, u16 a) { u16 *b = dma_alloc((u16)(w * h)), i, j; if (!b) return 0; for (j = 0; j < h; j++) { for (i = 0; i < w; i++) b[j * w + i] = a++; dma_push(b + j * w, (u16)(VRAM_WINDOW + (y + j) * 128 + x * 2), w); } return 1; }
+static u8 icon_wait;                                          /* значки, которым не хватило места в гашении */
 static void icon_tiles(u8 i) { /* плашка значка: палитра 2 — доступен, 3 — тускло */
-    u16 k = (u16)(T_ICON + i * 9), j, x = (u16)(28 + (i & 3) * 3), y = (u16)(21 + (i >> 2) * 3);
-    if (!btn[i].act) { for (j = 0; j < 3; j++) plane_rect(VRAM_WINDOW, x, y + j, 3, 1, ATTR(0, 1, T_UI + UIT_FILL)); icon_cur[i] = 0xFFFF; return; }
-    { static const u16 q[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8}; plane_map(VRAM_WINDOW, x, y, 3, 3, q, ATTR(btn[i].ok ? 2 : 3, 1, k)); }
-    if (icon_cur[i] != btn[i].icon) { dma_push(A16(ICONS + (u32)btn[i].icon * 288), (u16)(k * 32), 144); icon_cur[i] = btn[i].icon; }
+    u16 k = (u16)(T_ICON + i * 9), x = (u16)(28 + (i & 3) * 3), y = (u16)(21 + (i >> 2) * 3), a = ATTR(btn[i].ok ? 2 : 3, 1, k); icon_wait &= (u8)~(1 << i);
+    if (!btn[i].act) { plane_rect(VRAM_WINDOW, x, y, 3, 3, ATTR(0, 1, T_UI + UIT_FILL)); icon_cur[i] = 0xFFFF; return; }
+    if (icon_cur[i] == btn[i].icon) { static const u16 q[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8}; plane_map(VRAM_WINDOW, x, y, 3, 3, q, a); return; }
+    if (dma_room() < 144 + 3 * 31 + 28 || !cells_dma(x, y, 3, 3, a)) { icon_wait |= (u8)(1 << i); return; }
+    dma_push(A16(ICONS + (u32)btn[i].icon * 288), (u16)(k * 32), 144); icon_cur[i] = btn[i].icon;
 }
 static void gauge(u16 x, u16 y, u16 n, s16 v, s16 mx, u16 t0) { u16 k = mx > 0 && v > 0 ? (u16)(((u32)(u16)v * (n * 8)) / (u16)mx) : 0, i; if (k > n * 8) k = n * 8; for (i = 0; i < n; i++) { u16 q = k > 8 ? 8 : k; wtile(x + i, y, t0 + q); k -= q; } }
 static void info_clear(void) { u16 y; for (y = 21; y < 27; y++) plane_rect(VRAM_WINDOW, 9, y, 19, 1, ATTR(0, 1, T_UI + UIT_FLAT)); }
-static u8 shown_port = 255;
-static void portrait(u8 id, u8 fac, u8 on) {
-    u16 x, y; if (!on) { shown_port = 255; return; }
-    if (shown_port != id && port_load(id, fac)) shown_port = id;
-    for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 9 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x));
+static u8 shown_port = 255, port_want = 255, port_fac;
+static void port_try(void) { /* лицо и рамка под него приходят вместе; нет места — в следующий кадр */
+    u16 x, y; if (port_want == 255) return;
+    if (shown_port == port_want) { for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 9 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x)); port_want = 255; return; }
+    if (dma_room() < 576 + 6 * 34 + 28 || !port_load(port_want, port_fac)) return;
+    if (cells_dma(9, 21, 6, 6, ATTR(1, 1, T_PORT))) { shown_port = port_want; port_want = 255; }
 }
+static void portrait(u8 id, u8 fac, u8 on) { if (!on) { shown_port = port_want = 255; return; } port_want = id; port_fac = fac; port_try(); }
 static void info(int full) {
     const Unit *u = first_sel(); char s[24], *d;
     if (sel_n == 1 && u) {
@@ -270,9 +276,12 @@ void panel_pal(u8 fac) {
 void panel_init(void) {
     memset(icon_cur, 255, sizeof icon_cur); memset(btn, 0, sizeof btn); panel_pal(side[SD_ME].fac);
     dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2);
-    frame_static(); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; mark.t = 0; shown_port = 255; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
+    frame_static(1, 20); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; mark.t = 0; shown_port = port_want = 255; icon_wait = 0; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
 }
-void panel_restore(void) { memset(icon_cur, 255, sizeof icon_cur); frame_static(); mini_show(); shown_port = 255; dirty = 1; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; }
+void panel_restore(int lost) { /* lost — разговор занимал тайлы значков, лица и мини-карты; пауза пишет только ниже строки со счётом */
+    if (lost) { memset(icon_cur, 255, sizeof icon_cur); shown_port = 255; mini_show(); ichor_shown = -1; meat_shown = 0xFFFF; }
+    frame_static(0, lost ? 20 : 21); port_want = 255; dirty = 1; mdirty = 1; if (!lost) panel_tick();      /* луч ещё идёт по полю боя: успеваем всё */
+}
 static u8 gdirty;
 void panel_goals(void) { gdirty = 1; }
 void panel_tick(void) {
@@ -281,7 +290,8 @@ void panel_tick(void) {
     if (dirty) { rebuild(); info(1); for (i = 0; i < 8; i++) icon_tiles(i); dirty = 0; hint_line(); }
     else if (gdirty && !sel_n && !sel_bld) info(1);
     else { tick8++; if ((tick8 & 15) == 3) { Btn old[8]; memcpy(old, btn, sizeof btn); rebuild(); for (i = 0; i < 8; i++) if (old[i].act != btn[i].act || old[i].icon != btn[i].icon || old[i].ok != btn[i].ok) icon_tiles(i); } else if ((tick8 & 15) == 11) info(0); }
-    gdirty = 0;
+    if (icon_wait) for (i = 0; i < 8; i++) if ((icon_wait >> i) & 1) icon_tiles(i);
+    port_try(); gdirty = 0;
     if (side[SD_ME].ichor != ichor_shown || (u16)(side[SD_ME].meat * 256 + CAP_OF(&side[SD_ME])) != meat_shown) {
         s32 v = side[SD_ME].ichor, q = v - ichor_shown; if (ichor_shown < 0) ichor_shown = v; else if (q > 40 || q < -40) ichor_shown += q >> 3; else if (q) ichor_shown += q > 0 ? 1 + (q > 8) * 4 : -1 - (q < -8) * 4;
         fmt_u(s, (u32)ichor_shown); txt8n(VRAM_WINDOW, 11, 20, s, 0, 7);

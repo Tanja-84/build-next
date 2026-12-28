@@ -61,8 +61,8 @@ int slot_screen(int load) { /* → 1, если выбрана ячейка */
         char *d = fmt_s(ln[i], ""); *d++ = (char)('1' + i); d = fmt_s(d, ".  ");
         if (save_ok(i, &s)) { d = fmt_s(d, s.mission >= NMIS ? "Всё кончено" : missions[s.mission].title); d = fmt_s(d, "  ·  "); d = fmt_s(d, diff_name[s.diff]); d = fmt_s(d, "  ·  "); d = fmt_u(d, s.time / 3600); *d++ = ':'; two(d, (u16)(s.time / 60 % 60)); } else fmt_s(d, "пусто"); it[i] = ln[i]; }
     page_str(10, 132 - 24, load ? "Пустая ячейка — тоже чья-то жизнь. Не ваша." : "Занятая ячейка будет стёрта. Как и всё."); page_pal(13, 2, PP_DIM);
-    page_show();
-    for (;;) { c = page_menu(it, 3, 4, g_slot, 2, NULL); it[0] = it[1] = it[2] = NULL; if (c == 255) break; if (load && !save_ok(c, &s)) { sfx(SFX_DENY); continue; } g_slot = c; break; }
+    page_list(it, 3, 4, i = g_slot, 2); page_show();
+    for (;;) { c = page_menu(3, 4, i, 2); if (c == 255) break; if (load && !save_ok(c, &s)) { sfx(SFX_DENY); i = c; continue; } g_slot = c; break; }
     page_close(); return c != 255;
 }
 int diff_screen(void) {
@@ -70,21 +70,20 @@ int diff_screen(void) {
     static const char *const tx[3] = {"Враги вежливы и ходят строем. Сюжет — целиком, смерть — в рассрочку.", "Как задумано. Война — это работа. Работу делают в поту.", "Армия называет солдат мясом официально. Вы узнаете почему."};
     page_open(SC_HILL, 6, 6, 0, "Кем вы сюда пришли?");
     vwf_pitch = 11; for (k = 0; k < 3; k++) { page_str(16, (u16)(27 + k * 40), it[k]); page_para(16, (u16)(39 + k * 40), tx[k], 2); }
-    page_show(); c = page_menu(NULL, 3, 3, difficulty, 5, NULL); if (c != 255) difficulty = c; page_close(); return c != 255;
+    page_rect(0, (u8)(3 + difficulty * 5), 38, 5, PP_SEL); page_show(); c = page_menu(3, 3, difficulty, 5); if (c != 255) difficulty = c; page_close(); return c != 255;
 }
 /* ---------- настройки ---------- */
-static void opt_line(u8 row, const char *a, const char *b) { vwf_pitch = 16; vwf_xy(0, (u16)(row * 8 + 4)); { u16 r; (void)r; } vwf_line_clear(); page_str(10, (u16)(row * 8 + 4), a); page_right(294, (u16)(row * 8 + 4), b); }
 static u8 snd_i, sfx_i = 1, vo_i;
 static void opt_all(void) {
     static const char *const mn[MUS_COUNT] = {"тишина", "Титул", "Приказ", "Карта мира", "Лагерь", "Затишье", "Лес", "Война", "Барабаны", "Пришлые", "Плач", "Босс", "Конец", "Победа", "Поражение", "Байки"}; char t[8];
-    opt_line(3, "Музыка", opt_music ? "играет" : "молчит"); opt_line(5, "Звуки", opt_sfx ? "есть" : "нет"); opt_line(7, "Голоса", opt_voice ? "говорят" : "молчат"); opt_line(9, "Сложность", diff_name[difficulty]);
-    opt_line(12, "Послушать музыку", mn[snd_i]); fmt_u(t, sfx_i); opt_line(14, "Послушать звук", t); fmt_u(t, vo_i); opt_line(16, "Послушать голос", t); opt_line(19, "Назад", "");
+    page_line(3, "Музыка", opt_music ? "играет" : "молчит"); page_line(5, "Звуки", opt_sfx ? "есть" : "нет"); page_line(7, "Голоса", opt_voice ? "говорят" : "молчат"); page_line(9, "Сложность", diff_name[difficulty]);
+    page_line(12, "Послушать музыку", mn[snd_i]); fmt_u(t, sfx_i); page_line(14, "Послушать звук", t); fmt_u(t, vo_i); page_line(16, "Послушать голос", t); page_line(19, "Назад", "");
 }
 void options_screen(void) {
-    u8 c = 0; static const u8 rw[8] = {3, 5, 7, 9, 12, 14, 16, 19}; u8 was = 255;
-    page_open(NOPIC, 0, 0, 0, "НАСТРОЙКИ"); page_rule(2); opt_all(); page_str(10, 186, "Влево и вправо — менять. Можно по одному."); page_pal(23, 2, PP_DIM); page_show(); mus_play(MUS_CAMP);
+    u8 c = 0; static const u8 rw[8] = {3, 5, 7, 9, 12, 14, 16, 19}; u8 was = 0;
+    page_open(NOPIC, 0, 0, 0, "НАСТРОЙКИ"); page_rule(2); opt_all(); page_rect(0, rw[0], 38, 2, PP_SEL); page_str(10, 186, "Влево и вправо — менять. Можно по одному."); page_pal(23, 2, PP_DIM); page_show(); mus_play(MUS_CAMP);
     for (;;) {
-        s8 d = 0; if (was != c) { if (was != 255) page_rect(0, rw[was], 38, 2, PP_INK); page_rect(0, rw[c], 38, 2, PP_SEL); was = c; } vwf_flush(); page_idle();
+        s8 d = 0; if (was != c) { page_rect(0, rw[was], 38, 2, PP_INK); page_rect(0, rw[c], 38, 2, PP_SEL); was = c; } vwf_flush(); page_idle();
         if (pad_down & K_UP) { c = (u8)((c + 7) & 7); sfx(SFX_CLICK); } if (pad_down & K_DOWN) { c = (u8)((c + 1) & 7); sfx(SFX_CLICK); }
         if (ptr_move() || mouse_down) { s16 k = (s16)((cur_y >> 3) - pg_y - 1); u8 i; for (i = 0; i < 8; i++) if (k == rw[i] || k == rw[i] + 1) { c = i; if (mouse_down & MB_L) d = cur_x < 160 ? -1 : 1; } }
         if (pad_down & K_LEFT) d = -1; if (pad_down & (K_RIGHT | K_A | K_C)) d = 1; if ((pad_down & (K_B | K_START)) || (mouse_down & MB_R) || (d && c == 7)) { pad_down = 0; mouse_down = 0; sfx(SFX_BACK); break; }

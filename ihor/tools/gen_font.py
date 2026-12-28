@@ -58,7 +58,7 @@ def main():
         except UnicodeDecodeError:
             continue
         up = ch.upper()
-        if up not in g:
+        if up not in g or up in '·„':            # эти двое — только в пропорциональном: в тайловом банке ровно 88 мест
             continue
         rows = g[up]
         t = np.zeros((9, 9), np.uint8)

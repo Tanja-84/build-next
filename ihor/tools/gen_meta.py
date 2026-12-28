@@ -23,7 +23,8 @@ def main():
     res = {'META_FLAG': fl, 'META_RING': sprite_bytes(art([r[:16] for r in RING])), 'META_CROSS': sprite_bytes(art(CROSS)), 'META_DOT': sprite_bytes(art(DOT)) + sprite_bytes(art(DOT2)), 'META_RAY': sprite_bytes(ray), 'META_PAL': words(PAL)}
     # угол, верх и бок рамки страницы, линейка, завиток: 1 — тёмное, 2 — бумага, 3 — тень бумаги, 5 — золото
     CR = ['11111111', '15555555', '15111111', '15133333', '15132222', '15132222', '15132222', '15132222']; TP = ['11111111', '55555555', '11111111', '33333333', '22222222', '22222222', '22222222', '22222222']; SD = ['15132222'] * 8; RU = ['22222222', '22222222', '22222222', '11111111', '33333333', '22222222', '22222222', '22222222']; DM = ['22212222', '22151222', '21555122', '15555512', '21555122', '22151222', '22212222', '22222222']; FI = ['22222222'] * 8
-    res['META_FRAME'] = b''.join(tile_bytes(art(t)) for t in (FI, CR, TP, SD, RU, DM)); save_res('meta', res)
+    own = lambda o: np.where(o == 1, 12, np.where(o == 3, 13, o)).astype(np.uint8)              # рамка не выцветает вместе с чернилами
+    res['META_FRAME'] = b''.join(tile_bytes(own(art(t)) if t in (CR, TP, SD) else np.where(art(t) == 5, 14, art(t)).astype(np.uint8)) for t in (FI, CR, TP, SD, RU, DM)); save_res('meta', res)
     o = np.zeros((20, 340), np.uint8)
     for k in range(6): o[2:18, k * 20 + 2:k * 20 + 18] = pole(art(FL, 3 + 2 * k, 4 + 2 * k))
     o[2:18, 130:146] = art([r[:16] for r in RING]); o[2:18, 150:166] = art(CROSS); show(o, pal_rgb(PAL), os.path.join(PREV, 'meta.png'))

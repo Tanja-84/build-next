@@ -40,6 +40,13 @@ for s in lit(t[t.index('ads[24] = {'):t.index('};', t.index('ads[24] = {'))]):
 t = src['meta.c']
 for s in lit(t[t.index('jokes[6]'):t.index('u8 cur', t.index('jokes[6]'))]):
     if w(s) > 304: rep('рынок', s, w(s), 304)
+# сумка героя и голос торговца: имя — в половину листа, слово о вещи — в одну строку
+for n, h in re.findall(r'\{"([^"]+)", "([^"]+)", -?\d+, -?\d+, -?\d+,', src['hero.c'][src['hero.c'].index('relics[RL_COUNT] = {'):]):
+    if w(n + ' (9)') > 140: rep('реликвия', n, w(n + ' (9)'), 140)
+    if w(h) > 300: rep('реликвия', h, w(h), 300)
+t = src['kitchen.c']
+for s in lit(t[t.index('ingr_hint[12] = {'):t.index('};', t.index('ingr_hint[12] = {'))]):
+    if w(s) > 300 or len(s) > 38: rep('припас', s, w(s), 300)
 # бой: цели, сообщения; меню; подсказки тайловым шрифтом
 for f, t in src.items():
     for m in re.finditer(r'goal_set\(\d, (?:F\(\w+\) \? )?"([^"]*)"(?: : "([^"]*)")?', t):
@@ -76,4 +83,5 @@ for f, t in src.items():
             if c in '\n': continue
             try: b = c.encode('cp1251')
             except UnicodeEncodeError: rep('знак ' + f, repr(c) + ' ' + s[:40], 0, 0); break
+            if b[0] > 0x20 and c not in '|\\\xa0' and not B[VW + (b[0] - 0x20) * 10]: rep('нет буквы ' + f, repr(c) + ' ' + s[:40], 0, 0); break
 print('замечаний:', bad); sys.exit(bad > 0)

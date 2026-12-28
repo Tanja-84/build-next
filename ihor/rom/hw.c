@@ -128,6 +128,7 @@ void pal_set(u16 line, const u16 *c) { copy_words(&pal_dst[line * 16], c, 16); }
 void pal_now(void) { copy_words(pal_cur, pal_dst, 64); pal_dirty = 1; pal_step = 0; }
 void pal_fade(u16 frames) { pal_step = 1; pal_every = (u16)(frames / 7); pal_wait = 0; }
 void pal_black(void) { fill_words(pal_dst, 0, 64); }
+void pal_clamp(u16 *o, const u16 *c, u16 m) { u16 k; for (k = 0; k < 64; k++) { u16 v = *c++, r = (v >> 1) & 7, g = (v >> 5) & 7, b = (v >> 9) & 7; *o++ = (u16)(((r < m ? r : m) << 1) | ((g < m ? g : m) << 5) | ((b < m ? b : m) << 9)); } }
 int pal_busy(void) { return pal_step; }
 
 void frame_end(void) {
