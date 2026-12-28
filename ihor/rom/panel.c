@@ -199,24 +199,20 @@ static void frame_static(u8 mini, u8 y0) {
     for (y = y0; y < 28; y++) for (x = mini ? 0 : 8; x < 40; x++) wtile(x, y, x < 8 ? T_MINI + (y - 20) * 8 + x : x == 8 ? T_UI + (y == 21 || y == 26 ? UIT_VRIVET : UIT_VBAR) : T_UI + UIT_FLAT);
     plane_rect(VRAM_WINDOW, 28, 21, 12, 6, ATTR(0, 1, T_UI + UIT_FILL));
 }
-/* клетки w x h на панели: сразу или тем же гашением, что и сами тайлы, — чтобы старый рисунок не мелькнул в новой рамке */
-static int cells_dma(u16 x, u16 y, u16 w, u16 h, u16 a) { u16 *b = dma_alloc((u16)(w * h)), i, j; if (!b) return 0; for (j = 0; j < h; j++) { for (i = 0; i < w; i++) b[j * w + i] = a++; dma_push(b + j * w, (u16)(VRAM_WINDOW + (y + j) * 128 + x * 2), w); } return 1; }
 static u8 icon_wait;                                          /* значки, которым не хватило места в гашении */
 static void icon_tiles(u8 i) { /* плашка значка: палитра 2 — доступен, 3 — тускло */
     u16 k = (u16)(T_ICON + i * 9), x = (u16)(28 + (i & 3) * 3), y = (u16)(21 + (i >> 2) * 3), a = ATTR(btn[i].ok ? 2 : 3, 1, k); icon_wait &= (u8)~(1 << i);
     if (!btn[i].act) { plane_rect(VRAM_WINDOW, x, y, 3, 3, ATTR(0, 1, T_UI + UIT_FILL)); icon_cur[i] = 0xFFFF; return; }
-    if (icon_cur[i] == btn[i].icon) { static const u16 q[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8}; plane_map(VRAM_WINDOW, x, y, 3, 3, q, a); return; }
-    if (dma_room() < 144 + 3 * 31 + 28 || !cells_dma(x, y, 3, 3, a)) { icon_wait |= (u8)(1 << i); return; }
-    dma_push(A16(ICONS + (u32)btn[i].icon * 288), (u16)(k * 32), 144); icon_cur[i] = btn[i].icon;
+    if (icon_cur[i] != btn[i].icon) { if (dma_room() < 144 + 3 * 31) { icon_wait |= (u8)(1 << i); return; } dma_push(A16(ICONS + (u32)btn[i].icon * 288), (u16)(k * 32), 144); icon_cur[i] = btn[i].icon; }
+    { static const u16 q[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8}; plane_map(VRAM_WINDOW, x, y, 3, 3, q, a); }                    /* клетки уйдут тем же гашением, что и рисунок */
 }
 static void gauge(u16 x, u16 y, u16 n, s16 v, s16 mx, u16 t0) { u16 k = mx > 0 && v > 0 ? (u16)(((u32)(u16)v * (n * 8)) / (u16)mx) : 0, i; if (k > n * 8) k = n * 8; for (i = 0; i < n; i++) { u16 q = k > 8 ? 8 : k; wtile(x + i, y, t0 + q); k -= q; } }
 static void info_clear(void) { u16 y; for (y = 21; y < 27; y++) plane_rect(VRAM_WINDOW, 9, y, 19, 1, ATTR(0, 1, T_UI + UIT_FLAT)); }
 static u8 shown_port = 255, port_want = 255, port_fac;
 static void port_try(void) { /* лицо и рамка под него приходят вместе; нет места — в следующий кадр */
     u16 x, y; if (port_want == 255) return;
-    if (shown_port == port_want) { for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 9 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x)); port_want = 255; return; }
-    if (dma_room() < 576 + 6 * 34 + 28 || !port_load(port_want, port_fac)) return;
-    if (cells_dma(9, 21, 6, 6, ATTR(1, 1, T_PORT))) { shown_port = port_want; port_want = 255; }
+    if (shown_port != port_want) { if (dma_room() < 576 + 6 * 34 || !port_load(port_want, port_fac)) return; shown_port = port_want; }
+    for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 9 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x)); port_want = 255;
 }
 static void portrait(u8 id, u8 fac, u8 on) { if (!on) { shown_port = port_want = 255; return; } port_want = id; port_fac = fac; port_try(); }
 static void info(int full) {

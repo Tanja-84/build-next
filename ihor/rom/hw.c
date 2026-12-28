@@ -16,12 +16,18 @@ u32 rnd_state = 0x1D2C3B4A;
 /* Задание DMA — готовые слова для порта VDP: адреса регистров стоят с запуска, очередь дописывает только байты данных.
  * Поэтому в гашении на задание уходит пять пересылок (около ста тактов), а не расчёт. */
 typedef struct { u8 r20, len_hi, r19, len_lo, r23, src_hi, r22, src_mid, r21, src_lo, r15, step; u32 cmd; } DmaJob;
-#define DMAQ 96
+#define DMAQ 104
 static DmaJob dmaq[DMAQ], jfix[3]; static u16 dmaq_n, dmaq_words;   /* постоянные: спрайты, построчная прокрутка, палитра */
 #define DMA_BUDGET 3250          /* слов за VBlank: 38 строк по 205 байт минус спрайты, палитра и вход в прерывание */
 #define DMA_COST 28              /* накладные одного задания в словах: 124 такта — четверть строки */
 static u16 arena[DMA_ARENA]; static u16 arena_n;
 u8 pal_split; static u8 split_ln; u16 pal_panel[64];  /* вторая палитра: нижняя панель, включается по HInt */
+static u16 pal_live[64];                                      /* её копия, которую берёт HInt: меняется после гашения, вместе с тайлами и клетками панели */
+
+/* Кадр отдан, но гашение его ещё не забрало: всё, что пишет в списки кадра (спрайты, очередь DMA, копия панели), сперва ждёт здесь.
+ * Поэтому опоздавший кадр можно оставить лучу (frame_post) и сразу считать следующий шаг мира. */
+void frame_sync(void) { extern void idle_wait(volatile u8 *f); if (frame_ready) idle_wait(&frame_ready); }
+void spr_begin(void) { frame_sync(); sat_n = 0; }
 
 /* ---------- DMA ---------- */
 void dma_flush(const DmaJob *j, u16 n);                    /* boot.s */
@@ -35,6 +41,7 @@ static void dma_init(void) {
     job_set(&jfix[0], (u32)sat, 4, 2, CMD_VRAM_W(VRAM_SAT)); job_set(&jfix[1], (u32)hs_lines, 448, 2, CMD_VRAM_W(VRAM_HSCROLL)); job_set(&jfix[2], (u32)pal_cur, 64, 2, CMD_CRAM_W(0));
 }
 static void push(u32 src, u16 vram, u16 words, u8 step) {
+    if (frame_ready) frame_sync();
     if (dmaq_n < DMAQ) { job_set(&dmaq[dmaq_n++], src, words, step, CMD_VRAM_W(vram)); dmaq_words += words + DMA_COST; }
 }
 void dma_push(const void *src, u16 vram, u16 words) {
@@ -43,8 +50,9 @@ void dma_push(const void *src, u16 vram, u16 words) {
     push(s, vram, words, 2);
 }
 void dma_push_col(const void *src, u16 vram, u16 words) { push((u32)src, vram, words, 128); }
-u16 dma_room(void) { u16 have = hs_mode ? DMA_BUDGET - 450 : DMA_BUDGET, used = dmaq_words + DMA_COST; return (dmaq_n >= DMAQ - 4 || used >= have) ? 0 : (u16)(have - used); }
-u16 *dma_alloc(u16 words) { u16 *p; if (arena_n + words > DMA_ARENA) return NULL; p = &arena[arena_n]; arena_n += words; return p; }
+static u16 win_cost;                                          /* сколько слов гашения ждут клетки панели */
+u16 dma_room(void) { u16 have, used; if (frame_ready) frame_sync(); have = hs_mode ? DMA_BUDGET - 450 : DMA_BUDGET; used = dmaq_words + win_cost + DMA_COST; return (dmaq_n >= DMAQ - 12 || used >= have) ? 0 : (u16)(have - used); }
+u16 *dma_alloc(u16 words) { u16 *p; if (frame_ready) frame_sync(); if (arena_n + words > DMA_ARENA) return NULL; p = &arena[arena_n]; arena_n += words; return p; }
 void dma_now(const void *src, u16 vram, u16 words) {
     static DmaJob j; u32 a = (u32)src; u16 s = irq_save(); job_init(&j);
     while (words) { u16 room = (u16)-(u16)(a >> 1), n = room && words > room ? room : words; job_set(&j, a, n, 2, CMD_VRAM_W(vram)); dma_flush(&j, 1); a += (u32)n * 2; vram += (u16)(n * 2); words -= n; }
@@ -64,13 +72,33 @@ void vram_fill(u16 vram, u16 val, u16 words) {
         irq_restore(s); vram += (u16)(n * 2); words -= n;
     }
 }
+/* Нижняя панель, ряды 20..27: клетки копятся в копии и уходят в гашение последними, вслед за своими тайлами. Луч не застаёт
+ * ни полстроки, ни старый рисунок в новой рамке. Пишется только то, что изменилось. */
+static u16 win[8][40]; static u8 win_a[8], win_b[8];          /* a..b — изменённые столбцы ряда; a > b — ряд чист */
+static void win_mark(u16 r, u16 a, u16 b) {
+    if (win_a[r] > win_b[r]) { win_cost += (u16)(b - a + 1 + DMA_COST); win_a[r] = (u8)a; win_b[r] = (u8)b; return; }
+    if (a < win_a[r]) { win_cost += (u16)(win_a[r] - a); win_a[r] = (u8)a; } if (b > win_b[r]) { win_cost += (u16)(b - win_b[r]); win_b[r] = (u8)b; }
+}
+void win_row(u16 x, u16 y, u16 w, const u16 *src, u16 base) { /* ряд клеток: base + src[i] */
+    u16 *p = &win[y - 20][x], i, a = 99, b = 0; if (frame_ready) frame_sync(); if (x + w > 40) w = (u16)(40 - x);
+    for (i = 0; i < w; i++, p++) { u16 v = (u16)(*src++ + base); if (*p != v) { *p = v; if (a == 99) a = i; b = i; } }
+    if (a != 99) win_mark(y - 20, x + a, x + b);
+}
+void win_reset(void) { vram_fill(VRAM_WINDOW, 0, 0x800); memset(win, 0, sizeof win); memset(win_a, 1, 8); memset(win_b, 0, 8); win_cost = 0; }
+static void win_send(void) {
+    u16 r, have = hs_mode ? DMA_BUDGET - 450 : DMA_BUDGET;
+    for (r = 0; r < 8; r++) { u16 a = win_a[r], b = win_b[r], n = (u16)(b - a + 1); if (a > b) continue; if (dmaq_words + n + DMA_COST > have) return; push((u32)&win[r][a], (u16)(VRAM_WINDOW + (20 + r) * 128 + a * 2), n, 2); win_cost -= (u16)(n + DMA_COST); win_a[r] = 1; win_b[r] = 0; }
+}
 void plane_put(u16 plane, u16 x, u16 y, u16 v) {
+    if (plane == VRAM_WINDOW) { u16 *p = &win[y - 20][x]; if (*p != v) { if (frame_ready) frame_sync(); *p = v; win_mark(y - 20, x, x); } return; }
     u16 s = irq_save(); vdp_ctrl32(CMD_VRAM_W(plane + (y & 31) * 128 + (x & 63) * 2)); vdp_data(v); irq_restore(s);
 }
 void plane_rect(u16 plane, u16 x, u16 y, u16 w, u16 h, u16 v) {
+    if (plane == VRAM_WINDOW) { if (frame_ready) frame_sync(); for (; h; h--, y++) { u16 *p = &win[y - 20][x], i, a = 99, b = 0; for (i = 0; i < w; i++, p++) if (*p != v) { *p = v; if (a == 99) a = i; b = i; } if (a != 99) win_mark(y - 20, x + a, x + b); } return; }
     while (h--) { u16 s = vdp_lock(), n = w; vdp_ctrl32(CMD_VRAM_W(plane + (y & 31) * 128 + x * 2)); while (n--) vdp_data(v); irq_restore(s); y++; }
 }
 void plane_map(u16 plane, u16 x, u16 y, u16 w, u16 h, const u16 *map, u16 base) {
+    if (plane == VRAM_WINDOW) { for (; h; h--, y++, map += w) win_row(x, y, w, map, base); return; }
     while (h--) { u16 s = vdp_lock(), n = w; vdp_ctrl32(CMD_VRAM_W(plane + (y & 31) * 128 + x * 2)); while (n--) vdp_data((u16)(*map++ + base)); irq_restore(s); y++; }
 }
 
@@ -80,7 +108,7 @@ void display_off(void) { u16 s = irq_save(); reg1 = 0x34; vdp_ctrl(0x8134); irq_
 /* Две палитры на экране: строка line гаснет, пока HInt (boot.s) меняет 64 цвета; ниже неё — краски панели. */
 u16 split_cmd[5]; volatile u8 hint_go;
 void split_on(u8 line) {
-    u32 a = (u32)pal_panel >> 1; u16 s = irq_save();
+    u32 a = (u32)pal_live >> 1; u16 s = irq_save(); copy_words(pal_live, pal_panel, 64);
     split_cmd[0] = (u16)(0x9500 | (a & 0xFF)); split_cmd[1] = (u16)(0x9600 | ((a >> 8) & 0xFF)); split_cmd[2] = (u16)(0x9700 | ((a >> 16) & 0x7F)); split_cmd[3] = 0xC000; split_cmd[4] = 0x0080;
     pal_split = 1; split_ln = line; hint_go = 0; vdp_ctrl((u16)(0x8A00 | line)); vdp_ctrl(0x8014); irq_restore(s);
     __asm__ volatile("nop\n\tnop"); s = irq_save(); hint_go = 1; irq_restore(s);      /* прерывание могло висеть с прошлых кадров: пусть уйдёт вхолостую */
@@ -88,8 +116,9 @@ void split_on(u8 line) {
 void split_off(void) { u16 s = irq_save(); pal_split = 0; hint_go = 0; vdp_ctrl(0x8004); vdp_ctrl(0x8AFF); irq_restore(s); }
 void sh_mode(int on) { u16 s = irq_save(); vdp_ctrl(on ? 0x8C89 : 0x8C81); irq_restore(s); }
 void vint_c(void) {
+    u8 fresh = frame_ready;
     vbl_count++;
-    if (frame_ready) {
+    if (fresh) {
         u16 n = (u16)((sat_n ? sat_n : 1) * 4); jfix[0].len_hi = (u8)(n >> 8); jfix[0].len_lo = (u8)n;
         dma_flush(jfix, hs_mode ? 2 : 1); dma_flush(dmaq, dmaq_n); vdp_ctrl(0x8F02);
         dmaq_n = 0; dmaq_words = 0; arena_n = 0;
@@ -100,6 +129,7 @@ void vint_c(void) {
     }
     if (pal_split) {
         dma_flush(&jfix[2], 1);                          /* верх кадра снова в своей палитре, даже если кадр опоздал */
+        if (fresh) copy_words(pal_live, pal_panel, 64);  /* панель сменит краски вместе со своими плитками; после DMA — гашение дорого */
         hint_go = 0; __asm__ volatile("move.w #0x2300,%sr\n\tnop\n\tnop\n\tmove.w #0x2600,%sr");      /* повторы ниже по кадру уходят вхолостую */
         hint_go = 1;                                     /* взведено на один раз */
     }
@@ -131,13 +161,13 @@ void pal_black(void) { fill_words(pal_dst, 0, 64); }
 void pal_clamp(u16 *o, const u16 *c, u16 m) { u16 k; for (k = 0; k < 64; k++) { u16 v = *c++, r = (v >> 1) & 7, g = (v >> 5) & 7, b = (v >> 9) & 7; *o++ = (u16)(((r < m ? r : m) << 1) | ((g < m ? g : m) << 5) | ((b < m ? b : m) << 9)); } }
 int pal_busy(void) { return pal_step; }
 
-void frame_end(void) {
+void frame_post(void) { /* отдать кадр и не ждать */
     if (!sat_n) { sat[0].y = 0; sat[0].size = 0; sat[0].attr = 0; sat[0].x = 0; }
     else sat[sat_n - 1].size &= 0xFF00;
-    pal_tick();
+    pal_tick(); if (win_cost) win_send();
     frame_ready = 1;
-    { extern void idle_wait(volatile u8 *f); idle_wait(&frame_ready); }
 }
+void frame_end(void) { frame_post(); frame_sync(); }
 void frames_wait(u16 n) { while (n--) frame_end(); }
 
 /* ---------- ввод ---------- */

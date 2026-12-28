@@ -40,7 +40,8 @@ static void credit_tick(void) {
     if (ref) { if (s->ichor >= utype[hv].cost) return; { const Bld *b = &blds[ref]; Unit *u = unit_new(hv, SD_ME, free_near(CELL(b->x + 1, b->y + b->h), PB_FOOT, 6)); if (u) { order(u, O_HARVEST, u->cell, 0); msg_at("СОСЕДИ ДАЛИ ТЕЛЕГУ В ДОЛГ", u->cell); sfx(SFX_COIN); wait = 20; } } }
     else if (s->ichor < btype[BT_REF].cost) { s->ichor = btype[BT_REF].cost; msg("БАНК ДАЛ В ДОЛГ. ПОД ГОЛОВУ"); sfx(SFX_COIN); wait = 60; }
 }
-/* Мир идёт 60 шагов в секунду. Не успели к лучу — следующий шаг не рисуем: картинка пожертвует кадром, время — нет. */
+/* Мир идёт 60 шагов в секунду. Не успели к лучу — следующий шаг не рисуем: картинка пожертвует кадром, время — нет.
+ * Опоздавший кадр луча не ждёт: его заберёт ближайшее гашение, а мир тем временем считает дальше. */
 static u16 due; static u8 skipped, mini_t;
 static void step(int input) {
     dbg_tick(); talk_sweep();
@@ -49,11 +50,10 @@ static void step(int input) {
     due++;
     if ((s16)(vbl_count - due) >= 0 && !skipped) { skipped = 1; panel_tick(); }
     else {
-        skipped = 0; map_view();
+        int late; skipped = 0; frame_sync(); map_view();
         spr_begin(); panel_sprites(); scene_draw();
         panel_tick(); if (++mini_t & 1) mini_tick();
-        path_idle();
-        frame_end();
+        late = (s16)(vbl_count - due) >= 0; path_idle(late); if (late) frame_post(); else frame_end();
         if ((s16)(vbl_count - due) > 2 || (s16)(vbl_count - due) < 0) due = vbl_count;     /* больше двух кадров не навёрстываем */
     }
     b_frame++; if (!(b_frame % 60)) b_time++;
@@ -95,7 +95,7 @@ void squad(u8 sd, const char *s, u8 x, u8 y, u8 tag) {
     static const char roles[] = "QIRMHSCFB"; u8 f = side[sd].fac;
     for (; *s; s++) { u8 r = 0, t; Unit *u; while (roles[r] && roles[r] != *s) r++; t = *s == 'Z' ? UG_N_ZOMBIE : *s == 'X' ? UG_N_BLOAT : *s == 'P' ? UG_N_PEASANT : *s == 'W' ? UG_N_WOLF : *s == 'D' ? UG_N_SPIDER : (u8)(f * 9 + r); u = unit_new(t, sd, CELL(x, y)); if (u) u->tag = tag; }
 }
-void squad_go(u8 sd, u8 tag, u8 o, u8 x, u8 y, u8 tg) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == sd && units[i].tag == tag) order(&units[i], o, CELL(x, y), tg); }
+void squad_go(u8 sd, u8 tag, u8 o, u8 x, u8 y, u8 tg) { u16 i, k = 1 << 8; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == sd && units[i].tag == tag) { if (tg) order(&units[i], o, CELL(x, y), tg); else order_slot(&units[i], o, CELL(x, y), &k); } }
 void mission_wave(u8 sd, const char *s, u8 x, u8 y, u8 tx, u8 ty) { char t[24]; u8 n = 0, i; for (i = 0; s[i] && n < 22; i++) { if (difficulty == 0 && (i & 3) == 3) continue; t[n++] = s[i]; if (difficulty == 2 && (i % 5) == 1) t[n++] = s[i]; } t[n] = 0; for (i = 1; i <= unit_hi; i++) if (units[i].tag == 91 && units[i].side == sd) units[i].tag = 90; squad(sd, t, x, y, 91); squad_go(sd, 91, O_AMOVE, tx, ty, 0); }
 int come(u8 bit, u16 c, u8 r) { u8 h; if (ms_flag & (1 << bit)) return 0; for (h = 0; h < NHERO; h++) if (herob[h].unit && dist_cells(units[herob[h].unit].cell, c) <= r) { ms_flag |= (u16)(1 << bit); return 1; } return 0; }
 INLINE int near_cell(u16 a, u16 b, u8 r) { s16 dx = (s16)((a & 63) - (b & 63)); if (dx > (s16)r || dx < -(s16)r) return 0; return dist_cells(a, b) <= r; }
@@ -106,7 +106,7 @@ Unit *tag_unit(u8 t) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]
 void tag_side(u8 t, u8 sd) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t && units[i].side != sd) { unit_convert(&units[i], sd); units[i].tag = t; } }
 void tag_rm(u8 t) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) unit_remove(&units[i]); }
 u16 tag_near(u8 t, u16 c, u8 r) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t && dist_cells(units[i].cell, c) <= r) n++; return n; }
-void tag_go(u8 t, u8 o, u16 c) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) order(&units[i], o, c, 0); }
+void tag_go(u8 t, u8 o, u16 c) { u16 i, k = 1 << 8; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) order_slot(&units[i], o, c, &k); }
 void team_colors(u8 a, u8 f) { u16 i; for (i = 0; i < 3; i++) { pal_dst[16 + 11 + i] = pal_cur[16 + 11 + i] = team_ramp[a][i]; pal_dst[48 + 11 + i] = pal_cur[48 + 11 + i] = team_ramp[f][i]; } pal_dirty = 1; }
 void gate_open(u16 c, u8 w, u8 h) { u8 x, y; for (y = 0; y < h; y++) for (x = 0; x < w; x++) { u16 q = (u16)(c + x + y * MW); if (m_bld[q] & BC_WALL) m_bld[q] = 0; ter_set(q, rnd() & 1 ? CELL_RUBBLE0 : CELL_BASE1); map_pass(q); fx_cell(UG_FX_DUST, q, 5); } map_redraw(); sfx(SFX_CRUMBLE); }
 void goal_num(u8 i, const char *s, u16 a, u16 b) { char t[24], *d = fmt_s(t, s); *d++ = ' '; d = fmt_u(d, a); *d++ = '/'; fmt_u(d, b); goal_set(i, t); }
@@ -162,7 +162,7 @@ static void banner(int win) { /* кинолента поперёк поля: к�
     static const Seg sg[4] = {{T_ICON, 72}, {T_MINI, 80}, {T_FREE2, 16}, {T_FREE3, 38}};
     static const u8 rw[40] = {4, 4, 4, 4, 4, 4, 4, 10, 10, 10, 10, 10, 14, 14, 14, 7, 7, 6, 6, 6, 6, 6, 6, 6, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4}, rl[40] = {14, 14, 14, 14, 14, 14, 14, 14, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3};
     const char *s = win ? "ПОБЕДА" : "ПОРАЖЕНИЕ", *q = win ? "Выжившие получат ещё одну войну." : lose_why ? lose_why : "Зато какие были планы."; u16 i, j, x = (u16)((cam_x >> 3) & 63), y = (u16)((cam_y >> 3) + 6);
-    port_forget(); plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL));
+    port_forget(); plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); spr_begin(); scene_draw(); frame_end();      /* панель пуста — её тайлы берёт надпись */
     vwf_init(36, 5, sg, 4, 5, 1, NULL); vwf_ramp = win ? rw : rl; vwf_ramp_n = 5;
     vram_fill((T_FREE3 + 38) * 32, 0x1111, 32); vram_fill((T_FREE3 + 39) * 32 + 24, win ? 0xAAAA : 0x5555, 2);
     band_y = (u16)(48 - (cam_y & 7)); band_h = 56;
@@ -179,7 +179,7 @@ u8 battle_run(const Battle *b) {
     pal_black(); pal_fade(14); while (pal_busy()) { spr_begin(); frame_end(); }
 again:
     cur_battle = b; idle_draw = scene_draw; cine_on = 0; cine_skip = 0; display_off(); split_off(); hs_mode = 0; vdp_ctrl(0x9200); spr_begin();
-    vram_fill(VRAM_PLANE_A, 0, 0x800); vram_fill(VRAM_PLANE_B, 0, 0x800); vram_fill(VRAM_WINDOW, 0, 0x800);
+    vram_fill(VRAM_PLANE_A, 0, 0x800); vram_fill(VRAM_PLANE_B, 0, 0x800); win_reset();
     font_load(2); txt_blank = T_UI + UIT_FLAT; dma_now(A16(FX_TILES), T_FX * 32, FX_TILES_SIZE / 2); dma_now(A16(SHROUD_TILES), T_SHROUD * 32, SHROUD_TILES_SIZE / 2);
     b_result = BR_RUN; b_frame = 0; b_time = 0; b_pause = 0; alarm_at = 0; shake = 0; maggot_on = 0;
     script_reset(); goals_clear(); tech_mask = b->tech; memset(side, 0, sizeof side);

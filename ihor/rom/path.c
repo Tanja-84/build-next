@@ -38,8 +38,10 @@ static const u8 lean[9][8] = { /* строки: знак dy (-,0,+) по три 
 #define LN(sx, sy) {1 + ((sx) == 0) * 2 + ((sy) < 0) * 2, 7 + ((sx) > 0) * 2 + ((sy) < 0) * 2, 1 + ((sx) > 0) * 2 + ((sy) == 0) * 2, 7 + ((sx) > 0) * 2 + ((sy) > 0) * 2, \
                     1 + ((sx) == 0) * 2 + ((sy) > 0) * 2, 7 + ((sx) < 0) * 2 + ((sy) > 0) * 2, 1 + ((sx) < 0) * 2 + ((sy) == 0) * 2, 7 + ((sx) < 0) * 2 + ((sy) < 0) * 2}
     LN(-1, -1), LN(0, -1), LN(1, -1), LN(-1, 0), LN(0, 0), LN(1, 0), LN(-1, 1), LN(0, 1), LN(1, 1)};
+/* боец в полушаге уже принадлежит клетке, куда шагает: считать от прежней — и весь путь съедет на шаг */
+static u16 from_cell(const Unit *u) { return u->act == ACT_STEP ? u->next : u->cell; }
 static int extract(Unit *u) {
-    const u8 *p = &m_dist[u->cell], *gp = &m_dist[cur.goal]; u8 *out = u->path, d = *p, last = 9; u16 n; s16 gx = (s16)CX(cur.goal), gy = (s16)CY(cur.goal);
+    const u8 *p = &m_dist[from_cell(u)], *gp = &m_dist[cur.goal]; u8 *out = u->path, d = *p, last = 9; u16 n; s16 gx = (s16)CX(cur.goal), gy = (s16)CY(cur.goal);
     if (!d || (d & 0x80)) return 0;
     for (n = 0; n < 32 && p != gp; n++) {
         u8 d1 = (u8)(d == 1 ? 127 : d - 1), d2 = (u8)(d1 == 1 ? 127 : d1 - 1), k = last, no, ea, so, we;
@@ -83,7 +85,7 @@ void path_ask(Unit *u, u16 goal, u8 bld) {
     u->goal = goal; u->pn = u->pi = 0;
     if (u->cell == goal) { u->pwait = 0; return; }
     if (!bld && (m_pass[goal] & cls_mask[c])) { u16 g = free_near(goal, cls_mask[c], 8); if (g != 0xFFFF) { goal = g; u->goal = g; } }
-    if (have && cur.goal == goal && cur.cls == c && cur.bld == bld && m_dist[u->cell] && !(m_dist[u->cell] & 0x80)) { u->pwait = 0; extract(u); return; }
+    if (have && cur.goal == goal && cur.cls == c && cur.bld == bld && m_dist[from_cell(u)] && !(m_dist[from_cell(u)] & 0x80)) { u->pwait = 0; extract(u); return; }
     u->pwait = 1;
     if (run && run < 3 && cur.goal == goal && cur.cls == c && cur.bld == bld) return;
     for (i = 0; i < pq_n; i++) if (pq[i].goal == goal && pq[i].cls == c && pq[i].bld == bld) return;
@@ -92,18 +94,18 @@ void path_ask(Unit *u, u16 goal, u8 bld) {
 }
 /* волна дошла до всех, кто ждёт? */
 static int reached(void) {
-    u16 i; for (i = 1; i <= unit_hi; i++) { const Unit *u = &units[i]; if (u->pwait && u->act != ACT_FREE && u->goal == cur.goal && cls_of(u) == cur.cls && !m_dist[u->cell]) return 0; }
+    u16 i; for (i = 1; i <= unit_hi; i++) { const Unit *u = &units[i]; if (u->pwait && u->act != ACT_FREE && u->goal == cur.goal && cls_of(u) == cur.cls && !m_dist[from_cell(u)]) return 0; }
     return 1;
 }
-void path_idle(void) { /* всё время кадра, что осталось до 196-й строки */
-    u16 guard = 90, line = vdp_line();
-    if ((!run && !pq_n) || (line >= 190 && line <= 226)) return;
+void path_idle(int late) { /* всё время кадра, что осталось до 190-й строки; если мир опаздывает — не больше восьмидесяти строк */
+    u16 guard = 90, line = vdp_line(), from = line;
+    if ((!run && !pq_n) || (!late && line >= 190 && line <= 226)) return;
     do {
         switch (run) {
         case 0: if (!pq_n) return; start(); break;
         case 1: grid_init((u32 *)(void *)&m_dist[part * 512u], (const u32 *)(const void *)&m_pass[part * 512u], cur.cls, 32); if (++part == 8) sow(); break;
         case 2: if (!bfs_run(&bq, 24) || (!(++spare & 3) && reached())) { run = 3; have = 1; give_at = 1; } break;
         default: if (!give_one()) run = 0; }
-        line = vdp_line();
-    } while (--guard && (line < 190 || line > 226));     /* за 226-й — кадр уже опоздал, впереди целый запасной */
+        line = vdp_line(); if (late && (u16)(line >= from ? line - from : line + 262 - from) > 80) break;
+    } while (--guard && (late || line < 190 || line > 226));     /* за 226-й — кадр уже опоздал, впереди целый запасной */
 }

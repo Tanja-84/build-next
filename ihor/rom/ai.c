@@ -88,11 +88,11 @@ static void think(u8 sd) {
     } else if (s->nbld) train(a, sd, TR_ALL);
     /* волна */
     if ((s32)(b_frame - a->next) >= 0 && a->size) {
-        u16 n = 0, size = (u16)(a->size + a->wave * 2), from = 0; if (size > 22) size = 22;
+        u16 n = 0, size = (u16)(a->size + a->wave * 2), from = 0, sl[2] = {1 << 8, 1 << 8}; if (size > 22) size = 22;
         for (i = 1; i <= unit_hi; i++) { const Unit *u = &units[i]; if (goes(a, u, sd)) { n++; if (!from) from = u->cell; } }
         if (n >= size || (n > 3 && b_frame - a->next > 60 * 60)) {
             u16 t = a->target ? a->target : pick_target(sd, from); u8 g = a->group; a->group = (u8)(a->group >= 120 ? 100 : a->group + 1); a->wave++;
-            if (a->sea) ts = pick_shore(sd, from); if (t) for (i = 1; i <= unit_hi && size; i++) { Unit *u = &units[i]; if (goes(a, u, sd)) { u16 to = UTYPE(u)->fl & UF_SHIP ? ts : t; if (!to) continue; u->tag = g; order(u, O_AMOVE, to, 0); size--; } }
+            if (a->sea) ts = pick_shore(sd, from); if (t) for (i = 1; i <= unit_hi && size; i++) { Unit *u = &units[i]; if (goes(a, u, sd)) { u16 to = UTYPE(u)->fl & UF_SHIP ? ts : t; if (!to) continue; u->tag = g; order_slot(u, O_AMOVE, to, &sl[to == ts]); size--; } }
             a->next = b_frame + (u32)a->period * 60;
         }
     }

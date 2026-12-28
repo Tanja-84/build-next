@@ -19,7 +19,7 @@ static void wipe(void) { /* старые слова гаснут разом: ч�
     u8 k; u16 i, n;
     if (!inked) return; cells(0); vwf_reset(); inked = 0;
     for (k = 0; k < 4; k++) for (i = 0; i < seg_battle[k].n; i += n) { n = (u16)(seg_battle[k].n - i); if (n > 36) n = 36; while (dma_room() < n * 16) idle_only(); dma_push(vwf_blank, (u16)((seg_battle[k].base + i) * 32), (u16)(n * 16)); }
-    idle_only(); cells(1);
+    cells(1);                                                 /* свои клетки холст получит тем же гашением, что и последние чистые тайлы */
 }
 static void talk_layout(u8 x0) { /* рамка и сетка холста; рассказчику портрет не нужен — текст стоит по центру */
     cvx = x0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); vwf_setup(29, 7, seg_battle, 4, 1, 2, NULL); inked = 1; wipe();
@@ -31,7 +31,7 @@ static void talk_begin(u8 who) {
     if (cvx != x0) { talk_layout(x0); cur_who = 254; } else wipe();
     if (who == NARR) { if (cur_who != who && talk_cap) txt8n(VRAM_WINDOW, 5, 20, talk_cap, 3, 34); cur_who = who; return; }
     if (who != cur_who) {
-        plane_rect(VRAM_WINDOW, 1, 21, 6, 6, ATTR(0, 1, T_UI + UIT_FILL)); while (dma_room() < 576) idle_only(); port_char(who, 0); cur_who = who; idle();
+        while (dma_room() < 576 + 6 * 34) idle_only(); port_char(who, 0); cur_who = who;      /* новое лицо и клетки под него — разом */
         for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 1 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x));
         txt8n(VRAM_WINDOW, 10, 20, chars[who].name, 3, 29);
     }

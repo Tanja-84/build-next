@@ -13,7 +13,12 @@ void font_copy(u16 tile, u8 fg) { /* второй комплект букв др
 }
 void txt8(u16 plane, u16 x, u16 y, const char *s, u16 pal) { txt8n(plane, x, y, s, pal, 0); }
 void txt8n(u16 plane, u16 x, u16 y, const char *s, u16 pal, u16 w) { /* w — добить пробелами до ширины */
-    const u8 *m = A8(FONT8_MAP); u16 at = ATTR(pal, 1, txt_font), q = vdp_lock(), n = 0;
+    const u8 *m = A8(FONT8_MAP); u16 at = ATTR(pal, 1, txt_font), q, n = 0;
+    if (plane == VRAM_WINDOW) {
+        u16 b[40], sp = txt_blank ? (u16)((at & 0xE000) | txt_blank) : 0; while (*s && n < 40 && (!w || n < w)) { u8 c = (u8)*s++; b[n++] = c <= 0x20 || !m[c - 0x20] ? sp : (u16)(at + m[c - 0x20]); }
+        while (n < w && n < 40) b[n++] = sp; if (n) win_row(x, y, n, b, 0); return;
+    }
+    q = vdp_lock();
     vdp_ctrl32(CMD_VRAM_W(plane + (y & 31) * 128 + (x & 63) * 2));
     while (*s && (!w || n < w)) { u8 c = (u8)*s++; vdp_data(c <= 0x20 || !m[c - 0x20] ? (txt_blank ? (u16)((at & 0xE000) | txt_blank) : 0) : (u16)(at + m[c - 0x20])); n++; }
     while (n < w) { vdp_data(txt_blank ? (u16)((at & 0xE000) | txt_blank) : 0); n++; }

@@ -39,6 +39,8 @@ void copy_words(u16 *d, const u16 *s, u16 n); void fill_words(u16 *d, u16 v, u16
 void hw_init(void);
 void vint_c(void);
 void frame_end(void);                 /* кадр подготовлен: ждать VBlank */
+void frame_post(void);                /* кадр подготовлен, но мир опаздывает: гашение заберёт его само */
+void frame_sync(void);                /* дождаться, пока заберёт */
 void frames_wait(u16 n);              /* подождать n кадров, анимации палитры идут */
 extern volatile u16 vbl_count;        /* счётчик VBlank */
 extern volatile u16 frame_no;         /* счётчик готовых кадров: по нему сверяются эмуляторы */
@@ -63,11 +65,12 @@ void vram_fill(u16 vram, u16 val, u16 words);
 void plane_put(u16 plane, u16 x, u16 y, u16 v);
 void plane_rect(u16 plane, u16 x, u16 y, u16 w, u16 h, u16 v);   /* залить одним словом */
 void plane_map(u16 plane, u16 x, u16 y, u16 w, u16 h, const u16 *map, u16 base);
+void win_row(u16 x, u16 y, u16 w, const u16 *src, u16 base); void win_reset(void);      /* панель (VRAM_WINDOW, ряды 20..27) пишется в копию, frame_end отправляет изменённое */
 
 /* Спрайты: список собирается заново каждый кадр; первый — самый верхний */
 typedef struct { u16 y, size, attr, x; } SprEnt;
 extern SprEnt sat[80]; extern u16 sat_n;
-INLINE void spr_begin(void) { sat_n = 0; }
+void spr_begin(void);
 #define SPR_SIZE(w, h) ((u16)((((w) - 1) << 10) | (((h) - 1) << 8)))
 INLINE void spr_put(s16 x, s16 y, u16 size, u16 attr) {
     if (sat_n < 80) { SprEnt *e = &sat[sat_n++]; e->y = (u16)(y + 128); e->size = (u16)(size | sat_n); e->attr = attr; e->x = (u16)(x + 128); }

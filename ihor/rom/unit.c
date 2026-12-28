@@ -253,10 +253,10 @@ static int swap(Unit *u, const UType *t, Unit *o, u8 d) { /* в узком пр�
 static int follow(Unit *u, const UType *t) {
     u8 d; u16 n; static const s8 alt[4] = {1, -1, 2, -2};
     if (u->buff & BF_ROOT) return 1;
-    if (u->pwait) { if (!(u->tick & 3)) greedy(u, t, u->goal); return 1; }
+    if (u->pwait) { if (!(u->tick & 3) && !u->stuck) greedy(u, t, u->goal); return 1; }      /* по свежему приказу трогаемся сразу; в заторе ждём дорогу стоя */
     if (u->pi >= u->pn) return 0;
     d = u->path[u->pi >> 1]; d = (u->pi & 1) ? d >> 4 : d & 15;
-    if (try_step(u, t, d)) { u->pi++; if (u->stuck) u->stuck--; return 1; }
+    if (try_step(u, t, d)) { u->pi++; u->stuck = (u8)(u->stuck > 3 ? u->stuck - 3 : 0); return 1; }      /* дорога пошла — успокаиваемся быстро */
     n = (u16)(u->cell + dir_off[d]); u->dir = d;
     if (m_pass[n] & pass_mask(t)) { u->pn = u->pi = 0; u->stuck += 2; return 0; }
     if (m_unit[n]) {
@@ -267,7 +267,7 @@ static int follow(Unit *u, const UType *t) {
         if (fr && u->stuck >= 9 && u->act == ACT_STAND && swap(u, t, o, d)) { u->pi++; u->stuck = 4; return 1; }
         if (dist_cells(u->cell, u->goal) <= 2 && fr) return 0;
         if (u->stuck > 6) {
-            u8 k; for (k = 0; k < 4; k++) if (try_step(u, t, (u8)((d + alt[k ^ (u->tick & 1)]) & 7))) { u->pn = u->pi = 0; u->stuck += 2; return 1; }
+            u8 k; for (k = 0; k < 4; k++) if (try_step(u, t, (u8)((d + alt[k ^ (u->tick & 1)]) & 7))) { if (k < 2) u->pi++; u->stuck += 2; return 1; }      /* обошли соседа — и дальше той же дорогой, на клетку в стороне */
         }
         if (u->stuck > 60) { u->pn = u->pi = 0; return 0; }
         return 1;
@@ -278,7 +278,7 @@ static int follow(Unit *u, const UType *t) {
 static int go_to(Unit *u, const UType *t, u16 c, u8 bld) {
     if (follow(u, t)) return 1;
     if (u->cell == c || u->stuck > 60) return 0;
-    if (dist_cells(u->cell, c) <= 1 && !bld) { if (greedy(u, t, c)) return 1; u->stuck += 8; return u->stuck <= 60; }
+    if (dist_cells(u->cell, c) <= 1 && !bld) { if (greedy(u, t, c)) { if (u->next != c) u->stuck += 6; return 1; } u->stuck += 8; return u->stuck <= 60; }
     path_ask(u, c, bld);
     if (!u->pwait && u->pi >= u->pn) { u->stuck += 6; return u->stuck <= 60; }
     return follow(u, t);
@@ -311,7 +311,11 @@ static int engage(Unit *u, const UType *t, u8 tg, int chase) {
     if (!chase || (t->fl & UF_FLY)) return 0;
     if (u->buff & BF_ROOT) return 1;
     if (tg >= TB) { if (u->goal != c && !(u->pwait) && u->pi >= u->pn) { path_ask(u, c, m_bld[c] & 63); } return go_to(u, t, u->goal == c ? c : u->goal, (u8)(tg - TB)); }
-    if (d <= 7 && u->stuck < 5) { u->pwait = 0; if (greedy(u, t, c)) { u->pn = u->pi = 0; return 1; } u->stuck++; return 1; }
+    if (d <= 7 && u->stuck < 5) { /* рядом — напрямик; ходим вдоль стены или берега — значит, нужна дорога, и с неё десяток шагов не сворачиваем */
+        u->pwait = 0; if (!greedy(u, t, c)) u->stuck++; else { u->pn = u->pi = 0; if (dist_cells(u->next, c) >= d) u->stuck++; }
+        if (u->stuck >= 5) u->stuck = 30;
+        return 1;
+    }
     if (dist_cells(u->goal, c) > 2 || (!u->pwait && u->pi >= u->pn)) { path_ask(u, c, 0); if (!u->pwait && u->pi >= u->pn) u->stuck += 4; }
     if (u->stuck > 60) return 0;
     follow(u, t); return 1;
@@ -498,8 +502,15 @@ static void brain(Unit *u, const UType *t) {
     switch (u->order) {
     case O_MOVE: case O_AMOVE:
         if (u->cell == u->home) goto arrived;
-        if (dist_cells(u->cell, u->home) <= 3 && u->stuck < 24) { u->pwait = 0; if (greedy(u, t, u->home)) return; u->stuck += 3; return; }
+        { u16 d0 = dist_cells(u->cell, u->home);             /* последние шаги — напрямик. Шаг вбок тоже затор: иначе у занятого места топчутся вечно */
+          if (d0 <= 3 && u->stuck < 24) {
+              const Unit *o = &units[m_unit[u->home]]; u->pwait = 0;
+              if (o != units && o->act == ACT_STAND && o->order == O_NONE && !FOES(u->side, o->side)) goto arrived;      /* место уже занял свой — встать тут же */
+              if (!greedy(u, t, u->home)) u->stuck += 3; else if (dist_cells(u->next, u->home) >= d0) u->stuck += 10;
+              return;
+          } }
         if (u->stuck >= 24 && dist_cells(u->cell, u->home) <= 4) goto arrived;
+        if (u->goal != u->home && dist_cells(u->cell, u->goal) <= 1) { u->goal = u->home; u->pn = u->pi = 0; u->pwait = 0; }      /* середина строя пройдена, своё место — на другом краю */
         if (go_to(u, t, u->goal, 0)) return;
         if (u->stuck <= 60 && u->cell != u->goal && dist_cells(u->cell, u->goal) > 3) return;
     arrived:
@@ -603,19 +614,33 @@ void order(Unit *u, u8 o, u16 c, u8 tg) {
     default: u->home = u->goal = u->act == ACT_STEP ? u->next : u->cell; break;
     }
 }
+/* цель одна на всех — волна поиска одна; а стоять каждому на своём месте строя. form: старший байт — радиус строя,
+   младший — сколько мест уже роздано. Кто уже стоит внутри строя, остаётся где стоял: повторный приказ никого не тасует */
+void order_slot(Unit *u, u8 o, u16 c, u16 *form) {
+    const s16 *p = RING; u8 m = pass_mask(UTYPE(u)), k; u16 q, own = u->act == ACT_STEP ? u->next : u->cell;
+    order(u, o, c, 0);
+    if ((u->order != O_MOVE && u->order != O_AMOVE) || UTYPE(u)->fl & UF_FLY || !ALIVE(u) || u->act == ACT_INSIDE) return;
+    if (dist_cells(own, u->goal) <= *form >> 8) { u->home = own; return; }
+    for (k = (u8)*form; k < ring_cnt[6]; k++) {
+        const Unit *v; q = (u16)(u->goal + p[k]); if (q >= MCELLS || (m_pass[q] & m)) continue;
+        if (m_unit[q]) { v = &units[m_unit[q]]; if (v != u && !FOES(u->side, v->side) && v->act != ACT_STEP && (v->order == O_NONE || v->order == O_HOLD || v->home == q)) continue; }      /* место занято своим */
+        u->home = q; k++; break;
+    }
+    *form = (u16)((*form & 0xFF00) | k);
+}
 void order_group(u8 sd, u8 o, u16 c, u8 tg) {
-    u16 i, k = 0; const s16 *p = RING; u16 ctr[4]; u8 have = 0; static const u8 ms[4] = {PB_FOOT, PB_ELF, PB_SHIP, PB_HOVER};
+    u16 i, k = 0, n = 0, sl[2], ctr[4]; u8 have = 0, ci;           /* строй на суше и строй на воде; центр ищем раз на каждый вид ног */
+    for (i = 1; i <= unit_hi; i++) n += units[i].sel;
+    for (ci = 0; ci < 6 && ring_cnt[ci] < n; ci++) {}
+    sl[0] = sl[1] = (u16)(ci << 8);
     for (i = 1; i <= unit_hi; i++) {
-        Unit *u = &units[i]; const UType *t; u8 m, ci; u16 q;
+        Unit *u = &units[i]; const UType *t; u8 m;
         if (!u->sel || u->side != sd || !ALIVE(u)) continue;
         t = UTYPE(u); m = pass_mask(t);
-        if (o == O_MOVE || o == O_AMOVE) {
-            if (t->fl & UF_FLY) { static const s8 fx[8] = {0, 1, -1, 0, 0, 1, -1, 1}, fy[8] = {0, 0, 0, 1, -1, 1, -1, -1}; order(u, o, (u16)(c + fx[k & 7] + fy[k & 7] * MW) & 4095, 0); k++; continue; }
-            for (ci = 0; ci < 3; ci++) if (ms[ci] == m) break;
-            if (!(have & (1 << ci))) { have |= (u8)(1 << ci); ctr[ci] = (m_pass[c] & m) ? free_near(c, m, 8) : c; if (ctr[ci] == 0xFFFF) ctr[ci] = u->cell; }
-            order(u, o, ctr[ci], 0);
-            if (u->order == O_HARVEST) continue;
-            for (;;) { if (k >= ring_cnt[6]) break; q = (u16)(ctr[ci] + p[k++]); if (q < MCELLS && !(m_pass[q] & m)) { u->home = q; break; } } /* своё место в строю */
-        } else order(u, o, c, tg);
+        if (o != O_MOVE && o != O_AMOVE) { order(u, o, c, tg); continue; }
+        if (t->fl & UF_FLY) { static const s8 fx[8] = {0, 1, -1, 0, 0, 1, -1, 1}, fy[8] = {0, 0, 0, 1, -1, 1, -1, -1}; order(u, o, (u16)(c + fx[k & 7] + fy[k & 7] * MW) & 4095, 0); k++; continue; }
+        ci = m == PB_ELF ? 1 : m == PB_SHIP ? 2 : m == PB_HOVER ? 3 : 0;
+        if (!(have >> ci & 1)) { have |= (u8)(1 << ci); ctr[ci] = (m_pass[c] & m) ? free_near(c, m, 8) : c; if (ctr[ci] == 0xFFFF) ctr[ci] = u->cell; }
+        order_slot(u, o, ctr[ci], &sl[ci == 2]);
     }
 }

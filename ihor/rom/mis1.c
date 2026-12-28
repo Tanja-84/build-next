@@ -143,7 +143,7 @@ static void m3_carts(void) { /* обоз едет, пока хоть у одно
         for (h = 0; h < 2; h++) if (hero_unit(h) && dist_cells(hero_unit(h)->cell, u->cell) < 11) esc = 1; } }
     if (n != (u16)ms_var[5]) { ms_var[5] = (s16)n; goal_num(0, "Телеги", n, 3); } if (!n) { defeat("Обоз остался в лесу."); return; }
     if (near <= 3 && far <= 8 && ms_var[0] < 8) { if (ms_var[0] == 4 && !ms_var[2]) return; if (ms_var[0] == 6 && !ms_var[3]) return; ms_var[0]++; }      /* хвост подтянулся — дальше */
-    { int safe = !foes_near(lead->cell, 7), ok = safe && esc; if (!ok && ms_var[4]) msg_at(safe ? "ТЕЛЕГИ ЖДУТ ОХРАНУ" : "ТЕЛЕГИ ВСТАЛИ: ВРАГ", lead->cell); if (ok != ms_var[4] || (ok && !(b_frame & 255))) { ms_var[4] = (s16)ok; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && (units[i].tag == 50 || units[i].tag == 51)) order(&units[i], ok ? O_MOVE : O_HOLD, ok ? way3[ms_var[0]] : units[i].cell, 0); } }
+    { int safe = !foes_near(lead->cell, 7), ok = safe && esc; if (!ok && ms_var[4]) msg_at(safe ? "ТЕЛЕГИ ЖДУТ ОХРАНУ" : "ТЕЛЕГИ ВСТАЛИ: ВРАГ", lead->cell); if (ok != ms_var[4] || (ok && !(b_frame & 255))) { ms_var[4] = (s16)ok; for (h = 1 << 8, i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && (units[i].tag == 50 || units[i].tag == 51)) order_slot(&units[i], ok ? O_MOVE : O_HOLD, ok ? way3[ms_var[0]] : units[i].cell, &h); } }
 }
 static void m3_main(void) {
     BEGIN(0)

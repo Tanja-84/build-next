@@ -7,7 +7,7 @@ import campaign as CMP
 SAT = 0xF400
 class Meter(Bot):
     peak = None
-    def look(self):
+    def look(self, cpu=True):
         m = self.m; L = m.L
         if self.peak is None:
             L.md_vram_ptr.restype = C.POINTER(C.c_uint8); L.md_cram_ptr.restype = C.POINTER(C.c_uint16); self.peak = dict(sprites=0, colors=0, vram=0, cpu=0.0, line=0); self.v = np.ctypeslib.as_array(L.md_vram_ptr(), (0x10000,))
@@ -21,12 +21,17 @@ class Meter(Bot):
         p = self.peak; p['sprites'] = max(p['sprites'], i); p['line'] = max(p['line'], int(rows.max()))
         p['vram'] = max(p['vram'], int((v.reshape(-1, 32).any(1)).sum()) * 32 / 1024)
         fb = np.ctypeslib.as_array(m.L.md_fb(), (224 * 320,)); p['colors'] = max(p['colors'], len(np.unique(fb)))
+        if not cpu: return
         s = float(self.prof.sum()); q = float(self.prof[self.idle[0]:self.idle[1]].sum()); self.prof[:] = 0
         if s: p['cpu'] = max(p['cpu'], (s - q) / s * 100)
-    def tick(self, n=60):
-        r = Bot.tick(self, n); self.look(); return r
 def one(key):
-    k, ch, fl = CMP.RUNS[key]; b = Meter(k, ch, fl, shots=False, diff=1); b.limit = 5 * 3600; b.look(); getattr(CMP, 'm%d' % k)(b); b.look(); return key, b.peak, b.m.info()['sp_min'], b.m.info()['dma_over']
+    k, ch, fl = CMP.RUNS[key]; b = Meter(k, ch, fl, shots=False, diff=1); b.limit = 5 * 3600; b.look(); step = b.m.frame; done = 0
+    def frame(n=1, pad=0):          # смотрим каждые 20 кадров, в разговорах тоже; загрузка процессора — по секундам
+        nonlocal done
+        while n > 0:
+            j = min(n, 20 - done % 20); step(j, pad); done += j; n -= j
+            if not done % 20: b.look(not done % 60)
+    b.m.frame = frame; getattr(CMP, 'm%d' % k)(b); b.look(); return key, b.peak, b.m.info()['sp_min'], b.m.info()['dma_over']
 if __name__ == '__main__':
     with Pool(4) as p: R = p.map(one, sys.argv[1:] or ['7a', '10a', '11c', '13a'], chunksize=1)
     for r in R: print(r)

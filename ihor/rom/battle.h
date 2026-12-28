@@ -118,6 +118,7 @@ void unit_hurt(Unit *u, s16 dmg, u8 from);
 void units_tick(void); void units_spots(void); extern u8 *flyers, fly_n;
 void order(Unit *u, u8 o, u16 cell, u8 target);
 void order_group(u8 sd, u8 o, u16 cell, u8 target);          /* всем выделенным */
+void order_slot(Unit *u, u8 o, u16 cell, u16 *form);          /* отряду: цель общая, место в строю у каждого своё; form = радиус << 8 */
 u16  free_near(u16 c, u8 mask, u8 r);                         /* свободная клетка рядом или 0xFFFF */
 u8   scan_foe(const Unit *u, u8 r); u8 scan_from(u16 c, u8 sd, u8 r, int air);
 u16  dist_cells(u16 a, u16 b);
@@ -135,7 +136,7 @@ u8   dir_to(s16 dx, s16 dy);
 /* ---------- пути ---------- */
 void path_reset(void);
 void path_ask(Unit *u, u16 goal, u8 bld);
-void path_idle(void);                                         /* считать, пока луч не дошёл до низа */
+void path_idle(int late);                                     /* считать, пока луч не дошёл до низа */
 void path_cancel(Unit *u);
 u16  path_queue(void);
 

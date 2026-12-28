@@ -98,7 +98,7 @@ void pic_frames(u16 n) { while (n--) { spr_begin(); idle_draw(); frame_end(); if
 void screen_off(void) {
     pal_black(); pal_fade(16); while (pal_busy()) { spr_begin(); if (idle_draw != scene_draw) idle_draw(); frame_end(); }
     display_off(); split_off(); sh_mode(0); hs_mode = 0; vdp_ctrl(0x9200); spr_begin(); scr_ax = scr_ay = scr_bx = scr_by = 0; pfx = 0; cine_on = 0; txt_blank = 0; pic_top = 160;
-    vram_fill(VRAM_PLANE_A, 0, 0x800); vram_fill(VRAM_PLANE_B, 0, 0x800); vram_fill(VRAM_WINDOW, 0, 0x800); vram_fill(VRAM_HSCROLL, 0, 448); pad_down = pad_up = 0; mouse_down = 0;
+    vram_fill(VRAM_PLANE_A, 0, 0x800); vram_fill(VRAM_PLANE_B, 0, 0x800); win_reset(); vram_fill(VRAM_HSCROLL, 0, 448); pad_down = pad_up = 0; mouse_down = 0;
 }
 void panel_pal(u8 fac);
 void cine_open(void) {

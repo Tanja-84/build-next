@@ -260,11 +260,9 @@ void map_view(void) {
 static const u8 mini_col[6][6] = { /* земля, грязь, ихор, вода, лес, скала — цвета палитры 0 панели */
     {8, 6, 10, 11, 9, 14}, {6, 5, 10, 11, 7, 3}, {14, 6, 10, 11, 9, 3}, {8, 5, 10, 9, 6, 14}, {5, 6, 10, 13, 7, 14}, {3, 6, 10, 11, 7, 14}};
 static u16 mini_px[1024]; static u8 mini_y;                   /* рисунок живёт в памяти: разговор занимает его тайлы, а потом карта возвращается сразу */
-static void mini_cells(void) { u16 *b = dma_room() >= 8 * 36 ? dma_alloc(64) : NULL, i; for (i = 0; i < 64; i++) if (b) b[i] = ATTR(0, 1, T_MINI + i); else plane_put(VRAM_WINDOW, i & 7, 20 + (i >> 3), ATTR(0, 1, T_MINI + i)); if (b) for (i = 0; i < 8; i++) dma_push(b + i * 8, (u16)(VRAM_WINDOW + (20 + i) * 128), 8); }
-void mini_show(void) { /* сперва рисунок, потом клетки: обрывков слов под картой не видно */
-    const u16 *p = mini_px; u16 v = T_MINI * 32, n = 32;
-    while (n--) { u16 k = 16, s = vdp_lock(); vdp_ctrl32(CMD_VRAM_W(v)); while (k--) { vdp_data32(*(const u32 *)p); p += 2; } irq_restore(s); v += 64; }     /* руками, порциями, мимо строки смены палитр */
-    mini_cells();
+void mini_show(void) { /* рисунок и клетки уходят одним гашением: обрывков слов под картой не видно */
+    u16 i; while (dma_room() < 1024 + 8 * 36) { spr_begin(); scene_draw(); frame_end(); }
+    dma_push(mini_px, T_MINI * 32, 1024); for (i = 0; i < 64; i++) plane_put(VRAM_WINDOW, i & 7, 20 + (i >> 3), ATTR(0, 1, T_MINI + i));
 }
 void mini_tick(void) {
     /* карта меньше 64 клеток стоит по центру */
