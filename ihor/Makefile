@@ -21,6 +21,7 @@ build/res/z80.res: rom/z80drv.asm tools/pack.py | build/obj
 	cd tools && python3 -c "from mdart import *; save_res('z80', {'Z80DRV': open(os.path.join(BUILD,'z80drv.bin'),'rb').read()})"
 build/res/%.res: tools/gen_%.py tools/mdart.py | build/obj
 	cd tools && python3 gen_$*.py
+build/res/font.res: tools/font_glyphs.txt
 build/res/fx.res: build/res/units.res build/res/buildings.res art/icons.cpp
 build/res/units.res: art/units.cpp art/figures.h art/kiln.h
 build/res/uports.res: build/res/units.res

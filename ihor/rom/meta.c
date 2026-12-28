@@ -92,7 +92,8 @@ static void team_screen(void) {
 }
 /* ---------- рынок ---------- */
 static const u16 rl_cost[RL_COUNT] = {0, 0, 220, 320, 260, 240, 300, 340, 280, 260, 380, 420};
-static void restock(void) { u8 i; for (i = 0; i < 4; i++) g.stock[i] = (u8)(rnd_n(11) + (i == 3 && rnd_n(4) == 0 ? 1 : 0)); for (i = 4; i < 6; i++) g.stock[i] = (u8)(2 + rnd_n(RL_COUNT - 2)); if (g.stock[4] == g.stock[5]) g.stock[5] = (u8)(g.stock[5] == RL_COUNT - 1 ? 2 : g.stock[5] + 1); }
+static void restock(void) { u8 i, j; for (i = 0; i < 3; i++) do { g.stock[i] = (u8)rnd_n(11); for (j = 0; j < i && g.stock[j] != g.stock[i]; j++) {} } while (j < i); if (!rnd_n(4)) g.stock[2] = 11;      /* бабушкино печенье завозят редко */
+    for (i = 4; i < 6; i++) g.stock[i] = (u8)(2 + rnd_n(RL_COUNT - 2)); if (g.stock[4] == g.stock[5]) g.stock[5] = (u8)(g.stock[5] == RL_COUNT - 1 ? 2 : g.stock[5] + 1); }
 static void coins(char *t) { char *d = fmt_s(t, "РЫНОК. В кошеле "); d = fmt_u(d, g.gold); fmt_s(d, " грошей"); }
 void market(void) {
     static const char *const jokes[6] = {"«Всё честное. Кроме цены.»", "«Возврата нет. Покупатели тоже не вернулись.»", "«Берите два — вдруг первый вас переживёт.»", "«Это не краденое. Это освобождённое.»", "«Торговаться можно. Помогает ли? Нет.»", "«Война войной, а обед — пять грошей.»"}; u8 cur = 0; mus_play(MUS_CAMP);
