@@ -65,7 +65,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:22px;height:30px;m
 .keys .pow{color:#fff;background:linear-gradient(#e85a3c,#b32a14 60%,#86190a);box-shadow:inset 0 1px 0 #ffb09c,0 3px 0 #4f0e04,0 5px 7px #0009}
 .pow i{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;background:#4a0d04;box-shadow:inset 0 1px 1px #0008}.on .pow i{background:#ffe08a;box-shadow:0 0 8px #ffc94d}
 .tuner{position:absolute;right:0;bottom:calc(100% - 40%);z-index:3;width:min(330px,86vw);display:grid;gap:4px;padding:10px;border-radius:14px;color:#2a1c16;background:var(--key);box-shadow:0 14px 34px #000b}
-.tuner[hidden]{display:none}.tuner label{display:grid;grid-template-columns:26px 1fr;gap:8px;padding:8px;border-radius:9px;cursor:pointer;line-height:1.25}.tuner label:hover{background:#0000000d}.tuner small{display:block;color:#6b5a4e}.tuner input{width:22px;height:22px;margin:2px 0 0;accent-color:#b32a14}
+.tuner[hidden]{display:none}.tuner label{display:grid;grid-template-columns:26px 1fr;gap:8px;padding:8px;border-radius:9px;cursor:pointer;line-height:1.25}.tuner label:hover{background:#0000000d}.tuner small{display:block;color:#6b5a4e}.tuner input{width:22px;height:22px;margin:2px 0 0;accent-color:#b32a14}.tuner button{min-height:44px;padding:0 14px;border:0;border-radius:9px;background:#2a1c16;color:#ffe9c4}.tuner button[hidden]{display:none}
 .subs{width:min(100%,900px);margin:18px auto 14px;min-height:92px;padding:12px 16px;border-radius:14px;color:#fff6e2;background:#1a1211e8;font-size:19px;line-height:1.4}
 .subs[hidden]{display:none}.subs b{display:block;color:var(--gold);font-size:16px}.subs div{display:grid;gap:8px;margin-top:8px}.subs div:empty{display:none}
 .subs button{min-height:46px;padding:8px 14px;border:0;border-radius:10px;text-align:left;color:#2a1c16;background:var(--key);font-size:18px;font-weight:500;line-height:1.2}
@@ -91,7 +91,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:22px;height:30px;m
 .how h2{margin-bottom:14px}table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:500;color:var(--ink2);padding:0 14px 8px 0}td{padding:9px 14px 9px 0;border-top:1px solid var(--rule);vertical-align:top}td:first-child{font-weight:700}
 kbd{display:inline-block;min-width:26px;padding:0 7px;border-radius:6px;font:500 15px/24px Jost,sans-serif;text-align:center;color:#2a1c16;background:var(--key);box-shadow:0 2px 0 #9f947d}
 .fine{margin-top:14px;color:var(--ink2);max-width:72ch}
-@media(min-width:1100px){.table{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:36px;align-items:center;padding-inline:max(4vw,calc((100vw - 1320px)/2))}.table>*{margin:0;max-width:none}.pad{justify-self:center}}
+@media(min-width:1100px){.table{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.42fr);gap:32px;align-items:start;padding-inline:max(3vw,calc((100vw - 1360px)/2))}.table>*{margin:0;max-width:none}.pad{justify-self:center;position:sticky;top:max(16px,calc(50vh - 160px))}}
 
 /* ---------- книжка ---------- */
 .book,.cart{background:var(--paper)}
@@ -137,8 +137,10 @@ footer{background:var(--wall2);color:var(--onwall2);padding-block:34px}footer p+
   .army ul{grid-template-columns:repeat(5,minmax(0,1fr))}.pad button small{font-size:13px}
   .stack thead{display:none}.stack tr{display:block;padding:10px 0;border-top:1px solid var(--rule)}.stack td{display:block;border:0;padding:1px 0}.how{margin-inline:0}
 }
+/* на телефоне показываем то, чем играют: палец или мышь; строка про пад появляется вместе с падом */
 @media(max-width:560px) and (pointer:coarse){.stack td:nth-child(2){display:none}}
-@media(max-width:560px) and (pointer:fine){.stack td:nth-child(3){display:none}}
+@media(max-width:560px) and (pointer:fine){.stack td:nth-child(4){display:none}}
+@media(max-width:560px){.stack:not(.gp) td:nth-child(3){display:none}}
 /* телефон боком: экран посередине, половинки пульта по краям */
 @media(orientation:landscape) and (max-height:520px) and (pointer:coarse){
   .room{min-height:100dvh;padding:4px;justify-content:center}.room header,.room .horns,.room::before,.room::after{display:none}

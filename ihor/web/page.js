@@ -133,12 +133,14 @@ function spot(e) {
 const stick = new Map(), press = new Map(); let later = null;
 const idle = () => { acts = []; want = later = null; stick.clear(); press.clear(); };      // новая игра не доигрывает чужих щелчков
 const tap = bit => { if (bit) stick.set(bit, 3); };
-const go = p => { if (acts.length) later = { x: p.x, y: p.y }; else want = { x: p.x, y: p.y }; };
+const go = p => { gpStick = false; if (acts.length) later = { x: p.x, y: p.y }; else want = { x: p.x, y: p.y }; };
 const btnDown = (bit, p) => { mb |= bit; press.set(bit, { x: p.x, y: p.y, seen: 0 }); };
 const btnUp = (bit, p) => { mb &= ~bit; const q = press.get(bit); press.delete(bit); if (!q || bit === MM) return; if (q.seen) act(p.x, p.y, { n: 1, gap: 1 }); else act(q.x, q.y, { mb: bit }); };      // отпускание — тоже в своей точке, иначе щелчок с рывком станет рамкой
 const act = (x, y, o) => acts.push({ x: clampX(x), y: clampY(y), n: 3, gap: 2, w: 0, t: 0, ...o });
 const icon = i => act(224 + 12 + (i & 3) * 24, 168 + 12 + (i >> 2) * 24, { mb: ML, home: true });
 function feed() {                                           // ввод перед каждым кадром
+  if (!live) { M.pad(0, 0); M.mouse(1, 0, 0, 0); return; }
+  if (C.tv_pad) M.ram_w16(C.tv_pad, gpStick ? 1 : 0);       // курсор ведёт стик, а не мышь: подсказки остаются про пад
   let dx = 0, dy = 0, bits = padBits | keyBits | gpBits, b = acts.length ? mb & MM : mb;
   for (const [k, n] of stick) { bits |= k; if (n > 1) stick.set(k, n - 1); else stick.delete(k); }
   for (const [k, q] of press) if (b & k) q.seen++;
@@ -157,13 +159,13 @@ function feed() {                                           // ввод пере
   M.pad(0, bits); M.mouse(1, dx, dy, b);
 }
 function sound() {
-  const n = M.audio(4096); if (!snd.put || !live) return;
+  const n = M.audio(4096); if (!snd.put || !live || snd.ctx.state !== 'running') return;
   const a = new Float32Array(n * 2); for (let i = 0; i < a.length; i++) { const v = pcm[i] / 26000; a[i] = v > .9 ? .9 + (v - .9) * .3 : v < -.9 ? -.9 + (v + .9) * .3 : v; }
   snd.put(a);
 }
 let last = 0, acc = 0, est = FT, raf = 0, dirty = 0, glowT = 0, slow = 0;
 function tick(now) {
-  raf = requestAnimationFrame(tick); let dt = now - last; last = now; if (!on || paused()) return; if (dt > 200) dt = FT;
+  raf = requestAnimationFrame(tick); let dt = now - last; last = now; if (!hidden) gpPoll(); if (!on || paused()) return; if (dt > 200) dt = FT;
   est += (dt - est) * .06; const near = Math.round(dt / FT); if (Math.abs(est - FT) < .55 && Math.abs(dt - near * FT) < 4) dt = near * FT;      // экран около 60 Гц — кадр в кадр
   acc += dt; let n = Math.floor(acc / FT + .02); if (n < 1) return; acc -= n * FT; if (acc < 0) acc = 0; if (n > 3) { n = 3; acc = 0; }
   if (snd.put && live) M.rate(Math.round(snd.rate * (1 + Math.max(-.006, Math.min(.006, (9600 - snd.fill) / 9600 * .006)))));
@@ -191,7 +193,7 @@ function subs() {
 }
 
 /* ---------- экранные надписи, снимки ---------- */
-let osdT = 0; const osd = s => { const o = $('osd'); o.textContent = s; o.classList.add('see'); clearTimeout(osdT); osdT = setTimeout(() => o.classList.remove('see'), 1500); };
+let osdT = 0; const osd = (s, stay) => { const o = $('osd'); o.textContent = s; o.classList.add('see'); clearTimeout(osdT); if (!stay) osdT = setTimeout(() => o.classList.remove('see'), 1500); };
 const freeze = () => { M.state_save(); return pack(mem8.slice(M.stage(), M.stage() + M.state_size())); };
 const thaw = t => { const a = unpack(t); if (a.length !== M.state_size()) return false; mem8.set(a, M.stage()); if (!M.state_load()) return false; idle(); subP = -1; snd.clear(); return true; };
 const keep = (k) => { if (!on || !live) return false; return store.set(k, C.hash + '|' + freeze()); };
@@ -209,6 +211,7 @@ function power(v, fresh) {
 async function play(fresh) {
   waiting = false; if (fresh) { cold(); store.del('auto'); } else if (!on) power(true, true);
   live = true; on = true; document.body.classList.add('playing', 'on'); $('power').setAttribute('aria-pressed', true); subP = -1; cv.focus({ preventScroll: true }); await soundOn(); if (snd.ctx) M.rate(Math.round(snd.rate));
+  setTimeout(() => { if (live && snd.ctx && snd.ctx.state !== 'running') { osd('ЗВУК ВКЛЮЧИТСЯ ОТ ЩЕЛЧКА ИЛИ КЛАВИШИ', true); snd.ctx.onstatechange = () => { if (snd.ctx.state === 'running') { snd.ctx.onstatechange = null; osd('ЗВУК ЕСТЬ'); } }; } }, 700);
 }
 function plate(resume) {
   $('warm').hidden = true; $('go').hidden = false; $('gonote').hidden = false; $('again').hidden = !resume; $('go').textContent = resume ? 'Продолжить бой' : 'Включить';
@@ -226,7 +229,7 @@ $('power').onclick = () => { if (!M) return; if (on && live) power(false); else 
 $('go').onclick = () => { if (resumeText) { const t = resumeText; resumeText = null; play(false).then(() => thaw(t)); } else play(true); };
 $('again').onclick = () => { resumeText = null; play(true); };
 const tuner = v => { $('tuner').hidden = !v; $('tune').setAttribute('aria-expanded', v); if (v) $('oc').focus({ preventScroll: true }); };
-$('tune').onclick = () => tuner($('tuner').hidden);
+$('tune').onclick = () => tuner($('tuner').hidden); $('learn').onclick = teach;
 document.addEventListener('pointerdown', e => { if (!$('tuner').hidden && !e.target.closest('#tuner,#tune')) tuner(false); });
 $('oc').onchange = () => { store.set('oc', +$('oc').checked); if (M) M.overclock($('oc').checked ? 200 : 100); };
 $('ym').onchange = () => { store.set('ym', +$('ym').checked); if (M) M.ym_clean($('ym').checked ? 1 : 0); };
@@ -260,13 +263,43 @@ addEventListener('keyup', e => { held.delete(e.code); if (WASD.includes(e.code))
 addEventListener('blur', () => { held.clear(); keyBits = 0; mb = 0; press.clear(); pan.on = false; });
 
 /* ---------- геймпад ---------- */
-let gpSeen = false;
-function gamepad() {
-  gpBits = 0; ax = ay = 0; let g = null; try { g = [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length > 9); } catch { return; } if (!g) return; if (!gpSeen) { gpSeen = true; osd('ГЕЙМПАД НАШЁЛСЯ'); }
-  [[0, PAD.A], [1, PAD.B], [2, PAD.C], [3, PAD.Z], [4, PAD.X], [5, PAD.Y], [8, PAD.MODE], [9, PAD.START], [12, PAD.UP], [13, PAD.DOWN], [14, PAD.LEFT], [15, PAD.RIGHT]].forEach(([i, b]) => { if (g.buttons[i] && g.buttons[i].pressed) gpBits |= b; });
-  const dz = v => Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84, x = dz(g.axes[0] || 0), y = dz(g.axes[1] || 0), u = dz(g.axes[2] || 0), w = dz(g.axes[3] || 0);
-  if (x || y) { if (inBattle()) want = { x: clampX((want ? want.x : r16(C.cur_x)) + x * Math.abs(x) * 7), y: clampY((want ? want.y : r16(C.cur_y)) + y * Math.abs(y) * 7) }; else gpBits |= (x < -.5 ? PAD.LEFT : x > .5 ? PAD.RIGHT : 0) | (y < -.5 ? PAD.UP : y > .5 ? PAD.DOWN : 0); }
+// Буквы те же, что на самом паде: игра говорит «X — вся рота», и это X. Приставочных C и Z на нынешних падах нет, они на правом и левом плече.
+// Пад не нажимает за игрока «звук»: браузер ждёт для этого щелчка или клавиши, о чём и говорит надпись.
+const GPB = [[PAD.A, PAD.B, PAD.X, PAD.Y], [PAD.A, PAD.B, PAD.X, PAD.Y], [PAD.B, PAD.A, PAD.Y, PAD.X]].map(a => [...a, PAD.Z, PAD.C, PAD.Z, PAD.C, PAD.MODE, PAD.START, 0, 0, PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT]);
+const GPN = [{ A: 'A', B: 'B', X: 'X', Y: 'Y', L: 'LB', R: 'RB', M: 'Back', S: 'Start' }, { A: 'крестик', B: 'кружок', X: 'квадрат', Y: 'треугольник', L: 'L1', R: 'R1', M: 'Share', S: 'Options' }, { A: 'A', B: 'B', X: 'X', Y: 'Y', L: 'L', R: 'R', M: 'минус', S: 'плюс' }];
+const LESSON = [['A — ПРИКАЗ', PAD.A], ['B — ОТМЕНА', PAD.B], ['C — ПАНЕЛЬ', PAD.C], ['X — ВСЯ РОТА', PAD.X], ['Y — ГЕРОЙ', PAD.Y], ['Z — В АТАКУ', PAD.Z], ['MODE — ГДЕ БОЙ', PAD.MODE], ['START — ПАУЗА', PAD.START], ['ВВЕРХ', PAD.UP], ['ВНИЗ', PAD.DOWN], ['ВЛЕВО', PAD.LEFT], ['ВПРАВО', PAD.RIGHT]];
+let gp = null, gpKind = 0, gpOwn = null, gpRaw = 0, gpSt = [0, 0, 0, 0], gpMute = true, gpStick = false, lesson = null;
+const dz = v => Math.abs(v || 0) < .16 ? 0 : (v - Math.sign(v) * .16) / .84;
+const gpTell = () => { const n = GPN[gpKind]; $('gonote').textContent = gpOwn || gp.mapping === 'standard' ? `Геймпад готов, ${n.S} начинает. Панель — ${n.R}, атака — ${n.L}.` : 'Геймпад незнакомый: кнопки назначаются в «Настройке».'; };
+function gpMeet(g) {
+  gp = g; gpMute = true; gpKind = /054c|dual ?shock|dual ?sense|playstation/i.test(g.id) ? 1 : /057e|nintendo/i.test(g.id) ? 2 : 0;
+  gpOwn = null; try { gpOwn = JSON.parse(store.get('gp.' + g.id)); } catch { /* назначим заново */ }
+  $('learn').hidden = false; gpTell(); keysTable(); osd(gpOwn || g.mapping === 'standard' ? 'ГЕЙМПАД НАШЁЛСЯ' : 'ГЕЙМПАД НЕЗНАКОМЫЙ: ОТКРОЙТЕ НАСТРОЙКУ');
+}
+function gpPoll() {                                         // каждый показ экрана: и до включения, и пока страница пролистнута к описанию кнопок
+  let g = null; try { g = [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length > 5) || null; } catch { /* рамка не пускает */ }
+  if (!g) { if (gp) { gp = lesson = null; gpRaw = 0; gpSt = [0, 0, 0, 0]; light(); $('learn').hidden = true; osd('ГЕЙМПАД ОТКЛЮЧИЛСЯ'); if (live && inBattle()) tap(PAD.START); } return; }      // села батарейка — пауза, а не разгром
+  if (!gp || gp.id !== g.id) gpMeet(g); gp = g;
+  const dn = g.buttons.map(b => b.pressed || b.value > .5), was = gpRaw; let bits = 0;
+  if (lesson) { study(dn, g.axes); return; }
+  if (gpOwn) { for (const [bit, k, v] of gpOwn) if (k < 100 ? dn[k] : Math.abs((g.axes[k - 100] || 0) - v) < .25) bits |= bit; } else dn.forEach((v, i) => { if (v) bits |= GPB[gpKind][i] || 0; });
+  gpSt = [0, 1, 2, 3].map(i => dz(g.axes[i])); gpRaw = bits; if (bits !== was) light();
+  if (gpMute) { if (bits) gpRaw = 0; else gpMute = false; }     // кнопка, которой включили, до игры не доходит
+  if (!live && gpRaw & (PAD.A | PAD.START) && !offstage && !$('go').hidden) { gpMute = true; gpRaw = 0; $('go').click(); }
+}
+function gamepad() {                                        // перед кадрами приставки
+  gpBits = gpRaw; ax = ay = 0; const [x, y, u, w] = gpSt, war = inBattle();
+  if (x || y) { if (war && !r8(C.in_panel)) { gpStick = true; want = { x: clampX((want ? want.x : r16(C.cur_x)) + x * Math.abs(x) * 7), y: clampY((want ? want.y : r16(C.cur_y)) + y * Math.abs(y) * 7) }; } else gpBits |= (x < -.5 ? PAD.LEFT : x > .5 ? PAD.RIGHT : 0) | (y < -.5 ? PAD.UP : y > .5 ? PAD.DOWN : 0); }
   if (u || w) { ax = -u * 7; ay = -w * 7; }
+}
+/* незнакомый пад: страница называет кнопки по очереди, игрок их нажимает; крестовина бывает и осью */
+function teach() { if (!gp) return; lesson = { i: 0, map: [], rest: [...gp.axes], held: true }; gpRaw = 0; light(); tuner(false); osd('НАЖМИТЕ НА ПАДЕ: ' + LESSON[0][0], true); }
+function study(dn, axes) {
+  const k = dn.indexOf(true), a = [...axes].findIndex((v, i) => Math.abs(v - lesson.rest[i]) > .6), hit = k >= 0 ? k : a >= 0 && lesson.i > 7 ? 100 + a : -1;
+  if (lesson.held) { if (hit < 0) lesson.held = false; return; } if (hit < 0) return;
+  lesson.held = true; lesson.map.push([LESSON[lesson.i][1], hit, hit < 100 ? 1 : +axes[a].toFixed(3)]);
+  if (++lesson.i < LESSON.length) { osd('НАЖМИТЕ НА ПАДЕ: ' + LESSON[lesson.i][0], true); return; }
+  gpOwn = lesson.map; lesson = null; gpMute = true; store.set('gp.' + gp.id, JSON.stringify(gpOwn)); gpTell(); osd('КНОПКИ НАЗНАЧЕНЫ');
 }
 
 /* ---------- мышь ---------- */
@@ -320,27 +353,31 @@ for (const b of pad.querySelectorAll('button')) {
   b.addEventListener('keydown', e => { if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); down(true); } }); b.addEventListener('keyup', () => down(false)); b.addEventListener('contextmenu', e => e.preventDefault());
 }
 const DIRS = PAD.UP | PAD.DOWN | PAD.LEFT | PAD.RIGHT;
-const steer = e => { const r = dp.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1; let b = 0; if (Math.hypot(x, y) > .18) { if (x < -Math.abs(y) * .42) b |= PAD.LEFT; if (x > Math.abs(y) * .42) b |= PAD.RIGHT; if (y < -Math.abs(x) * .42) b |= PAD.UP; if (y > Math.abs(x) * .42) b |= PAD.DOWN; } if (b) want = null; padBits = (padBits & ~DIRS) | b; dp.firstElementChild.style.transform = `perspective(300px) rotateX(${b & PAD.UP ? 12 : b & PAD.DOWN ? -12 : 0}deg) rotateY(${b & PAD.LEFT ? -12 : b & PAD.RIGHT ? 12 : 0}deg)`; };
+const lean = b => { dp.firstElementChild.style.transform = b ? `perspective(300px) rotateX(${b & PAD.UP ? 12 : b & PAD.DOWN ? -12 : 0}deg) rotateY(${b & PAD.LEFT ? -12 : b & PAD.RIGHT ? 12 : 0}deg)` : ''; };
+function light() { for (const b of pad.querySelectorAll('button')) b.classList.toggle('hit', !!(gpRaw & +b.dataset.b)); lean(gpRaw & DIRS); }      // нажали на своём — вдавилось и на нарисованном
+const steer = e => { const r = dp.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1; let b = 0; if (Math.hypot(x, y) > .18) { if (x < -Math.abs(y) * .42) b |= PAD.LEFT; if (x > Math.abs(y) * .42) b |= PAD.RIGHT; if (y < -Math.abs(x) * .42) b |= PAD.UP; if (y > Math.abs(x) * .42) b |= PAD.DOWN; } if (b) want = null; padBits = (padBits & ~DIRS) | b; lean(b); };
 dp.addEventListener('pointerdown', e => { e.preventDefault(); if (!live) { if (M) $('go').click(); return; } dpId = e.pointerId; try { dp.setPointerCapture(dpId); } catch { /* уже отпустили */ } steer(e); tap(padBits & DIRS); });
 dp.addEventListener('pointermove', e => { if (e.pointerId === dpId) steer(e); });
-for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) dp.addEventListener(n, () => { dpId = null; padBits &= ~DIRS; dp.firstElementChild.style.transform = ''; });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) dp.addEventListener(n, () => { dpId = null; padBits &= ~DIRS; lean(0); });
 pad.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 
 /* ---------- книжка ---------- */
 const kb = s => s.replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>');
-$('keys').innerHTML = [
-  ['Выбрать бойца', 'левый щелчок; двойной берёт всех таких же', 'тап'],
-  ['Взять рамкой', 'потянуть левой кнопкой', 'подержать палец и потянуть'],
-  ['Приказать', 'правый щелчок по земле, врагу или жиле', 'тап по месту или по врагу'],
-  ['Идти с боем', '[R] или [Z] отправит отряд к курсору', 'Z, затем тап по цели'],
-  ['Двигать карту', '[W] [A] [S] [D], край экрана, средняя кнопка', 'потянуть одним пальцем'],
-  ['Вся армия, герой', '[Q] или [X], [E] или [Y]', 'X и Y'],
-  ['Значки приказов', 'щелчок или [1]–[8] по порядку', 'тап по значку'],
-  ['К цитадели, строить', '[C], если никто не выбран', 'C'],
-  ['Умения другого героя', 'щелчок по его строке в составе отряда', 'тап по его строке'],
-  ['Отменить', '[Esc]', 'B'],
-  ['К событию, пауза', '[F] и [Enter]', 'MODE и START']
-].map(r => `<tr><td>${r[0]}</td><td data-l="Мышь и клавиши">${kb(r[1])}</td><td data-l="Палец">${r[2]}</td></tr>`).join('');
+const KEYS4 = [
+  ['Выбрать бойца', 'левый щелчок; двойной берёт всех таких же', 'курсор на бойца и {A}', 'тап'],
+  ['Взять рамкой', 'потянуть левой кнопкой', 'держать {A} и вести', 'подержать палец и потянуть'],
+  ['Приказать', 'правый щелчок по земле, врагу или жиле', 'курсор на место или врага и {A}', 'тап по месту или по врагу'],
+  ['Идти с боем', '[R] или [Z] отправит отряд к курсору', '{L} отправит отряд к курсору', 'Z, затем тап по цели'],
+  ['Двигать карту', '[W] [A] [S] [D], край экрана, средняя кнопка', 'правый стик или край', 'потянуть одним пальцем'],
+  ['Вся армия, герой', '[Q] или [X], [E] или [Y]', '{X} и {Y}', 'X и Y'],
+  ['Значки приказов', 'щелчок или [1]–[8] по порядку', '{R}, крестовина, {A}', 'тап по значку'],
+  ['К цитадели, строить', '[C], если никто не выбран', '{R}, если никто не выбран', 'C'],
+  ['Умения другого героя', 'щелчок по его строке в составе отряда', '{L}, пока открыты значки', 'тап по его строке'],
+  ['Отменить', '[Esc]', '{B}', 'B'],
+  ['К событию, пауза', '[F] и [Enter]', '{M} и {S}', 'MODE и START']
+];
+function keysTable() { const n = GPN[gpKind]; $('keys').parentNode.classList.toggle('gp', !!gp); $('keys').innerHTML = KEYS4.map(r => `<tr><td>${r[0]}</td><td data-l="Мышь и клавиши">${kb(r[1])}</td><td data-l="Геймпад">${r[2].replace(/\{(.)\}/g, (_, k) => `<kbd>${n[k]}</kbd>`)}</td><td data-l="Палец">${r[3]}</td></tr>`).join(''); }
+keysTable();
 const pic = i => `<span class="pic" style="background-image:var(--sheet);background-size:1400% 600%;background-position:${(i % 14) / 13 * 100}% ${Math.floor(i / 14) / 5 * 100}%"></span>`;
 $('rules').innerHTML = [
   [[0, 27, 18], 'Сначала накорми', 'Телеги сосут ихор из жил и возят в Куб. На ихор строят и нанимают, а от кухонь зависит, сколько едоков прокормит лагерь.'],
@@ -384,6 +421,7 @@ $('bars').innerHTML = C.bars.map(b => `<div><span>${b[0]}</span><strong>${b[1]}<
 function size() { const r = cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 3), w = Math.max(320, Math.round(r.width * d)), h = Math.max(224, Math.round(r.width * d * .7)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; if (M && scr) scr.draw(fbuf, mode); } }
 const ro = new ResizeObserver(size); ro.observe(cv0);
 const io = new IntersectionObserver(es => { const v = es[es.length - 1].intersectionRatio; offstage = v < .3; if (offstage) { keyBits = 0; held.clear(); snd.clear(); } }, { threshold: [0, .3, .6] }); io.observe(cv0);
+for (const n of ['pointerdown', 'touchend', 'keydown']) document.addEventListener(n, () => { if (live && snd.ctx && snd.ctx.state !== 'running') snd.ctx.resume(); }, true);      // пад включил без звука — звук придёт с первым щелчком
 document.addEventListener('visibilitychange', () => { hidden = document.hidden; if (hidden) { autosave(); keyBits = 0; held.clear(); if (snd.ctx) snd.ctx.suspend(); } else if (snd.ctx && live) snd.ctx.resume(); });
 addEventListener('pagehide', autosave);
 $('vol').value = store.get('vol') ?? 80; $('oc').checked = store.get('oc') === '1'; $('ym').checked = store.get('ym') === '1'; { const s = store.get('sub'); if (s !== null) wantSubs = s === '1'; $('sub').checked = wantSubs; $('subs').hidden = !wantSubs; }

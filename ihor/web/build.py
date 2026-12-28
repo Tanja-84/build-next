@@ -12,7 +12,8 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 BUILD = os.environ.get('IHOR_BUILD') or os.path.join(ROOT, 'build')
 FONTS = os.path.join(HERE, 'fonts')
-SYMS = ('cur_x', 'cur_y', 'mouse_dx', 'mouse_dy', 'ctrl_vbl', 'vbl_count', 'place_bt', 'cmd_wait', 'sub_name', 'sub_text', 'sub_op', 'sub_cur', 'mus_now', 'tv_off')
+SYMS = ('cur_x', 'cur_y', 'mouse_dx', 'mouse_dy', 'ctrl_vbl', 'vbl_count', 'place_bt', 'cmd_wait', 'sub_name', 'sub_text', 'sub_op', 'sub_cur', 'mus_now', 'tv_off', 'in_panel')
+MAYBE = ('tv_pad',)                                         # чего в старых прошивках нет
 CHUNK = 768 * 1024                                          # делится на 3: base64 без хвостов внутри
 
 
@@ -29,7 +30,7 @@ def symbols():
     out = subprocess.check_output(['m68k-linux-gnu-nm', os.path.join(BUILD, 'ihor.elf')], text=True); t = {}
     for ln in out.splitlines():
         p = ln.split()
-        if len(p) == 3 and p[2] in SYMS:
+        if len(p) == 3 and p[2] in SYMS + MAYBE:
             t[p[2]] = int(p[0], 16)
     miss = [s for s in SYMS if s not in t]
     if miss:
