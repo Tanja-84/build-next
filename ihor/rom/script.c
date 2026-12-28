@@ -18,7 +18,7 @@ static void talk_port(u8 who, u8 fr) { if (who != NARR) port_char(who, fr); }
 /* страница читает это прямо из памяти: крупные субтитры и кнопки ответов для телефона */
 const char *volatile sub_name, *volatile sub_text, *volatile sub_op[3]; volatile u8 sub_cur;
 static u8 cur_who; const char *talk_cap;                    /* подпись золотом над словами рассказчика */
-static void idle(void) { spr_begin(); idle_draw(); frame_end(); }
+static void idle(void) { vwf_flush(); spr_begin(); idle_draw(); frame_end(); }   /* холст уходит в видеопамять порциями: досылаем, пока ждём */
 static int pressed(void) { int p; if (cine_on && (pad_down & K_START)) cine_skip = 1; p = (pad_down & (K_A | K_C | K_START | K_B)) || (mouse_down & (MB_L | MB_R)); pad_down = pad_up = 0; mouse_down = 0; mouse_dx = mouse_dy = 0; return p; }
 static void talk_begin(u8 who) {
     u16 x, y; u8 x0 = who == NARR ? 5 : 10;
@@ -61,9 +61,9 @@ u8 ask(u8 who, const char *t, const char *a, const char *b, const char *c) {
     talk_ask = n; for (i = 0; i < 3; i++) sub_op[i] = i < n ? op[i] : NULL; if (cine_on) ptr_load(); else { hide_cursor = 0; cur_kind = 0; }
     for (;;) {
         if (dr) { for (i = 0; i < n; i++) { const char *s = op[i]; vwf_at(0, (u8)(y0 + i)); vwf_line_clear(); vwf_put(i == cur ? 0xBB : ' '); vwf_at(9, (u8)(y0 + i)); while (*s) vwf_put((u8)*s++); } vwf_flush(); sub_cur = cur; dr = 0; }
-        spr_begin(); if (cine_on) ptr_draw(); idle_draw(); frame_end();
+        vwf_flush(); spr_begin(); if (cine_on) ptr_draw(); idle_draw(); frame_end();
         if (pad_down & K_UP) { cur = (u8)((cur + n - 1) % n); dr = 1; sfx(SFX_CLICK); } if (pad_down & K_DOWN) { cur = (u8)((cur + 1) % n); dr = 1; sfx(SFX_CLICK); }
-        if (ptr_move() || (mouse_down & MB_L)) { s16 k = (s16)((cur_y >> 3) - 21 - y0); if (k >= 0 && k < n) { if (k != cur) { cur = (u8)k; dr = 1; sfx(SFX_CLICK); } if (mouse_down & MB_L) { mouse_down = 0; break; } } }      /* указатель выбирает строку сам */
+        if (ptr_move() || (mouse_down & MB_L)) { s16 k = (s16)(cur_y - 169 - y0 * 11); if (k >= 0 && (k /= 11) < n) { if (k != cur) { cur = (u8)k; dr = 1; sfx(SFX_CLICK); } if (mouse_down & MB_L) { mouse_down = 0; break; } } }      /* указатель выбирает строку сам */
         if (pad_down & (K_A | K_C | K_START)) { pad_down = 0; mouse_down = 0; break; }
         pad_down = 0; mouse_down = 0;
     }

@@ -19,8 +19,8 @@ API(pcm)        s16 *x_pcm(void)               { return pcm; }
 API(audio)      int  x_audio(int max)          { return md_audio(pcm, max > 4096 ? 4096 : max); }
 API(rate)       void x_rate(int hz)            { md_audio_rate(hz); }
 API(pad)        void x_pad(int p, int b)       { md_pad(p, b); }
-API(mouse)      void x_mouse(int on, int dx, int dy, int b) { md_mouse(on, dx, dy, b); }
-API(pend)       int  x_pend(int axis)          { return axis ? ms.dy : ms.dx; }     /* движение мыши, которое игра ещё не прочла */
+API(mouse)      void x_mouse(int on, int dx, int dy, int b) { md_mouse(on, dx, -dy, b); }   /* у приставочной мыши вверх — плюс */
+API(pend)       int  x_pend(int axis)          { return axis ? -ms.dy : ms.dx; }     /* движение мыши, которое игра ещё не прочла; вниз — плюс, как на экране */
 API(sram)       u8  *x_sram(void)              { return md_sram(); }
 API(sram_dirty) int  x_sram_dirty(void)        { return md_sram_dirty(); }
 API(ram8)       int  x_ram8(u32 a)             { return md_ram8(a); }

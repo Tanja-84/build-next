@@ -323,8 +323,8 @@ int md_state_load(const u8 *b) { u32 h[2]; memcpy(h, b, 8); if (h[0] != 0x494B48
 #undef X
     return 1; }
 #ifdef MD_NATIVE
-void md_dbg_info(s32 *o); u32 md_dbg_stack(u32 i); u16 *md_ram_ptr(void);
-u16 *md_ram_ptr(void) { return ram; }
+void md_dbg_info(s32 *o); u32 md_dbg_stack(u32 i); u16 *md_ram_ptr(void); const u8 *md_vram_ptr(void); const u16 *md_cram_ptr(void);
+u16 *md_ram_ptr(void) { return ram; } const u8 *md_vram_ptr(void) { return vdp.vram; } const u16 *md_cram_ptr(void) { return vdp.cram; }
 u32 md_dbg_stack(u32 i) { return md_un_st[i & 15]; }
 void md_dbg_info(s32 *o) {
     o[0] = (s32)cpu.faults; o[1] = (s32)cpu.fault_addr; o[2] = (s32)cpu.fault_pc; o[3] = (s32)cpu.pc; o[4] = (s32)ym.busy_viol; o[5] = (s32)md_unmapped;

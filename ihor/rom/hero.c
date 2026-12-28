@@ -52,7 +52,7 @@ void hero_xp(Unit *u, u16 x) {
 }
 /* Без кого нельзя, того не бросают: упавший герой лежит и ждёт своих. Успеют подойти — встанет. */
 u8 hero_alone;
-static const char *const lies[NHERO] = {"ВЕЛЕНА УПАЛА! ПОДНИМИТЕ ЕЁ!", "ЖМЫХ УПАЛ! ПОДНИМИТЕ ЕГО!", "СЭЛИЕ УПАЛА! ПОДНИМИТЕ ЕЁ!", "ОЗРИК УПАЛ! ПОДНИМИТЕ ЕГО!", "УРГА УПАЛА! ПОДНИМИТЕ ЕЁ!", "СЧЕТОВОД УПАЛ! ПОДНИМИТЕ ЕГО!"},
+static const char *const lies[NHERO] = {"ВЕЛЕНА УПАЛА! ПОДНИМИТЕ ЕЁ!", "ЖМЫХ УПАЛ! ПОДНИМИТЕ ЕГО!", "СЭЛИЕ УПАЛА! ПОДНИМИТЕ ЕЁ!", "ОЗРИК УПАЛ! ПОДНИМИТЕ ЕГО!", "УРГА УПАЛА! ПОДНИМИТЕ ЕЁ!", "СЧЕТОВОД УПАЛ! ПОМОГИТЕ!"},
                          *const rose[NHERO] = {"ВЕЛЕНА ВСТАЛА", "ЖМЫХ ВСТАЛ", "СЭЛИЕ ВСТАЛА", "ОЗРИК ВСТАЛ", "УРГА ВСТАЛА", "СЧЕТОВОД ВСТАЛ"};
 #define DOWN_T (30 * 60)
 #define HELP_T 120
@@ -152,8 +152,7 @@ void pickup(Unit *u) {
     u16 i;
     for (i = 0; i < MAXITEM; i++) if (items[i].kind && items[i].cell == u->cell) {
         Item *t = &items[i]; u8 k = t->kind;
-        if ((k == IT_RELIC || k == IT_STORY) && !u->hero) return;
-        if (u->side != SD_ME) return;
+        if (u->side != SD_ME) return;                            /* поднимает любой свой: солдат, вставший на находку, не должен её запирать */
         t->kind = IT_NONE; sfx(SFX_PICK); fx_new(UG_FX_SPARK, u->x >> 4, u->y >> 4, 5, 1);
         switch (k) {
         case IT_ICHOR: side[SD_ME].ichor += t->arg * 10; msg("НАЙДЕН ИХОР"); break;

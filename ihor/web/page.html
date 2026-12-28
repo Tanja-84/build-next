@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Ихор: Передел мира</title>
+<meta name="claude:search" content="Ихор — шестнадцатибитная стратегия в реальном времени про войну за кровь мёртвого бога: орки, эльфы, маги, наёмники, пришлые. Страница показывает красный телевизор на бирюзовой кухне, внутри идёт настоящая прошивка Mega Drive в собственном эмуляторе. Играть можно мышью, клавиатурой, геймпадом или пальцем; ниже — книжка с управлением, героями и армиями. Похоже на классические RTS девяностых для приставок.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<main>
+<section class="room" id="igra">
+  <header>
+    <div><h1>Ихор: Передел мира</h1>
+    <p>Стратегия на шестнадцать бит. Война за кровь мёртвого бога, тринадцать глав, три конца.</p></div>
+    <nav><a href="#upravlenie">Управление</a><a href="#mir">Мир</a><a href="#geroi">Герои</a><a href="#storony">Армии</a><a href="#kartridzh">Картридж</a></nav>
+  </header>
+
+  <div class="tv" id="tv">
+    <svg class="cartr" viewBox="0 0 150 172" aria-hidden="true"><path d="M8 40q0-26 24-30 43-8 86 0 24 4 24 30v124q0 5-5 5h-9v-7H22v7h-9q-5 0-5-5z" fill="#1d1817"/><path d="M10 40q0-24 23-28 42-8 84 0 23 4 23 28v5q0-22-24-26-41-7-82 0-24 4-24 26z" fill="#6a5e5a"/><path d="M22 34q53-14 106 0v96H22z" fill="#c9371f"/><image href="/*TITLE*/" x="26" y="38" width="98" height="69" preserveAspectRatio="xMidYMid slice" style="image-rendering:pixelated"/><path d="M26 111h98v15H26z" fill="#f2ecdc"/><g transform="translate(47 122.5) scale(.0255)" fill="#2a1c16"><path d="/*NAME*/"/></g><path d="M22 140h106M22 146h106M22 152h106" stroke="#000" stroke-width="2.5"/></svg>
+    <svg class="pot" viewBox="0 0 190 170" aria-hidden="true"><path d="M8 62h28v14H20v18q0 6 8 6h8v12H22Q6 112 6 94z" fill="#17494a"/><path d="M182 62h-28v14h16v18q0 6-8 6h-8v12h14q16 0 16-18z" fill="#17494a"/><path d="M24 48h142l-7 98q-2 18-22 18H53q-20 0-22-18z" fill="#eee7d6"/><path d="M24 48h34l3 116h-8q-20 0-22-18z" fill="#fffaf0"/><path d="M136 48h30l-7 98q-2 18-22 18h-10z" fill="#c4b99f"/><path d="M20 42q0-6 6-6h138q6 0 6 6v5q0 6-6 6H26q-6 0-6-6z" fill="#17494a"/><path d="M62 50h20q2 0 2 5 0 20 3 30 3 12-7 12t-8-12q1-14-3-18-9-6-7-17z" fill="#f4b83c"/><path d="M95 50h14q0 12-3 16-6 3-8-2-3-6-3-14z" fill="#f4b83c"/><path d="M68 54q0 10 5 14 5 6 5 18" fill="none" stroke="#ffe9a8" stroke-width="3" stroke-linecap="round"/><path d="M30 36q14-22 65-22t65 22z" fill="#2a7472"/><path d="M34 34q14-17 58-18" fill="none" stroke="#7cc0b6" stroke-width="3" stroke-linecap="round"/><path d="M84 14q0-10 11-10t11 10z" fill="#c9371f"/></svg>
+    <svg class="horns" viewBox="0 0 400 130" aria-hidden="true"><g fill="none" stroke-linecap="round"><path d="M196 128 62 10" stroke="#7d8784" stroke-width="5"/><path d="M196 128 62 10" stroke="#e7ece9" stroke-width="2"/><path d="M130 70 62 10" stroke="#f5f8f6" stroke-width="1.4"/><path d="M204 128 318 22" stroke="#7d8784" stroke-width="5"/><path d="M204 128 318 22" stroke="#e7ece9" stroke-width="2"/></g><circle cx="61" cy="9" r="5" fill="#d6dcd9"/><circle cx="319" cy="21" r="5" fill="#d6dcd9"/><path d="M160 130q40-34 80 0z" fill="#2b2220"/></svg>
+    <div class="tube" id="tube">
+      <canvas id="scr" width="960" height="672" tabindex="0" role="application" aria-label="Экран игры «Ихор». Стрелки двигают курсор, пробел — приказ."></canvas>
+      <div class="osd" id="osd" aria-live="polite"></div>
+      <div class="plate" id="plate">
+        <div class="warm" id="warm"><span id="warmt">Лампы греются</span><i><b id="warmb"></b></i></div>
+        <button id="go" hidden>Включить</button>
+        <button id="again" class="ghost" hidden>Начать заново</button>
+        <small id="gonote" hidden>Со звуком. Лучше в наушниках.</small>
+      </div>
+    </div>
+    <button class="unfull" id="unfull">Свернуть</button>
+    <div class="strip"><button id="knobs" aria-expanded="false" aria-controls="board">Ручки</button><button id="full2">На весь экран</button></div>
+    <div class="board" id="board">
+      <svg class="name" viewBox="0 -930 2160 1240" aria-hidden="true"><path d="/*NAME*/"/></svg>
+      <button class="dial" id="mode" aria-label="Картинка"><span class="knob"></span><span class="cap"><b id="modet">Кинескоп</b><small>картинка</small></span></button>
+      <label class="vol"><span>Громкость</span><input id="vol" type="range" min="0" max="100" value="80"></label>
+      <div class="grille" aria-hidden="true"></div>
+      <div class="keys">
+        <button id="keep">Запомнить</button><button id="back">Вернуть</button>
+        <button id="full">На весь экран</button><button id="reset">Сброс</button>
+        <button id="tune" aria-expanded="false" aria-controls="tuner">Настройка</button><button id="power" class="pow" aria-pressed="false"><i></i>Сеть</button>
+      </div>
+      <div class="tuner" id="tuner" hidden>
+        <label><input type="checkbox" id="oc"><span>Разогнать процессор вдвое<small>На железе так нельзя. Большие бои идут без замедлений.</small></span></label>
+        <label><input type="checkbox" id="ym"><span>Чистый звук поздней ревизии<small>Без шороха тихих нот, как на второй модели приставки.</small></span></label>
+        <label><input type="checkbox" id="sub"><span>Крупные субтитры под экраном<small>Реплики и ответы обычным шрифтом.</small></span></label>
+      </div>
+    </div>
+  </div>
+  <div class="subs" id="subs" hidden><p id="subt" aria-live="polite">Включите телевизор. Дальше всё делает палец: тап приказывает, протяжка везёт карту.</p><div id="subo"></div></div>
+</section>
+
+<section class="table" id="upravlenie">
+  <div class="pad" id="pad" role="group" aria-label="Геймпад">
+    <svg viewBox="0 0 820 400" aria-hidden="true"><defs><linearGradient id="pb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4240"/><stop offset=".45" stop-color="#332c2a"/><stop offset="1" stop-color="#1c1716"/></linearGradient></defs>
+      <path d="M182 34c70-14 120 6 228 6s158-20 228-6c98 20 150 108 154 206 3 82-40 128-92 126-60-2-84-84-150-104-42-12-238-12-280 0-66 20-90 102-150 104-52 2-95-44-92-126C32 142 84 54 182 34z" fill="#0b0908" opacity=".35" transform="translate(0 16)"/>
+      <path d="M182 34c70-14 120 6 228 6s158-20 228-6c98 20 150 108 154 206 3 82-40 128-92 126-60-2-84-84-150-104-42-12-238-12-280 0-66 20-90 102-150 104-52 2-95-44-92-126C32 142 84 54 182 34z" fill="url(#pb)"/>
+      <path d="M182 36c70-14 120 6 228 6s158-20 228-6c80 16 128 78 146 152C756 112 708 66 640 54c-70-12-122 6-230 6S250 42 180 54C112 66 64 112 36 188 54 114 102 52 182 36z" fill="#6b605c" opacity=".55"/>
+      <circle cx="196" cy="176" r="104" fill="#191413"/><circle cx="196" cy="176" r="96" fill="#231d1b"/>
+      <path d="M498 228c-24-70 36-140 120-160 74-18 132 18 142 74 10 62-46 122-120 142-70 18-124-4-142-56z" fill="#231d1b"/></svg>
+    <div class="dpad" id="dpad"><svg viewBox="0 0 160 160" aria-hidden="true"><path d="M56 10h48v46h46v48h-46v46H56v-46H10V56h46z" fill="#0f0c0b" stroke="#000" stroke-width="3" stroke-linejoin="round"/><path d="M58 13h44v45h45v5h-45V58H58v5H13v-5h45z" fill="#4b4340" opacity=".7"/><g fill="#8b7f79"><path d="m80 24 10 14H70zM80 136 70 122h20zM24 80l14-10v20zM136 80l-14 10V70z"/></g><circle cx="80" cy="80" r="13" fill="#1f1917"/></svg></div>
+    <button class="s" data-b="2048" style="left:43.4%;top:21%"><b>MODE</b><small>где бой</small></button>
+    <button class="s" data-b="128" style="left:43.4%;top:42%"><b>START</b><small>пауза</small></button>
+    <button class="xyz" data-b="1024" style="left:62.5%;top:22%"><b>X</b><small>армия</small></button>
+    <button class="xyz" data-b="512" style="left:73%;top:16.5%"><b>Y</b><small>герой</small></button>
+    <button class="xyz" data-b="256" style="left:83.5%;top:13%"><b>Z</b><small>атака</small></button>
+    <button class="abc" data-b="64" style="left:62.4%;top:46%"><b>A</b><small>приказ</small></button>
+    <button class="abc" data-b="16" style="left:73.4%;top:39%"><b>B</b><small>отмена</small></button>
+    <button class="abc" data-b="32" style="left:84.4%;top:34%"><b>C</b><small>панель</small></button>
+  </div>
+  <div class="how">
+    <h2>Управление</h2>
+    <table class="stack"><thead><tr><th>Что сделать</th><th>Мышь и клавиатура</th><th>Палец</th></tr></thead><tbody id="keys"></tbody></table>
+    <p class="fine">Геймпад подключается сам: левый стик водит курсор, правый тянет карту. Приставочные A, B, C лежат на пробеле, Esc и C, крестовина — на стрелках.</p>
+  </div>
+</section>
+
+<section class="book" id="kuhnya">
+  <h2>Три правила кухни</h2>
+  <ol class="rules" id="rules"></ol>
+</section>
+
+<section class="world" id="mir">
+  <div class="map" id="map"></div>
+  <div>
+    <h2>Твердь</h2>
+    <p>Единственный известный материк. Форма у него странная: академики спорят, на что она похожа, и подозрительно быстро меняют тему.</p>
+    <dl id="lands"></dl>
+  </div>
+</section>
+
+<section class="cast" id="geroi">
+  <h2>Кто сидит за столом</h2>
+  <ul id="cast"></ul>
+</section>
+
+<section class="sides" id="storony">
+  <h2>Шесть армий и одна жила</h2>
+  <div id="armies"></div>
+</section>
+
+<section class="cart" id="kartridzh">
+  <div>
+    <h2>Что внутри картриджа</h2>
+    <p>На странице работает настоящая прошивка: машинный код процессора 68000, драйвер звука для Z80, графика из 512 цветов видеочипа, музыка на шести голосах FM и четырёх простых. Её файл можно записать на картридж и вставить в приставку. Страница добавляет только телевизор, мышь и клавиатуру.</p>
+    <p>Эмулятор написан для этой игры с нуля и сверен кадр в кадр с двумя чужими. Имена, страны и войны выдуманы. Совпадения остаются на совести совпавших.</p>
+  </div>
+  <div class="bars" id="bars"></div>
+</section>
+</main>
+<footer>
+  <p>Игра сохраняется сама после каждой главы, в этом браузере. «Запомнить» и «Вернуть» хранят один снимок боя.</p>
+  <p>Код, графика, музыка и текст сделаны с нуля. Голоса: синтезатор RHVoice (LGPL), сильно обработаны. Шрифт страницы — Jost (OFL).</p>
+</footer>
+<noscript><p class="noscript">Телевизору нужен JavaScript: без него кинескоп не загорится.</p></noscript>
+/*DATA*/
+<script>
+/*JS*/
+</script>
+</body>
+</html>

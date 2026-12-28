@@ -197,10 +197,10 @@ static void m4_main(void) {
     say(Z, "В западной стене есть сток! Я туда помои лил. Узкий, но мы сегодня все похудели!"); say(V, "К стоку. Бегом."); say(Z, "Стой! А котёл? Кухня в юго-восточном углу, это же рядом!"); say(V, "Жмых."); say(Z, "Капитан. Форт у нас третий. Рота — вторая. Котёл — один."); say(V, "...Бегом.");
     WAIT(item_story == 1); goal_done(0); sfx(SFX_CLUB); feast(M4_POT); say(Z, "Не остыл! Налетай, кто живой, — на дорожку!"); say(S, "Он надел его на голову."); say(Z, "Лужёный. Пулю держит. Ложку — нет."); { Unit *u = hero_unit(HR_ZHMYH); if (u) { u->maxhp += 160; u->hp = u->maxhp; } } goals_clear(); goal_set(0, "К стоку на западе"); goal_set(1, "Сберечь троих");
     WAIT(come(1, M4_DOOR, 5)); say(CH_SOLDIER, "Стой, кто...|Капитан. Нам приказано стоять здесь. На случай, если вы пойдёте."); say(V, "Я иду."); say(CH_SOLDIER, "Вижу.|Ребята, кто-нибудь что-нибудь видел?"); tag_go(44, O_MOVE, M4_DOOR + 3 - 4 * MW); say(NARR, "Трое отвернулись к стене. В уставе такого поворота нет."); say(CH_SOLDIER, "Только там заперто, капитан. Снаружи."); say(V, "Кто запирает сток снаружи?"); say(S, "Тот, кто всё продумал."); say(Z, "Всё. Кроме тесака."); goal_set(2, "Жмых у двери");
-    WAIT(hero_near(HR_ZHMYH, XY(M4_DOOR), 3)); sfx(SFX_CLUB); shake = 14; gate_open(M4_DOOR - 1 - MW, 1, 4); goal_done(2); SLEEP(40);
+    WAIT(hero_near(HR_ZHMYH, XY(M4_DOOR), 5)); sfx(SFX_CLUB); shake = 14; gate_open(M4_DOOR - 1 - MW, 1, 4); goal_done(2); SLEEP(40);
     if (tag_unit(42)) { say(CH_SOLDIER, "Идите. Я прикрою. Всё равно колено."); say(V, "Рябой. Это приказ: за мной."); say(CH_SOLDIER, "Я двенадцать лет выполнял приказы. Один раз можно и нет."); { Unit *u = tag_unit(42); if (u) { unit_convert(u, SD_ALLY); u->tag = 43; side[SD_ALLY].foe = 1 << SD_E1; u->maxhp = u->hp = 700; order(u, O_AMOVE, M4_DOOR + 3, 0); } } }
     goals_clear(); goal_set(0, "Уйти за реку"); goal_set(1, "Сберечь троих");
-    WAIT(hero_near(0, XY(M4_EXIT), 4) && hero_near(1, XY(M4_EXIT), 5) && hero_near(2, XY(M4_EXIT), 5)); goal_done(0); letterbox(1);
+    WAIT(hero_near(0, XY(M4_EXIT), 6) && hero_near(1, XY(M4_EXIT), 9) && hero_near(2, XY(M4_EXIT), 9));      /* толпа у стока не должна мешать уходить */ goal_done(0); letterbox(1);
     say(S, "Он целился в тебя. Со стены. Долго. И не выстрелил."); say(V, "Он всегда плохо стрелял."); say(S, "Неправда."); say(V, "Неправда."); victory();
     END
 }
