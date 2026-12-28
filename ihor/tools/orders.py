@@ -6,7 +6,7 @@ from multiprocessing import Pool
 from mdpy import *
 MW, ME = 64, 1
 O_NONE, O_MOVE, O_AMOVE, O_ATTACK, O_HOLD, O_PATROL, O_HARVEST, O_RETURN = range(8)
-PA_AMOVE, PA_PATROL, PA_BUILD, PA_RALLY = 2, 5, 8, 13
+PA_AMOVE, PA_PATROL, PA_BUILD, PA_TRAIN, PA_REPAIR, PA_RALLY, PA_PAGE = 2, 5, 8, 9, 11, 13, 14
 BT_HQ, BT_MEAT, BT_BARR, BT_REF, BT_WALL = 0, 1, 2, 3, 10
 BS_WORK, NOPLACE, VELENA = 2, 255, 54
 s16be = lambda b: int.from_bytes(b, 'big', signed=True)
@@ -154,7 +154,9 @@ def play(how):
     m.w16('blds', 100, 36 * b.i + 8); s.icon(6); s.wait(120); s.ok('ремонт', me().hp > 100, me().hp)
     # ---- стены, продажа, пауза
     s.base(hq); k = [i for i in range(8) if m.mem('btn', 4 * i, 2) == bytes([PA_BUILD, BT_WALL])]; s.ok('значок стены на месте', k)
-    s.icon(k[0]); n = s.walls(); s.drag(60, 30, 130, 30); s.ok('стена тянется за курсором', s.walls() - n >= 3, s.walls() - n); s.key(B); s.ok('B выходит из стройки', m.r8('place_bt') == NOPLACE)
+    s.icon(k[0]); s.key(Y); s.ok('выбрал героя — призрак стройки погас', m.r8('place_bt') == NOPLACE and m.r16('sel_n') == 1, m.r8('place_bt'))
+    s.icon(0); s.key(X); s.ok('выбрал роту — недосказанный приказ забыт', not m.r8('cmd_wait'), m.r8('cmd_wait')); s.key(X); s.ok('X дважды — вся рота', m.r16('sel_n') == len(s.army()), (m.r16('sel_n'), len(s.army())))
+    s.drop(); s.base(hq); s.icon(k[0]); n = s.walls(); s.drag(60, 30, 130, 30); s.ok('стена тянется за курсором', s.walls() - n >= 3, s.walls() - n); s.key(B); s.ok('B выходит из стройки', m.r8('place_bt') == NOPLACE)
     s.drop(); s.click(*s.at(b)); g = s.gold(); s.icon(7); one = b.i in s.blds() and me().type == BT_BARR; s.icon(7); s.fr(20); s.ok('продажа со второго раза', one and not s.mine(BT_BARR) and s.gold() > g and s.said().startswith('ПРОДАНО'), (one, len(s.mine(BT_BARR)), s.gold() - g, s.said()))
     f = m.r32('b_frame'); s.key(START); s.fr(40); a = m.r32('b_frame'); s.fr(30); still = m.r32('b_frame') == a; s.key(START); s.fr(60); s.ok('START ставит паузу и снимает её', still and m.r32('b_frame') > a, (f, a, m.r32('b_frame')))
     s.ok('железо не жаловалось', not m.info()['faults'] and not m.info()['unmapped'], m.info())
