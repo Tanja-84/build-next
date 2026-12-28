@@ -255,13 +255,16 @@ static void hint_line(void) {
     txt8n(VRAM_WINDOW, 9, 27, s, 0, 31);
 }
 u8 mini_fast; static s32 ichor_shown; static u16 meat_shown;
-void panel_init(void) {
+void panel_pal(u8 fac) {
     static const u16 ui_pal[16] = {0x000, 0x000, 0x422, 0x644, 0xCEE, 0x024, 0x046, 0x28C, 0x062, 0x0A2, 0x0CE, 0x620, 0xE84, 0x22C, 0x866, 0x000};
     static const u16 uni[16] = {0x000, 0x002, 0x644, 0xA88, 0xCEE, 0x026, 0x24A, 0x6AE, 0x060, 0x4C6, 0x2CE, 0, 0, 0, 0x48E, 0xEC4};
-    u16 i; memset(icon_cur, 255, sizeof icon_cur); memset(btn, 0, sizeof btn);
+    u16 i;
     copy_words(&pal_panel[0], ui_pal, 16); copy_words(&pal_panel[16], uni, 16); copy_words(&pal_panel[32], uni, 16);
-    for (i = 0; i < 3; i++) pal_panel[32 + 11 + i] = pal_panel[16 + 11 + i] = team_ramp[side[SD_ME].fac][i];
+    for (i = 0; i < 3; i++) pal_panel[32 + 11 + i] = pal_panel[16 + 11 + i] = team_ramp[fac][i];
     for (i = 0; i < 16; i++) { u16 c = pal_panel[32 + i], g = (u16)((((c >> 1) & 7) + ((c >> 5) & 7) * 2 + ((c >> 9) & 7)) >> 3); pal_panel[48 + i] = (u16)((g << 1) | (g << 5) | ((g + (g > 0 && g < 7)) << 9)); }
+}
+void panel_init(void) {
+    memset(icon_cur, 255, sizeof icon_cur); memset(btn, 0, sizeof btn); panel_pal(side[SD_ME].fac);
     dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2);
     frame_static(); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; mark.t = 0; shown_port = 255; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
 }

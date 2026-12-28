@@ -77,3 +77,4 @@ static void think(u8 sd) {
     for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == sd && u->tag >= 90 && u->order == O_NONE && !u->atgt && !u->target && !(rnd() & 3)) { u16 t = pick_target(sd, u->cell); if (t) order(u, O_AMOVE, t, 0); } else if (ALIVE(u) && u->side == sd && (UTYPE(u)->fl & UF_HARV) && u->order == O_NONE) order(u, O_HARVEST, u->cell, 0); }
 }
 void ai_tick(void) { u8 k = (u8)(b_frame & 31); if (k < 24 && !(k & 7)) { if (ais[k >> 3].on) think((u8)(SD_E1 + (k >> 3))); } else if (k == 28 && ais[3].on) think(SD_ALLY); }
+void ai_delay(u16 sec) { u8 i; for (i = 0; i < 3; i++) if (ais[i].on) ais[i].next += (u32)sec * 60; }

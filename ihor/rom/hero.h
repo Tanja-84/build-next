@@ -28,7 +28,7 @@ typedef struct { u16 cell; u8 kind, arg; } Item;
 extern Item items[MAXITEM];
 void item_put(u16 cell, u8 kind, u8 arg); void pickup(Unit *u);
 extern u8 item_story;                         /* номер сюжетной находки, которую только что подняли */
-extern u8 ingr[12];                           /* запас ингредиентов */
+extern const char *const ingr_caps[12]; extern u8 ingr[12];                           /* запас ингредиентов */
 
 void maggot_put(u16 cell); void maggot_tick(Unit *u); void maggot_noise(u16 cell); extern u8 maggot_on;
 #endif

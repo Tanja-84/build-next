@@ -3,6 +3,7 @@
 #include "hero.h"
 #include "ui.h"
 #include "script.h"
+#include "pic.h"
 
 u8 b_result, b_pause; u32 b_frame; u16 b_time; u8 difficulty = 1, hide_cursor; const Battle *cur_battle;
 const char *goal_line[7]; static char goal_txt[6][20];
@@ -14,11 +15,12 @@ const u16 uni_pal[16] = {0x000, 0x002, 0x644, 0xA88, 0xCEE, 0x026, 0x24A, 0x6AE,
 static void side_pal(u16 line, u8 fac) { u16 c[16], i; copy_words(c, uni_pal, 16); for (i = 0; i < 3; i++) c[11 + i] = team_ramp[fac][i]; pal_set(line, c); }
 
 /* один кадр мира; ввод — по желанию */
-void dbg_tick(void);
+void dbg_tick(void); void dish_pre(void); void dish_apply(void);
+static void feed_tick(void) { u16 i; if ((side[SD_ME].b_fl & BFL_REGEN) && !(b_frame & 127)) for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == SD_ME && u->hp < u->maxhp) { u->hp += 2 + (u->maxhp >> 6); if (u->hp > u->maxhp) u->hp = u->maxhp; } } }
 static void step(int input) {
     dbg_tick();
     if (input) ctrl_tick();
-    units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick();
+    units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick(); feed_tick();
     map_view();
     spr_begin(); panel_sprites(); scene_draw();
     panel_tick(); if (b_frame & 1) mini_tick();
@@ -59,7 +61,31 @@ void squad(u8 sd, const char *s, u8 x, u8 y, u8 tag) {
     for (; *s; s++) { u8 r = 0, t; Unit *u; while (roles[r] && roles[r] != *s) r++; t = *s == 'Z' ? UG_N_ZOMBIE : *s == 'X' ? UG_N_BLOAT : *s == 'P' ? UG_N_PEASANT : *s == 'W' ? UG_N_WOLF : *s == 'D' ? UG_N_SPIDER : (u8)(f * 9 + r); u = unit_new(t, sd, CELL(x, y)); if (u) u->tag = tag; }
 }
 void squad_go(u8 sd, u8 tag, u8 o, u8 x, u8 y, u8 tg) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == sd && units[i].tag == tag) order(&units[i], o, CELL(x, y), tg); }
-void mission_wave(u8 sd, const char *s, u8 x, u8 y, u8 tx, u8 ty) { squad(sd, s, x, y, 90); squad_go(sd, 90, O_AMOVE, tx, ty, 0); }
+void mission_wave(u8 sd, const char *s, u8 x, u8 y, u8 tx, u8 ty) { char t[24]; u8 n = 0, i; for (i = 0; s[i] && n < 22; i++) { if (difficulty == 0 && (i & 3) == 3) continue; t[n++] = s[i]; if (difficulty == 2 && (i % 5) == 1) t[n++] = s[i]; } t[n] = 0; for (i = 1; i <= unit_hi; i++) if (units[i].tag == 91 && units[i].side == sd) units[i].tag = 90; squad(sd, t, x, y, 91); squad_go(sd, 91, O_AMOVE, tx, ty, 0); }
+int come(u8 bit, u16 c, u8 r) { u8 h; if (ms_flag & (1 << bit)) return 0; for (h = 0; h < NHERO; h++) if (herob[h].unit && dist_cells(units[herob[h].unit].cell, c) <= r) { ms_flag |= (u16)(1 << bit); return 1; } return 0; }
+u16 mine_near(u16 c, u8 r) { return count_near(SD_ME, XY(c), r); }
+u16 foes_near(u16 c, u8 r) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && FOES(SD_ME, units[i].side) && !(UTYPE(&units[i])->fl & UF_NOATK) && dist_cells(units[i].cell, c) <= r) n++; return n; }
+Unit *tag_unit(u8 t) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) return &units[i]; return NULL; }
+void tag_side(u8 t, u8 sd) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t && units[i].side != sd) { unit_convert(&units[i], sd); units[i].tag = t; } }
+void tag_rm(u8 t) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) unit_remove(&units[i]); }
+u16 tag_near(u8 t, u16 c, u8 r) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t && dist_cells(units[i].cell, c) <= r) n++; return n; }
+void tag_go(u8 t, u8 o, u16 c) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) order(&units[i], o, c, 0); }
+void team_colors(u8 a, u8 f) { u16 i; for (i = 0; i < 3; i++) { pal_dst[16 + 11 + i] = pal_cur[16 + 11 + i] = team_ramp[a][i]; pal_dst[48 + 11 + i] = pal_cur[48 + 11 + i] = team_ramp[f][i]; } pal_dirty = 1; }
+void gate_open(u16 c, u8 w, u8 h) { u8 x, y; for (y = 0; y < h; y++) for (x = 0; x < w; x++) { u16 q = (u16)(c + x + y * MW); if (m_bld[q] & BC_WALL) m_bld[q] = 0; ter_set(q, rnd() & 1 ? CELL_RUBBLE0 : CELL_BASE1); map_pass(q); fx_cell(UG_FX_DUST, q, 5); } map_redraw(); sfx(SFX_CRUMBLE); }
+void goal_num(u8 i, const char *s, u16 a, u16 b) { char t[24], *d = fmt_s(t, s); *d++ = ' '; d = fmt_u(d, a); *d++ = '/'; fmt_u(d, b); goal_set(i, t); }
+void goal_time(u8 i, const char *s, u16 n) { char t[24], *d = fmt_s(t, s); *d++ = ' '; d = fmt_u(d, n / 60); *d++ = ':'; *d++ = (char)('0' + n % 60 / 10); *d++ = (char)('0' + n % 10); *d = 0; goal_set(i, t); }
+void feast(u16 c) { u16 q; for (q = 0; q < ring_cnt[6]; q++) { u16 k = (u16)(c + ((const s16 *)A16(RING_OFF))[q]); if (k < MCELLS && m_unit[k] && (units[m_unit[k]].side == SD_ME || units[m_unit[k]].side == SD_ALLY)) { Unit *u = &units[m_unit[k]]; u->hp = u->maxhp; if (u->vis) fx_new(UG_FX_HEAL, u->x >> 4, u->y >> 4, 6, 2); } } sfx(SFX_HEAL); }
+int gone(u8 sd) { return !side[sd].nbld && !side[sd].nunit; }
+void base_put(u8 sd, u16 c, const char *b, const char *army) { /* ставит по спирали вокруг цитадели, оставляя проходы */
+    static const char k[] = "HMBRSWTDFA"; static const u8 ty[10] = {BT_HQ, BT_MEAT, BT_BARR, BT_REF, BT_STAB, BT_WORK, BT_TOWER, BT_DOCK, BT_MAST, BT_ALTAR}; u8 x = (u8)CX(c), y = (u8)CY(c); const s16 *rg = (const s16 *)A16(RING_OFF); Unit *u; u8 seen = side[sd].share && sd == SD_ME;
+    for (; *b; b++) { u8 i = 0, t; u16 q; while (k[i] && k[i] != *b) i++; if (!k[i]) continue; t = ty[i];
+        if (t == BT_HQ) { put_b(t, sd, (u8)(x - 1), (u8)(y - 1)); continue; }
+        for (q = ring_cnt[t == BT_TOWER ? 4 : 2]; q < ring_cnt[10]; q++) { u16 p = (u16)(c + rg[q]), a, bad = 0; s16 px, py; if (p >= MCELLS) continue; px = (s16)CX(p); py = (s16)CY(p); if (ABS(px - x) > 10 || px < 2 || py < 3) continue; if (seen) { u16 m; for (m = 0; m < 9; m++) m_fog[(CELL(px + m % 3, py + m / 3)) & 4095] |= FOG_SEEN; }
+            if (!bld_can(sd, t, (u16)px, (u16)py)) continue; if (t != BT_DOCK) for (a = 0; a < 25; a++) { s16 qx = (s16)(px - 1 + a % 5), qy = (s16)(py - 1 + a / 5); if (qx > px + btype[t].w || qy > py + btype[t].h) continue; if (m_bld[CELL(qx, qy)]) bad = 1; } if (bad) continue;
+            put_b(t, sd, (u8)px, (u8)py); break; }
+        if (t == BT_REF && (u = unit_new((u8)(side[sd].fac * 9 + R_HARV), sd, (u16)(c + 3 * MW)))) order(u, O_HARVEST, u->cell, 0); }
+    if (army) squad(sd, army, (u8)(x + 1), (u8)(y + 3), 0);
+}
 u16 count_near(u8 sd, u8 x, u8 y, u8 r) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == sd && dist_cells(units[i].cell, CELL(x, y)) <= r) n++; return n; }
 u16 count_tag(u8 t) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) n++; return n; }
 u16 count_type(u8 sd, u8 t) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == sd && units[i].type == t) n++; return n; }
@@ -104,7 +130,7 @@ u8 battle_run(const Battle *b) {
     u16 i; static const u8 col[7] = {2, 3, 3, 3, 3, 3, 1};
     pal_black(); pal_fade(14); while (pal_busy()) { spr_begin(); frame_end(); }
 again:
-    cur_battle = b; display_off(); split_off(); hs_mode = 0; vdp_ctrl(0x9200); spr_begin();
+    cur_battle = b; idle_draw = scene_draw; cine_on = 0; cine_skip = 0; display_off(); split_off(); hs_mode = 0; vdp_ctrl(0x9200); spr_begin();
     vram_fill(VRAM_PLANE_A, 0, 0x800); vram_fill(VRAM_PLANE_B, 0, 0x800); vram_fill(VRAM_WINDOW, 0, 0x800);
     font_load(2); txt_blank = T_UI + UIT_FLAT; dma_now(A16(FX_TILES), T_FX * 32, FX_TILES_SIZE / 2); dma_now(A16(SHROUD_TILES), T_SHROUD * 32, SHROUD_TILES_SIZE / 2);
     b_result = BR_RUN; b_frame = 0; b_time = 0; b_pause = 0; alarm_at = 0; shake = 0; maggot_on = 0;
@@ -119,7 +145,7 @@ again:
     heroes_reset(); units_reset(); blds_reset(); gfx_reset(); look_reset(); bld_tiles_reset(); memset(fxs, 0, sizeof fxs); memset(shots, 0, sizeof shots);
     map_load(A8(b->map_off), b->w, b->h, b->biome);
     ai_init(); cam_center(b->start); ctrl_init(); panel_init();
-    b->setup();
+    dish_pre(); b->setup(); dish_apply();
     vdp_ctrl(0x9294); sh_mode(1); split_on(158); map_redraw(); pal_now(); { u16 k; for (k = 0; k < 64; k++) pal_cur[k] = 0; } pal_fade(21);
     for (i = 0; i < 40; i++) { mini_tick(); }
     for (i = 0; i < 12; i++) { map_view(); spr_begin(); scene_draw(); panel_tick(); mini_tick(); frame_end(); if (i == 3) display_on(); }

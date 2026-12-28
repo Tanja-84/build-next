@@ -43,7 +43,7 @@ Unit *hero_place(u8 h, u16 c) {
 void hero_xp(Unit *u, u16 x) {
     HeroSt *h = &heroes[u->hero - 1];
     if (h->level >= 10) return;
-    h->xp += x;
+    h->xp += side[SD_ME].b_fl & BFL_XP ? x * 2 : x;
     while (h->level < 10 && h->xp >= hero_need(h->level)) {
         h->xp -= hero_need(h->level); h->level++; unit_stats(u); u->hp = u->maxhp;
         fx_new(UG_FX_RING, u->x >> 4, u->y >> 4, 5, 2); sfx(SFX_LEVEL); msg_at("НОВЫЙ УРОВЕНЬ", u->cell); panel_refresh();
@@ -60,10 +60,10 @@ void heroes_tick(void) {
     u8 h = (u8)(b_frame & 7), k;
     if (h >= NHERO) return;
     { HeroBt *b = &herob[h];
-      for (k = 0; k < 3; k++) b->cd[k] = b->cd[k] > 8 ? b->cd[k] - 8 : 0;
+      { u16 q = side[SD_ME].b_fl & BFL_COOL ? 14 : 8; for (k = 0; k < 3; k++) b->cd[k] = b->cd[k] > q ? b->cd[k] - q : 0; }
       if (b->unit) {
           Unit *u = &units[b->unit]; const HeroSt *s = &heroes[h]; s16 g = relic_sum(s, 5);
-          if (!(b_frame & 0x18) && u->load < 100) u->load += (u8)(1 + relic_sum(s, 4));
+          if (!(b_frame & 0x18) && u->load < 100) u->load += (u8)(1 + relic_sum(s, 4) + ((side[SD_ME].b_fl & BFL_MANA) != 0));
           if (u->load > 100) u->load = 100;
           if (!(b_frame & 0x38) && u->hp < u->maxhp) { u->hp += 1 + g * 2; if (u->hp > u->maxhp) u->hp = u->maxhp; }
       } else if (b->dead) {
@@ -119,8 +119,8 @@ none:
 /* ---------- находки ---------- */
 int relic_give(u8 r) { u8 h, k; for (k = 0; k < 2; k++) for (h = 0; h < NHERO; h++) if (heroes[h].on && !heroes[h].relic[k]) { heroes[h].relic[k] = r; if (herob[h].unit) unit_stats(&units[herob[h].unit]); return 1; } return 0; }
 void item_put(u16 c, u8 kind, u8 arg) { u16 i; for (i = 0; i < MAXITEM; i++) if (!items[i].kind) { items[i].cell = c; items[i].kind = kind; items[i].arg = arg; return; } }
+const char *const ingr_caps[12] = {"ГЛАЗ ТРОЛЛЯ", "ВОЛЧИЙ КЛЫК", "СГУСТОК ИХОРА", "ГРИБ-ХОХОТУН", "ПЕРО ГРИФОНА", "СОЛЬ МОРЯ", "ЖЕЛЕЗНАЯ СТРУЖКА", "СЛЕЗА ЭЛЬФА", "ОПАРЫШЕВО САЛО", "ЗВЁЗДНАЯ ПЫЛЬ", "КОСТЬ БОГА", "БАБУШКИНО ПЕЧЕНЬЕ"};
 void pickup(Unit *u) {
-    static const char *const in_name[12] = {"ГЛАЗ ТРОЛЛЯ", "ВОЛЧИЙ КЛЫК", "СЛЕЗА ИХОРА", "ГРИБ-ХОХОТУН", "ПЕРО ГРИФОНА", "СОЛЬ МОРЯ", "ЖЕЛЕЗНАЯ СТРУЖКА", "СЛЕЗА ЭЛЬФА", "ОПАРЫШЕВО САЛО", "ЗВЁЗДНАЯ ПЫЛЬ", "КОСТЬ БОГА", "БАБУШКИНО ПЕЧЕНЬЕ"};
     u16 i;
     for (i = 0; i < MAXITEM; i++) if (items[i].kind && items[i].cell == u->cell) {
         Item *t = &items[i]; u8 k = t->kind;
@@ -132,7 +132,7 @@ void pickup(Unit *u) {
         case IT_HEAL: { u16 q; for (q = 0; q < ring_cnt[4]; q++) { u16 c = (u16)(u->cell + RING[q]); if (c < MCELLS && m_unit[c] && units[m_unit[c]].side == SD_ME) { units[m_unit[c]].hp = units[m_unit[c]].maxhp; fx_cell(UG_FX_HEAL, c, 6); } } msg("ПОХЛЁБКА! ВСЕ СЫТЫ"); break; }
         case IT_RELIC: if (relic_give(t->arg)) msg(relics[t->arg].name); else { side[SD_ME].ichor += 300; msg("ПРОДАНО ЗА 300"); } break;
         case IT_MAP: { u16 c; for (c = 0; c < MCELLS; c++) m_fog[c] |= FOG_SEEN; map_redraw(); msg("КАРТА МЕСТНОСТИ"); break; }
-        case IT_FOOD: if (ingr[t->arg] < 9) ingr[t->arg]++; msg(in_name[t->arg]); break;
+        case IT_FOOD: if (ingr[t->arg] < 9) ingr[t->arg]++; msg(ingr_caps[t->arg]); break;
         case IT_MEN: { u8 n; for (n = 0; n < t->arg; n++) unit_new((u8)(side[SD_ME].fac * 9 + (n % 3 == 2 ? R_RNG : R_INF)), SD_ME, u->cell); msg("К ВАМ ПРИСОЕДИНИЛИСЬ"); break; }
         case IT_STORY: item_story = t->arg; break;
         }

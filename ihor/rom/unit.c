@@ -57,6 +57,7 @@ void target_clear(u8 t) {
 void unit_stats(Unit *u) {
     const UType *t = UTYPE(u); s16 old = u->maxhp;
     u->maxhp = (s16)(t->hp + ((t->hp * u->rank) >> 3) + ((t->hp * side[u->side].up_arm) >> 3));
+    if (side[u->side].b_hp) u->maxhp += (s16)((s32)u->maxhp * side[u->side].b_hp / 100);
     if (u->hero) u->maxhp = hero_maxhp(u);
     if (old && u->maxhp > old) u->hp += u->maxhp - old;
     if (u->hp > u->maxhp) u->hp = u->maxhp;
@@ -109,6 +110,7 @@ static void drop_boom(const Unit *u) { if (UTYPE(u)->fl & UF_BOOM) { fx_new(UG_F
 s16 roll_dmg(u8 sd, u8 dmg, u8 rank, u8 wpn, u8 arm) {
     u16 v = (u16)(dmg * dmg_tab[wpn][arm]);                     /* x8 */
     v += (v >> 3) * (u16)(rank + side[sd].up_atk);
+    if (side[sd].b_dmg) v = (u16)(v + (s16)((s16)v * side[sd].b_dmg) / 100);
     v = (u16)((v * (u16)(12 + (rnd() & 7))) >> 7);               /* 0.75..1.2 и деление на 8 */
     return v ? (s16)v : 1;
 }
@@ -190,6 +192,7 @@ u8 scan_foe(const Unit *u, u8 r) { const UType *t = UTYPE(u); if (t->fl & UF_NOA
 static u16 speed_of(const Unit *u, const UType *t) {
     u16 s = t->speed;
     if (u->hero) s = hero_speed(u);
+    if (side[u->side].b_spd) s = (u16)(s + (s16)((s16)s * side[u->side].b_spd) / 100);
     if (u->buff & BF_RAGE) s += s >> 2;
     if (m_pass[u->next] & PB_SOFT && !(t->fl & (UF_BEAST | UF_HOVER)) && t->role != R_HARV) s -= s >> 2;
     if (u->buff & BF_CURSE) s >>= 1;

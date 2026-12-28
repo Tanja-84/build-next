@@ -71,8 +71,9 @@ typedef struct {
     s32 ichor; u16 meat, cap;                  /* казна, занято мяса, лимит */
     u8 up_atk, up_arm, up_eco, alive;
     u16 nunit, nbld, kills, lost, razed; u8 ntype[12];
-    u16 mined; u8 ai, handicap; u16 have;       /* have — какие здания уже работают (биты) */
+    u16 mined; u8 ai, handicap; u16 have; s8 b_hp, b_dmg, b_spd; u8 b_fl; /* съеденное: проценты и BFL_* */       /* have — какие здания уже работают (биты) */
 } Side;
+enum { BFL_REGEN = 1, BFL_MANA = 2, BFL_XP = 4, BFL_COOL = 8 };
 extern Side side[NSIDE];
 #define FOES(a, b) (side[a].foe & (1 << (b)))
 
@@ -231,7 +232,7 @@ extern u8 difficulty;                                         /* 0 турист,
 extern const u16 team_ramp[7][3];
 
 /* ---------- текст ---------- */
-void font_load(u8 bg); extern u16 txt_blank;
+void font_load(u8 bg); extern u16 txt_blank, txt_font; void font_copy(u16 tile, u8 fg);
 void txt8(u16 plane, u16 x, u16 y, const char *s, u16 pal);
 void txt8n(u16 plane, u16 x, u16 y, const char *s, u16 pal, u16 width);
 char *fmt_u(char *d, u32 v); char *fmt_s(char *d, const char *s);

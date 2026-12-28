@@ -27,6 +27,7 @@ build/res/uports.res: build/res/units.res
 build/res/portraits.res: art/portraits.cpp art/kiln.h tools/quant.py
 build/res/buildings.res: art/buildings.cpp art/figures.h art/kiln.h
 build/res/terrain.res: art/terrain.cpp art/kiln.h
+build/res/scenes.res: art/scenes.cpp art/scene.h art/squant.cpp art/units.cpp art/buildings.cpp art/portraits.cpp art/figures.h art/kiln.h
 build/res/sound.res: tools/music.py tools/songs.py tools/instruments.py tools/pcm.py rom/snd.h
 build/res/maps.res: tools/maplib.py build/res/terrain.res
 build/assets.bin build/assets.h: $(GENS) build/res/z80.res tools/pack.py

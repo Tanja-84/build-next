@@ -1,0 +1,79 @@
+"""lint_text.py — ширина строк: всё ли влезает туда, куда выводится. Читает исходники и метрики шрифта из ресурсов."""
+import re, sys, os
+R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+H = open(R + '/build/assets.h').read(); B = open(R + '/build/assets.bin', 'rb').read()
+VW = int(re.search(r'#define FONT_VW (0x[0-9A-F]+)', H).group(1), 16)
+def w(s): return sum(B[VW + (c - 0x20) * 10] for c in s.encode('cp1251', 'replace') if c >= 0x20)
+def lit(t): return [m.group(1).replace('\\"', '"').replace('\\n', '\n') for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', t)]
+src = {f: open(R + '/rom/' + f, encoding='utf8').read() for f in sorted(os.listdir(R + '/rom')) if f.endswith('.c')}
+bad = 0
+def rep(k, s, n, m):
+    global bad; bad += 1; print('%-14s %4d > %d  %s' % (k, n, m, s))
+# газета: первая полоса — лид под фото, вторая — абзац и строки
+t = src['news.c']; ent = re.findall(r'\{("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*"|NULL), NW_', t)
+for h, l, sh, sd, ad in ent:
+    h, l, sh, sd = [lit(x)[0] for x in (h, l, sh, sd)]
+    if not h: continue
+    y = 10 if w(h) * 2 > 304 else 8
+    if w(h) * 2 > 304:
+        cut = 0; best = 9999
+        for k, c in enumerate(h):
+            if c == ' ':
+                q = max(w(h[:k]), w(h) - w(h[:k])); q -= 40 if h[k - 1] in '.!' and q < 150 else 0
+                if q < best: best, cut = q, k
+        for q in (h[:cut], h[cut + 1:]):
+            if w(q) * 2 > 304: rep('заголовок', q, w(q) * 2, 304)
+    yy = y * 8; cx = 128
+    for wd in l.split(' '):
+        if cx + w(wd) > 300: yy += 11; cx = 128 if yy < (y + 10) * 8 else 6
+        cx += w(wd) + w(' ')
+    if yy + 9 > 208: rep('лид', h, yy + 9, 208)
+    cx = 0; n = 1
+    for wd in sd.split(' '):
+        if cx + w(wd) > 298: n += 1; cx = 0
+        cx += w(wd) + w(' ')
+    if n > 4: rep('хроника', sd[:40], n, 4)
+    if ad != 'NULL' and w(lit(ad)[0]) > 304: rep('объявление', lit(ad)[0], w(lit(ad)[0]), 304)
+for s in lit(t[t.index('ads[24] = {'):t.index('};', t.index('ads[24] = {'))]):
+    if w(s) > 304: rep('объявление', s, w(s), 304)
+# рынок
+t = src['meta.c']
+for s in lit(t[t.index('jokes[6]'):t.index('u8 cur', t.index('jokes[6]'))]):
+    if w(s) > 304: rep('рынок', s, w(s), 304)
+# бой: цели, сообщения; меню; подсказки тайловым шрифтом
+for f, t in src.items():
+    for m in re.finditer(r'goal_set\(\d, (?:F\(\w+\) \? )?"([^"]*)"(?: : "([^"]*)")?', t):
+        for s in m.groups():
+            if s and len(s) > 17: rep('цель ' + f, s, len(s), 17)
+    for m in re.finditer(r'goal_num\(\d, "([^"]*)"', t):
+        if len(m.group(1)) > 10: rep('цель ' + f, m.group(1), len(m.group(1)), 10)
+    for m in re.finditer(r'\bmsg(?:_at)?\((?:[^"();]*\? )?"([^"]*)"(?: : "([^"]*)")?', t):
+        for s in m.groups():
+            if s and len(s) > 27: rep('весть ' + f, s, len(s), 27)
+    for m in re.finditer(r'\bask\((?:[^"]*?), "((?:[^"\\]|\\.)*)",\s*((?:"(?:[^"\\]|\\.)*"|NULL)),\s*((?:"(?:[^"\\]|\\.)*"|NULL)),\s*((?:"(?:[^"\\]|\\.)*"|NULL))', t):
+        q = m.group(1); op = [lit(x)[0] for x in m.groups()[1:] if x != 'NULL']; cx = 0; n = 1
+        for wd in q.split(' '):
+            if cx + w(wd) > 232: n += 1; cx = 0
+            cx += w(wd) + w(' ')
+        if n > 5 - len(op): rep('вопрос ' + f, q[:50], n, 5 - len(op))
+        for s in op:
+            if w(s) > 222: rep('ответ ' + f, s, w(s), 222)
+    for m in re.finditer(r'\.hint = "([^"]*)"', t):
+        if len(m.group(1)) > 37: rep('подсказка ' + f, m.group(1), len(m.group(1)), 37)
+    for m in re.finditer(r'\{"([^"]*)", "([^"]*)", 0\}', t):
+        if len(m.group(2)) > 37: rep('подсказка ' + f, m.group(2), len(m.group(2)), 37)
+# строки на бумажном листе
+for f, t in src.items():
+    for m in re.finditer(r'page_str\((\d+), [^,]*?(?:\([^)]*\)[^,]*)*, ((?:\w+ \? )?"[^;]*?)\);', t):
+        for s in lit(m.group(2)):
+            if int(m.group(1)) + w(s) > 304: rep('лист ' + f, s, int(m.group(1)) + w(s), 304)
+    for m in re.finditer(r'page_mid\([^,]*?, "([^"]*)", 0\)', t):
+        if w(m.group(1)) > 304: rep('лист ' + f, m.group(1), w(m.group(1)), 304)
+# неизвестные шрифту знаки
+for f, t in src.items():
+    for s in lit(t):
+        for c in s:
+            if c in '\n': continue
+            try: b = c.encode('cp1251')
+            except UnicodeEncodeError: rep('знак ' + f, repr(c) + ' ' + s[:40], 0, 0); break
+print('замечаний:', bad); sys.exit(bad > 0)

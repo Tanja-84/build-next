@@ -1,5 +1,6 @@
 // scene.h — большие картины: перспективная камера, рельеф, вода, туман, клубы дыма, точечный свет. На выходе RGB, палитры подбирает gen_scenes.py.
 #pragma once
+#include <array>
 #include "figures.h"
 #define main units_main
 namespace uu {

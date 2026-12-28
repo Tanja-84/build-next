@@ -6,9 +6,14 @@ void font_load(u8 bg) { /* bg — цвет фона тайлов (0 — проз
     for (i = 0; i < n; i++) { u16 v = s[i]; if (bg && i >= 16) { if (!(v & 0xF000)) v |= (u16)(bg << 12); if (!(v & 0x0F00)) v |= (u16)(bg << 8); if (!(v & 0x00F0)) v |= (u16)(bg << 4); if (!(v & 0x000F)) v |= bg; } d[i] = v; }
     dma_now(d, T_FONT * 32, n);
 }
+u16 txt_font = T_FONT;
+void font_copy(u16 tile, u8 fg) { /* второй комплект букв другим цветом на прозрачном */
+    const u16 *s = A16(FONT8); u16 *d = (u16 *)(void *)m_dist, n = FONT8_SIZE / 2, i, j; for (i = 0; i < n; i++) { u16 v = s[i], o = 0; for (j = 0; j < 4; j++) { u16 p = (v >> 12) & 15; v <<= 4; o = (u16)((o << 4) | (p == 4 ? fg : p)); } d[i] = o; }
+    dma_now(d, (u16)(tile * 32), n);
+}
 void txt8(u16 plane, u16 x, u16 y, const char *s, u16 pal) { txt8n(plane, x, y, s, pal, 0); }
 void txt8n(u16 plane, u16 x, u16 y, const char *s, u16 pal, u16 w) { /* w — добить пробелами до ширины */
-    const u8 *m = A8(FONT8_MAP); u16 at = ATTR(pal, 1, T_FONT), q = irq_save(), n = 0;
+    const u8 *m = A8(FONT8_MAP); u16 at = ATTR(pal, 1, txt_font), q = irq_save(), n = 0;
     vdp_ctrl32(CMD_VRAM_W(plane + (y & 31) * 128 + (x & 63) * 2));
     while (*s && (!w || n < w)) { u8 c = (u8)*s++; vdp_data(c <= 0x20 || !m[c - 0x20] ? (txt_blank ? (u16)((at & 0xE000) | txt_blank) : 0) : (u16)(at + m[c - 0x20])); n++; }
     while (n < w) { vdp_data(txt_blank ? (u16)((at & 0xE000) | txt_blank) : 0); n++; }
