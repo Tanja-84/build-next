@@ -31,6 +31,8 @@ void tip_off(void) { if (tip_t && tip_t == mtime) { mtime = 0; mdirty = 1; } tip
 /* ---------- выделение ---------- */
 #define SEL_MAX 60                                /* столько бойцов слушает один приказ: больше на экран не влезет, а строй встанет в шесть колец */
 void panel_refresh(void) { dirty = 1; look_dirty = 2; }
+static u8 sq_lost;                                /* в отряде убыло: строки состава перечтём, когда дойдёт черёд, а не на каждую смерть */
+void panel_lost(void) { if (sel_n > 1) sq_lost = 1; else panel_refresh(); }
 static void drop(void) { place_bt = 255; cmd_wait = 0; }        /* недосказанный приказ и призрак стройки: выбрали другое — забыто */
 void sel_clear(void) { u16 i; for (i = 1; i <= unit_hi; i++) units[i].sel = 0; sel_n = 0; sel_bld = 0; page = 0; dirty = 1; look_dirty = 2; drop(); }
 void sel_add(Unit *u) { if (!u->sel && ALIVE(u) && u->act != ACT_INSIDE) { u->sel = 1; sel_n++; sel_bld = 0; if (!focus || !units[focus].sel || !units[focus].hero) focus = (u8)unit_id(u); page = 0; dirty = 1; look_dirty = 2; } }
@@ -196,8 +198,8 @@ void panel_key(u8 i) {
     case PA_STOP: order_group(SD_ME, O_NONE, 0, 0); sfx(SFX_CLICK); break;
     case PA_HOLD: order_group(SD_ME, O_HOLD, 0, 0); sfx(SFX_CLICK); msg("СТОИМ НАСМЕРТЬ"); break;
     case PA_RETURN: for (k = 1; k <= unit_hi; k++) if (units[k].sel) order(&units[k], O_RETURN, 0, 0); sfx(SFX_CLICK); break;
-    case PA_SKILL: if (u) hero_skill(u, b->arg); break;
-    case PA_SPELL: { u8 t = 0; if (!u) break; if (u->load < 60) { msg("НЕ ХВАТАЕТ МАНЫ"); sfx(SFX_DENY); break; } if (b->arg != SP_TONIC && b->arg != SP_RAGE) { t = u->target ? u->target : u->atgt ? u->atgt : scan_foe(u, 6); if (!t || t >= TB) { msg("НЕКОГО"); sfx(SFX_DENY); break; } } else t = (u8)unit_id(u); if (spell_cast(u, b->arg, t ? units[t].cell : u->cell, t)) u->load -= 60; break; }
+    case PA_SKILL: if (u && u->hero) hero_skill(u, b->arg); break;
+    case PA_SPELL: { u8 t = 0; if (!u || UTYPE(u)->spell != b->arg) break; if (u->load < 60) { msg("НЕ ХВАТАЕТ МАНЫ"); sfx(SFX_DENY); break; } if (b->arg != SP_TONIC && b->arg != SP_RAGE) { t = u->target ? u->target : u->atgt ? u->atgt : scan_foe(u, 6); if (!t || t >= TB) { msg("НЕКОГО"); sfx(SFX_DENY); break; } } else t = (u8)unit_id(u); if (spell_cast(u, b->arg, t ? units[t].cell : u->cell, t)) u->load -= 60; break; }
     case PA_BUILD: if (!bld_avail(SD_ME, b->arg)) { u16 q; for (q = 0; q < BT_WALL; q++) if ((btype[b->arg].need >> q) & 1) { char s[40], *d = fmt_s(s, "СНАЧАЛА: "); fmt_s(d, btype[q].name); msg(s); } sfx(SFX_DENY); break; } if (side[SD_ME].ichor < btype[b->arg].cost) { deny(NO_ICHOR); break; } place_bt = b->arg; sfx(SFX_CLICK); if (in_panel || !use_mouse) { in_panel = 0; cur_x = 160; cur_y = 90; } base_view(); msg(btype[b->arg].hint); break;
     case PA_TRAIN: r = bld_train(&blds[sel_bld], b->arg); if (r) deny(r); else sfx(SFX_OK); dirty = 1; break;
     case PA_CANCEL: bld_untrain(&blds[sel_bld]); sfx(SFX_BACK); dirty = 1; break;
@@ -232,22 +234,49 @@ static void frame_static(u8 mini, u8 y0) {
     for (y = y0; y < 28; y++) for (x = mini ? 0 : 8; x < 40; x++) wtile(x, y, x < 8 ? T_MINI + (y - 20) * 8 + x : x == 8 ? T_UI + (y == 21 || y == 26 ? UIT_VRIVET : UIT_VBAR) : T_UI + UIT_FLAT);
     plane_rect(VRAM_WINDOW, 28, 21, 12, 6, ATTR(0, 1, T_UI + UIT_FILL));
 }
-static u8 icon_wait;                                          /* значки, которым не хватило места в гашении */
+static u8 icon_wait, icon_all;                                /* значки, которым не хватило места в гашении; рамку рисовали заново — нужны все */
 static void icon_tiles(u8 i) { /* плашка значка: палитра 2 — доступен, 3 — тускло */
     u16 k = (u16)(T_ICON + i * 9), x = (u16)(28 + (i & 3) * 3), y = (u16)(21 + (i >> 2) * 3), a = ATTR(btn[i].ok ? 2 : 3, 1, k); icon_wait &= (u8)~(1 << i);
     if (!btn[i].act) { plane_rect(VRAM_WINDOW, x, y, 3, 3, ATTR(0, 1, T_UI + UIT_FILL)); icon_cur[i] = 0xFFFF; return; }
     if (icon_cur[i] != btn[i].icon) { if (dma_room() < 144 + 3 * 31) { icon_wait |= (u8)(1 << i); return; } dma_push(A16(ICONS + (u32)btn[i].icon * 288), (u16)(k * 32), 144); icon_cur[i] = btn[i].icon; }
     { static const u16 q[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8}; plane_map(VRAM_WINDOW, x, y, 3, 3, q, a); }                    /* клетки уйдут тем же гашением, что и рисунок */
 }
+static void icons_show(void) { /* собрать команды заново и перерисовать только те плашки, что изменились */
+    Btn old[8]; u8 i; memcpy(old, btn, sizeof btn); rebuild();
+    for (i = 0; i < 8; i++) if (icon_all || old[i].act != btn[i].act || old[i].icon != btn[i].icon || old[i].ok != btn[i].ok) icon_tiles(i);
+    icon_all = 0;
+}
 static void gauge(u16 x, u16 y, u16 n, s16 v, s16 mx, u16 t0) { u16 k = mx > 0 && v > 0 ? (u16)(((u32)(u16)v * (n * 8)) / (u16)mx) : 0, i; if (k > n * 8) k = n * 8; for (i = 0; i < n; i++) { u16 q = k > 8 ? 8 : k; wtile(x + i, y, t0 + q); k -= q; } }
 static void info_clear(void) { u16 y; for (y = 21; y < 27; y++) plane_rect(VRAM_WINDOW, 9, y, 19, 1, ATTR(0, 1, T_UI + UIT_FLAT)); }
 static u8 shown_port = 255, port_want = 255, port_fac;
 static void port_try(void) { /* лицо и рамка под него приходят вместе; нет места — в следующий кадр */
-    u16 x, y; if (port_want == 255) return;
+    static const u16 q[36] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35};
+    if (port_want == 255) return;
     if (shown_port != port_want) { if (dma_room() < 576 + 6 * 34 || !port_load(port_want, port_fac)) return; shown_port = port_want; }
-    for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 9 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x)); port_want = 255;
+    plane_map(VRAM_WINDOW, 9, 21, 6, 6, q, ATTR(1, 1, T_PORT)); port_want = 255;
 }
 static void portrait(u8 id, u8 fac, u8 on) { if (!on) { shown_port = port_want = 255; return; } port_want = id; port_fac = fac; port_try(); }
+/* Состав отряда: род, число, > у ведущего. all — панель была занята другим; иначе переписываются только цифры, что изменились.
+ * Порядок строк держится, пока род жив: от потерь список не прыгает. Полная перерисовка стоила полкадра на каждую смерть */
+static void squad(int all) {
+    static u8 was[6], sign[6], num[6]; u8 cnt[6]; u16 i, k, n = all ? 0 : row_n; const Unit *q = &units[1], *lead = first_sel(); char s[24], *d;
+    memset(cnt, 0, sizeof cnt);
+    for (i = unit_hi; i; i--, q++) {
+        u8 t; if (!q->sel || !ALIVE(q)) continue;
+        t = q->type; for (k = 0; k < n && row_type[k] != t; k++) {}
+        if (k == n) { if (n == 6) continue; row_type[n++] = t; }
+        cnt[k]++;
+    }
+    for (i = k = 0; i < n; i++) if (cnt[i]) { row_type[k] = row_type[i]; cnt[k++] = cnt[i]; }
+    for (row_n = (u8)k; k < 6; k++) cnt[k] = 0;
+    for (k = 0; k < 6; k++) {
+        u8 t = k < row_n ? (u8)(row_type[k] + 1) : 0, m = row_n > 1 && lead && t == (u8)(lead->type + 1) ? '>' : ' ';
+        if (!all && was[k] == t && sign[k] == m) { if (num[k] != cnt[k]) { fmt_u(s, cnt[k]); txt8n(VRAM_WINDOW, 10, 21 + k, s, 0, 2); } }
+        else if (t) { d = s; *d++ = (char)m; d = fmt_u(d, cnt[k]); d = fmt_s(d, cnt[k] < 10 ? "  " : " "); fmt_s(d, utype[t - 1].name); txt8n(VRAM_WINDOW, 9, 21 + k, s, 0, 19); }
+        else plane_rect(VRAM_WINDOW, 9, 21 + k, 19, 1, ATTR(0, 1, T_UI + UIT_FLAT));
+        was[k] = t; sign[k] = m; num[k] = cnt[k];
+    }
+}
 static void info(int full) {
     const Unit *u = first_sel(); char s[24], *d;
     if (sel_n == 1 && u) {
@@ -264,11 +293,7 @@ static void info(int full) {
         }
         if (u->hero) { d = fmt_s(s, "УРОН "); fmt_u(d, hero_dmg(u)); txt8n(VRAM_WINDOW, 16, 26, s, 0, 12); }
     } else if (sel_n > 1) {
-        if (full) { /* состав отряда */
-            u16 i, row = 0; info_clear(); portrait(0, 0, 0);
-            for (i = 1; i <= unit_hi && row < 6; i++) { u16 k, n = 0; if (!units[i].sel || !ALIVE(&units[i])) continue; for (k = 0; k < row; k++) if (row_type[k] == units[i].type) break; if (k < row) continue; row_type[row] = units[i].type; for (k = i; k <= unit_hi; k++) if (units[k].sel && ALIVE(&units[k]) && units[k].type == units[i].type) n++; d = fmt_u(s, n); d = fmt_s(d, n < 10 ? "  " : " "); fmt_s(d, UTYPE(&units[i])->name); txt8n(VRAM_WINDOW, 10, 21 + row, s, 0, 18); if (u && u->type == units[i].type) txt8n(VRAM_WINDOW, 9, 21 + row, ">", 0, 1); row++; }
-            row_n = (u8)row; if (row == 1) txt8n(VRAM_WINDOW, 9, 21, "", 0, 1);
-        }
+        if (full) { portrait(0, 0, 0); squad(1); }
     } else if (sel_bld && blds[sel_bld].state != BS_FREE) {
         const Bld *b = &blds[sel_bld];
         if (full) { info_clear(); portrait(0, 0, 0); txt8n(VRAM_WINDOW, 10, 21, btype[b->type].name, 0, 17); if (b->type < BT_WALL) txt8n(VRAM_WINDOW, 10, 22, fac_name[side[b->side].fac], 0, 17); }
@@ -307,27 +332,28 @@ void panel_pal(u8 fac) {
 void panel_init(void) {
     memset(icon_cur, 255, sizeof icon_cur); memset(btn, 0, sizeof btn); panel_pal(side[SD_ME].fac);
     dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2);
-    frame_static(1, 20); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; tip_t = 0; mark.t = 0; shown_port = port_want = 255; icon_wait = 0; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
+    frame_static(1, 20); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; tip_t = 0; mark.t = 0; shown_port = port_want = 255; icon_wait = 0; icon_all = 1; sq_lost = 0; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
 }
 void panel_restore(int lost) { /* lost — разговор занимал тайлы значков, лица и мини-карты; пауза пишет только ниже строки со счётом */
     if (lost) { memset(icon_cur, 255, sizeof icon_cur); shown_port = 255; mini_show(); ichor_shown = -1; meat_shown = 0xFFFF; }
-    frame_static(0, lost ? 20 : 21); port_want = 255; dirty = 1; mdirty = 1; if (!lost) panel_tick();      /* луч ещё идёт по полю боя: успеваем всё */
+    frame_static(0, lost ? 20 : 21); port_want = 255; dirty = 1; mdirty = 1; icon_all = 1; if (!lost) panel_tick();      /* луч ещё идёт по полю боя: успеваем всё */
 }
 static u8 gdirty;
 void panel_goals(void) { gdirty = 1; }
 void panel_tick(void) {
     char s[24], *d; u8 i;
     if (sel_n && !first_sel()) { sel_n = 0; dirty = 1; }
-    if (dirty) { rebuild(); info(1); for (i = 0; i < 8; i++) icon_tiles(i); dirty = 0; hint_line(); }
+    if (dirty) { icons_show(); info(1); dirty = sq_lost = 0; if (hot < 8) mdirty = 1; }
     else if (gdirty && !sel_n && !sel_bld) info(1);
-    else { tick8++; if ((tick8 & 15) == 3) { Btn old[8]; memcpy(old, btn, sizeof btn); rebuild(); for (i = 0; i < 8; i++) if (old[i].act != btn[i].act || old[i].icon != btn[i].icon || old[i].ok != btn[i].ok) icon_tiles(i); } else if ((tick8 & 15) == 11) info(0); }
+    else if (sq_lost && !(b_frame & 7)) { sq_lost = 0; tick8 = 2; if (sel_n > 1) squad(0); else dirty = 1; }      /* команды ведущего сверим следующим кадром */
+    else { tick8++; if ((tick8 & 15) == 3) icons_show(); else if ((tick8 & 15) == 11) info(0); }
     if (icon_wait) for (i = 0; i < 8; i++) if ((icon_wait >> i) & 1) icon_tiles(i);
     port_try(); gdirty = 0;
-    if (side[SD_ME].ichor != ichor_shown || (u16)(side[SD_ME].meat * 256 + CAP_OF(&side[SD_ME])) != meat_shown) {
-        s32 v = side[SD_ME].ichor, q = v - ichor_shown; if (ichor_shown < 0) ichor_shown = v; else if (q > 40 || q < -40) ichor_shown += q >> 3; else if (q) ichor_shown += q > 0 ? 1 + (q > 8) * 4 : -1 - (q < -8) * 4;
+    if (side[SD_ME].ichor != ichor_shown && (!(b_frame & 3) || ichor_shown < 0)) { /* счётчик бежит к новому числу пятнадцать раз в секунду */
+        s32 v = side[SD_ME].ichor, q = v - ichor_shown; ichor_shown = ichor_shown < 0 ? v : ichor_shown + (q > 8 || q < -8 ? q >> 1 : q);
         fmt_u(s, (u32)ichor_shown); txt8n(VRAM_WINDOW, 11, 20, s, 0, 7);
-        meat_shown = (u16)(side[SD_ME].meat * 256 + CAP_OF(&side[SD_ME])); d = fmt_u(s, side[SD_ME].meat); d = fmt_s(d, "/"); fmt_u(d, CAP_OF(&side[SD_ME])); txt8n(VRAM_WINDOW, 20, 20, s, 0, 7);
     }
+    { u16 v = (u16)(side[SD_ME].meat * 256 + CAP_OF(&side[SD_ME])); if (v != meat_shown) { meat_shown = v; d = fmt_u(s, v >> 8); d = fmt_s(d, "/"); fmt_u(d, v & 255); txt8n(VRAM_WINDOW, 20, 20, s, 0, 7); } }
     if (hot != last_hot || mdirty) { mdirty = 0; hint_line(); last_hot = hot; }
     if (mtime && !--mtime) mdirty = 1;
     if (tip_t) tip_t--;

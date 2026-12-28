@@ -164,6 +164,35 @@ chain_units:
     moveq   #0,%d2
     bra.s   2b
 
+| u16 mouse_nibs(volatile u8 *port, u8 *n) — Sega Mouse: линия TR щёлкает, мышь отвечает на TL и выкладывает полубайт. 0 — молчит
+        .globl mouse_nibs
+        .macro  NIB tr, cc
+        move.b  #\tr,(%a0)
+        moveq   #99,%d1
+1:      btst    #4,(%a0)
+        \cc     %d1,1b
+        tst.w   %d1
+        bmi.w   mn_dead
+        nop
+        move.b  (%a0),%d0
+        andi.b  #15,%d0
+        move.b  %d0,(%a1)+
+        .endm
+mouse_nibs:
+        move.l  4(%sp),%a0
+        move.l  8(%sp),%a1
+        .rept   4
+        NIB     0x20,dbne
+        NIB     0x00,dbeq
+        .endr
+        NIB     0x20,dbne
+        moveq   #1,%d0
+        move.b  #0x60,(%a0)
+        rts
+mn_dead: moveq  #0,%d0
+        move.b  #0x60,(%a0)
+        rts
+
 | void z80_blast(const u8 *src, u8 *dst, u16 n) — команды в память Z80 побайтно
         .globl z80_blast
 z80_blast:

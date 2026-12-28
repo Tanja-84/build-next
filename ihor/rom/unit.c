@@ -89,7 +89,7 @@ void unit_remove(Unit *u) { /* убрать без следа */
         if (sees(u->side) && u->act != ACT_INSIDE) fog_eye(u->act == ACT_STEP ? u->next : u->cell, u->sight, -1);
         side[u->side].nunit--; side[u->side].meat -= t->meat; if (t->role < 12 && u->type < UG_H_VELENA) side[u->side].ntype[t->role]--;
         target_clear((u8)id);
-        if (u->sel) { u->sel = 0; if (sel_n) sel_n--; panel_refresh(); }
+        if (u->sel) { u->sel = 0; if (sel_n) sel_n--; panel_lost(); }
     }
     u->act = ACT_FREE; u->pwait = 0;
     while (unit_hi && units[unit_hi].act == ACT_FREE) unit_hi--;
@@ -424,7 +424,7 @@ void unit_convert(Unit *u, u8 sd) { /* переходит на другую ст
     u->side = sd; u->target = u->atgt = 0; u->order = O_NONE; u->home = c; u->pwait = 0; u->pn = u->pi = 0; u->slot = 255;
     side[sd].nunit++; side[sd].meat += t->meat; if (u->type < UG_H_VELENA) side[sd].ntype[t->role]++;
     if (sees(sd)) { fog_eye(c, u->sight, 1); u->vis = 1; }
-    if (u->sel) { u->sel = 0; sel_n--; panel_refresh(); }
+    if (u->sel) { u->sel = 0; sel_n--; panel_lost(); }
 }
 static int caster(Unit *u, const UType *t) {
     u8 r = 5, k;

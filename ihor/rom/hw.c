@@ -192,13 +192,11 @@ s16 mouse_dx, mouse_dy; u8 mouse_held, mouse_down, mouse_up, mouse_on;
 #define IOP ((volatile u8 *)0xA10003)
 #define IOC ((volatile u8 *)0xA10009)
 INLINE void io_wait(void) { __asm__ volatile("nop\n\tnop\n\tnop\n\tnop"); }
-static int port_is_mouse(u16 p) {
-    u8 v; IOC[p] = 0x60; IOP[p] = 0x60; io_wait(); v = IOP[p]; return (v & 15) == 0;
-}
-static u16 pad6(u16 p) {
+#define IS_MOUSE 0xFFFF
+static u16 pad6(u16 p) { /* мышь в покое держит все четыре линии нулями: пад с четырьмя сторонами сразу так не нажать */
     volatile u8 *d = &IOP[p]; u16 a, b, c, r;
     IOC[p] = 0x40;
-    *d = 0x40; io_wait(); a = *d;
+    *d = 0x40; io_wait(); a = *d; if (!(a & 15)) return IS_MOUSE;
     *d = 0x00; io_wait(); b = *d;
     *d = 0x40; io_wait(); *d = 0x00; io_wait(); *d = 0x40; io_wait(); *d = 0x00; io_wait(); c = *d;
     r = (u16)((a & 0x3F) | ((b & 0x30) << 2) | 0xF00);
@@ -207,29 +205,19 @@ static u16 pad6(u16 p) {
     *d = 0x00; io_wait(); *d = 0x40;
     return (u16)(~r & 0xFFF);
 }
-static int mouse_get(u16 p, u8 *n) {
-    volatile u8 *d = &IOP[p]; u16 i, tr = 0x20;
-    IOC[p] = 0x60; *d = 0x60; io_wait();
-    for (i = 0; i < 9; i++) {
-        u16 t = 200;
-        *d = (u8)tr; io_wait();
-        while (((*d & 0x10) != 0) != (tr != 0)) if (!--t) { *d = 0x60; return 0; }
-        io_wait(); n[i] = *d & 15; tr ^= 0x20;
-    }
-    *d = 0x60; return n[0] == 0xB && n[1] == 0xF;
-}
+u16 mouse_nibs(volatile u8 *port, u8 *n);                /* bfs.s: девять полубайтов с рукопожатием; 0 — не отвечает */
 void input_poll(void) {
+    static u8 rat[4];                                    /* в этом гнезде мышь */
     u16 k = 0; s16 dx = 0, dy = 0; u8 b = 0, got = 0;
     u16 p;
     for (p = 0; p < 4; p += 2) {
-        if (port_is_mouse(p)) {
-            u8 n[9];
-            if (mouse_get(p, n)) {
-                dx = (s16)((n[5] << 4) | n[6]); if (n[3] & 1) dx -= 256;
-                dy = (s16)((n[7] << 4) | n[8]); if (n[3] & 2) dy -= 256;
-                dy = -dy; b = n[4]; got = 1;
-            }
-        } else k |= pad6(p);
+        u8 n[10];
+        if (!rat[p]) { u16 r = pad6(p); if (r != IS_MOUSE) { k |= r; continue; } rat[p] = 1; }
+        IOC[p] = 0x60; IOP[p] = 0x60;
+        if (!mouse_nibs(&IOP[p], n) || n[0] != 0xB || n[1] != 0xF) { rat[p] = 0; continue; }
+        dx = (s16)((n[5] << 4) | n[6]); if (n[3] & 1) dx -= 256;
+        dy = (s16)((n[7] << 4) | n[8]); if (n[3] & 2) dy -= 256;
+        dy = -dy; b = n[4]; got = 1;
     }
     pad_down |= (u16)(k & ~pad_held); pad_up |= (u16)(~k & pad_held); pad_held = k;
     mouse_dx += dx; mouse_dy += dy; mouse_on = got;

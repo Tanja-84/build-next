@@ -25,9 +25,11 @@ void txt8n(u16 plane, u16 x, u16 y, const char *s, u16 pal, u16 w) { /* w — д
     irq_restore(q);
 }
 char *fmt_u(char *d, u32 v) {
-    static const u32 p10[9] = {1000000000, 100000000, 10000000, 1000000, 100000, 10000, 1000, 100, 10}; u16 i, on = 0;
-    for (i = 0; i < 9; i++) { u8 k = '0'; while (v >= p10[i]) { v -= p10[i]; k++; } if (k != '0' || on) { *d++ = (char)k; on = 1; } }
-    *d++ = (char)('0' + v); *d = 0; return d;
+    static const u32 p10[5] = {1000000000, 100000000, 10000000, 1000000, 100000}; static const u16 q10[4] = {10000, 1000, 100, 10}; u16 i, on = 0, w;
+    if (v >= 100000) for (i = 0; i < 5; i++) { u8 k = '0'; while (v >= p10[i]) { v -= p10[i]; k++; } if (k != '0' || on) { *d++ = (char)k; on = 1; } }
+    i = 0; if (v > 0xFFFF) { u8 k = '0'; do { v -= 10000; k++; } while (v >= 10000); *d++ = (char)k; on = 1; i = 1; }
+    for (w = (u16)v; i < 4; i++) { u16 p = q10[i]; u8 k = '0'; while (w >= p) { w -= p; k++; } if (k != '0' || on) { *d++ = (char)k; on = 1; } }      /* почти все числа игры — здесь, без длинных вычитаний */
+    *d++ = (char)('0' + w); *d = 0; return d;
 }
 char *fmt_s(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
 u16 slen(const char *s) { u16 n = 0; while (*s++) n++; return n; }

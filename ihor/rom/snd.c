@@ -102,11 +102,11 @@ static void trk_tick(Trk *t) {
             if (c < 0xC0) { t->len = (u8)((c & 63) + 1); continue; }
             switch (c) {
             case 0xC0: t->inst = *p++; if (t->ch < 5) fm_inst(t); break;
-            case 0xC1: t->vol = *p++; if (t->ch < 5 && !t->dirty) fm_vol(t); break;
+            case 0xC1: t->vol = *p++; if (t->ch >= 5) t->dirty = 1; else if (!t->dirty) fm_vol(t); break;
             case 0xC2: t->porta = *p++; break;
             case 0xC3: t->vib_d = p[0]; t->vib_s = p[1]; t->vib_w = p[2]; p += 3; break;
             case 0xC4: t->pan = *p++; if (t->ch < 5 && can(t)) fmw(t->ch, 0xB4, (u8)(t->pan | A8(SND_INST)[t->inst * 32 + 1])); break;
-            case 0xC5: t->det = (s8)*p++; break;
+            case 0xC5: t->det = (s8)*p++; if (t->ch >= 5) t->dirty = 1; break;
             case 0xC6: t->arp = *p++; break;
             case 0xC7: t->env = *p++; break;
             case 0xC8: t->gate = *p++; break;
@@ -123,14 +123,20 @@ static void trk_tick(Trk *t) {
     }
     t->p = p; t->wait = t->len;
 }
-static u8 beat30;                       /* дрожание FM-голосов считаем через кадр, по очереди: на слух то же, а время вдвое */
+static u8 beat30, att_new;              /* дрожание FM-голосов считаем через кадр, по очереди: на слух то же, а время вдвое */
+/* Кому в этом кадре делать нечего: FM тянет ровную ноту, PSG стоит на полке огибающей. Спрашивают до вызова — таких большинство */
+INLINE int idle(Trk *t) {
+    if (t->bend || t->arp || t->pit != t->tgt) return 0;
+    if (t->ch < 5) {
+        if (!t->vib_d) return t->last != 0xFFFF;
+        if (t->sfx || !((beat30 ^ t->ch) & 1)) return 0;
+        if (t->vib_c) t->vib_c--; else t->vib_p += t->vib_s;
+        return 1;
+    }
+    return !t->vib_d && !t->dirty && !att_new && t->env_v < 15 && t->ev[t->env_i] == 0xFE && (t->last != 0xFFFF || t->ch == C_NOI);
+}
 static void trk_frame(Trk *t) {
     s16 p;
-    if (t->ch == C_DAC || !t->key) return;
-    if (t->ch < 5 && !t->bend && !t->arp && t->pit == t->tgt && !t->sfx) {
-        if (!t->vib_d) { if (t->last != 0xFFFF) return; }
-        else if ((beat30 ^ t->ch) & 1) { if (t->vib_c) t->vib_c--; else t->vib_p += t->vib_s; return; }
-    }
     if (t->ch != C_NOI) {
         if (t->pit != t->tgt) { s16 d = t->tgt - t->pit, s = t->porta; if (d > 0) { if (d > s) d = s; } else if (d < -s) d = -s; t->pit += d; }
         if (t->bend) { t->pit += t->bend; t->tgt = t->pit; }
@@ -140,7 +146,7 @@ static void trk_frame(Trk *t) {
         if (t->ch < 5) { freq(t, p); return; }
         freq(t, p);
     }
-    { u8 v = t->ev[t->env_i]; if (v == 0xFF) { t->env_i = t->ev[t->env_i + 1]; v = t->ev[t->env_i]; } if (v != 0xFE) { t->env_i++; t->env_v = v; } psg_vol(t, t->env_v); if (t->env_v >= 15 && v == 0xFE) key_off(t); }
+    { u8 v = t->ev[t->env_i]; if (v == 0xFF) { t->env_i = t->ev[t->env_i + 1]; v = t->ev[t->env_i]; } if (v != 0xFE) { t->env_i++; t->env_v = v; } t->dirty = 0; psg_vol(t, t->env_v); if (t->env_v >= 15 && v == 0xFE) key_off(t); }
 }
 
 /* ---------- запуск ---------- */
@@ -181,13 +187,13 @@ void snd_tick(void) {
     if (pcm_left && !--pcm_left) { pcm_prio = 0; if (voice_on) { voice_on = 0; } }
     if (fade_on) { if ((fade += 2) >= 60) { start_mus(0); } }
     { u8 want = (u8)((duck ? 9 : 0) + (voice_on ? 9 : 0)); if (duck_v < want) duck_v++; else if (duck_v > want) duck_v--; }
-    a = (u8)(fade + duck_v); if (a != att_now) { att_now = a; for (i = 0; i < 5; i++) if (mt[i].on && !mt[i].dirty) fm_vol(&mt[i]); }
+    a = (u8)(fade + duck_v); att_new = a != att_now; if (att_new) { att_now = a; for (i = 0; i < 5; i++) if (mt[i].on && !mt[i].dirty) fm_vol(&mt[i]); }
     beat30++;
     if (mus_now) {
         tacc += mus_rush == 1 ? tempo : (u16)(tempo * mus_rush); mus_pos += mus_rush; while (tacc >= 256) { tacc -= 256; if (++mticks >= 24) { mticks = 0; mus_beat++; } for (i = 0; i < NCH; i++) if (mt[i].on) trk_tick(&mt[i]); }
-        { Trk *t = mt; for (i = NCH; i; i--, t++) if (t->on && t->key && t->ch != C_DAC) trk_frame(t); }
+        { Trk *t = mt; for (i = NCH; i; i--, t++) if (t->on && t->key && t->ch != C_DAC && !idle(t)) trk_frame(t); }
     }
-    for (i = 0; i < NSFXT; i++) if (st[i].on) { trk_tick(&st[i]); if (st[i].on) trk_frame(&st[i]); }
+    for (i = 0; i < NSFXT; i++) if (st[i].on) { Trk *t = &st[i]; trk_tick(t); if (t->on && t->key && t->ch != C_DAC && !idle(t)) trk_frame(t); }
     cq_send();
 }
 

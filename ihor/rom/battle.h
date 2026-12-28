@@ -204,7 +204,7 @@ void fx_tick(void);
 void scene_draw(void);                                        /* спрайты кадра */
 
 /* ---------- панель и управление ---------- */
-void panel_init(void); void panel_tick(void); void panel_refresh(void); void panel_restore(int lost); void panel_goals(void);
+void panel_init(void); void panel_tick(void); void panel_refresh(void); void panel_lost(void); void panel_restore(int lost); void panel_goals(void);
 void msg(const char *s);                                      /* строка событий */
 enum { PA_NONE, PA_MOVE, PA_AMOVE, PA_STOP, PA_HOLD, PA_PATROL, PA_SKILL, PA_SPELL, PA_BUILD, PA_TRAIN, PA_CANCEL, PA_REPAIR, PA_SELL, PA_RALLY, PA_PAGE, PA_HARVEST, PA_RETURN };
 void tip(const char *s, u8 bld, u8 act, u8 arg);               /* подсказка новичку: здание и значок с этим действием мигают */
