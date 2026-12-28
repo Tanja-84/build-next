@@ -339,9 +339,9 @@ void ctrl_init(void) { if (reel_tick) return; pad_down = pad_up = 0; mouse_dx = 
 volatile u16 ctrl_vbl;                                        /* страница смотрит сюда: управление боем живо, жесты — боевые */
 void ctrl_tick(void) {
     ctrl_vbl = vbl_count;
-    u16 k = pad_held, d = pad_down, up = pad_up; u8 md = mouse_down, mu = mouse_up, drag = mouse_held & MB_M; s16 mx, my, sx = 0, sy = 0; u8 pressed = 0, released = 0;
+    u16 k = pad_held, d = pad_down, up = pad_up; u8 md = mouse_down, mu = mouse_up, drag = mouse_held & MB_M; s16 mx = mouse_dx, my = mouse_dy, sx = 0, sy = 0; u8 pressed = 0, released = 0;
     pad_down = pad_up = 0; mouse_down = mouse_up = 0;
-    { u16 s = irq_save(); mx = mouse_dx; my = mouse_dy; mouse_dx = mouse_dy = 0; if (!drag) { cur_x += mx; cur_y += my; } irq_restore(s); }     /* одним махом: обратный ход складывает их сам */
+    if (mx || my) { s16 x = cur_x, y = cur_y; u16 s; if (!drag) { x += mx; y += my; } s = irq_save(); cur_x = x; cur_y = y; mouse_dx -= mx; mouse_dy -= my; irq_restore(s); }     /* одним махом: обратный ход складывает их сам; под замком — четыре команды, иначе опоздает смена палитры */
     if (mx || my || md) { use_mouse = 1; in_panel = 0; }
     if (drag) { if (mx || my) { cam_x -= mx; cam_y -= my; cam_clamp(); } held_a = 0; dragging = 0; }     /* средняя кнопка (или палец): карта едет за рукой */
     if (d & K_A) smart_a = 1; if (md & MB_L) smart_a = 0;                                                                          /* А после движения указателя — всё равно приказ, как с пада */

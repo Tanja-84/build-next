@@ -4,7 +4,7 @@
 
 volatile u16 vbl_count, frame_no;
 SprEnt sat[80]; u16 sat_n;
-extern s16 cur_x, cur_y; u8 cur_next; static u8 cur_live;     /* курсор — нулевой спрайт: сдвиг его рисунка + 1; 0 — на этой картине его нет */
+extern s16 cur_x, cur_y; u8 cur_next; static u8 cur_live, snd_busy;     /* курсор — нулевой спрайт: сдвиг его рисунка + 1; 0 — на этой картине его нет */
 s16 scr_ax, scr_ay, scr_bx, scr_by;
 u8 hs_mode; u16 hs_lines[224 * 2];
 u16 pal_cur[64], pal_dst[64]; u8 pal_dirty;
@@ -150,7 +150,9 @@ void vint_c(void) {
         hint_go = 0; __asm__ volatile("move.w #0x2300,%sr\n\tnop\n\tnop\n\tmove.w #0x2600,%sr");      /* повторы ниже по кадру уходят вхолостую */
         hint_go = 1;                                     /* взведено на один раз */
     }
-    snd_tick();
+    /* Звук — с открытыми прерываниями: пока заводится мелодия, он занимает три четверти кадра, а палитра панели ждать не может.
+       Не уложился в кадр — следующий обратный ход сделает картину сам и вернётся сюда, звук доиграет один такт позже */
+    if (!snd_busy) { snd_busy = 1; __asm__ volatile("move.w #0x2300,%%sr" : : : "memory"); snd_tick(); __asm__ volatile("move.w #0x2600,%%sr" : : : "memory"); snd_busy = 0; }
 }
 
 /* Затухание: за семь шагов каждый канал проходит свою долю пути. Цвет темнеет, а не сереет: у шага на единицу всё сперва одинаково серое */
