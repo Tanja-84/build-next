@@ -5,9 +5,10 @@ from multiprocessing.pool import ThreadPool
 from mdart import *
 ART = os.path.join(ROOT, 'art'); OUT = os.path.join(BUILD, 'art'); os.makedirs(OUT, exist_ok=True)
 SS = 3; NPAL = {'TITLE': 3, 'MAP': 3, 'LOGO': 1, 'KOTEL': 1}; USES = {'BODY': ['MAP'], 'KOTEL': ['LOGO']}; CHUNK = 20480; SEAM = '4'           # цена шва между тайлами с разными палитрами
-# семья: одно место, разные люди. Палитры общие, а в картридж кладутся только тайлы, которых нет у первой картины семьи
-FAM = {'CAMP': ['CAMP2'], 'CAMPS': ['CAMPS2', 'CAMPS3', 'CAMPZ'], 'CAMPW': ['CAMPW2'], 'CAMPB': [], 'CAMPN2': ['CAMPN', 'CAMPN3'], 'CAMPR': ['CAMPR2'], 'KITCHEN': [], 'TAVERN': []}
-TUNE = {'CAMP': (40, 240, 3, 72, 16), 'CAMPS': (40, 240, 2, 72, 16), 'CAMPW': (24, 120, 1, 72, 16), 'CAMPB': (24, 240, 3, 200, 16), 'CAMPN2': (24, 240, 2, 72, 40), 'CAMPR': (24, 240, 2, 72, 16), 'KITCHEN': (16, 160, 3, 16, 16), 'TAVERN': (16, 64, 3, 16, 16)}       # веса: люди, зелёное, зерно, знамя, зарево
+# семья: одно место, разные люди. Палитры общие, а в картридж кладутся только тайлы, которых нет у первой картины семьи.
+# Здесь же одиночки с живым пламенем: ему нужны свои четыре краски
+FAM = {'CAMP': ['CAMP2'], 'CAMPS': ['CAMPS2', 'CAMPS3', 'CAMPZ'], 'CAMPW': ['CAMPW2'], 'CAMPB': [], 'CAMPN2': ['CAMPN', 'CAMPN3'], 'CAMPR': ['CAMPR2'], 'KITCHEN': [], 'TAVERN': [], 'HILL': [], 'SIEGE': [], 'WARS': [], 'PUMPS': []}
+TUNE = {'CAMP': (40, 240, 3, 72, 16), 'CAMPS': (40, 240, 2, 72, 16), 'CAMPW': (24, 120, 1, 72, 16), 'CAMPB': (24, 240, 3, 200, 16), 'CAMPN2': (24, 240, 2, 72, 40), 'CAMPR': (24, 240, 2, 72, 16), 'KITCHEN': (16, 160, 3, 16, 16), 'TAVERN': (16, 64, 3, 16, 16), 'HILL': (16, 16, 1, 16, 16), 'SIEGE': (16, 16, 1, 16, 16), 'WARS': (16, 16, 1, 16, 16), 'PUMPS': (16, 16, 1, 16, 16)}       # веса: люди, зелёное, зерно, знамя, зарево
 KIN = {v: b for b, l in FAM.items() for v in l}; MAXT = 1206                                   # дальше в видеопамяти живёт пламя: T_FLAME в rom/pic.c
 FLAME = [(206, 52, 0), (255, 144, 0), (255, 230, 40), (255, 250, 190)]        # край, тело, жар, сердце — четыре тона gen_flame.py
 NEWS = {'HILL': (40, 0), 'PUMPS': (30, 0), 'FOREST': (40, 0), 'BETRAY': (70, 0), 'PIT': (40, 0), 'SEA': (60, 0), 'COUNCIL': (40, 0), 'SWAMP': (50, 0), 'OFFICE': (60, 0), 'PASS': (40, 0), 'SIEGE': (40, 0), 'DUEL': (40, 0), 'CITY': (40, 0)}
@@ -93,8 +94,20 @@ def main():
             m, o = opaque(i, raw); c = pal_rgb([int(v) for v in p[0]]); used = np.bincount(i[m], minlength=16)[1:]; k = int(used.argmin()) + 1; d = ((c - c[k]) ** 2).sum(1); d[[0, k]] = 1e9; i[i == k] = d.argmin(); p[0][k] = 0; i[o & (i == 0)] = k; i[~o] = 0; lu = pal_rgb([int(v) for v in p[0]]).sum(1); lu[0] = -1; b1 = int(lu.argmax()); o2 = [0] + [j for j in range(1, 16) if j not in (k, b1)]; o2.insert(1, k); o2.insert(4, b1); inv = np.argsort(o2); i = inv[i].astype(np.uint8); p[0] = p[0][o2]
         P = np.array([pal_rgb([int(v) for v in q]) for q in p]); rgb = P[np.repeat(np.repeat(tp, 8, 0), 8, 1), i].astype(np.uint8)
         return n, w, h, np_, i, tp, p, rgb, raw
+    over = {}
+    def cover(n, bk, mp, i, tp):
+        """кто стоит перед живым огнём: закрытая целиком клетка получает старший приоритет, закрытая частью — накладку на слой A"""
+        f = os.path.join(OUT, n + '.raw.front')
+        if n not in FAM or not os.path.exists(f): return
+        m = np.fromfile(f, np.uint8).reshape(i.shape); o = over[n] = []; w = i.shape[1] // 8
+        for y in range(i.shape[0] // 8):
+            for x in range(w):
+                q = m[y * 8:y * 8 + 8, x * 8:x * 8 + 8]
+                if not (q == 2).any(): continue
+                if not (q == 1).any(): mp[y * w + x] |= 0x8000; continue
+                o.append((y << 8 | x, bk.word(tiles_of(np.where(q == 2, i[y * 8:y * 8 + 8, x * 8:x * 8 + 8], 0).astype(np.uint8))[0], int(tp[y, x])) | 0x8000))
     def pack(a):
-        n, w, h, np_, i, tp, p, rgb, raw = load(a); bk = TileBank(zero=np_ == 1); cut = lambda i, tp: list(zip(tiles_of(i), (int(v) for v in tp.flat))); mp = [bk.word(*t) for t in cut(i, tp)]; d = bk.data(); ch = [lz_pack(d[k:k + CHUNK]) for k in range(0, len(d), CHUNK)]; nt = len(bk.tiles); pw = b''.join(words([int(v) for v in q]) for q in p); even = lambda q: q + (b'\0' if len(q) & 1 else b''); dim = [w // 8, h // 8, np_]
+        n, w, h, np_, i, tp, p, rgb, raw = load(a); bk = TileBank(zero=np_ == 1); cut = lambda i, tp: list(zip(tiles_of(i), (int(v) for v in tp.flat))); mp = [bk.word(*t) for t in cut(i, tp)]; cover(n, bk, mp, i, tp); d = bk.data(); ch = [lz_pack(d[k:k + CHUNK]) for k in range(0, len(d), CHUNK)]; nt = len(bk.tiles); pw = b''.join(words([int(v) for v in q]) for q in p); even = lambda q: q + (b'\0' if len(q) & 1 else b''); dim = [w // 8, h // 8, np_]
         body = [even(lz_pack(words(mp)))] + [even(q) for q in ch]; hs = 12 + 4 * len(body); at = [hs + len(pw) + sum(map(len, body[:k])) for k in range(len(body))]; blob = words(dim + [nt, len(ch), 0]) + b''.join(struct.pack('>I', v) for v in at) + pw + b''.join(body); out = [(n, blob, nt, rgb, raw)]; kin = []
         for v in FAM.get(n, []):                 # родня: своя карта, чужие куски и ещё один — с новыми тайлами
             _, _, _, _, i2, tp2, _, rgb2, raw2 = load((v, w, h)); eq = same(raw, raw2).flat; m2 = [mp[k] if eq[k] else bk.word(*t) for k, t in enumerate(cut(i2, tp2))]; ex = bk.tiles[nt:]; base = len(blob); m = even(lz_pack(words(m2))); x = even(lz_pack(b''.join(ex))) if ex else b''; k = len(ch) + (len(ex) > 0); o = 12 + 4 * (1 + k) + len(pw); assert len(ex) <= 640 and nt + len(ex) <= MAXT, (v, nt, len(ex))
@@ -106,16 +119,19 @@ def main():
     fire = b''
     for n, _, _, _, _ in sorted(r, key=lambda x: [a[0] for a in names].index(x[0])): fire += words(hot(n))
     res['SCN_FIRE'] = fire
-    # где в картине горит живой огонь: до четырёх пар (вид << 9 | x, y) — середина основания пламени
+    # где в картине горит живой огонь: до восьми пар (вид << 9 | x, y) — середина основания пламени
     spot = []
     for n, w, _ in names:
-        f = os.path.join(OUT, n + '.raw.pos'); l = [[int(v) for v in s.split()] for s in open(f)] if os.path.exists(f) else []; assert len(l) <= 4, n
-        spot += sum(([k << 9 | x, y] for k, x, y in l + [[0, 0, 0]] * (4 - len(l))), [])
-    res['SCN_SPOT'] = words(spot)
+        f = os.path.join(OUT, n + '.raw.pos'); l = [[int(v) for v in s.split()] for s in open(f)] if os.path.exists(f) else []; assert len(l) <= 8, n
+        spot += sum(([k << 9 | x, y] for k, x, y in l + [[0, 0, 0]] * (8 - len(l))), [])
+    res['SCN_SPOT'] = words(spot); at = len(names); idx = []; lst = []      # накладки: сперва по слову на картину (0 — нет), потом списки «сколько; клетка y << 8 | x, слово»
+    for n, _, _ in names: o = over.get(n); idx.append(at + len(lst) if o else 0); lst += [len(o)] + [v for c in o for v in c] if o else []
+    res['SCN_OVER'] = words(idx + lst)
     B4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16. + 1 / 32.; tot = 0
     for n, blob, nt, rgb, raw in r:
         res.update({'SCN_' + n: blob} if blob else {}); tot += len(blob); Image.fromarray(rgb).save(os.path.join(PREV, 'scene_%s.png' % n)); info.append('%s:%d/%dK' % (n, nt, len(blob) // 1024))
-        if n in NEWS: # фото для газеты: серая печать, 112x80
+        if n in NEWS: # фото для газеты: серая печать, 112x80; на снимке пламя — нарисованное
+            if n in FAM: raw = np.fromfile(os.path.join(OUT, n + '.lit.raw'), np.uint8).reshape(raw.shape)
             x, y = NEWS[n]; c = raw[y:y + 160, x:x + 224].astype(float) @ [.3, .59, .11]; c = c.reshape(80, 2, 112, 2).mean((1, 3)); lo, hi = np.percentile(c, [3, 97]); c = np.clip((c - lo) / (hi - lo), 0, 1) ** .9 * 3.999; f = c - np.floor(c); ix = np.clip(np.floor(c) + (np.clip((f - .5) * 1.5 + .5, 0, 1) > np.tile(B4, (20, 28))), 0, 4).astype(int); res['NEWS_' + n] = lz_pack(b''.join(tiles_of(7 + ix))); tot += len(res['NEWS_' + n])
     res['_scn'] = '#define SCENE_LIST ' + ' '.join('X(%s)' % n for n, _, _ in names); res['_news'] = '#define NEWS_LIST ' + ' '.join('X(%s)' % n for n, _, _ in names if n in NEWS)
     pts = [l.split() for l in subprocess.check_output([exe, 'x', '@'], text=True).splitlines()]; res['_mpt'] = '#define MAP_PTS ' + ', '.join('{%s, %s}' % (x, y) for _, x, y in pts) + '\nenum { ' + ', '.join('MPT_' + n for n, _, _ in pts) + ' };'

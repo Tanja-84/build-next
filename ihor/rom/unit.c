@@ -599,12 +599,13 @@ void units_reset(void) { memset(nap, 0, sizeof nap); memset(units, 0, sizeof uni
 
 /* ---------- приказы ---------- */
 void order(Unit *u, u8 o, u16 c, u8 tg) {
-    const UType *t = UTYPE(u);
+    const UType *t = UTYPE(u); u8 keep = 0;
     if (!ALIVE(u) || u->act == ACT_INSIDE) return;
     nap[unit_id(u)] = 0;
     if (t->fl & UF_HARV) { if (o == O_ATTACK || o == O_AMOVE) o = (m_pass[c] & PB_ICHOR) ? O_HARVEST : O_MOVE; if (o == O_MOVE && (m_pass[c] & PB_ICHOR)) o = O_HARVEST; }
     if ((t->fl & UF_NOATK) && (o == O_ATTACK || o == O_AMOVE)) o = O_MOVE;
-    u->order = o; u->target = 0; u->atgt = 0; u->stuck = 0; u->pwait = 0; u->pn = u->pi = 0;
+    if (o == O_AMOVE && !(t->fl & UF_NOATK)) { u8 k = u->target ? u->target : u->atgt; u16 q = k ? target_cell(k, u->cell) : 0xFFFF; keep = q != 0xFFFF && FOES(u->side, k < TB ? units[k].side : blds[k - TB].side) && dist_cells(u->cell, q) <= range_of(u, t) ? k : 0; }      /* уже бьёт — пусть бьёт дальше: частые приказы не должны стоить ударов */
+    u->order = o; u->target = 0; u->atgt = keep; u->stuck = 0; u->pwait = 0; u->pn = u->pi = 0;
     switch (o) {
     case O_ATTACK: case O_FOLLOW: u->target = tg; u->goal = u->cell; break;
     case O_MOVE: case O_AMOVE: u->goal = u->home = c; if (!(t->fl & UF_FLY) && (m_pass[c] & pass_mask(t))) { c = free_near(c, pass_mask(t), 8); u->goal = u->home = c == 0xFFFF ? u->cell : c; } break;

@@ -35,9 +35,9 @@ void intro(void) {
     cine_skip = 0; mus_play(MUS_BRIEF);
     pic_show(SC_FALL, PF_FIRE | PF_EMBER); say(NARR, "Три тысячи лет назад на Твердь упал бог.|Он был мёртв. Или делал вид."); if (cine_skip) goto end; sfx(SFX_BIGBOOM);
     pic_show(SC_CORPSE, PF_FIRE | PF_DRIFT); say(NARR, "Его кровь назвали ихором. Она лечит раны, двигает корабли по небу и продлевает жизнь королям. В основном — королям."); if (cine_skip) goto end;
-    pic_show(SC_WARS, PF_FIRE | PF_EMBER); sfx(SFX_HORN); say(NARR, "За неё стали убивать через неделю.|Через месяц научились делать это хорошо."); if (cine_skip) goto end;
-    pic_show(SC_PUMPS, PF_FIRE); sfx(SFX_STEAM); say(NARR, "Теперь у крови есть вышки, биржа и министерство. Мы живём на трупе бога. Мы пьём его кровь. Мы называем это цивилизацией."); if (cine_skip) goto end;
-    pic_show(SC_HILL, 0); say(NARR, "А ещё на Тверди есть те, кому платят за чужие войны. Вольная рота «Ржавые Псы»: шесть мечей, один котёл и долг за прошлую зиму.|Это история о том, как они поссорились со всем миром. От старости в ней умрёт один человек. И тот — случайно.");
+    pic_show(SC_WARS, PF_FIRE | PF_EMBER | PF_FLAME); sfx(SFX_HORN); say(NARR, "За неё стали убивать через неделю.|Через месяц научились делать это хорошо."); if (cine_skip) goto end;
+    pic_show(SC_PUMPS, PF_FIRE | PF_FLAME); sfx(SFX_STEAM); say(NARR, "Теперь у крови есть вышки, биржа и министерство. Мы живём на трупе бога. Мы пьём его кровь. Мы называем это цивилизацией."); if (cine_skip) goto end;
+    pic_show(SC_HILL, PF_FLAME); say(NARR, "А ещё на Тверди есть те, кому платят за чужие войны. Вольная рота «Ржавые Псы»: шесть мечей, один котёл и долг за прошлую зиму.|Это история о том, как они поссорились со всем миром. От старости в ней умрёт один человек. И тот — случайно.");
 end: talk_hush(); mus_fade(); cine_close(); cine_skip = 0;
 }
 /* ---------- ячейки ---------- */
@@ -68,7 +68,7 @@ int slot_screen(int load) { /* → 1, если выбрана ячейка */
 int diff_screen(void) {
     static const char *const it[3] = {"Турист", "Наёмник", "Мясо"}; u8 c, k;
     static const char *const tx[3] = {"Враги вежливы и ходят строем. Сюжет — целиком, смерть — в рассрочку.", "Как задумано. Война — это работа. Работу делают в поту.", "Армия называет солдат мясом официально. Вы узнаете почему."};
-    page_open(SC_HILL, 6, 6, 0, "Кем вы сюда пришли?");
+    page_open(SC_HILL, 6, 6, PF_FLAME, "Кем вы сюда пришли?");
     vwf_pitch = 11; for (k = 0; k < 3; k++) { page_str(16, (u16)(27 + k * 40), it[k]); page_para(16, (u16)(39 + k * 40), tx[k], 2); }
     page_rect(0, (u8)(3 + difficulty * 5), 38, 5, PP_SEL); page_show(); c = page_menu(3, 3, difficulty, 5); if (c != 255) difficulty = c; page_close(); return c != 255;
 }

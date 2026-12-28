@@ -1,4 +1,5 @@
-"""gen_flame.py — живое пламя костра: 16 кадров по кругу, четыре тона. Большое (32x48), под котлом (24x16) и факел (8x16).
+"""gen_flame.py — живое пламя: 16 кадров по кругу, четыре тона. У костра — большое (32x48), под котлом (24x16) и факел (8x16);
+для пожаров вдали — два средних (24x32), малое (16x24) и огонёк (8x16).
 Тона — краски 12..15 строки 3: туда их сажает gen_scenes.py в палитрах всех лагерей, поэтому кадр едет в видеопамять прямо из картриджа."""
 from mdart import *
 NF = 16; SS = 4
@@ -19,6 +20,9 @@ def frame(W, H, T, t, licks=()):
     o, m, c = lay; p = np.pad(o, 1); ed = o & ~(p[1:-1, :-2] & p[1:-1, 2:] & p[:-2, 1:-1]); i = np.zeros((H, W), np.uint8); i[o] = 2; i[m & o] = 3; i[c & m & o] = 4; i[ed & (i == 2)] = 1; return i
 BIG = [(-9.2, 5.2, 18, .5, .4, 2), (-4.2, 6.6, 31, .6, 1.9, 2), (3.0, 7.2, 41, .5, 4.2, 1), (9.4, 5.2, 22, -.5, 2.7, 3), (0, 9.5, 20, .2, 5.5, 2)]; LICK = [(2, 37, 2.6, .10, .34), (-6, 27, 2.2, .55, .30), (6, 30, 2.0, .80, .28)]
 POT = [(-6.0, 3.6, 9.5, .5, 1.0, 2), (-.5, 4.6, 14.5, .4, 3.1, 1), (5.4, 3.8, 11, -.5, 5.0, 3), (0, 6.5, 7, .1, 0.3, 2)]; TORCH = [(0, 2.9, 11.5, .5, 1.3, 2), (0, 2.6, 6, .2, 4.0, 1)]
+M1 = [(-6.4, 3.6, 13, .5, .9, 3), (-2.2, 4.8, 23, .5, 2.4, 2), (3.0, 4.6, 29, .5, 4.6, 1), (7.0, 3.4, 15, -.5, 1.7, 2), (0, 7.0, 14, .2, 5.2, 2)]; L1 = [(1, 25, 2.0, .15, .34), (-4, 19, 1.7, .60, .30)]          # пожар: выше и уже костра
+M2 = [(-6.8, 3.4, 17, .5, 3.6, 2), (-3.0, 4.6, 27, .5, .4, 1), (2.4, 5.0, 20, .6, 2.9, 2), (6.8, 3.6, 24, -.5, 5.1, 3), (0, 7.2, 12, .2, 1.2, 2)]; L2 = [(-4, 23, 2.0, .40, .34), (5, 21, 1.8, .85, .30)]
+SM = [(-3.8, 2.6, 11, .5, 1.6, 2), (-.4, 3.8, 21, .5, 3.9, 1), (3.8, 2.7, 14, -.5, 5.3, 3), (0, 4.8, 9, .1, .7, 2)]; L3 = [(1, 17, 1.7, .30, .34)]; TINY = [(0, 2.6, 12, .5, 2.6, 2), (0, 2.4, 6, .2, .8, 1)]
 SPARK = [[0, 0, 0, 0x18, 0x18, 0, 0, 0], [0, 0, 0, 0x10, 0, 0, 0, 0]]
 def mist():
     """клочья тумана 256x32 по кругу, один бит на точку: прозрачность — сеткой, другой у приставки нет"""
@@ -32,9 +36,11 @@ def spr(i):
     """порядок тайлов спрайта: столбцами"""
     h, w = i.shape; t = tiles_of(i); return b''.join(t[y * (w // 8) + x] for x in range(w // 8) for y in range(h // 8))
 def frames(): return [(frame(32, 48, BIG, k / NF, LICK), frame(24, 16, POT, k / NF), frame(8, 16, TORCH, k / NF)) for k in range(NF)]
+def far(): return [(frame(24, 32, M1, k / NF, L1), frame(24, 32, M2, k / NF, L2), frame(16, 24, SM, k / NF, L3), frame(8, 16, TINY, k / NF)) for k in range(NF)]
 def main():
     F = frames(); on = lambda i: np.where(i > 0, i + 11, 0).astype(np.uint8); d = b''.join(spr(on(a[:32])) + spr(on(a[32:])) + spr(on(b)) + spr(on(c)) for a, b, c in F)
-    d += b''.join(tiles_of(np.array([[(14 - k) if r & (0x80 >> x) else 0 for x in range(8)] for r in s], np.uint8))[0] for k, s in enumerate(SPARK)); save_res('flame', {'FLAME_GFX': d, 'FLAME_N': NF, 'MIST': mist()})
+    d += b''.join(tiles_of(np.array([[(14 - k) if r & (0x80 >> x) else 0 for x in range(8)] for r in s], np.uint8))[0] for k, s in enumerate(SPARK)); G = far(); e = b''.join(spr(on(i)) for f in G for i in f); save_res('flame', {'FLAME_GFX': d, 'FLAME_N': NF, 'FLAME_FAR': e, 'MIST': mist()})
     C = np.array([[24, 20, 34], [206, 52, 0], [255, 144, 0], [255, 230, 40], [255, 250, 190]], np.uint8); S = np.concatenate([np.concatenate([C[a], np.concatenate([C[b], C[np.pad(c, ((0, 0), (8, 8)))], C[np.zeros((16, 24), int)]], 0)], 1) for a, b, c in F], 1); r = S.shape[1] // 2; Image.fromarray(np.concatenate([S[:, :r], S[:, r:]], 0)).resize((r * 4, 384), Image.NEAREST).save(os.path.join(PREV, 'flame.png'))
-    print('пламя: %d кадров, %d байт' % (NF, len(d)))
+    cell = lambda i: np.pad(C[np.pad(i, ((32 - i.shape[0], 0), (0, 0)))], ((0, 0), (0, 24 - i.shape[1]), (0, 0)), constant_values=30); Image.fromarray(np.concatenate([np.concatenate([cell(i) for i in f], 0) for f in G], 1)).resize((24 * NF * 4, 512), Image.NEAREST).save(os.path.join(PREV, 'flame_far.png'))
+    print('пламя: %d кадров, %d байт' % (NF, len(d) + len(e)))
 if __name__ == '__main__': main()

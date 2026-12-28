@@ -3,7 +3,7 @@
 
 /* ================= 1. Миротворцы ================= */
 void m1_brief(void) {
-    pic_show(SC_HILL, 0); mus_play(MUS_BRIEF);
+    pic_show(SC_HILL, PF_FLAME); mus_play(MUS_BRIEF);
     say(CH_OFFICER, "Капитан Грош? Лейтенант Пудинг, Миротворческий корпус. Деревня Мизинец захвачена бандитами. Ваша задача — мир. Любой ценой. Цена уже уплачена.");
     say(V, "Сколько бандитов?"); say(CH_OFFICER, "Сто сорок."); say(V, "А сколько в деревне жителей?"); say(CH_OFFICER, "...Сто сорок."); say(L, "Вель, я бы обратил внимание на арифметику."); say(V, "Я обратила внимание на аванс.");
     say(L, "Аванс в мелкой монете. Кто-то собирал его по карманам.|Чужим."); say(V, "Рота, подъём. Идём нести мир. Кто забыл мушкет — тот пацифист.");
@@ -69,13 +69,13 @@ static void m1_vein(void) { BEGIN(2) WAIT(side[SD_ME].mined > 60);
 static void m1_script(void) { m1_main(); if (!b_result) m1_cow(); if (!b_result) m1_vein(); if (ms_var[1] == 1 && !(b_frame & 63) && !b_result && !count_type(SD_NEUT, UG_N_WOMAN) && b_time > 5) defeat("Деревни больше нет."); }
 const Battle b_m1 = {NULL, MAP_M1_W, MAP_M1_H, MAP_M1_B, MUS_CALM, M1_START, FACS(FC_DOGS, FC_EMP, FC_NEUT, FC_NEUT, FC_EMP), FC_EMP, FC_DOGS, FC_NEUT, K1, 900, m1_setup, m1_script, "МИРОТВОРЦЫ", NULL, MAP_M1};
 void m1_after(void) {
-    if (F(GF_VILLAGE)) { pic_show(SC_HILL, 0); mus_play(MUS_CAMP); say(L, "Поздравляю. Мы только что объявили войну Империи."); say(V, "Нет. Мы отказались от аванса."); say(L, "Ты его вернула?"); say(V, "Нет."); say(L, "...Вот за это я на тебе и женился."); }
-    else { pic_show(SC_WARS, PF_FIRE | PF_EMBER); mus_play(MUS_LAMENT); say(L, "Заплатили вдвое."); say(V, "Купи роте сапоги. Эти в чём-то."); say(L, "Это сажа."); say(V, "Я знаю, что это."); }
+    if (F(GF_VILLAGE)) { pic_show(SC_HILL, PF_FLAME); mus_play(MUS_CAMP); say(L, "Поздравляю. Мы только что объявили войну Империи."); say(V, "Нет. Мы отказались от аванса."); say(L, "Ты его вернула?"); say(V, "Нет."); say(L, "...Вот за это я на тебе и женился."); }
+    else { pic_show(SC_WARS, PF_FIRE | PF_EMBER | PF_FLAME); mus_play(MUS_LAMENT); say(L, "Заплатили вдвое."); say(V, "Купи роте сапоги. Эти в чём-то."); say(L, "Это сажа."); say(V, "Я знаю, что это."); }
 }
 
 /* ================= 2. Кровь и опарыши ================= */
 void m2_brief(void) {
-    pic_show(SC_PUMPS, PF_FIRE); mus_play(MUS_BRIEF);
+    pic_show(SC_PUMPS, PF_FIRE | PF_FLAME); mus_play(MUS_BRIEF);
     if (F(GF_VILLAGE)) { say(L, "После Мизинца нас не нанимает никто, кроме тех, кто не читает газет."); say(V, "И кто это?"); say(L, "Аптекарь. Он читает только рецепты."); } else say(L, "Новый контракт. Аптекарь. Говорит, ихор нужен для больных. Больных пока нет — будут.");
     say(L, "Урочище Локоть. Жила посреди поля, поле рыхлое. Сборщики гудят, и что-то внизу это слышит."); say(V, "Насколько большое «что-то»?"); say(L, "Прошлая артель успела написать в отчёте одно слово. «Мама»."); say(V, "Орки?"); say(L, "Стоят на северо-востоке. Держат в клетке повара. Говорят — опасный."); say(V, "Повар?"); say(L, "Поэтому и любопытно.");
 }

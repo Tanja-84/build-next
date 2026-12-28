@@ -39,7 +39,7 @@ void page_open(u8 sc, u8 row0, u8 rows, u16 fx, const char *title) {
     if (cine_on) cine_close(); else screen_off();
     pg_on = 1; pg_y = rows; pg_h = (u8)(26 - rows); pg_split = rows != 0; idle_draw = pic_draw; pic_top = (u16)(rows * 8); pg_free = T_PIC;
     memset(pal_dst, 0, 128); dma_now(A16(META_FRAME), T_FRAME * 32, META_FRAME_SIZE / 2);
-    if (rows) { pg_free = (u16)(T_PIC + 40 * rows); pic_load(sc, row0, rows, VRAM_PLANE_B, 0, 0, T_PIC, 0); memset(pal_panel, 0, sizeof pal_panel); }     /* смена палитр по строке включает экран сама: до page_show лист чёрный */
+    if (rows) { u16 n = pic_load(sc, row0, rows, VRAM_PLANE_B, 0, 0, T_PIC, 0); pg_free = (u16)(T_PIC + (n > 40 * rows ? n : 40 * rows)); memset(pal_panel, 0, sizeof pal_panel); }     /* смена палитр по строке включает экран сама: до page_show лист чёрный */
     else copy_words(pal_dst, paper[0], 64);
     canvas(); sheet();
     memset(lsum, 0, sizeof lsum); dry = 0; pg_hint = NULL; pg_cols = 1; if (title) page_title(title);

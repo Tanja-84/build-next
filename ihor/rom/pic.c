@@ -8,6 +8,9 @@ static const u32 sc_off[SC_COUNT] = {SCENE_LIST};
 void (*idle_draw)(void) = scene_draw; u8 cine_on; s16 pic_dy; u16 pic_top = 160; static u16 pfx, pt; static u8 fire_ix[24], fire_n; static u16 lines_n; u16 base_pal[64]; static u8 cur_sc, cur_row;
 
 static void send(const u16 *src, u16 vram, u16 n) { while (n) { u16 k = dma_room(); if (k > n) k = n; if (k > 2600) k = 2600; if (k < 16) { spr_begin(); frame_end(); continue; } dma_push(src, vram, k); src += k; vram += (u16)(k * 2); n -= k; spr_begin(); frame_end(); } }
+/* накладка: люди и стены, что ближе живого огня. Клетки слоя A со старшим приоритетом, пламя проходит под ними */
+static u16 *over_list(void) { const u16 *o = A16(SCN_OVER); return o[cur_sc] ? (u16 *)(u32)(o + o[cur_sc]) : NULL; }
+static void over_off(void) { const u16 *o = over_list(); u16 n; if (o) for (n = *o++; n--; o += 2) { u16 r = (u16)((o[0] >> 8) - cur_row); if (r < 28) plane_put(VRAM_PLANE_A, o[0] & 255, r, 0); } }
 u16 pic_load(u8 sc, u8 row0, u8 rows, u16 plane, u8 x, u8 y, u16 base, u16 attr) {
     const u16 *h = A16(sc_off[sc]); u16 w = h[0], hh = h[1], np = h[2], nt = h[3], nc = h[4], ex = h[5], nb = nt - ex, i, j, used = 0, *mp = (u16 *)(void *)big_buf, *re = (u16 *)(void *)m_dist; const u32 *of = (const u32 *)(const void *)(h + 6); const u16 *pl = h + 6 + (nc + 1) * 2;
     cur_sc = sc; cur_row = row0; for (i = 0; i < np; i++) pal_set(i + ((attr >> 13) & 3), pl + i * 16);
@@ -16,6 +19,7 @@ u16 pic_load(u8 sc, u8 row0, u8 rows, u16 plane, u8 x, u8 y, u16 base, u16 attr)
     if (rows == hh) { for (i = 0; i < nt; i++) re[i] = i; used = nt; }
     mp += row0 * w;
     for (j = 0; j < rows; j++) { u16 *b = dma_alloc(w); if (!b) { spr_begin(); frame_end(); b = dma_alloc(w); } for (i = 0; i < w; i++) { u16 t = *mp++, k = t & 0x7FF; if (re[k] == 0xFFFF) re[k] = used++; b[i] = (u16)(((t & 0xF800) | (re[k] + base)) + (attr & 0x6000)) | (attr & 0x8000); } dma_push(b, (u16)(plane + (y + j) * 128 + x * 2), w); }
+    if (plane == VRAM_PLANE_B && (mp = over_list()) != NULL) for (i = *mp++; i--; mp += 2) { u16 r = (u16)((mp[0] >> 8) - row0), t = mp[1], k = t & 0x7FF; if (r >= rows) continue; if (re[k] == 0xFFFF) re[k] = used++; plane_put(VRAM_PLANE_A, mp[0] & 255, y + r, (u16)((t & 0xF800) | (re[k] + base))); }
     spr_begin(); frame_end();
     for (j = 0; j < nc; j++) {
         u16 a = j * 640, n = nb - a; if (ex && j == nc - 1) { a = nb; n = ex; } else if (n > 640) n = 640;      /* у картин-родни последний кусок — свой, остальные взяты у первой картины семьи */
@@ -29,18 +33,26 @@ u16 pic_load(u8 sc, u8 row0, u8 rows, u16 plane, u8 x, u8 y, u16 base, u16 attr)
 #define NP 34
 static struct { s16 x, y; s8 vx, vy; u8 t, k; } pa[NP]; static u16 pattr[4]; static u8 seen; static s16 rayx;
 #define T_PART 100
-/* живое пламя (tools/gen_flame.py): краски 12..15 строки 3 в палитрах лагерей отданы огню, кадр едет прямо из картриджа */
+/* живое пламя (tools/gen_flame.py): краски 12..15 строки 3 отданы огню в палитрах этих картин, кадр едет прямо из картриджа.
+ * Виды: 1 костёр, 2 под котлом, 3 факел, 4 и 5 — костёр наоборот и без искр; с шестого — второй набор, пожары вдали */
 #define T_FLAME 1502
 #define NSPARK 8
+static const u8 fl_kind[14][4] = {{0}, {4, 6, 0, 1}, {3, 2, 24, 0}, {1, 2, 30, 0}, {4, 6, 0, 2}, {4, 6, 0, 0}, {3, 4, 0, 1}, {3, 4, 12, 1}, {2, 3, 24, 0}, {2, 3, 24, 2}, {3, 4, 0, 3}, {3, 4, 12, 3}, {1, 2, 30, 0}, {1, 2, 30, 2}};      /* ширина и высота в тайлах, первый тайл, 1 — летят искры, 2 — отражено */
+static const u16 *fl_spot(void) { return A16(SCN_SPOT) + (u16)cur_sc * 16; }
+static const u16 *fl_gfx(void) { return *fl_spot() >> 9 > 5 ? A16(FLAME_FAR) : A16(FLAME_GFX); }
 static void spark(u16 i, s16 x, s16 y) { u16 r = rnd(); pa[i].t = (u8)(26 + (r & 63)); pa[i].k = (u8)((r >> 6) & 3); pa[i].x = (s16)((x - 8 + rnd_n(17)) * 16); pa[i].y = (s16)((y - 14 - rnd_n(18)) * 16); pa[i].vx = (s8)(rnd_n(9) - 3); pa[i].vy = (s8)(-14 - rnd_n(16)); }
 static void flames(void) {
-    const u16 *s = A16(SCN_SPOT) + (u16)cur_sc * 8; u16 i, a = ATTR(3, 0, T_FLAME);
-    if (!(pt & 3) && dma_room() > 512) dma_push(A16(FLAME_GFX) + (u16)((pt >> 2) & (FLAME_N - 1)) * 512, T_FLAME * 32, 512);
-    for (i = 0; i < 4 && s[0]; i++, s += 2) {
-        s16 x = (s16)(s[0] & 511), y = (s16)(s[1] - (u16)cur_row * 8); u16 k = s[0] >> 9, f = k == 4 ? 0x800 : 0; if (y < 8 || y - (k == 2 || k == 3 ? 16 : 46) > (s16)pic_top) continue;      /* что ниже картины — прячется под лист или панель */
-        if (k == 1 || k > 3) { u16 j; spr_put(x - 16, y - 48, SPR_SIZE(4, 4), a | f); spr_put(x - 16, y - 16, SPR_SIZE(4, 2), (a + 16) | f);
-            if (k == 1) for (j = NP - NSPARK; j < NP; j++) { if (!pa[j].t) { if (!(rnd() & 15)) spark(j, x, y); continue; } pa[j].t--; pa[j].x += pa[j].vx + ((pa[j].t + pa[j].k * 9) & 16 ? 7 : -5); pa[j].y += pa[j].vy; if (pa[j].y < 0) { pa[j].t = 0; continue; } if (pa[j].t < 14 && (pa[j].t & 2)) continue; spr_put(pa[j].x >> 4, pa[j].y >> 4, SPR_SIZE(1, 1), ATTR(3, 0, T_FLAME + 32 + (pa[j].t < 20 || !pa[j].k))); } }
-        else if (k == 2) spr_put(x - 12, y - 16, SPR_SIZE(3, 2), a + 24); else spr_put(x - 4, y - 16, SPR_SIZE(1, 2), a + 30);
+    const u16 *s = fl_spot(); u16 i, n = 0, far = *s >> 9 > 5; s16 sx = 0, sy = 0;
+    if (!(pt & 3) && dma_room() > 512) dma_push(fl_gfx() + (u16)((pt >> 2) & (FLAME_N - 1)) * 512, T_FLAME * 32, 512);
+    for (i = 0; i < 8 && s[0]; i++, s += 2) {
+        const u8 *k = fl_kind[s[0] >> 9]; s16 x = (s16)(s[0] & 511), y = (s16)(s[1] - (u16)cur_row * 8); u16 a = (u16)(ATTR(3, 0, T_FLAME) + k[2]) | (k[3] & 2 ? T_HF : 0);
+        if (y < 8 || y - k[1] * 8 > (s16)pic_top) continue;      /* что ниже картины — прячется под лист или панель */
+        if ((k[3] & 1) && (!sx || n == ((pt >> 5) & 3))) { sx = x; sy = y; } n += k[3] & 1; x -= k[0] * 4; y -= k[1] * 8;
+        if (k[1] == 6) { spr_put(x, y, SPR_SIZE(4, 4), a); spr_put(x, y + 32, SPR_SIZE(4, 2), a + 16); } else spr_put(x, y, SPR_SIZE(k[0], k[1]), a);
+    }
+    if (sx) for (i = NP - NSPARK; i < NP; i++) {
+        if (!pa[i].t) { if (!(rnd() & (far ? 63 : 15))) spark(i, sx, sy); continue; } pa[i].t--; pa[i].x += pa[i].vx + ((pa[i].t + pa[i].k * 9) & 16 ? 7 : -5); pa[i].y += pa[i].vy; if (pa[i].y < 0) { pa[i].t = 0; continue; }
+        if (pa[i].t < 14 && (pa[i].t & 2)) continue; spr_put(pa[i].x >> 4, pa[i].y >> 4, SPR_SIZE(1, 1), ATTR(3, 0, T_FLAME + 32 + (far || pa[i].t < 20 || !pa[i].k)));
     }
 }
 u16 pic_near(u8 r, u8 g, u8 b) { u16 i, bi = 1, bd = 9999; for (i = 1; i < lines_n * 16; i++) { u16 c = base_pal[i], d; s16 q; if (!(i & 15)) continue; q = (s16)(((c >> 1) & 7) - r); d = (u16)(q * q * 3); q = (s16)(((c >> 5) & 7) - g); d += (u16)(q * q * 4); q = (s16)(((c >> 9) & 7) - b); d += (u16)(q * q * 2); if (d < bd) { bd = d; bi = i; } } return bi; }
@@ -64,7 +76,7 @@ void pic_fx(u16 fx) {
     if (fx & PF_GLINT) lines_n = 3;
     if (fx & PF_FIRE) { const u16 *m = A16(SCN_FIRE) + (u16)cur_sc * 4; for (i = 0; i < lines_n * 16 && fire_n < 24; i++) if (m[i >> 4] >> (i & 15) & 1) fire_ix[fire_n++] = (u8)i; }      /* только краски, которыми нарисован сам огонь */
     if (fx & PF_DRIFT) mist_load();
-    if (fx & PF_FLAME) { while (dma_room() < 560) { spr_begin(); frame_end(); } dma_push(A16(FLAME_GFX), T_FLAME * 32, 512); dma_push(A16(FLAME_GFX) + FLAME_N * 512, (T_FLAME + 32) * 32, 32); for (i = NP - NSPARK; i < NP; i++) pa[i].t = 0; }
+    if (fx & PF_FLAME) { while (dma_room() < 560) { spr_begin(); frame_end(); } dma_push(fl_gfx(), T_FLAME * 32, 512); dma_push(A16(FLAME_GFX) + FLAME_N * 512, (T_FLAME + 32) * 32, 32); for (i = NP - NSPARK; i < NP; i++) pa[i].t = 0; }
     if (fx & (PF_EMBER | PF_SNOW | PF_RAIN | PF_PETAL | PF_CONF)) {
         if (fx & PF_SNOW) { c = pic_near(7, 7, 7); c2 = pic_near(5, 6, 7); a = fl; b = fl1; } else if (fx & PF_RAIN) { c = pic_near(5, 6, 6); c2 = pic_near(4, 5, 5); a = rn; b = rn; } else if (fx & PF_PETAL) { c = pic_near(7, 5, 5); c2 = pic_near(7, 7, 6); a = pe; b = pe1; } else if (fx & PF_CONF) { c = pic_near(7, 1, 1); c2 = pic_near(7, 6, 1); a = pe; b = pe1; } else { c = pic_near(7, 5, 1); c2 = pic_near(7, 3, 0); }
         while (dma_room() < 64) { spr_begin(); frame_end(); } part_tile(T_PART, a, c); part_tile(T_PART + 1, b, c); part_tile(T_PART + 2, a, c2); part_tile(T_PART + 3, b, c2); pattr[0] = pattr[1] = ATTR(c >> 4, 1, T_PART); pattr[2] = pattr[3] = ATTR(c2 >> 4, 1, T_PART); pattr[1]++; pattr[2] += 2; pattr[3] += 3; for (i = 0; i < NP; i++) spawn(i, 1); }
@@ -115,7 +127,7 @@ static void dim(int all) { /* all — вместе с картиной гасн�
     if (pfx & (PF_BEAT | PF_BOLT)) copy_words(pal_cur, base_pal, 64);
     pfx &= (u16)~(PF_FIRE | PF_BEAT | PF_BOLT); pal_black(); pal_fade(all ? 14 : 10);
     while (pal_busy() || m) { if (m) { m--; pal_clamp(pal_panel, keep, m >> 1); } spr_begin(); pic_draw(); frame_end(); }
-    pfx = 0; if (old & PF_DRIFT) mist_put(0); hs_mode = 0; scr_by = scr_bx = 0;
+    pfx = 0; over_off(); if (old & PF_DRIFT) mist_put(0); hs_mode = 0; scr_by = scr_bx = 0;
 }
 void pic_out(void) { dim(0); }
 void pic_out_all(void) { dim(1); }
