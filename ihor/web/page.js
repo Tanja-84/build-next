@@ -189,7 +189,8 @@ const back = k => { const s = store.get(k); if (!s) return false; const i = s.in
 const autosave = () => { if (live && played > 1800) keep('auto'); };
 
 /* ---------- питание ---------- */
-function cold() { M.load(rom.length); const s = store.get('sram'); if (s) try { const a = unpack(s); if (a.length === 16384) mem8.set(a, M.sram()); } catch { /* испорчено — начнём с чистой */ } M.overclock($('oc').checked ? 200 : 100); M.ym_clean($('ym').checked ? 1 : 0); played = 0; acts = []; want = null; subP = -1; snd.clear(); }
+function cold() { mem8.set(rom, M.stage()); M.load(rom.length);          // снимки состояния ходят через тот же буфер: прошивку кладём заново
+  const s = store.get('sram'); if (s) try { const a = unpack(s); if (a.length === 16384) mem8.set(a, M.sram()); } catch { /* испорчено — начнём с чистой */ } M.overclock($('oc').checked ? 200 : 100); M.ym_clean($('ym').checked ? 1 : 0); played = 0; acts = []; want = null; subP = -1; snd.clear(); }
 function power(v, fresh) {
   on = v; $('power').setAttribute('aria-pressed', v); document.body.classList.toggle('on', v);
   if (!v) { resumeText = live && played > 600 ? freeze() : null; if (resumeText) store.set('auto', C.hash + '|' + resumeText); live = false; waiting = false; document.body.classList.remove('playing'); fbuf.fill(0); scr.draw(fbuf, mode); doc.style.setProperty('--glow', '0 0 0'); snd.clear(); plate(!!resumeText); return; }
