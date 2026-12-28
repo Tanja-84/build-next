@@ -69,6 +69,12 @@ int defeat_screen(void) { /* 0 — ещё раз, 1 — в лагерь, 2 — �
     if (!has_camp(g.mission)) { it[1].off = 1; it[1].hint = "ЛАГЕРЯ ЗДЕСЬ НЕТ. ЕСТЬ ПОЛЕ"; }
     mus_play(MUS_LAMENT); pic_show(SC_LOSE, PF_EMBER); cine_skip = 0; say(NARR, q[rnd_n(8)]); r = cine_menu("ВСЁ ПЛОХО", it, 3, 0); mus_fade(); cine_close(); return r == 255 ? 1 : r;
 }
+/* лагерь идёт вместе с ротой: место — по главе, люди у огня — по сюжету */
+u8 camp_pic(void) {
+    int u = (g.flags & GF_URGA) != 0;
+    switch (g.mission) { case 0: case 1: return SC_CAMP; case 2: return SC_CAMPS; case 3: return SC_CAMP2; case 5: return SC_CAMPW; case 6: return SC_CAMPW2; case 7: return SC_CAMPB; case 8: return SC_CAMPS3; case 9: return SC_CAMPN; case 10: return u ? SC_CAMPN2 : SC_CAMPN3; default: return u ? SC_CAMPR2 : SC_CAMPR; }
+}
+u16 camp_fx(void) { return g.mission == 9 || g.mission == 10 ? PF_FIRE | PF_SNOW : PF_FIRE | PF_EMBER; }
 /* ---------- отряд ---------- */
 static const u8 h_face[NHERO] = {CH_VELENA, CH_ZHMYH, CH_SELIE, CH_OZRIK, CH_URGA, CH_COUNT};
 static const char *const h_bio[NHERO] = {"Капитан. Стреляет, командует, не прощает.", "Повар. Лечит, рубит, путает эти занятия.", "Лучница. Триста лет, а всё ещё подросток.", "Архимаг. Магии не знает. Это тайна.", "Каган. Кулаки, цепи и право первого удара.", "Пришлый. Считает. Иногда — вслух."};
@@ -78,7 +84,7 @@ static void team_screen(void) {
     u8 on[NHERO], n = 0, i, c = 0;
     for (i = 0; i < NHERO; i++) if (heroes[i].on) on[n++] = i;
     for (;;) {
-        page_open(SC_CAMP, 6, 8, PF_FIRE | PF_EMBER, "ОТРЯД"); for (i = 0; i < n; i++) team_line((u8)(2 + i * 2), on[i], 0); page_str(10, 118, "Выберите героя, чтобы сменить ему реликвии."); page_pal(14, 2, PP_DIM); page_show(); c = page_menu(NULL, n, 2, c, 2, NULL); page_close(); if (c == 255) return;
+        page_open(camp_pic(), 6, 8, camp_fx(), "ОТРЯД"); for (i = 0; i < n; i++) team_line((u8)(2 + i * 2), on[i], 0); page_str(10, 118, "Выберите героя, чтобы сменить ему реликвии."); page_pal(14, 2, PP_DIM); page_show(); c = page_menu(NULL, n, 2, c, 2, NULL); page_close(); if (c == 255) return;
         { u8 h = on[c], s = 0; for (;;) { const char *it[RL_COUNT + 3]; u8 id[RL_COUNT + 3], k = 0, r; char t[48], *d; 
             page_open(NOPIC, 0, 0, 0, chars[h_face[h]].name); page_mid(14, h_bio[h], 0); page_pal(2, 1, PP_DIM); d = fmt_s(t, "Уровень "); d = fmt_u(d, heroes[h].level); if (heroes[h].level < 10) { d = fmt_s(d, ", до следующего "); d = fmt_u(d, (u32)(hero_need(heroes[h].level) - heroes[h].xp)); } page_mid(28, t, 0); page_rule(5);
             for (i = 0; i < 2; i++) { d = fmt_s(t, i ? "Вторая: " : "Первая: "); fmt_s(d, heroes[h].relic[i] ? relics[heroes[h].relic[i]].name : "пусто"); page_str(10, (u16)(50 + i * 12), t); if (heroes[h].relic[i]) page_str(20, (u16)(50 + i * 12), ""); }
@@ -118,12 +124,12 @@ void camp(void) {
     for (;;) {
         MenuIt it[8]; static char hint[48]; char *d;
         for (i = 0; i < 8; i++) { it[i].name = nm[i]; it[i].off = 0; } it[0].hint = "МИР НЕ ЖДЁТ. МИР ЕСТ"; it[1].hint = g.talk > g.mission ? "ВСЁ СКАЗАНО" : "У КОСТРА МОЛЧАТ О ВАЖНОМ"; it[2].hint = "КТО ЖИВ, ВО ЧТО ОДЕТ"; it[4].hint = "СЛУХИ, РАБОТА, НЕПРИЯТНОСТИ"; it[6].hint = "ЧТО МЫ ЗНАЕМ. И ЧТО НАМ СОВРАЛИ";
-        if (g.dish[0]) { static char nn[40]; dish_name(g.dish, nn); d = fmt_s(hint, "СЪЕДЕНО: "); for (i = 0; nn[i] && i < 28; i++) { u8 c = (u8)nn[i]; *d++ = (char)(c >= 0xE0 ? c - 0x20 : c == 0xB8 ? 0xA8 : c); } *d = 0; it[3].hint = hint; } else it[3].hint = "ТРИ КУСКА ЧЕГО УГОДНО";
+        if (g.dish[0]) { static char nn[40]; dish_name(g.dish, nn); d = fmt_s(hint, "СЪЕДЕНО: "); for (i = 0; nn[i] && i < 28; i++) { u8 c = (u8)nn[i]; *d++ = (char)(c >= 0xE0 ? c - 0x20 : c == 0xB8 ? 0xA8 : c); } *d = 0; it[3].hint = hint; } else it[3].hint = "ТРИ КУСКА ЧЕГО УГОДНО"; if (!heroes[HR_ZHMYH].on) { it[3].off = 1; it[3].hint = "КОТЛА НЕТ. ПОВАРА ТОЖЕ. ПОКА"; }
         { static char gh[40]; d = fmt_s(gh, "В КОШЕЛЕ ГРОШЕЙ: "); fmt_u(d, g.gold); it[5].hint = gh; } it[7].hint = "НА СЛУЧАЙ, ЕСЛИ ВСЁ КАК ОБЫЧНО";
-        mus_play(MUS_CAMP); if (!cine_on || idle_draw != pic_draw) {} pic_show(SC_CAMP, PF_FIRE | PF_EMBER); cine_skip = 0; cur = cine_menu("ЛАГЕРЬ «РЖАВЫХ ПСОВ»", it, 8, cur);
+        mus_play(MUS_CAMP); pic_show(camp_pic(), camp_fx()); cine_skip = 0; cur = cine_menu("ЛАГЕРЬ «РЖАВЫХ ПСОВ»", it, 8, cur);
         switch (cur) {
         case 0: talk_hush(); return; case 1: council(); g.talk = (u8)(g.mission + 1); break; case 2: cine_close(); team_screen(); break; case 3: cauldron(); break; case 4: tavern(); break; case 5: cine_close(); market(); break; case 6: cine_close(); codex_screen(); break;
-        case 7: save_put(g_slot); sfx(SFX_STAMP); say(CH_ZHMYH, "Записал. Если помрём — начнём с этого места. Удобно, да?"); break;
+        case 7: save_put(g_slot); sfx(SFX_STAMP); if (heroes[HR_ZHMYH].on) say(CH_ZHMYH, "Записал. Если помрём — начнём с этого места. Удобно, да?"); else say(CH_SOLDIER, "Записал. Если помрём — начнём отсюда. Место приметное: вон бочка.|Просто бочка."); break;
         default: { static const MenuIt q[2] = {{"ОСТАТЬСЯ", "ТУТ ТЕПЛО", 0}, {"В ТИТУЛ", "НЕСОХРАНЁННОЕ ЗАБУДЕТСЯ", 0}}; if (cine_menu("УЙТИ?", q, 2, 0) == 1) { go_title = 1; cine_close(); return; } cur = 0; } }
     }
 }

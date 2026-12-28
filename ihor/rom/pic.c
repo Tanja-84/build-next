@@ -9,7 +9,7 @@ void (*idle_draw)(void) = scene_draw; u8 cine_on; s16 pic_dy; u16 pic_top = 160;
 
 static void send(const u16 *src, u16 vram, u16 n) { while (n) { u16 k = dma_room(); if (k > n) k = n; if (k > 2600) k = 2600; if (k < 16) { spr_begin(); frame_end(); continue; } dma_push(src, vram, k); src += k; vram += (u16)(k * 2); n -= k; spr_begin(); frame_end(); } }
 u16 pic_load(u8 sc, u8 row0, u8 rows, u16 plane, u8 x, u8 y, u16 base, u16 attr) {
-    const u16 *h = A16(sc_off[sc]); u16 w = h[0], hh = h[1], np = h[2], nt = h[3], nc = h[4], i, j, used = 0, *mp = (u16 *)(void *)big_buf, *re = (u16 *)(void *)m_dist; const u32 *of = (const u32 *)(const void *)(h + 6); const u16 *pl = h + 6 + (nc + 1) * 2;
+    const u16 *h = A16(sc_off[sc]); u16 w = h[0], hh = h[1], np = h[2], nt = h[3], nc = h[4], ex = h[5], nb = nt - ex, i, j, used = 0, *mp = (u16 *)(void *)big_buf, *re = (u16 *)(void *)m_dist; const u32 *of = (const u32 *)(const void *)(h + 6); const u16 *pl = h + 6 + (nc + 1) * 2;
     for (i = 0; i < np; i++) pal_set(i + ((attr >> 13) & 3), pl + i * 16);
     if (row0 + rows > hh) rows = (u8)(hh - row0);
     lz_unpack((const u16 *)(const void *)((const u8 *)h + of[0]), mp); for (i = 0; i < nt; i++) re[i] = 0xFFFF;
@@ -18,10 +18,10 @@ u16 pic_load(u8 sc, u8 row0, u8 rows, u16 plane, u8 x, u8 y, u16 base, u16 attr)
     for (j = 0; j < rows; j++) { u16 *b = dma_alloc(w); if (!b) { spr_begin(); frame_end(); b = dma_alloc(w); } for (i = 0; i < w; i++) { u16 t = *mp++, k = t & 0x7FF; if (re[k] == 0xFFFF) re[k] = used++; b[i] = (u16)(((t & 0xF800) | (re[k] + base)) + (attr & 0x6000)) | (attr & 0x8000); } dma_push(b, (u16)(plane + (y + j) * 128 + x * 2), w); }
     spr_begin(); frame_end();
     for (j = 0; j < nc; j++) {
-        u16 n = nt - j * 640; if (n > 640) n = 640;
+        u16 a = j * 640, n = nb - a; if (ex && j == nc - 1) { a = nb; n = ex; } else if (n > 640) n = 640;      /* у картин-родни последний кусок — свой, остальные взяты у первой картины семьи */
         lz_unpack((const u16 *)(const void *)((const u8 *)h + of[1 + j]), (u16 *)(void *)big_buf);
-        if (rows == hh) send((u16 *)(void *)big_buf, (u16)((base + j * 640) * 32), (u16)(n * 16));
-        else { u16 *q = (u16 *)(void *)big_buf, *r = re + j * 640; for (i = 0; i < n; i++) if (r[i] != 0xFFFF) { while (dma_room() < 16) { spr_begin(); frame_end(); } dma_push(q + i * 16, (u16)((base + r[i]) * 32), 16); } spr_begin(); frame_end(); }
+        if (rows == hh) send((u16 *)(void *)big_buf, (u16)((base + a) * 32), (u16)(n * 16));
+        else { u16 *q = (u16 *)(void *)big_buf, *r = re + a; for (i = 0; i < n; i++) if (r[i] != 0xFFFF) { while (dma_room() < 16) { spr_begin(); frame_end(); } dma_push(q + i * 16, (u16)((base + r[i]) * 32), 16); } spr_begin(); frame_end(); }
     }
     return used;
 }

@@ -12,7 +12,7 @@
 u8 go_title;
 /* ---------- костёр ---------- */
 void council(void) {
-    pic_show(SC_CAMP, PF_FIRE | PF_EMBER); cine_skip = 0;
+    pic_show(camp_pic(), camp_fx()); cine_skip = 0;
     if (g.talk > g.mission) { static const char *const r[4] = {"Всё сказано. Осталось сделать.", "Огонь трещит. Рота храпит. Кто-то во сне просит маму. Завтра он будет это отрицать.", "Рота молчит. Хорошо молчит, дружно. Такое молчание дороже золота, но его не берут в залог.", "Искры летят вверх и гаснут. Сверху, наверное, думают то же самое о нас."}; say(NARR, r[rnd_n(4)]); return; }
     switch (g.mission) {
     case 1:
@@ -155,5 +155,5 @@ void credits(void) {
         {"В РОЛЯХ", "Motorola 68000 — терпел", "Zilog Z80 — разговаривал", "YM2612 — пел", "SN76489 — шипел", "64 килобайта памяти —", "помнили всех", ""},
         {"БЛАГОДАРНОСТИ", "Всем, кто строил империи", "из шестнадцати цветов", "", "Страны, лица и боги вымышлены.", "Совпадения — на совести", "тех, с кого совпало", ""}};
       for (n = 0; n < 3; n++) { page_open(NOPIC, 0, 0, 0, NULL); page_mid(24, who[n][0], 1); page_pal(3, 3, PP_RED); page_rule(7); for (i = 1; i < 8; i++) page_mid((u16)(60 + i * 16), who[n][i], 0); page_show(); page_wait(); page_close(); } }
-    pic_show(SC_CAMP, PF_FIRE | PF_EMBER); cine_skip = 0; say(CH_ZHMYH, "Всё съели? Молодцы.|Добавка — в меню «Новая игра»."); talk_hush(); mus_fade(); cine_close();
+    pic_show(SC_CAMPZ, PF_FIRE | PF_EMBER); cine_skip = 0; say(CH_ZHMYH, "Всё съели? Молодцы.|Добавка — в меню «Новая игра»."); talk_hush(); mus_fade(); cine_close();
 }

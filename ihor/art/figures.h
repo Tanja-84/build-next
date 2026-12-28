@@ -20,7 +20,7 @@ enum Head { H_BARE, H_HOOD, H_HELM, H_HORN, H_HAT, H_WIZ, H_CROWN, H_PLUME, H_CO
 enum Weap { W_NONE, W_SWORD, W_AXE, W_BIGAXE, W_BOW, W_XBOW, W_GUN, W_SPEAR, W_STAFF, W_HAMMER, W_CLEAVER, W_TORCH, W_DAGGERS, W_SCYTHE, W_WHIP, W_RAPIER, W_CLAW };
 enum Off { O_NONE, O_ROUND, O_KITE, O_TOWER, O_BOOK, O_LANTERN, O_POT, O_DAGGER, O_SKULLSH };
 enum { F_ELF = 1, F_TUSK = 2, F_HUNCH = 4, F_BELLY = 8, F_ROBE = 16, F_PACK = 32, F_POTB = 64, F_LONGHAIR = 128, F_BEARD = 256, F_PADS = 512, F_QUIVER = 1024, F_NOLEGS = 2048, F_SIT = 4096, F_BRAID = 8192, F_CHAIN = 16384, F_WINGS = 32768 };
-struct Hum { float ht = 1, wide = 1; int skin = SKIN, torso = TEAM, legs = LEATHER, boots = BLACK, arm = -1, head = H_BARE, headm = STEEL, hair = RED, weap = W_SWORD, off = O_NONE, offm = TEAM, cape = -1; unsigned fl = 0; float headsz = 1; int trim = GOLD; };
+struct Hum { float ht = 1, wide = 1; int skin = SKIN, torso = TEAM, legs = LEATHER, boots = BLACK, arm = -1, head = H_BARE, headm = STEEL, hair = RED, weap = W_SWORD, off = O_NONE, offm = TEAM, cape = -1; unsigned fl = 0; float headsz = 1; int trim = GOLD; int hold = 0; }; // hold: 1 руки перед грудью (миска, письмо), 2 протянуты вперёд
 struct Pose { float walk = -1; int atk = -1; float bob = 0; }; // walk: фаза 0..1; atk: 0 замах, 1 удар
 static V3 limb2(Model &m, V3 a, V3 c, float up, float r0, float r1, int mat, V3 bend) { V3 b = (a + c) * .5f + bend * up; m.cap(a, b, r0, (r0 + r1) * .5f, mat); m.cap(b, c, (r0 + r1) * .5f, r1, mat); return b; }
 
@@ -66,6 +66,7 @@ static void human(Model &m, const Hum &h, Pose p) {
     bool rng = h.weap == W_BOW || h.weap == W_XBOW || h.weap == W_GUN;
     if (rng) { haR = v3(1.4f, 2.2f + lean, H + 5.0f); haL = v3(-1.0f, 6.0f + lean, H + 5.2f); if (p.atk < 0) { haR = v3(2.4f, 2.2f + lean + as * .3f, H + 3.2f); haL = v3(-1.6f, 4.9f + lean + as * .3f, H + 3.6f); } if (p.atk == 1) { haR.y -= 1.2f; haL.y -= .8f; } }
     else if (p.atk == 0) { haR = v3(4.6f * w, -1.0f, H + 9.2f); wd = v3(.1f, -.75f, .8f); } else if (p.atk == 1) { haR = v3(1.8f * w, 5.2f + lean, H + 3.4f); wd = v3(-.35f, 1, -.18f); }
+    if (h.hold == 1) { haR = v3(1.9f * w, 4.4f + lean, H + 3.6f); haL = v3(-1.9f * w, 4.4f + lean, H + 3.6f); } else if (h.hold == 2) { haR = v3(2.4f * w, 5.8f + lean, H + 4.6f); haL = v3(-2.4f * w, 5.8f + lean, H + 4.2f); }
     if (h.weap == W_SPEAR) { if (p.atk < 0) wd = v3(0, .12f, 1); else if (p.atk == 0) { haR = v3(4.6f * w, -1.5f, H + 5.f); wd = v3(-.1f, 1, .1f); } else { haR = v3(2.2f * w, 5.6f, H + 4.f); wd = v3(-.12f, 1, 0); } }
     if (h.weap == W_STAFF || h.weap == W_SCYTHE) { if (p.atk < 0) wd = v3(0, .1f, 1); else if (p.atk == 0) { haR = v3(4.3f * w, 1, H + 8); wd = v3(0, -.1f, 1); } else { haR = v3(3.0f * w, 5.2f, H + 6); wd = v3(-.1f, .9f, .5f); } }
     for (int s = 0; s < 2; s++) { V3 a = s ? shL : shR, b = s ? haL : haR; m.group(.4f); limb2(m, a, b, .9f, 1.45f * w, 1.15f, armm, v3(s ? -1.f : 1.f, -.6f, -.3f)); m.group(); m.sph(b, 1.35f, h.skin); }

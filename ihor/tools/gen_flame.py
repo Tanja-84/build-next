@@ -1,0 +1,30 @@
+"""gen_flame.py — живое пламя костра: 16 кадров по кругу, четыре тона. Большое (32x48), под котлом (24x16) и факел (8x16).
+В картридже лежат номера тонов 1..4; под палитру каждой картины их переводит прошивка (rom/pic.c)."""
+from mdart import *
+NF = 16; SS = 4
+def tongue(X, Y, x0, w, h, lean, p, n, t, sc=1.0, sh=1.0):
+    """язык: сколько до края, 1 — на оси, 0 — край. Волна бежит вверх целое число раз за круг"""
+    tau = 2 * np.pi; H = h * sh * (1 + .15 * np.sin(tau * n * t + p) + .06 * np.sin(tau * (n + 1) * t + p * 2.3)); u = np.clip(Y / H, 0, 1); body = np.where(u < .22, .60 + .40 * np.sqrt(u / .22), np.maximum(1 - (np.maximum(u - .22, 0) / .78) ** 1.25, 0) ** .85)
+    cx = x0 + lean * np.sin(tau * t + p) * u ** 1.5 * w + w * .55 * np.sin(tau * (.95 * u - n * t) + p) * u ** 1.1; r = 1 - np.abs(X - cx) / np.maximum(w * sc * body, 1e-3); return np.where((Y < 0) | (Y > H), -1, r)
+def frame(W, H, T, t, licks=()):
+    y, x = np.mgrid[0:H * SS, 0:W * SS]; X = (x + .5) / SS - W / 2; Y = H - (y + .5) / SS - H * .10 * (2 * X / W) ** 2; lay = []       # низ пламени круглый: оно стоит на углях
+    for sc, sh in ((1.0, 1.0), (.66, .70), (.40, .46)):
+        q = np.full(X.shape, -1.0)
+        for k in T if sc > .5 else T[-1:] + [max(T, key=lambda k: k[2])]: q = np.maximum(q, tongue(X, Y, *k, t, sc, sh))
+        if sc == 1.0:
+            for x0, y0, r, s, life in licks:   # оторвался язычок — летит и гаснет
+                a = (t - s) % 1.0
+                if a < life: a /= life; rr = r * (1 - a) ** .7; q = np.maximum(q, 1 - np.hypot(X - x0 - 2.2 * np.sin(5 * a + x0), (Y - y0 - 15 * a) * .62) / max(rr, 1e-3))
+        lay.append((q > 0).reshape(H, SS, W, SS).mean((1, 3)) > .5)
+    o, m, c = lay; p = np.pad(o, 1); ed = o & ~(p[1:-1, :-2] & p[1:-1, 2:] & p[:-2, 1:-1]); i = np.zeros((H, W), np.uint8); i[o] = 2; i[m & o] = 3; i[c & m & o] = 4; i[ed & (i == 2)] = 1; return i
+BIG = [(-9.2, 5.2, 18, .5, .4, 2), (-4.2, 6.6, 31, .6, 1.9, 2), (3.0, 7.2, 41, .5, 4.2, 1), (9.4, 5.2, 22, -.5, 2.7, 3), (0, 9.5, 20, .2, 5.5, 2)]; LICK = [(2, 37, 2.6, .10, .34), (-6, 27, 2.2, .55, .30), (6, 30, 2.0, .80, .28)]
+POT = [(-6.0, 3.6, 9.5, .5, 1.0, 2), (-.5, 4.6, 14.5, .4, 3.1, 1), (5.4, 3.8, 11, -.5, 5.0, 3), (0, 6.5, 7, .1, 0.3, 2)]; TORCH = [(0, 2.9, 11.5, .5, 1.3, 2), (0, 2.6, 6, .2, 4.0, 1)]
+def spr(i):
+    """порядок тайлов спрайта: столбцами"""
+    h, w = i.shape; t = tiles_of(i); return b''.join(t[y * (w // 8) + x] for x in range(w // 8) for y in range(h // 8))
+def frames(): return [(frame(32, 48, BIG, k / NF, LICK), frame(24, 16, POT, k / NF), frame(8, 16, TORCH, k / NF)) for k in range(NF)]
+def main():
+    F = frames(); d = b''.join(spr(a[:32]) + spr(a[32:]) + spr(b) + spr(c) for a, b, c in F); save_res('flame', {'FLAME_GFX': d, 'FLAME_N': NF, 'FLAME_TILES': len(d) // 32 // NF})
+    C = np.array([[24, 20, 34], [206, 52, 0], [255, 144, 0], [255, 230, 40], [255, 250, 190]], np.uint8); S = np.concatenate([np.concatenate([C[a], np.concatenate([C[b], C[np.pad(c, ((0, 0), (8, 8)))], C[np.zeros((16, 24), int)]], 0)], 1) for a, b, c in F], 1); r = S.shape[1] // 2; Image.fromarray(np.concatenate([S[:, :r], S[:, r:]], 0)).resize((r * 4, 384), Image.NEAREST).save(os.path.join(PREV, 'flame.png'))
+    print('пламя: %d кадров, %d байт' % (NF, len(d)))
+if __name__ == '__main__': main()
