@@ -191,7 +191,7 @@ again:
     map_load(A8(b->map_off), b->w, b->h, b->biome);
     ai_init(); cam_center(b->start); ctrl_init(); panel_init();
     dish_pre(); b->setup(); dish_apply(); units_spots();
-    vdp_ctrl(0x9294); sh_mode(1); split_on(158); map_redraw(); pal_now(); { u16 k; for (k = 0; k < 64; k++) pal_cur[k] = 0; } pal_fade(21);
+    vdp_ctrl(0x9294); sh_mode(1); split_on(159); map_redraw(); pal_now(); { u16 k; for (k = 0; k < 64; k++) pal_cur[k] = 0; } pal_fade(21);
     for (i = 0; i < 40; i++) { mini_tick(); }
     for (i = 0; i < 12; i++) { map_view(); spr_begin(); scene_draw(); panel_tick(); mini_tick(); frame_end(); if (i == 3) display_on(); }
     mus_play(b->music);

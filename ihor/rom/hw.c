@@ -2,10 +2,8 @@
 #include "hw.h"
 #include "snd.h"
 
-volatile u16 vbl_count;
+volatile u16 vbl_count, frame_no;
 void (*vbl_hook)(void);
-static void hint_nop(void) {}
-void (*hint_fn)(void) = hint_nop;
 SprEnt sat[80]; u16 sat_n;
 s16 scr_ax, scr_ay, scr_bx, scr_by;
 u8 hs_mode; u16 hs_lines[224 * 2];
@@ -23,7 +21,7 @@ static DmaJob dmaq[DMAQ], jfix[3]; static u16 dmaq_n, dmaq_words;   /* пост�
 #define DMA_BUDGET 3250          /* слов за VBlank: 38 строк по 205 байт минус спрайты, палитра и вход в прерывание */
 #define DMA_COST 28              /* накладные одного задания в словах: 124 такта — четверть строки */
 static u16 arena[DMA_ARENA]; static u16 arena_n;
-u8 pal_split; u16 pal_panel[64];  /* вторая палитра: нижняя панель, включается по HInt */
+u8 pal_split; static u8 split_ln; u16 pal_panel[64];  /* вторая палитра: нижняя панель, включается по HInt */
 
 /* ---------- DMA ---------- */
 void dma_flush(const DmaJob *j, u16 n);                    /* boot.s */
@@ -55,7 +53,7 @@ void dma_now(const void *src, u16 vram, u16 words) {
 /* Закрыть прерывания для записи в VDP. Если экран делится на две палитры, сперва пропустить строку смены и начало гашения:
  * иначе панель на кадр вспыхнет красками поля, а поле — красками панели. Под замком — не больше сорока слов. */
 u16 vdp_lock(void) {
-    if (pal_split) for (;;) { u16 v = vdp_line(); if (!((v >= 148 && v < 161) || (v >= 213 && v < 226))) break; }
+    if (pal_split) for (;;) { u16 v = vdp_line(); if ((u16)(v - split_ln + 11) >= 13 && (u16)(v - 213) >= 13) break; }
     return irq_save();
 }
 void vram_fill(u16 vram, u16 val, u16 words) {
@@ -79,21 +77,16 @@ void plane_map(u16 plane, u16 x, u16 y, u16 w, u16 h, const u16 *map, u16 base) 
 /* ---------- экран ---------- */
 void display_on(void)  { u16 s = irq_save(); reg1 = 0x74; vdp_ctrl(0x8174); irq_restore(s); }
 void display_off(void) { u16 s = irq_save(); reg1 = 0x34; vdp_ctrl(0x8134); irq_restore(s); }
-static u16 split_src[3];
-void split_hint(void) {                                    /* строка 159: погасить экран, сменить 64 цвета, у края строки зажечь */
-    volatile u16 *c = (volatile u16 *)0xC00004;
-    *c = 0x8134; *(volatile u32 *)c = 0x94009340u; *c = split_src[0]; *c = split_src[1]; *c = split_src[2]; *(volatile u32 *)c = 0xC0000080u; while (!(*c & 4)) {} *c = 0x8174;
+/* Две палитры на экране: строка line гаснет, пока HInt (boot.s) меняет 64 цвета; ниже неё — краски панели. */
+u16 split_cmd[5]; volatile u8 hint_go;
+void split_on(u8 line) {
+    u32 a = (u32)pal_panel >> 1; u16 s = irq_save();
+    split_cmd[0] = (u16)(0x9500 | (a & 0xFF)); split_cmd[1] = (u16)(0x9600 | ((a >> 8) & 0xFF)); split_cmd[2] = (u16)(0x9700 | ((a >> 16) & 0x7F)); split_cmd[3] = 0xC000; split_cmd[4] = 0x0080;
+    pal_split = 1; split_ln = line; hint_go = 0; vdp_ctrl((u16)(0x8A00 | line)); vdp_ctrl(0x8014); irq_restore(s);
+    __asm__ volatile("nop\n\tnop"); s = irq_save(); hint_go = 1; irq_restore(s);      /* прерывание могло висеть с прошлых кадров: пусть уйдёт вхолостую */
 }
-static void split_prep(void) { u32 s = (u32)pal_panel >> 1; split_src[0] = (u16)(0x9500 | (s & 0xFF)); split_src[1] = (u16)(0x9600 | ((s >> 8) & 0xFF)); split_src[2] = (u16)(0x9700 | ((s >> 16) & 0x7F)); }
-void split_on(u8 line) { split_prep(); pal_split = 1; hint_on(line, split_hint); }
-void split_off(void) { pal_split = 0; hint_off(); }
+void split_off(void) { u16 s = irq_save(); pal_split = 0; hint_go = 0; vdp_ctrl(0x8004); vdp_ctrl(0x8AFF); irq_restore(s); }
 void sh_mode(int on) { u16 s = irq_save(); vdp_ctrl(on ? 0x8C89 : 0x8C81); irq_restore(s); }
-void hint_off(void) { u16 s = irq_save(); vdp_ctrl(0x8004); vdp_ctrl(0x8AFF); hint_fn = hint_nop; irq_restore(s); }
-void hint_on(u8 line, void (*fn)(void)) { /* прерывание могло висеть с прошлых кадров: пусть уйдёт вхолостую, иначе панель вспыхнет посреди поля */
-    u16 s = irq_save(); hint_fn = hint_nop; vdp_ctrl((u16)(0x8A00 | line)); vdp_ctrl(0x8014); irq_restore(s);
-    __asm__ volatile("nop\n\tnop"); s = irq_save(); hint_fn = fn; irq_restore(s);
-}
-
 void vint_c(void) {
     vbl_count++;
     if (frame_ready) {
@@ -103,9 +96,13 @@ void vint_c(void) {
         if (pal_dirty) { dma_flush(&jfix[2], 1); pal_dirty = 0; }
         vdp_ctrl32(CMD_VSRAM_W(0)); vdp_data((u16)scr_ay); vdp_data((u16)scr_by);
         if (!hs_mode) { vdp_ctrl32(CMD_VRAM_W(VRAM_HSCROLL)); vdp_data((u16)-scr_ax); vdp_data((u16)-scr_bx); }
-        frame_ready = 0;
+        frame_ready = 0; frame_no++;
     }
-    if (pal_split) dma_flush(&jfix[2], 1);               /* верх кадра снова в своей палитре, даже если кадр опоздал */
+    if (pal_split) {
+        dma_flush(&jfix[2], 1);                          /* верх кадра снова в своей палитре, даже если кадр опоздал */
+        hint_go = 0; __asm__ volatile("move.w #0x2300,%sr\n\tnop\n\tnop\n\tmove.w #0x2600,%sr");      /* повторы ниже по кадру уходят вхолостую */
+        hint_go = 1;                                     /* взведено на один раз */
+    }
     if (vbl_hook) vbl_hook();
     snd_tick();
     input_poll();
@@ -238,7 +235,7 @@ void hw_init(void) {
     static const u16 regs[] = {0x8004, 0x8134, 0x8230, 0x8334, 0x8407, 0x857A, 0x8600, 0x8700, 0x8800, 0x8900, 0x8AFF, 0x8B00, 0x8C81, 0x8D3C, 0x8E00, 0x8F02, 0x9001, 0x9100, 0x9200};
     u16 i;
     for (i = 0; i < ARRLEN(regs); i++) vdp_ctrl(regs[i]);
-    hint_fn = hint_nop; dma_init();
+    hint_go = 0; dma_init();
     vram_fill(0, 0, 0x7FFF); vdp_data(0);
     vdp_ctrl32(CMD_CRAM_W(0)); for (i = 0; i < 64; i++) vdp_data(0);
     vdp_ctrl32(CMD_VSRAM_W(0)); for (i = 0; i < 40; i++) vdp_data(0);

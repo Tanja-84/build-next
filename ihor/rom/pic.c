@@ -81,7 +81,7 @@ void cine_open(void) {
     if (cine_on) return;
     screen_off(); font_load(2); txt_blank = T_UI + UIT_FLAT; dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2); dma_now(A16(SHROUD_TILES), T_SHROUD * 32, SHROUD_TILES_SIZE / 2); vram_fill(0xBFE0, 0, 16);
     panel_pal(FC_DOGS); copy_words(keep, pal_panel, 64); memset(pal_panel, 0, sizeof pal_panel);
-    plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); vdp_ctrl(0x9294); split_on(158); idle_draw = pic_draw; cine_on = 1; port_forget(); frame_end(); display_on();
+    plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); vdp_ctrl(0x9294); split_on(159); idle_draw = pic_draw; cine_on = 1; port_forget(); frame_end(); display_on();
     for (i = 0; i < 16; i++) { u16 k; for (k = 0; k < 64; k++) { u16 c = keep[k], r = (c >> 1) & 7, g = (c >> 5) & 7, b = (c >> 9) & 7, m = i >> 1; r = r < m ? r : m; g = g < m ? g : m; b = b < m ? b : m; pal_panel[k] = (u16)((r << 1) | (g << 5) | (b << 9)); } spr_begin(); frame_end(); }
     copy_words(pal_panel, keep, 64);
 }

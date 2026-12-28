@@ -4,7 +4,7 @@
 typedef struct {
     u8 vram[0x10000]; u16 cram[64], vsram[64]; u8 reg[32];
     u32 addr; u8 code, pend, fill;
-    int line, hint_cnt; u8 vint, hint, sovr, scol, ovr_prev;
+    int line, vc, hint_cnt; u8 vint, hint, sovr, scol, ovr_prev;   /* line — что рисуется; vc — счётчик строк: шагает в конце показа, на 690 тактов раньше */
     s64 fifo_end, dma_end;                 /* в тактах 68000 */
     u32 rgb[3][64];
     u32 dma_bytes_frame, dma_lines_over;   /* счётчики для отладки: байты DMA за кадр, перерасход VBlank */
@@ -24,7 +24,8 @@ static void cram_set(int i, u16 v) {
 static void vdp_irq(void) {
     cpu.irq = (vdp.vint && (vdp.reg[1] & 0x20)) ? 6 : (vdp.hint && (vdp.reg[0] & 0x10)) ? 4 : 0;
 }
-static inline int vdp_blank(void) { return vdp.line >= 224 || !(vdp.reg[1] & 0x40); }
+static inline int vb_line(int l) { return l >= 224 && l != 261; }   /* строка 261 уже готовит спрайты первой: гашения нет */
+static inline int vdp_blank(void) { return vb_line(vdp.vc) || !(vdp.reg[1] & 0x40); }
 
 static void vram_put16(u32 a, u16 v) {
     if (a & 1) v = (u16)((v >> 8) | (v << 8));
@@ -40,9 +41,10 @@ static void vdp_store(u16 v) {
 }
 /* Время на передачу n единиц (байт VRAM или слов CRAM/VSRAM): в гашении 205 за строку, при показе 18. */
 static s64 dma_time(s64 now, u32 n, int in_blank_rate, int in_act_rate) {
-    s64 fs = md_line_start; int ln = vdp.line; s64 pos = now - fs / 7, t = 0;
+    /* отсчёт от конца показа: там шагает счётчик строк и начинается гашение */
+    s64 fs = md_line_start + (vdp.vc == vdp.line ? -690 : 2730); int ln = vdp.vc; s64 pos = now - fs / 7, t = 0;
     while (n) {
-        int blank = ln >= 224 || !(vdp.reg[1] & 0x40), rate = blank ? in_blank_rate : in_act_rate;
+        int blank = vb_line(ln) || !(vdp.reg[1] & 0x40), rate = blank ? in_blank_rate : in_act_rate;
         s64 left = 488 - pos; u32 can;
         if (left <= 0) { pos -= 488; ln = (ln + 1) % 262; continue; }
         can = (u32)(left * rate / 488); if (can < 1) can = 1;
@@ -93,10 +95,12 @@ static u16 vdp_r_data(void) {
     }
     vdp.addr = (vdp.addr + vdp.reg[15]) & 0xFFFF; return r;
 }
+static void line_cut(void);
 static void vdp_w_ctrl(u16 w) {
     if (!vdp.pend && (w & 0xC000) == 0x8000) {
-        int r = (w >> 8) & 31; vdp.reg[r] = (u8)w; vdp.code &= 0x3C;
+        int r = (w >> 8) & 31, sw = r == 1 && ((vdp.reg[1] ^ w) & 0x40); vdp.reg[r] = (u8)w; vdp.code &= 0x3C;
         if (r == 0 || r == 1) vdp_irq();
+        if (sw) line_cut();
         if (r == 30) md_dbg_char((char)w);      /* отладочный вывод: регистр 30 на железе не существует */
         return;
     }
@@ -111,12 +115,12 @@ static u16 vdp_status(void) {
     if (vdp.vint) s |= 0x80;
     if (vdp.sovr) s |= 0x40; if (vdp.scol) s |= 0x20;
     if (vdp_blank()) s |= 8;
-    if (pos >= 400) s |= 4;
+    if (pos >= 390 && pos < 474) s |= 4;
     if (vdp.dma_end > cpu.cyc) s |= 2;
     vdp.sovr = vdp.scol = 0; return s;
 }
 static u16 vdp_hv(void) {
-    int v = vdp.line; s64 pos = cpu.cyc - md_line_start / 7; int h = (int)(pos * 211 / 488);
+    int v = vdp.vc; s64 pos = cpu.cyc - md_line_start / 7; int h = (int)(pos * 211 / 488);
     if (v > 0xEA) v -= 6; if (h > 0xB6) h += 0xE4 - 0xB7;
     return (u16)(((v & 0xFF) << 8) | (h & 0xFF));
 }
@@ -231,5 +235,12 @@ static void render_line(int line) {
         o[x] = vdp.rgb[in][c & 0x3F];
     }
     if (vdp.reg[0] & 0x20) for (x = 0; x < 8; x++) o[x] = vdp.rgb[0][bg];
+}
+/* Показ погасили или зажгли посреди строки: левая часть уже нарисована лучом, правая идёт по-новому. */
+static void line_cut(void) {
+    s64 t = cpu.cyc * 7 - md_line_start - 170; int x, x0; u32 keep[320], *o = fb + vdp.line * 320;
+    if (vdp.line >= 224 || t >= 2560) return;
+    x0 = t <= 0 ? 0 : (int)(t / 8) + 16; if (x0 > 320) x0 = 320;
+    memcpy(keep, o, sizeof keep); render_line(vdp.line); for (x = 0; x < x0; x++) o[x] = keep[x];
 }
 static void vdp_reset(void) { int i; memset(&vdp, 0, sizeof vdp); for (i = 0; i < 64; i++) cram_set(i, 0); }

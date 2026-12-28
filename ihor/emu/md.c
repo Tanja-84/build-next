@@ -12,6 +12,7 @@ static u8 zram[0x2000], sram[0x4000]; static int sram_map, sram_dirt;
 static u16 zbank; static int z_run, z_busreq, z_reset_line;
 static u16 zbank_reg;
 static s64 md_time, md_line_start, md_dma_stall;   /* MCLK; dma_stall — в тактах 68000 */
+static int md_zwait = 11;                         /* столько тактов 68000 ждёт, пока Z80 читает ПЗУ через своё окно */
 static int md_oc = 100;
 
 static u32 bus_r8(u32 a); static u32 bus_r16(u32 a); static void bus_w8(u32 a, u32 v); static void bus_w16(u32 a, u32 v);
@@ -77,7 +78,7 @@ static u8 zbus_r(u16 a) {
         u32 ad = ((u32)zbank << 15) | (a & 0x7FFF);
         z.cyc += 3;
         if (md_dma_stall * 7 > z_now()) z.cyc = md_dma_stall * 7 / 15 + 1;
-        cpu.cyc += 11;
+        cpu.cyc += md_zwait;
         return (u8)(ad < 0x400000 ? (rom[ad >> 1] >> ((ad & 1) ? 0 : 8)) : 0xFF);
     }
     return 0xFF;
@@ -166,7 +167,7 @@ static void z_space_w(u32 a, u8 v) {
     z80_sync(cpu.cyc * 7);
     if (z_run && !z_busreq) unmapped(a);
     a &= 0x7FFF;
-    if (a < 0x4000) zram[a & 0x1FFF] = v;
+    if (a < 0x4000) { zram[a & 0x1FFF] = v; cpu.cyc += 2; }            /* запись в чужую память дольше на два такта */
     else if (a < 0x6000) { audio_sync(cpu.cyc * 7); ym_write(a & 3, v, cpu.cyc); }
     else if (a < 0x6100) zbus_w((u16)a, v);
     else if (a >= 0x7F00) { audio_sync(cpu.cyc * 7); psg_write(v); }
@@ -265,10 +266,12 @@ void md_frame(void) {
     for (line = 0; line < 262; line++) {
         s64 t0 = md_time; vdp.line = line; md_line_start = t0;
         if (line < 224) render_line(line);
-        if (line == 224) { vdp.vint = 1; vdp_irq(); z.irq = 1; }
+        if (line == 224) { run68k(t0 + 98); vdp.vint = 1; vdp_irq(); z.irq = 1; }       /* VInt — через 788 тактов после счётчика */
         run68k(t0 + 2730); z80_sync(t0 + 2730);
-        if (line < 224) { if (vdp.hint_cnt <= 0) { vdp.hint_cnt = vdp.reg[10]; vdp.hint = 1; vdp_irq(); } else vdp.hint_cnt--; }
-        else vdp.hint_cnt = vdp.reg[10];
+        /* конец показа: счётчик строк уже на следующей. Счётчик HInt убывает при входе в строки 0…224, в гашении перезаряжается */
+        vdp.vc = line == 261 ? 0 : line + 1;
+        if (vdp.vc > 224) vdp.hint_cnt = vdp.reg[10];
+        else if (vdp.hint_cnt <= 0) { vdp.hint_cnt = vdp.reg[10]; vdp.hint = 1; vdp_irq(); } else vdp.hint_cnt--;
         run68k(t0 + 3420); z80_sync(t0 + 3420);
         if (line == 224) z.irq = 0;
         md_time = t0 + 3420;
@@ -326,6 +329,7 @@ int md_state_load(const u8 *b) { u32 h[2]; memcpy(h, b, 8); if (h[0] != 0x494B48
 void md_dbg_info(s32 *o); u32 md_dbg_stack(u32 i); u16 *md_ram_ptr(void); const u8 *md_vram_ptr(void); const u16 *md_cram_ptr(void);
 u16 *md_ram_ptr(void) { return ram; } const u8 *md_vram_ptr(void) { return vdp.vram; } const u16 *md_cram_ptr(void) { return vdp.cram; }
 u32 md_dbg_stack(u32 i) { return md_un_st[i & 15]; }
+void md_dbg_zwait(int v); void md_dbg_zwait(int v) { md_zwait = v; }      /* для сверки с эмуляторами, где этого ожидания нет */
 void md_dbg_info(s32 *o) {
     o[0] = (s32)cpu.faults; o[1] = (s32)cpu.fault_addr; o[2] = (s32)cpu.fault_pc; o[3] = (s32)cpu.pc; o[4] = (s32)ym.busy_viol; o[5] = (s32)md_unmapped;
     o[6] = (s32)vdp.dma_bytes_frame; o[7] = (s32)vdp.dma_lines_over; o[8] = (s32)vdp.spr_max_line; o[9] = (s32)ym.dac_cnt; o[10] = (s32)md_un_a; o[11] = (s32)md_un_pc;

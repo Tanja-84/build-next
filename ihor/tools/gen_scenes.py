@@ -13,8 +13,8 @@ def build(n, src):
     subprocess.check_call(['g++', '-std=c++17', '-O3', '-march=native', '-ffast-math', '-fopenmp', '-w', '-o', exe, os.path.join(ART, n + '.cpp')]); open(st, 'w').write(h); return exe
 def opaque(i, raw):
     """логотип: чёрное вокруг — прозрачно, внутри и по контуру — настоящий чёрный цвет палитры"""
-    m = raw.sum(2) > 24; o = m.copy()
-    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (2, 1)): o |= np.roll(np.roll(m, dy, 0), dx, 1)
+    m = raw.sum(2) > 24; h, w = m.shape; q = np.pad(m, 2); o = m.copy()          # поля в две точки: край картинки не заворачивается на другую сторону
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (2, 1)): o |= q[2 - dy:2 - dy + h, 2 - dx:2 - dx + w]
     return m, o
 def main():
     exe = build('scenes', ['scenes.cpp', 'scene.h', 'units.cpp', 'buildings.cpp', 'portraits.cpp', 'figures.h', 'kiln.h']); sq = build('squant', ['squant.cpp'])

@@ -41,12 +41,12 @@ void vint_c(void);
 void frame_end(void);                 /* кадр подготовлен: ждать VBlank */
 void frames_wait(u16 n);              /* подождать n кадров, анимации палитры идут */
 extern volatile u16 vbl_count;        /* счётчик VBlank */
+extern volatile u16 frame_no;         /* счётчик готовых кадров: по нему сверяются эмуляторы */
 extern void (*vbl_hook)(void);        /* вызов из VBlank после DMA */
-extern void (*hint_fn)(void);
-void hint_off(void); void hint_on(u8 line, void (*fn)(void));
 void display_on(void); void display_off(void);
 extern u8 pal_split; extern u16 pal_panel[64];             /* палитра нижней панели */
-void split_on(u8 line); void split_off(void); void sh_mode(int on);
+void split_on(u8 line);     /* line — последняя строка картины: она гаснет под смену палитры */
+ void split_off(void); void sh_mode(int on);
 INLINE u16 vdp_line(void) {
     return *(volatile u8 *)0xC00008;
 }

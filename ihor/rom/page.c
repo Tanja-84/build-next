@@ -43,7 +43,7 @@ void page_open(u8 sc, u8 row0, u8 rows, u16 fx, const char *title) {
     else copy_words(pal_dst, paper[0], 64);
     canvas(); sheet();
     if (title) { page_mid(2, title, 0); page_pal(0, 1, PP_RED); page_pal(1, 1, PP_RED); }
-    if (rows) split_on((u8)(rows * 8 - 2));
+    if (rows) split_on((u8)(rows * 8 - 1));
     ptr_load(); pic_fx(rows ? fx : 0); spr_begin(); frame_end();
 }
 void page_show(void) { u16 k; page_flush(); if (pal_split) { static const u16 z[64]; (void)z; for (k = 0; k < 64; k++) pal_cur[k] = 0; } display_on(); pal_fade(12); while (pal_busy()) page_idle(); pad_down = 0; mouse_down = 0; }
