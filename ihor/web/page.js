@@ -215,8 +215,9 @@ let resumeText = null, sure = 0; $('reset').onclick = () => { const b = $('reset
 $('power').onclick = () => { if (!M) return; if (on && live) power(false); else $('go').click(); };
 $('go').onclick = () => { if (resumeText) { const t = resumeText; resumeText = null; play(false).then(() => thaw(t)); } else play(true); };
 $('again').onclick = () => { resumeText = null; play(true); };
-$('tune').onclick = () => { const t = $('tuner'), h = t.hidden; t.hidden = !h; $('tune').setAttribute('aria-expanded', h); };
-document.addEventListener('pointerdown', e => { if (!$('tuner').hidden && !e.target.closest('#tuner,#tune')) { $('tuner').hidden = true; $('tune').setAttribute('aria-expanded', false); } });
+const tuner = v => { $('tuner').hidden = !v; $('tune').setAttribute('aria-expanded', v); if (v) $('oc').focus({ preventScroll: true }); };
+$('tune').onclick = () => tuner($('tuner').hidden);
+document.addEventListener('pointerdown', e => { if (!$('tuner').hidden && !e.target.closest('#tuner,#tune')) tuner(false); });
 $('oc').onchange = () => { store.set('oc', +$('oc').checked); if (M) M.overclock($('oc').checked ? 200 : 100); };
 $('ym').onchange = () => { store.set('ym', +$('ym').checked); if (M) M.ym_clean($('ym').checked ? 1 : 0); };
 $('sub').onchange = () => { wantSubs = $('sub').checked; store.set('sub', +wantSubs); subP = -1; $('subs').hidden = !wantSubs; };
@@ -234,7 +235,9 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 const KEYS = { ArrowUp: PAD.UP, ArrowDown: PAD.DOWN, ArrowLeft: PAD.LEFT, ArrowRight: PAD.RIGHT, Space: PAD.A, KeyZ: PAD.A, KeyX: PAD.B, Escape: PAD.B, Backspace: PAD.B, KeyC: PAD.C, Enter: PAD.START, KeyP: PAD.START, KeyQ: PAD.X, KeyE: PAD.Y, KeyR: PAD.Z, KeyF: PAD.MODE };
 const WASD = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 addEventListener('keydown', e => {
-  if (!live || offstage || e.ctrlKey || e.metaKey || e.altKey) return; const el = document.activeElement;
+  const el = document.activeElement; if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape' && el && el !== cv && room.contains(el)) { e.preventDefault(); if ($('tuner').contains(el)) { tuner(false); $('tune').focus(); } else { tuner(false); cv.focus({ preventScroll: true }); } return; }      // Esc возвращает с ручек телевизора к игре
+  if (!live || offstage) return;
   if (el && el !== cv && el !== document.body && /^(INPUT|A|BUTTON|SUMMARY)$/.test(el.tagName) && /^(Space|Enter|Arrow|Escape)/.test(e.code)) return;
   if (e.code === 'Escape' && room.classList.contains('big') && !document.fullscreenElement) { full(); return; }
   if (WASD.includes(e.code) && inBattle()) { held.add(e.code); e.preventDefault(); return; }

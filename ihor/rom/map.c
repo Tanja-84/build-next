@@ -6,7 +6,7 @@ u8 big_buf[MCELLS * 5] __attribute__((aligned(4)));
 s16 cam_x, cam_y; u8 shake;
 static const u16 *ter_cells;
 static u8 rd_lo[MW], rd_hi[MW];          /* грязный отрезок строки слоя A: lo > hi — чисто */
-static s16 view_x, view_y; static u8 view_ok, dirty_at, full_at;
+static s16 view_x, view_y; static u8 view_ok, dirty_at;
 
 static const u32 bio_tiles[6] = {TERR_TILES_MEADOW, TERR_TILES_STEPPE, TERR_TILES_SNOW, TERR_TILES_SWAMP, TERR_TILES_FLESH, TERR_TILES_CITY};
 static const u16 bio_nt[6] = {TERR_NT_MEADOW, TERR_NT_STEPPE, TERR_NT_SNOW, TERR_NT_SWAMP, TERR_NT_FLESH, TERR_NT_CITY};
@@ -136,33 +136,37 @@ static void bld_words(u16 cx, u16 cy, u8 id, u16 *t) {
 #define BLACKT ATTR(0, 1, T_SHROUD)
 /* завеса четверти: бит 0 — сверху темно, 1 — сбоку, 2 — по диагонали */
 static const u8 shr_t[8] = {0, 1, 2, 3, 4, 1, 2, 3};
-static void build_cells(u16 cx, u16 cy, u16 n, u16 *a0, u16 *a1) {
-    u16 c = CELL(cx, cy); const u8 *f = &m_fog[c];
-    u8 le, ce, re, lv, cv, rv;
+/* Клетка с постройкой или на кромке тумана — общий случай. same: 1 — вокруг всё на виду, 2 — всё только в памяти. */
+static NOINLINE void cell_full(u16 cx, u16 cy, u16 c, u8 same, u16 *a0, u16 *a1) {
+    u16 t[4]; u8 b = m_bld[c], le, ce, re, lv, cv, rv; const u8 *f = &m_fog[c];
+    t[0] = t[1] = t[2] = t[3] = 0;
+    if (b) { if (b & BC_WALL) wall_words(c, 1, 2, t); else bld_words(cx, cy, b & 63, t); }
+    if (!(b & BC_WALL) && (m_bld[c + MW] & BC_WALL) && !(b && !(b & BC_OVER))) { u16 w[2]; wall_words(c + MW, 0, 1, w); if (w[0]) t[2] = w[0]; if (w[1]) t[3] = w[1]; }
+    if (same) { u16 p = same == 1 ? T_PRI : 0; a0[0] = t[0] | p; a0[1] = t[1] | p; a1[0] = t[2] | p; a1[1] = t[3] | p; return; }
 #define COLM(p, e, v) { u8 q = (p)[-MW]; e = q >> 7; v = (q & 0x7F) ? 1 : 0; q = (p)[0]; if (q & 0x80) e |= 2; if (q & 0x7F) v |= 2; q = (p)[MW]; if (q & 0x80) e |= 4; if (q & 0x7F) v |= 4; }
-    COLM(f - 1, le, lv) COLM(f, ce, cv)
-    while (n--) {
-        u8 b;
-        COLM(f + 1, re, rv)
-        if (!(ce & 2)) { a0[0] = a0[1] = a1[0] = a1[1] = BLACKT; }
-        else {
-            u16 t[4]; t[0] = t[1] = t[2] = t[3] = 0;
-            b = m_bld[c];
-            if (b) { if (b & BC_WALL) wall_words(c, 1, 2, t); else bld_words(cx, cy, b & 63, t); }
-            if (!(b & BC_WALL) && (m_bld[c + MW] & BC_WALL) && !(b && !(b & BC_OVER))) { u16 w[2]; wall_words(c + MW, 0, 1, w); if (w[0]) t[2] = w[0]; if (w[1]) t[3] = w[1]; }
-            if ((le & ce & re) != 7) {
-#define SHR(q, n_, w_, d_, fl) { u8 k = shr_t[((ce & n_) ? 0 : 1) | ((w_ & 2) ? 0 : 2) | ((w_ & n_) ? 0 : 4)]; if (k) t[q] = t[q] ? BLACKT : ATTR(0, 0, T_SHROUD + k) | (fl); }
-                SHR(0, 1, le, 0, 0) SHR(1, 1, re, 0, T_HF) SHR(2, 4, le, 0, T_VF) SHR(3, 4, re, 0, T_HF | T_VF)
-            }
-            if ((lv & cv & rv) == 7) { a0[0] = t[0] | T_PRI; a0[1] = t[1] | T_PRI; a1[0] = t[2] | T_PRI; a1[1] = t[3] | T_PRI; }
-            else if (!(lv | cv | rv)) { a0[0] = t[0]; a0[1] = t[1]; a1[0] = t[2]; a1[1] = t[3]; }
-            else {
+    COLM(f - 1, le, lv) COLM(f, ce, cv) COLM(f + 1, re, rv)
+    if ((le & ce & re) != 7) {
+#define SHR(q, n_, w_, fl) { u8 k = shr_t[((ce & n_) ? 0 : 1) | ((w_ & 2) ? 0 : 2) | ((w_ & n_) ? 0 : 4)]; if (k) t[q] = t[q] ? BLACKT : ATTR(0, 0, T_SHROUD + k) | (fl); }
+        SHR(0, 1, le, 0) SHR(1, 1, re, T_HF) SHR(2, 4, le, T_VF) SHR(3, 4, re, T_HF | T_VF)
+    }
 #define VIS(q, n_, w_) (((cv & 2) ? ((cv & n_) || (w_ & 2)) : ((cv & n_) && (w_ & 2) && (w_ & n_))) ? (u16)(t[q] | T_PRI) : t[q])
-                a0[0] = VIS(0, 1, lv); a0[1] = VIS(1, 1, rv); a1[0] = VIS(2, 4, lv); a1[1] = VIS(3, 4, rv);
-            }
-        }
-        a0 += 2; a1 += 2; f++; c++; cx++;
-        le = ce; ce = re; lv = cv; cv = rv;
+    a0[0] = VIS(0, 1, lv); a0[1] = VIS(1, 1, rv); a1[0] = VIS(2, 4, lv); a1[1] = VIS(3, 4, rv);
+}
+/* Столбик тумана в три клетки: 1 — все на виду, 2 — все только в памяти, 0 — вперемешку. */
+INLINE u8 fog_col(const u8 *p) {
+    u8 q = p[-MW];
+    if (q == 0x80) return (u8)(p[0] == 0x80 && p[MW] == 0x80 ? 2 : 0);
+    return (u8)(q > 0x80 && p[0] > 0x80 && p[MW] > 0x80);
+}
+static void build_cells(u16 cx, u16 cy, u16 n, u16 *a0, u16 *a1) {
+    u16 c = CELL(cx, cy); const u8 *f = &m_fog[c], *b = &m_bld[c]; u8 l = fog_col(f - 1), m = fog_col(f), r;
+#define PAIR(v) { *(u32 *)(void *)a0 = (v); *(u32 *)(void *)a1 = (v); }
+    while (n--) {
+        r = fog_col(++f);
+        if (!(f[-1] & 0x80)) PAIR(BLACKT * 0x10001ul)                                                    /* тут ещё не были */
+        else if (m && l == m && r == m) { if (b[0] || (b[MW] & BC_WALL)) cell_full(cx, cy, c, m, a0, a1); else PAIR(m == 1 ? T_PRI * 0x10001ul : 0) }      /* голая земля под ровным туманом — почти вся карта */
+        else cell_full(cx, cy, c, 0, a0, a1);
+        a0 += 2; a1 += 2; b++; c++; cx++; l = m; m = r;
     }
 }
 static void push_row(u16 plane, u16 tx, u16 ty, const u16 *b, u16 n) {
@@ -205,14 +209,31 @@ void cam_clamp(void) {
 }
 void cam_center(u16 c) { cam_x = (s16)(CX(c) * 16 + 8 - 160); cam_y = (s16)(CY(c) * 16 + 8 - 80); cam_clamp(); }
 void map_redraw(void) { view_ok = 0; }
+/* Камера прыгнула: оба слоя собираем в памяти и меняем одним гашением — до него на экране стоит прежнее место, полос не видно.
+ * Строки таблицы имён идут целиком, по 64 слова: четыре задания DMA вместо сорока четырёх, иначе в одно гашение не влезть. */
+#define VIEW_H 22
+_Static_assert(DMA_ARENA >= 64 * VIEW_H * 2, "оба слоя должны поместиться в память DMA");
+static void draw_all(void) {
+    u16 i, tx = (u16)(view_x * 2) & 63, ty = (u16)(view_y * 2) & 31, k = (u16)(64 - tx) >> 1, r = (u16)(32 - ty), *a = NULL, *b;
+    if (k > 21) k = 21;
+    if (r > VIEW_H) r = VIEW_H;
+    if (dma_room() > 64 * VIEW_H * 2 + 120) a = dma_alloc(64 * VIEW_H * 2);
+    if (!a) { frame_end(); a = dma_alloc(64 * VIEW_H * 2); }        /* очередь занята: пусть уйдёт, картинка постоит ещё кадр */
+    b = a + 64 * VIEW_H;
+    dma_push(a, (u16)(VRAM_PLANE_A + (ty << 7)), (u16)(r * 64)); dma_push(b, (u16)(VRAM_PLANE_B + (ty << 7)), (u16)(r * 64));
+    if (r < VIEW_H) { dma_push(a + r * 64, VRAM_PLANE_A, (u16)((VIEW_H - r) * 64)); dma_push(b + r * 64, VRAM_PLANE_B, (u16)((VIEW_H - r) * 64)); }
+    for (i = 0; i < VIEW_H / 2; i++, a += 128, b += 128) {
+        u16 x = (u16)view_x, y = (u16)(view_y + i);
+        build_cells(x, y, k, a + tx, a + 64 + tx); build_ground(x, y, k, b + tx, b + 64 + tx);
+        if (k < 21) { build_cells((u16)(x + k), y, (u16)(21 - k), a, a + 64); build_ground((u16)(x + k), y, (u16)(21 - k), b, b + 64); }
+    }
+}
 void map_view(void) {
     s16 cx = cam_x >> 4, cy = cam_y >> 4, i; u16 left = 3;
     if (!view_ok || ABS(cx - view_x) > 2 || ABS(cy - view_y) > 2) {
-        view_x = cx; view_y = cy; view_ok = 1; full_at = 0;
+        view_x = cx; view_y = cy; view_ok = 1;
         for (i = 0; i < MW; i++) { rd_lo[i] = 255; rd_hi[i] = 0; }
-    }
-    if (full_at < 11) { /* весь экран заново: сколько влезет в кадр, остальное — следующими */
-        while (full_at < 11 && dma_room() > 700 && draw_row((u16)view_x, (u16)(view_y + full_at), 21, 1)) full_at++;
+        draw_all();
     } else {
         while (view_x < cx) { if (!draw_col((u16)(view_x + 21), (u16)view_y, 11)) break; view_x++; }
         while (view_x > cx) { if (!draw_col((u16)(view_x - 1), (u16)view_y, 11)) break; view_x--; }

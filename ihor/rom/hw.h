@@ -55,7 +55,7 @@ INLINE u16 vdp_line(void) {
 void dma_push(const void *src, u16 vram, u16 words);
 void dma_push_col(const void *src, u16 vram, u16 words);   /* столбец таблицы имён: шаг 128 байт */
 u16  dma_room(void);                  /* сколько слов ещё влезет в этот VBlank */
-#define DMA_ARENA 1536
+#define DMA_ARENA 2816                /* слов: два слоя карты по 22 строки — прыжок камеры */
 u16 *dma_alloc(u16 words);            /* память до ближайшего VBlank */
 void dma_now(const void *src, u16 vram, u16 words);
 u16  vdp_lock(void);                  /* закрыть прерывания под запись в VDP: не мешая смене палитры панели */
