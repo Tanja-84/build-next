@@ -33,3 +33,12 @@ char *fmt_u(char *d, u32 v) {
 }
 char *fmt_s(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
 u16 slen(const char *s) { u16 n = 0; while (*s++) n++; return n; }
+/* переписать строку с именами кнопок; n — сколько места вместе с нулём. Лишнее обрезается */
+const char *keyed(char *d, const char *s, u16 n) {
+    static const char sign[9] = "ABCXYZSM"; char *o = d, *e = d + n - 1;
+    while (*s && d < e) {
+        if (*s != '^') *d++ = *s++;
+        else { u16 i = 0; const char *k; while (i < 7 && sign[i] != s[1]) i++; for (k = key_name[i]; *k && d < e;) *d++ = *k++; s += 2; }
+    }
+    *d = 0; return o;
+}

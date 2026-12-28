@@ -21,7 +21,7 @@ static u8 row_type[6], row_n;                     /* строки состава
 static void wtile(u16 x, u16 y, u16 t) { plane_put(VRAM_WINDOW, x, y, ATTR(0, 1, t)); }
 
 /* ---------- события ---------- */
-void msg(const char *s) { char *d = mbuf; u16 n = 0; while (*s && n < 31) { *d++ = *s++; n++; } *d = 0; mtime = 260; mdirty = msg_top = 1; }
+void msg(const char *s) { keyed(mbuf, s, 32); mtime = 260; mdirty = msg_top = 1; }
 void msg_at(const char *s, u16 c) { msg(s); event_cell = c; }
 /* Подсказка: строка внизу, а здание или значок, о котором речь, мигает уголками */
 static u16 tip_t; static u8 tip_bld, tip_act, tip_arg;
@@ -72,7 +72,7 @@ static void sel_army(void) {
     for (i = 1; i <= unit_hi; i++) if (soldier(&units[i])) { n++; if (on_screen(&units[i])) { vis++; had += units[i].sel; } }
     all = !vis || (had == vis && sel_n == vis) || (u16)(vbl_count - last) < 40; last = vbl_count; sel_clear();
     for (i = 1; i <= unit_hi && sel_n < SEL_MAX; i++) if (soldier(&units[i]) && (all || on_screen(&units[i]))) sel_add(&units[i]);
-    if (sel_n && sel_n < n && !all) { char s[40], *d = fmt_u(s, sel_n); d = fmt_s(d, " ИЗ "); d = fmt_u(d, n); fmt_s(d, ". ЕЩЁ РАЗ X — ВСЯ РОТА"); msg(s); }
+    if (sel_n && sel_n < n && !all) { char s[40], *d = fmt_u(s, sel_n); d = fmt_s(d, " ИЗ "); d = fmt_u(d, n); fmt_s(d, ". ^X — ВСЯ РОТА"); msg(s); }
     sfx(sel_n ? SFX_SELECT : SFX_DENY);
 }
 static void next_hero(void) { static u8 h; u8 k; for (k = 0; k < NHERO; k++) { h = (u8)((h + 1) % NHERO); if (herob[h].unit) { sel_clear(); sel_add(&units[herob[h].unit]); cam_center(units[herob[h].unit].cell); sfx(SFX_SELECT); return; } } sfx(SFX_DENY); }
@@ -397,13 +397,15 @@ void field_sprites(void) { /* поверх поля: разметка строй
 
 /* ---------- ввод ---------- */
 void ctrl_init(void) { if (reel_tick) return; pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = mouse_up = 0; }
+volatile s16 tv_pad[3];                                       /* геймпад на странице: [0] — курсор ведёт стик, а не мышь; [1], [2] — сдвиг карты правым стиком. На приставке здесь нули */
 volatile u16 ctrl_vbl;                                        /* страница смотрит сюда: управление боем живо, жесты — боевые */
 void ctrl_tick(void) {
     ctrl_vbl = vbl_count;
     u16 k = pad_held, d = pad_down, up = pad_up; u8 md = mouse_down, mu = mouse_up, drag = mouse_held & MB_M; s16 mx = mouse_dx, my = mouse_dy, sx = 0, sy = 0; u8 pressed = 0, released = 0;
     pad_down = pad_up = 0; mouse_down = mouse_up = 0;
     if (mx || my) { s16 x = cur_x, y = cur_y; u16 s; if (!drag) { x += mx; y += my; } s = irq_save(); cur_x = x; cur_y = y; mouse_dx -= mx; mouse_dy -= my; irq_restore(s); }     /* одним махом: обратный ход складывает их сам; под замком — четыре команды, иначе опоздает смена палитры */
-    if (mx || my || md) { use_mouse = 1; in_panel = 0; }
+    if ((mx || my || md) && !drag) { use_mouse = !tv_pad[0]; in_panel = 0; }           /* стик — та же крестовина: край поля двигает карту, подсказки говорят о кнопках */
+    if (tv_pad[1] | tv_pad[2]) { cam_x += tv_pad[1]; cam_y += tv_pad[2]; tv_pad[1] = tv_pad[2] = 0; cam_clamp(); }
     if (drag) { if (mx || my) { cam_x -= mx; cam_y -= my; cam_clamp(); } held_a = 0; dragging = 0; }     /* средняя кнопка (или палец): карта едет за рукой */
     if (d & K_A) smart_a = 1; if (md & MB_L) smart_a = 0;                                                                          /* А после движения указателя — всё равно приказ, как с пада */
     if (k & 15) use_mouse = 0;

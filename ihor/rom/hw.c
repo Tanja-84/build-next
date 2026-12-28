@@ -4,7 +4,7 @@
 
 volatile u16 vbl_count, frame_no;
 SprEnt sat[80]; u16 sat_n;
-extern s16 cur_x, cur_y; u8 cur_next; static u8 cur_live, snd_busy;     /* курсор — нулевой спрайт: сдвиг его рисунка + 1; 0 — на этой картине его нет */
+extern s16 cur_x, cur_y; extern u8 ptr_on; u8 cur_next; static u8 cur_live, snd_busy;     /* курсор — нулевой спрайт: сдвиг его рисунка + 1; 0 — на этой картине его нет */
 s16 scr_ax, scr_ay, scr_bx, scr_by;
 u8 hs_mode; u16 hs_lines[224 * 2];
 u16 pal_cur[64], pal_dst[64]; u8 pal_dirty;
@@ -127,7 +127,10 @@ void sh_mode(int on) { u16 s = irq_save(); vdp_ctrl(on ? 0x8C89 : 0x8C81); irq_r
 /* Место курсору пишет каждый обратный ход, даже когда картина опаздывает: рука не должна чувствовать, что миру тяжело */
 static void cursor_put(void) {
     s16 x = cur_x, y = cur_y; u16 o = (u16)(129 - cur_live);
-    if (!(mouse_held & MB_M)) { x += mouse_dx; y += mouse_dy; if (x < 0) x = 0; if (x > 319) x = 319; if (y < 0) y = 0; if (y > 223) y = 223; }
+    if (!(mouse_held & MB_M) && (mouse_dx | mouse_dy)) {
+        u16 pad = ptr_on ? 0 : 6;                             /* курсор под стиком дальше поля не ходит */
+        x += mouse_dx; y += mouse_dy; if (x < (s16)pad) x = (s16)pad; if (x > 319 - (s16)pad) x = (s16)(319 - pad); if (y < (s16)pad) y = (s16)pad; if (y > (pad ? 153 : 223)) y = pad ? 153 : 223;
+    }
     vdp_ctrl32(CMD_VRAM_W(VRAM_SAT)); vdp_data((u16)(y + o)); vdp_ctrl32(CMD_VRAM_W(VRAM_SAT + 6)); vdp_data((u16)(x + o));
 }
 void vint_c(void) {

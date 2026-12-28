@@ -69,7 +69,9 @@ static void type_text(u8 who, const char *s, u8 lines, int hold) {
     vwf_flush(); talk_port(who, 0); idle();
     if (hold) { u16 t = 0; while (!turned(t)) { if (!--blink) { blink = (u16)(90 + (rnd() & 127)); talk_port(who, 2); } else if (blink > 80 && !(blink & 7)) talk_port(who, 0); more(t++); idle(); } plane_put(VRAM_WINDOW, cvx + 28, 27, ATTR(0, 1, vwf_tile(6 * 29 + 28))); }
 }
-void say(u8 who, const char *t) { if (cine_on && cine_skip) return; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who == CH_CAST ? CH_NEWS : who].name; sub_text = t; type_text(who, t, 5, 1); sub_text = NULL; }
+static void say_it(u8 who, const char *t) { talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who == CH_CAST ? CH_NEWS : who].name; sub_text = t; type_text(who, t, 5, 1); sub_text = NULL; }
+static NOINLINE void say_keys(u8 who, const char *t) { char b[256]; say_it(who, keyed(b, t, sizeof b)); }
+void say(u8 who, const char *t) { const char *p; if (cine_on && cine_skip) return; for (p = t; *p; p++) if (*p == '^') { say_keys(who, t); return; } say_it(who, t); }
 u8 ask(u8 who, const char *t, const char *a, const char *b, const char *c) {
     const char *op[3]; u8 n = c ? 3 : 2, cur = 0, i, y0, dr = 1, ok; u16 t0; cine_skip = 0; op[0] = a; op[1] = b; op[2] = c; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who].name; sub_text = t; type_text(who, t, (u8)(5 - n), 0); y0 = (u8)(5 - n);
     talk_ask = n; for (i = 0; i < 3; i++) sub_op[i] = i < n ? op[i] : NULL; if (cine_on) ptr_load();

@@ -121,7 +121,7 @@ const text = p => {                                         // строка CP12
 const inBattle = () => { const c = r16(C.ctrl_vbl); return c !== 0 && ((r16(C.vbl_count) - c) & 0xFFFF) < 5; };
 
 /* указатель: игра знает только сдвиги мыши, поэтому шлём разницу между «где курсор» и «где палец» */
-let want = null, pan = { on: false, x: 0, y: 0 }, mb = 0, padBits = 0, keyBits = 0, gpBits = 0, held = new Set(), acts = [], ax = 0, ay = 0;
+let want = null, pan = { on: false, x: 0, y: 0 }, mb = 0, padBits = 0, keyBits = 0, gpBits = 0, held = new Set(), acts = [];
 const clampX = x => Math.max(0, Math.min(319, x | 0)), clampY = y => Math.max(0, Math.min(223, y | 0));
 function spot(e) {
   const r = cv.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
@@ -140,7 +140,7 @@ const act = (x, y, o) => acts.push({ x: clampX(x), y: clampY(y), n: 3, gap: 2, w
 const icon = i => act(224 + 12 + (i & 3) * 24, 168 + 12 + (i >> 2) * 24, { mb: ML, home: true });
 function feed() {                                           // ввод перед каждым кадром
   if (!live) { M.pad(0, 0); M.mouse(1, 0, 0, 0); return; }
-  if (C.tv_pad) M.ram_w16(C.tv_pad, gpStick ? 1 : 0);       // курсор ведёт стик, а не мышь: подсказки остаются про пад
+  M.ram_w16(C.tv_pad, gpStick ? 1 : 0);                      // курсор ведёт стик, а не мышь: подсказки остаются про пад, край поля двигает карту
   let dx = 0, dy = 0, bits = padBits | keyBits | gpBits, b = acts.length ? mb & MM : mb;
   for (const [k, n] of stick) { bits |= k; if (n > 1) stick.set(k, n - 1); else stick.delete(k); }
   for (const [k, q] of press) if (b & k) q.seen++;
@@ -151,7 +151,10 @@ function feed() {                                           // ввод пере
     if (a.t) { if (a.t <= a.n) { bits |= a.pad || 0; b |= a.mb || 0; } if (++a.t > a.n + a.gap) { acts.shift(); if (!acts.length) { want = later || a.back || null; later = null; } } }
   }
   if (held.size) { const v = 7; if (held.has('KeyA')) dx += v; if (held.has('KeyD')) dx -= v; if (held.has('KeyW')) dy += v; if (held.has('KeyS')) dy -= v; b |= MM; }
-  if (pan.on || pan.x || pan.y || ax || ay) { pan.x += ax; pan.y += ay; const px = Math.trunc(pan.x), py = Math.trunc(pan.y); pan.x -= px; pan.y -= py; dx += px; dy += py; b |= MM; if (!pan.on && !px && !py) pan.x = pan.y = 0; }
+  gpV.forEach((v, i) => { gpRun[i] = v ? gpRun[i] + v : 0; });
+  for (const i of [2, 3]) { const v = Math.trunc(gpRun[i]), a = C.tv_pad + i * 2 - 2; gpRun[i] -= v; if (v) M.ram_w16(a, r16(a) + v); }      // карта под правым стиком едет сама по себе: рамку можно тянуть дальше экрана
+  if (pan.on || pan.x || pan.y) { const px = Math.trunc(pan.x), py = Math.trunc(pan.y); pan.x -= px; pan.y -= py; dx += px; dy += py; b |= MM; if (!pan.on && !px && !py) pan.x = pan.y = 0; }
+  if (gpStick && !acts.length && !(b & MM)) { const px = Math.trunc(gpRun[0]), py = Math.trunc(gpRun[1]); gpRun[0] -= px; gpRun[1] -= py; dx += px; dy += py; }
   if (!(b & MM) && want) {
     const x = r16(C.cur_x), y = r16(C.cur_y), qx = r16(C.mouse_dx) + M.pend(0), qy = r16(C.mouse_dy) + M.pend(1); dx = want.x - x - qx; dy = want.y - y - qy;
     if (x === want.x && y === want.y && !qx && !qy && !acts.length) want = null;                                                                              // дошёл: дальше курсором может распорядиться сама игра
@@ -201,7 +204,7 @@ const back = k => { const s = store.get(k); if (!s) return false; const i = s.in
 const autosave = () => { if (live && played > 1800) keep('auto'); };
 
 /* ---------- питание ---------- */
-function cold() { mem8.set(rom, M.stage()); M.load(rom.length);          // снимки состояния ходят через тот же буфер: прошивку кладём заново
+function cold() { mem8.set(rom, M.stage()); M.load(rom.length); named = ''; names();          // снимки состояния ходят через тот же буфер: прошивку кладём заново
   const s = store.get('sram'); if (s) try { const a = unpack(s); if (a.length === 16384) mem8.set(a, M.sram()); } catch { /* испорчено — начнём с чистой */ } M.overclock($('oc').checked ? 200 : 100); M.ym_clean($('ym').checked ? 1 : 0); played = 0; idle(); subP = -1; snd.clear(); }
 function power(v, fresh) {
   on = v; $('power').setAttribute('aria-pressed', v); document.body.classList.toggle('on', v);
@@ -257,7 +260,7 @@ addEventListener('keydown', e => {
   if (WASD.includes(e.code) && inBattle()) { held.add(e.code); e.preventDefault(); return; }
   if (WASD.includes(e.code)) { const k = [PAD.UP, PAD.LEFT, PAD.DOWN, PAD.RIGHT][WASD.indexOf(e.code)]; keyBits |= k; if (!e.repeat) tap(k); e.preventDefault(); return; }
   if (/^(Digit|Numpad)[1-8]$/.test(e.code) && !e.repeat && inBattle()) { icon(+e.code.slice(-1) - 1); e.preventDefault(); return; }
-  const k = KEYS[e.code]; if (k) { if (k < 16) want = null; keyBits |= k; if (!e.repeat) tap(k); e.preventDefault(); }
+  const k = KEYS[e.code]; if (gpHand && (k || WASD.includes(e.code))) { gpHand = false; names(); } if (k) { if (k < 16) { want = null; gpStick = false; } keyBits |= k; if (!e.repeat) tap(k); e.preventDefault(); }
 });
 addEventListener('keyup', e => { held.delete(e.code); if (WASD.includes(e.code)) keyBits &= ~[PAD.UP, PAD.LEFT, PAD.DOWN, PAD.RIGHT][WASD.indexOf(e.code)]; const k = KEYS[e.code]; if (k) keyBits &= ~k; });
 addEventListener('blur', () => { held.clear(); keyBits = 0; mb = 0; press.clear(); pan.on = false; });
@@ -268,29 +271,36 @@ addEventListener('blur', () => { held.clear(); keyBits = 0; mb = 0; press.clear(
 const GPB = [[PAD.A, PAD.B, PAD.X, PAD.Y], [PAD.A, PAD.B, PAD.X, PAD.Y], [PAD.B, PAD.A, PAD.Y, PAD.X]].map(a => [...a, PAD.Z, PAD.C, PAD.Z, PAD.C, PAD.MODE, PAD.START, 0, 0, PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT]);
 const GPN = [{ A: 'A', B: 'B', X: 'X', Y: 'Y', L: 'LB', R: 'RB', M: 'Back', S: 'Start' }, { A: 'крестик', B: 'кружок', X: 'квадрат', Y: 'треугольник', L: 'L1', R: 'R1', M: 'Share', S: 'Options' }, { A: 'A', B: 'B', X: 'X', Y: 'Y', L: 'L', R: 'R', M: 'минус', S: 'плюс' }];
 const LESSON = [['A — ПРИКАЗ', PAD.A], ['B — ОТМЕНА', PAD.B], ['C — ПАНЕЛЬ', PAD.C], ['X — ВСЯ РОТА', PAD.X], ['Y — ГЕРОЙ', PAD.Y], ['Z — В АТАКУ', PAD.Z], ['MODE — ГДЕ БОЙ', PAD.MODE], ['START — ПАУЗА', PAD.START], ['ВВЕРХ', PAD.UP], ['ВНИЗ', PAD.DOWN], ['ВЛЕВО', PAD.LEFT], ['ВПРАВО', PAD.RIGHT]];
-let gp = null, gpKind = 0, gpOwn = null, gpRaw = 0, gpSt = [0, 0, 0, 0], gpMute = true, gpStick = false, lesson = null;
+let gp = null, gpKind = 0, gpOwn = null, gpRaw = 0, gpSt = [0, 0, 0, 0], gpMute = true, gpStick = false, gpHand = false, gpV = [0, 0, 0, 0], gpRun = [0, 0, 0, 0], lesson = null;
 const dz = v => Math.abs(v || 0) < .16 ? 0 : (v - Math.sign(v) * .16) / .84;
 const gpTell = () => { const n = GPN[gpKind]; $('gonote').textContent = gpOwn || gp.mapping === 'standard' ? `Геймпад готов, ${n.S} начинает. Панель — ${n.R}, атака — ${n.L}.` : 'Геймпад незнакомый: кнопки назначаются в «Настройке».'; };
 function gpMeet(g) {
   gp = g; gpMute = true; gpKind = /054c|dual ?shock|dual ?sense|playstation/i.test(g.id) ? 1 : /057e|nintendo/i.test(g.id) ? 2 : 0;
-  gpOwn = null; try { gpOwn = JSON.parse(store.get('gp.' + g.id)); } catch { /* назначим заново */ }
-  $('learn').hidden = false; gpTell(); keysTable(); osd(gpOwn || g.mapping === 'standard' ? 'ГЕЙМПАД НАШЁЛСЯ' : 'ГЕЙМПАД НЕЗНАКОМЫЙ: ОТКРОЙТЕ НАСТРОЙКУ');
+  gpHand = true; gpOwn = null; try { gpOwn = JSON.parse(store.get('gp.' + g.id)); } catch { /* назначим заново */ }
+  $('learn').hidden = false; gpTell(); keysTable(); names(); osd(gpOwn || g.mapping === 'standard' ? 'ГЕЙМПАД НАШЁЛСЯ' : 'ГЕЙМПАД НЕЗНАКОМЫЙ: ОТКРОЙТЕ НАСТРОЙКУ');
 }
 function gpPoll() {                                         // каждый показ экрана: и до включения, и пока страница пролистнута к описанию кнопок
   let g = null; try { g = [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length > 5) || null; } catch { /* рамка не пускает */ }
-  if (!g) { if (gp) { gp = lesson = null; gpRaw = 0; gpSt = [0, 0, 0, 0]; light(); $('learn').hidden = true; osd('ГЕЙМПАД ОТКЛЮЧИЛСЯ'); if (live && inBattle()) tap(PAD.START); } return; }      // села батарейка — пауза, а не разгром
+  if (!g) { if (gp) { gp = lesson = null; gpHand = gpStick = false; names(); gpRaw = 0; gpSt = [0, 0, 0, 0]; light(); $('learn').hidden = true; osd('ГЕЙМПАД ОТКЛЮЧИЛСЯ'); if (live && inBattle()) tap(PAD.START); } return; }      // села батарейка — пауза, а не разгром
   if (!gp || gp.id !== g.id) gpMeet(g); gp = g;
   const dn = g.buttons.map(b => b.pressed || b.value > .5), was = gpRaw; let bits = 0;
   if (lesson) { study(dn, g.axes); return; }
   if (gpOwn) { for (const [bit, k, v] of gpOwn) if (k < 100 ? dn[k] : Math.abs((g.axes[k - 100] || 0) - v) < .25) bits |= bit; } else dn.forEach((v, i) => { if (v) bits |= GPB[gpKind][i] || 0; });
-  gpSt = [0, 1, 2, 3].map(i => dz(g.axes[i])); gpRaw = bits; if (bits !== was) light();
+  gpSt = [0, 1, 2, 3].map(i => dz(g.axes[i])); gpRaw = bits; if (bits !== was) light(); if (!gpHand && (bits || gpSt.some(Boolean))) { gpHand = true; names(); }
   if (gpMute) { if (bits) gpRaw = 0; else gpMute = false; }     // кнопка, которой включили, до игры не доходит
   if (!live && gpRaw & (PAD.A | PAD.START) && !offstage && !$('go').hidden) { gpMute = true; gpRaw = 0; $('go').click(); }
 }
 function gamepad() {                                        // перед кадрами приставки
-  gpBits = gpRaw; ax = ay = 0; const [x, y, u, w] = gpSt, war = inBattle();
-  if (x || y) { if (war && !r8(C.in_panel)) { gpStick = true; want = { x: clampX((want ? want.x : r16(C.cur_x)) + x * Math.abs(x) * 7), y: clampY((want ? want.y : r16(C.cur_y)) + y * Math.abs(y) * 7) }; } else gpBits |= (x < -.5 ? PAD.LEFT : x > .5 ? PAD.RIGHT : 0) | (y < -.5 ? PAD.UP : y > .5 ? PAD.DOWN : 0); }
-  if (u || w) { ax = -u * 7; ay = -w * 7; }
+  gpBits = gpRaw; const [x, y, u, w] = gpSt, war = inBattle(), field = war && !r8(C.in_panel);
+  gpV = [field ? x * Math.abs(x) * 7 : 0, field ? y * Math.abs(y) * 7 : 0, war ? u * 8 : 0, war ? w * 8 : 0];               // точек за кадр: чуть тронул — точка за точкой, до упора — весь экран меньше чем за секунду
+  if (!x && !y) return; if (field) { gpStick = true; want = null; } else gpBits |= (x < -.5 ? PAD.LEFT : x > .5 ? PAD.RIGHT : 0) | (y < -.5 ? PAD.UP : y > .5 ? PAD.DOWN : 0);
+}
+/* Игра зовёт кнопки так, как они подписаны у игрока: в подсказках «RB — СТРОЙКА», а не «C». Имена лежат в прошивке таблицей, страница их туда и вписывает. */
+let named = '';
+function names() {
+  if (!M) return; const n = GPN[gpKind], w = gpHand && gp ? (gpOwn ? ['A', 'B', 'C', 'X', 'Y', 'Z', 'START', 'MODE'] : [n.A, n.B, n.R, n.X, n.Y, n.L, n.S, n.M]) : coarse ? ['A', 'B', 'C', 'X', 'Y', 'Z', 'START', 'MODE'] : ['ПРОБЕЛ', 'ESC', 'C', 'X', 'Y', 'Z', 'ENTER', 'F'], k = w.join();
+  if (k === named) return; named = k;
+  w.forEach((s, i) => { s = s.toUpperCase(); for (let j = 0; j < 12; j++) { const c = j < 11 && j < s.length ? s.charCodeAt(j) : 0; M.rom_w8(C.key_name + i * 12 + j, c > 0x40F ? c - 848 : c); } });
 }
 /* незнакомый пад: страница называет кнопки по очереди, игрок их нажимает; крестовина бывает и осью */
 function teach() { if (!gp) return; lesson = { i: 0, map: [], rest: [...gp.axes], held: true }; gpRaw = 0; light(); tuner(false); osd('НАЖМИТЕ НА ПАДЕ: ' + LESSON[0][0], true); }
@@ -299,7 +309,7 @@ function study(dn, axes) {
   if (lesson.held) { if (hit < 0) lesson.held = false; return; } if (hit < 0) return;
   lesson.held = true; lesson.map.push([LESSON[lesson.i][1], hit, hit < 100 ? 1 : +axes[a].toFixed(3)]);
   if (++lesson.i < LESSON.length) { osd('НАЖМИТЕ НА ПАДЕ: ' + LESSON[lesson.i][0], true); return; }
-  gpOwn = lesson.map; lesson = null; gpMute = true; store.set('gp.' + gp.id, JSON.stringify(gpOwn)); gpTell(); osd('КНОПКИ НАЗНАЧЕНЫ');
+  gpOwn = lesson.map; lesson = null; names(); gpMute = true; store.set('gp.' + gp.id, JSON.stringify(gpOwn)); gpTell(); osd('КНОПКИ НАЗНАЧЕНЫ');
 }
 
 /* ---------- мышь ---------- */

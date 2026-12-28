@@ -12,7 +12,10 @@ def words(s):
         while len(q[j]) in (1, 2) and q[j][0].isalnum() and q[j][-1].isalnum() and j + 1 < len(q) and q[j + 1] != '—': j += 1; k += w(' ' + q[j])
         o.append((x, k + (w(' —') if q[j + 1:j + 2] == ['—'] else 0)))
     return o
-def lit(t): return [m.group(1).replace('\\"', '"').replace('\\n', '\n') for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', t)]
+# «^C» — кнопка: страница подставит её имя с пада или клавиатуры игрока, поэтому меряем по самому длинному
+KEYS = dict(A='КРЕСТИК', B='КРУЖОК', C='RB', X='КВАДРАТ', Y='ТРЕУГОЛЬНИК', Z='LB', S='OPTIONS', M='SHARE')
+def keyed(s): return re.sub(r'\^(.)', lambda m: KEYS[m.group(1)], s)
+def lit(t): return [keyed(m.group(1).replace('\\"', '"').replace('\\n', '\n')) for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', t)]
 src = {f: open(R + '/rom/' + f, encoding='utf8').read() for f in sorted(os.listdir(R + '/rom')) if f.endswith('.c')}
 bad = 0
 def rep(k, s, n, m):
@@ -77,6 +80,10 @@ for f, t in src.items():
         if len(m.group(1)) > 37: rep('подсказка ' + f, m.group(1), len(m.group(1)), 37)
     for m in re.finditer(r'\{"([^"]*)", "([^"]*)", 0\}', t):
         if len(m.group(2)) > 37: rep('подсказка ' + f, m.group(2), len(m.group(2)), 37)
+# подсказки новичку: строка вестей держит 31 знак
+t = src['mis1.c']
+for s in lit(t[t.index('say_[15][2] = {'):t.index('u8 n;', t.index('say_[15][2] = {'))]):
+    if len(s) > 31: rep('совет', s, len(s), 31)
 # разговоры: страница реплики — пять строк по 232 точки, иначе последняя уедет на отдельный лист
 def said(f, t):
     for m in re.finditer(r'\bsay\((\w+), ((?:"(?:[^"\\]|\\.)*"|[^;"]|\n)*?)\);', t): yield from lit(m.group(2))

@@ -249,6 +249,7 @@ extern const u16 team_ramp[7][3];
 void font_load(u8 bg); extern u16 txt_blank, txt_font; void font_copy(u16 tile, u8 fg);
 void txt8(u16 plane, u16 x, u16 y, const char *s, u16 pal);
 void txt8n(u16 plane, u16 x, u16 y, const char *s, u16 pal, u16 width);
+extern const char key_name[8][12]; const char *keyed(char *d, const char *s, u16 n);      /* «нажмите ^C» → «нажмите RB» */
 char *fmt_u(char *d, u32 v); char *fmt_s(char *d, const char *s);
 u16  slen(const char *s);
 #endif

@@ -26,6 +26,7 @@ API(sram_dirty) int  x_sram_dirty(void)        { return md_sram_dirty(); }
 API(ram8)       int  x_ram8(u32 a)             { return md_ram8(a); }
 API(ram16)      int  x_ram16(u32 a)            { return (s16)md_ram16(a); }
 API(ram_w16)    void x_ram_w16(u32 a, int v)   { md_ram_w16(a, (u16)v); }
+API(rom_w8)     void x_rom_w8(u32 a, int v)     { if (a < rom_size) { u16 *p = &rom[a >> 1]; *p = (u16)(a & 1 ? (*p & 0xFF00) | (v & 255) : (*p & 0x00FF) | (v & 255) << 8); } }      /* подписи кнопок у игрока */
 API(overclock)  void x_overclock(int p)        { md_overclock(p); }
 API(ym_clean)   void x_ym_clean(int on)        { md_ym_clean(on); }
 API(state_size) u32  x_state_size(void)        { return md_state_size(); }
