@@ -6,7 +6,7 @@
 s16 cur_x = 160, cur_y = 80; u8 cur_kind, place_bt = 255, cmd_wait, sel_bld; u16 sel_n, event_cell;
 enum { PA_NONE, PA_MOVE, PA_AMOVE, PA_STOP, PA_HOLD, PA_PATROL, PA_SKILL, PA_SPELL, PA_BUILD, PA_TRAIN, PA_CANCEL, PA_REPAIR, PA_SELL, PA_RALLY, PA_PAGE, PA_HARVEST, PA_RETURN };
 typedef struct { u8 act, arg, icon, ok; } Btn;
-static Btn btn[8]; static u16 icon_cur[8]; static u8 page, dirty, hot = 255, last_hot, in_panel, pslot, tick8, use_mouse;
+static Btn btn[8]; static u16 icon_cur[8]; static u8 page, dirty, hot = 255, last_hot, in_panel, pslot, tick8, use_mouse, smart_a;
 static char mbuf[34]; static u16 mtime; static u8 mdirty;
 static s16 dx0, dy0; static u8 dragging, held_a; static u16 last_tap, tap_unit; static u16 speed_t;
 static struct { u16 cell; u8 t, kind; } mark;
@@ -117,10 +117,10 @@ static void click(int right) {
             const Unit *f = first_sel(); if (sel_n && f && (UTYPE(f)->fl & UF_HARV) && blds[t - TB].type == BT_REF) { smart(); return; }
             sel_clear(); sel_bld = (u8)(t - TB); sfx(SFX_SELECT); dirty = 1; return;
         }
-        if (sel_n && first_sel() && first_sel()->side == SD_ME && !use_mouse) { smart(); return; }
+        if (sel_n && first_sel() && first_sel()->side == SD_ME && (!use_mouse || smart_a)) { smart(); return; }
         if (t && t < TB) { poke(&units[t]); if (ALIVE(&units[t])) { sel_clear(); units[t].sel = 1; sel_n = 1; focus = t; dirty = 1; } return; }
         if (t >= TB) { sel_clear(); sel_bld = (u8)(t - TB); dirty = 1; return; }
-        if (use_mouse || sel_bld) { sel_clear(); }
+        if ((use_mouse && !smart_a) || sel_bld) { sel_clear(); }
     } else { if (sel_n) smart(); else if (sel_bld && blds[sel_bld].side == SD_ME) { blds[sel_bld].rally = c; mark.cell = c; mark.t = 24; mark.kind = 0; sfx(SFX_OK); } }
 }
 
@@ -319,6 +319,8 @@ void ctrl_tick(void) {
     u16 k = pad_held, d = pad_down, up = pad_up; u8 md = mouse_down, mu = mouse_up; s16 mx = mouse_dx, my = mouse_dy, sx = 0, sy = 0; u8 pressed = 0, released = 0;
     pad_down = pad_up = 0; mouse_down = mouse_up = 0; mouse_dx = mouse_dy = 0;
     if (mx || my || md) { use_mouse = 1; in_panel = 0; }
+    if (mouse_held & MB_M) { if (mx || my) { cam_x -= mx; cam_y -= my; cam_clamp(); mx = my = 0; } held_a = 0; dragging = 0; }     /* средняя кнопка (или палец): карта едет за рукой */
+    if (d & K_A) smart_a = 1; if (md & MB_L) smart_a = 0;                                                                          /* А после движения указателя — всё равно приказ, как с пада */
     if (k & 15) use_mouse = 0;
     if (in_panel) { /* пад ходит по кнопкам */
         if (d & K_LEFT) pslot = (pslot & 4) | ((pslot - 1) & 3);

@@ -36,7 +36,7 @@ static void m1_main(void) {
     say(CH_SOLDIER, "Капитан... У этого бандита в кармане яблоко. И свистулька."); say(L, "Вель?"); say(V, "Дальше.");
     WAIT(mine_near(M1_VIL, 9)); ms_var[0] = 1;
     letterbox(1); side[SD_E2].foe = 0; side[SD_ME].foe &= (u8)~(1 << SD_E2); side[SD_ALLY].foe = 1 << SD_WILD; { u16 i; for (i = 1; i <= unit_hi; i++) if (units[i].side == SD_ME || units[i].side == SD_E2 || units[i].side == SD_ALLY) { units[i].atgt = 0; if (ALIVE(&units[i]) && !(UTYPE(&units[i])->fl & UF_HARV)) order(&units[i], O_NONE, units[i].cell, 0); } }
-    cam_pan(M1_VIL, 6); run_frames(20);
+    fog_reveal(M1_VIL, 9); cam_pan(M1_VIL, 6); run_frames(20);
     say(CH_OLDMAN, "Стой, капитан. Мы не бандиты. Бандиты грабят, а у нас брать нечего.|Кроме того, что под мельницей.");
     say(V, "Что под мельницей?"); say(CH_OLDMAN, "Жила. Дед копал колодец — а оно светится. С тех пор и молчим. Сорок лет молчали.");
     say(CH_OFFICER, "Капитан! Вот они! Зачищайте!"); say(CH_PEASANT, "У меня трое. Младший думает, что это цирк приехал.");
@@ -136,12 +136,14 @@ static void m3_setup(void) {
     squad(SD_E1, "RRRI", XYD(M3_W5, 3, 0), 42); herd(UG_N_BEAR, XYD(M3_W5, -2, 1), 2); squad(SD_E1, "IIRRRC", XYD(M3_W7, 1, 1), 43); squad(SD_E1, "HRRM", XYD(M3_W8, 4, -5), 44); put_b(BT_CRYPT, SD_NEUT, XYD(M3_GRAVE, 0, -1)); squad(SD_X, "ZZZ", XYD(M3_GRAVE, -1, 1), 0);
     item_put(M3_W1 + 2, IT_FOOD, 1); item_put(M3_NEST - 1, IT_FOOD, 7); item_put(M3_W5 + MW, IT_HEAL, 0); item_put(M3_W2 - 1, IT_MEN, 3); item_put(M3_GRAVE + 1 + 2 * MW, IT_ICHOR, 50); item_put(M3_GRAVE + 2 * MW - 1, IT_FOOD, 10); item_put(M3_W6 + 1, IT_HEAL, 0); item_put(M3_W4 - MW, IT_MEN, 2); herd(UG_N_DEER, XYD(M3_W3, 0, 2), 3); herd(UG_N_CROW, XY(M3_OAK), 3);
 }
-static void m3_carts(void) { /* обоз: едет, пока свои рядом и врагов не видно */
-    u16 i, n = 0, at = 0; Unit *lead = NULL; if (b_frame & 31) return;
-    for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == 50) { n++; if (dist_cells(units[i].cell, way3[ms_var[0]]) <= 3) at++; if (!lead) lead = &units[i]; }
+static void m3_carts(void) { /* обоз едет, пока хоть у одной телеги Велена или Жмых и врагов не видно */
+    u16 i, h, n = 0, near = 99, far = 0; const Unit *lead = NULL; int esc = 0; if (b_frame & 31) return;
+    for (i = 1; i <= unit_hi; i++) { const Unit *u = &units[i]; if (ALIVE(u) && u->tag == 50) {
+        u16 d = dist_cells(u->cell, way3[ms_var[0]]); n++; if (d < near) { near = d; lead = u; } if (d > far) far = d;
+        for (h = 0; h < 2; h++) if (hero_unit(h) && dist_cells(hero_unit(h)->cell, u->cell) < 11) esc = 1; } }
     if (n != (u16)ms_var[5]) { ms_var[5] = (s16)n; goal_num(0, "Телеги", n, 3); } if (!n) { defeat("Обоз остался в лесу."); return; }
-    if (at == n && ms_var[0] < 8) { if (ms_var[0] == 4 && !ms_var[2]) return; if (ms_var[0] == 6 && !ms_var[3]) return; ms_var[0]++; }
-    { int safe = !foes_near(lead->cell, 7), ok = safe && mine_near(lead->cell, 9) && ((hero_unit(0) && dist_cells(hero_unit(0)->cell, lead->cell) < 11) || (hero_unit(1) && dist_cells(hero_unit(1)->cell, lead->cell) < 11)); if (!ok && ms_var[4]) msg_at(safe ? "ТЕЛЕГИ ЖДУТ ОХРАНУ" : "ТЕЛЕГИ ВСТАЛИ: ВРАГ", lead->cell); if (ok != ms_var[4] || (ok && !(b_frame & 255))) { ms_var[4] = (s16)ok; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && (units[i].tag == 50 || units[i].tag == 51)) order(&units[i], ok ? O_MOVE : O_HOLD, ok ? way3[ms_var[0]] : units[i].cell, 0); } }
+    if (near <= 3 && far <= 8 && ms_var[0] < 8) { if (ms_var[0] == 4 && !ms_var[2]) return; if (ms_var[0] == 6 && !ms_var[3]) return; ms_var[0]++; }      /* хвост подтянулся — дальше */
+    { int safe = !foes_near(lead->cell, 7), ok = safe && esc; if (!ok && ms_var[4]) msg_at(safe ? "ТЕЛЕГИ ЖДУТ ОХРАНУ" : "ТЕЛЕГИ ВСТАЛИ: ВРАГ", lead->cell); if (ok != ms_var[4] || (ok && !(b_frame & 255))) { ms_var[4] = (s16)ok; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && (units[i].tag == 50 || units[i].tag == 51)) order(&units[i], ok ? O_MOVE : O_HOLD, ok ? way3[ms_var[0]] : units[i].cell, 0); } }
 }
 static void m3_main(void) {
     BEGIN(0)

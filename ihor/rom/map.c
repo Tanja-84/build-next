@@ -55,9 +55,9 @@ void ter_set(u16 c, u8 id) {
         plane_put(VRAM_PLANE_B, tx, ty, t[0]); plane_put(VRAM_PLANE_B, tx + 1, ty, t[1]); plane_put(VRAM_PLANE_B, tx, ty + 1, t[2]); plane_put(VRAM_PLANE_B, tx + 1, ty + 1, t[3]);
     }
 }
-static int is_rich(u16 c) { return m_ter[c] >= CELL_ICHOR0 && m_ter[c] <= CELL_ICHOR15; }
+static int is_rich(u16 c) { return (m_ter[c] >= CELL_ICHOR0 && m_ter[c] <= CELL_ICHOR15) || m_ter[c] == CELL_ICHOR_Q; }
 static void ichor_one(u16 c) {
-    if (is_rich(c)) { u8 k = (u8)(CELL_ICHOR0 + is_rich(c - MW) + is_rich(c + 1) * 2 + is_rich(c + MW) * 4 + is_rich(c - 1) * 8); if (k != m_ter[c]) ter_set(c, k); }
+    if (is_rich(c)) { u8 k = (u8)(CELL_ICHOR0 + is_rich(c - MW) + is_rich(c + 1) * 2 + is_rich(c + MW) * 4 + is_rich(c - 1) * 8); if (k == CELL_ICHOR15 && ((c ^ (c >> 5)) & 1)) k = CELL_ICHOR_Q; if (k != m_ter[c]) ter_set(c, k); }
 }
 void ichor_fix(u16 c) { ichor_one(c); ichor_one(c - MW); ichor_one(c + MW); ichor_one(c - 1); ichor_one(c + 1); }
 

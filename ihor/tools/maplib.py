@@ -66,7 +66,7 @@ class Map:
                 q = [c[y, x], c[y, x + 1], c[y + 1, x], c[y + 1, x + 1]]; k = max(q); b = sum(1 << i for i in range(4) if q[i] == k and k)
                 if (x, y) in s.ov: n = s.ov[(x, y)]
                 elif k == 0: n = 'BASE%d' % r.integers(4) if r.random() < .84 else 'DECOR%d' % r.choice([0, 0, 1, 1, 2, 2, 3, 4, 5, 7])
-                elif ic[y + 1, x + 1]: n = 'ICHOR%d' % (ic[y, x + 1] + ic[y + 1, x + 2] * 2 + ic[y + 2, x + 1] * 4 + ic[y + 1, x] * 8)
+                elif ic[y + 1, x + 1]: n = 'ICHOR%d' % (ic[y, x + 1] + ic[y + 1, x + 2] * 2 + ic[y + 2, x + 1] * 4 + ic[y + 1, x] * 8); n = 'ICHOR_Q' if n == 'ICHOR15' and (x ^ y * 2) & 1 else n
                 else:
                     n = NM[k] + str(b)
                     if b == 15: n = r.choice({1: ['SOFT15', 'SOFT15', 'SOFT_B', 'SOFT_C'], 2: ['WATER15', 'WATER15', 'WATER_B'], 3: ['TREE15', 'TREE_B', 'TREE_C'], 4: ['ROCK15', 'ROCK_B']}[k])

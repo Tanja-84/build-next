@@ -134,7 +134,7 @@ static void gain_xp(Unit *u, const UType *v) {
     { static const u8 need[3] = {5, 14, 30}; if (u->xp >= need[u->rank]) { u->rank++; u->xp = 0; unit_stats(u); u->hp += (s16)((u->maxhp - u->hp) >> 1); if (u->vis) { fx_new(UG_FX_SPARK, u->x >> 4, (s16)((u->y >> 4) - 8), 5, 1); if (u->side == SD_ME) sfx(SFX_RANK); } } }
 }
 void unit_hurt(Unit *u, s16 dmg, u8 from) {
-    nap[unit_id(u)] = 0;
+    nap[unit_id(u)] = 0; if (HERO_LIES(u)) return;
     const UType *t = UTYPE(u);
     if (!ALIVE(u) || u->act == ACT_INSIDE) return;
     if (u->buff & BF_SHIELD) dmg >>= 2;
@@ -155,7 +155,7 @@ void unit_hurt(Unit *u, s16 dmg, u8 from) {
         } else if (t->fl & UF_CIV) { u->order = O_MOVE; u->goal = u->home = free_near((u16)(u->cell + dir_off[a->dir] * 4) & 4095, PB_FOOT, 4); if (u->goal == 0xFFFF) u->goal = u->home = u->cell; }
     }
     if (u->side == SD_ME) ai_alarm(u->cell);
-    if (u->hp <= 0) unit_kill(u, dmg > t->hp && t->hp < 60 ? 2 : 1);
+    if (u->hp <= 0 && !(u->hero && hero_fall(u))) unit_kill(u, dmg > t->hp && t->hp < 60 ? 2 : 1);
 }
 void hit_target(u8 t, s16 dmg, u8 from) { if (t < TB) unit_hurt(&units[t], dmg, from); else bld_hurt((u8)(t - TB), dmg, from); }
 void splash(u16 c, u8 r, s16 dmg, u8 wpn, u8 sd, u8 from) {
@@ -236,16 +236,16 @@ static int greedy(Unit *u, const UType *t, u16 c) {
     for (k = 0; k < 5; k++) { u8 e = (u8)((d + alt[k] * s) & 7); u16 n = (u16)(u->cell + dir_off[e]); if (k > 2 && dist_cells(n, c) > d0) continue; if (try_step(u, t, e)) return 1; }
     return 0;
 }
-static int free_to_move(const Unit *o) { return o->act == ACT_STAND && o->order != O_HOLD && !o->atgt && !o->target && !(o->buff & (BF_ROOT | BF_STUN)); }
+static int free_to_move(const Unit *o, int swp) { return o->act == ACT_STAND && (o->order != O_HOLD || (swp && o->side != SD_ME)) && !o->atgt && !o->target && !(o->buff & (BF_ROOT | BF_STUN)); }
 static int nudge(Unit *o, u8 d) { /* свой стоит на дороге — пусть посторонится */
     static const s8 alt[7] = {2, -2, 1, -1, 3, -3, 0}; u8 k; const UType *t = UTYPE(o);
-    if (!free_to_move(o)) return 0;
+    if (!free_to_move(o, 0)) return 0;
     for (k = 0; k < 7; k++) if (try_step(o, t, (u8)((d + alt[k]) & 7))) { o->home = o->next; return 1; }
     return 0;
 }
 static int swap(Unit *u, const UType *t, Unit *o, u8 d) { /* в узком проходе не разойтись — меняемся местами */
     u16 a = u->cell, b = o->cell; const UType *q = UTYPE(o); u8 mo = pass_mask(q);
-    if (!free_to_move(o) || (t->fl | q->fl) & UF_BIG || (m_pass[a] & mo) || (m_pass[b] & pass_mask(t)) || corner(a, d, (u8)(mo | pass_mask(t)))) return 0;
+    if (!free_to_move(o, 1) || (t->fl | q->fl) & UF_BIG || (m_pass[a] & mo) || (m_pass[b] & pass_mask(t)) || corner(a, d, (u8)(mo | pass_mask(t)))) return 0;
     m_unit[a] = (u8)unit_id(o); m_unit[b] = (u8)unit_id(u); step_go(u, t, b, d); step_go(o, q, a, (u8)((d + 4) & 7)); o->pn = o->pi = 0; if (o->order == O_NONE) o->home = a;
     return 1;
 }

@@ -25,7 +25,7 @@ class Bot:
         for i in range(n):
             q = d[i * 64:i * 64 + 64]
             if q[2] == 0 or q[2] in (4, 5): continue
-            u = U(); u.i = i + 1; u.type, u.side, u.act, u.order = q[0], q[1], q[2], q[3]; u.cell = q[8] << 8 | q[9]; u.goal = q[12] << 8 | q[13]; u.hp, u.mhp = struct.unpack('>hh', q[16:20]); u.tgt, u.atgt, u.rank = q[24], q[25], q[26]; u.stuck = q[31]; u.hero = q[50]; u.load = q[49]; u.tag = q[60]; o.append(u)
+            u = U(); u.i = i + 1; u.type, u.side, u.act, u.order = q[0], q[1], q[2], q[3]; u.cell = q[8] << 8 | q[9]; u.goal = q[12] << 8 | q[13]; u.hp, u.mhp = struct.unpack('>hh', q[16:20]); u.tgt, u.atgt, u.rank = q[24], q[25], q[26]; u.stuck = q[31]; u.hero = q[50]; u.buff = q[56]; u.load = q[49]; u.tag = q[60]; o.append(u)
         return o
     def blds(s):
         n = s.m.r16('bld_hi'); d = s.m.mem('blds', 36, n * 36); o = []
@@ -36,14 +36,19 @@ class Bot:
         return o
     def side(s, k):
         q = s.m.mem('side', k * 48, 48); o = U(); o.fac, o.foe = q[0], q[2]; o.ichor = struct.unpack('>i', q[4:8])[0]; o.meat, o.cap = struct.unpack('>HH', q[8:12]); o.nunit, o.nbld, o.kills, o.lost, o.razed = struct.unpack('>5H', q[16:26]); o.mined = struct.unpack('>H', q[38:40])[0]; o.have = struct.unpack('>H', q[42:44])[0]; return o
-    def ghosts(s):
-        """клетки, занятые никем: след оборванного шага"""
-        un = s.m.mem('big_buf', 4096, 4096); d = s.m.mem('units', 0, 64 * 121); o = []
+    def ghosts1(s):
+        un = s.m.mem('big_buf', 4096, 4096); d = s.m.mem('units', 0, 64 * 121); o = {}
         for c in range(4096):
             if un[c]:
                 q = d[un[c] * 64:un[c] * 64 + 64]
-                if q[2] in (0, 5) or c not in (q[8] << 8 | q[9], q[10] << 8 | q[11]): o.append((xy(c), un[c], q[0], q[2]))
+                if q[2] in (0, 5) or c not in (q[8] << 8 | q[9], q[10] << 8 | q[11]): o[(xy(c), un[c])] = (q[0], q[2])
         return o
+    def ghosts(s):
+        """клетки, занятые никем. Кадр может кончиться посреди шага, поэтому верим только следу, пережившему два взгляда"""
+        a = s.ghosts1()
+        if not a: return []
+        s.m.frame(5); b = s.ghosts1()
+        return [k + v for k, v in a.items() if k in b]
     def why(s):
         p = s.m.r32('lose_why'); r = b''
         while p and len(r) < 60:
@@ -98,6 +103,7 @@ class Bot:
         fac = me.fac; hv = [u for u in us if u.side == 1 and u.type < 54 and u.type % 9 == 0]
         if tech >> 16 & 1 and len(hv) < s.harv: s.cmd(3, fac * 9)
         s.cmd(11)
+        if tech >> 16 & 1 and len(hv) < min(2, s.harv) and cnt.get(3): return                 # без телег копим на телегу, а не на пехоту
         if me.ichor > (s.keep or (250 if nxt is None or busy else 520)):
             r = s.roles[(s.t // 60) % len(s.roles)]
             if tech >> (16 + r) & 1: s.cmd(3, fac * 9 + r)
@@ -108,14 +114,22 @@ class Bot:
             if h.side == 1 and h.hero and any(dist(u.cell, h.cell) < 6 for u in en): s.cmd(10, h.i, (s.t // 60) % 3)
     def save(s, us, bs):
         """раненых героев внимательный игрок отводит"""
-        f = s.foes(); hq = [b for b in bs if b.side == 1 and b.type == 0]
+        f = s.foes(); hq = [b for b in bs if b.side == 1 and b.type == 0]; hot = s.food()
         for h in us:
+            if h.side == 1 and h.hero and h.buff & 0x90 == 0x90: # упал: двое ближайших — к нему
+                for u in sorted((u for u in us if u.side == 1 and u.i != h.i and u.type % 9), key=lambda u: dist(u.cell, h.cell))[:2]: s.cmd(9, u.i, h.cell, 1 << 8)
+                continue
+            if h.side == 1 and h.hero and h.hp * 2 < h.mhp:      # рядом стоит похлёбка — поест
+                pot = [c for c in hot if dist(c, h.cell) < 14]
+                if pot: s.cmd(9, h.i, min(pot, key=lambda c: dist(c, h.cell)), 1 << 8); continue
             if h.side != 1 or not h.hero or h.hp * 5 >= h.mhp * 2: continue
             en = [u for u in us if u.side in f and dist(u.cell, h.cell) < 9 and u.act != 6]
             if not en: continue
             x, y = xy(h.cell); ex = sum(xy(u.cell)[0] for u in en) / len(en); ey = sum(xy(u.cell)[1] for u in en) / len(en); L = max(abs(x - ex), abs(y - ey), 1)
             to = hq[0].cell if hq and dist(hq[0].cell, h.cell) < 40 else cell(int(min(62, max(1, x + (x - ex) / L * 9))), int(min(62, max(1, y + (y - ey) / L * 9))))
             s.cmd(9, h.i, to, 1 << 8)
+    def food(s):
+        d = s.m.mem('items', 0, 64); return [d[i] << 8 | d[i + 1] for i in range(0, 64, 4) if d[i + 2] == 2]
     def foes(s): f = s.side(1).foe; return [i for i in range(8) if f >> i & 1]
     # ---- шаг мира
     def tick(s, n=60):
@@ -205,6 +219,7 @@ def m6(b):
     P = PT; b.plan = ['MEAT', 'BARR', 'REF', 'DOCK', 'MEAT', 'DOCK', 'MEAT', 'TOWER', 'MEAT', 'MEAT']; b.dock = P['M6_DOCK']; b.roles = [8, 8, 2, 8, 8, 1]; b.harv = 4; b.at = 'флот'; last = -999; big = 7
     while not b.over():
         us, bs, me = b.tick(60); f = b.foes(); sh = [u for u in us if u.side == 1 and u.type % 9 == 8 and u.type < 54]
+        b.roles = [8] if len(b.army(us)) - len(sh) >= 8 else [8, 8, 2, 8, 8, 1]
         near = [u for u in us if u.side in f and u.tag != 50 and dist(u.cell, P['M6_DOCK']) < 14 and u.type % 9 == 8]
         snake = [u for u in us if u.tag == 50]; tg = None
         if near: tg = near[0].cell

@@ -21,6 +21,12 @@ static void feed_tick(void) { u16 i; if ((side[SD_ME].b_fl & BFL_REGEN) && !(b_f
 /* диктор: не частит и не перебивает живых */
 void announce(u8 v) { static u32 at[3]; u8 k = v == VO_NOICHOR ? 1 : v == VO_NOMEAT ? 2 : 0; if (voice_busy() || (at[k] && b_frame >= at[k] && b_frame - at[k] < 480)) return; at[k] = b_frame + 1; voice(v); }
 /* хозяйственный тупик: нет ни сборщика, ни денег на него — дают в долг */
+/* ихор живой: жилы бьются, как пульс, — «тук-тук» и пауза */
+static void pulse_tick(void) {
+    static const u8 k[32] = {1, 2, 2, 1, 0, 0, 1, 1, 1, 0}; static const u16 tone[3] = {0x0AE, 0x0CE, 0x2EE}; u16 v = tone[k[(b_frame >> 2) & 31]];
+    if ((b_frame & 3) || pal_busy() || pal_dst[14] == v) return;
+    pal_dst[14] = pal_cur[14] = v; pal_dirty = 1;
+}
 static void credit_tick(void) {
     static u16 wait; Side *s = &side[SD_ME]; u16 i, q, ref = 0, hq = 0; u8 pend = 0, hv = (u8)(s->fac * 9 + R_HARV);
     if (b_frame & 255) return;
@@ -29,15 +35,15 @@ static void credit_tick(void) {
     if (s->ntype[R_HARV] || !(tech_mask & (1ul << BT_REF)) || !(tech_mask & TECH_ROLE(R_HARV))) return;
     for (i = 1; i <= bld_hi; i++) { const Bld *b = &blds[i]; if (b->state == BS_FREE || b->side != SD_ME) continue; if (b->type == BT_HQ) hq = i; if (b->type == BT_REF) { if (b->state != BS_WORK) return; ref = i; } for (q = 0; q < b->qn; q++) if (b->queue[q] == hv) pend = 1; }
     if (pend || !hq) return;
-    if (ref) { if (s->ichor >= utype[hv].cost) return; { const Bld *b = &blds[ref]; Unit *u = unit_new(hv, SD_ME, free_near(CELL(b->x + 1, b->y + b->h), PB_FOOT, 6)); if (u) { order(u, O_HARVEST, u->cell, 0); msg_at("КООПЕРАТИВ ДАЛ ТЕЛЕГУ В ДОЛГ", u->cell); sfx(SFX_COIN); wait = 20; } } }
-    else if (s->ichor < btype[BT_REF].cost) { s->ichor = btype[BT_REF].cost; msg("БАНК ДАЛ В ДОЛГ. ПОД ВАШУ ГОЛОВУ"); sfx(SFX_COIN); wait = 60; }
+    if (ref) { if (s->ichor >= utype[hv].cost) return; { const Bld *b = &blds[ref]; Unit *u = unit_new(hv, SD_ME, free_near(CELL(b->x + 1, b->y + b->h), PB_FOOT, 6)); if (u) { order(u, O_HARVEST, u->cell, 0); msg_at("СОСЕДИ ДАЛИ ТЕЛЕГУ В ДОЛГ", u->cell); sfx(SFX_COIN); wait = 20; } } }
+    else if (s->ichor < btype[BT_REF].cost) { s->ichor = btype[BT_REF].cost; msg("БАНК ДАЛ В ДОЛГ. ПОД ГОЛОВУ"); sfx(SFX_COIN); wait = 60; }
 }
 /* Мир идёт 60 шагов в секунду. Не успели к лучу — следующий шаг не рисуем: картинка пожертвует кадром, время — нет. */
 static u16 due; static u8 skipped, mini_t;
 static void step(int input) {
     dbg_tick(); talk_sweep();
     if (input) ctrl_tick();
-    units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick(); feed_tick(); credit_tick();
+    units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick(); feed_tick(); credit_tick(); pulse_tick();
     due++;
     if ((s16)(vbl_count - due) >= 0 && !skipped) { skipped = 1; panel_tick(); }
     else {

@@ -126,7 +126,8 @@ int bld_train(Bld *b, u8 ut) {
     if (b->qn >= 5) return NO_QUEUE;
     if (ut >= UPG_ATK) for (i = 0; i < b->qn; i++) if (b->queue[i] >= UPG_ATK) return NO_QUEUE;
     if (s->ichor < cost) return NO_ICHOR;
-    if (ut < UPG_ATK) { for (i = 0; i < b->qn; i++) if (b->queue[i] < UPG_ATK) m += utype[b->queue[i]].meat; if (m + utype[ut].meat > CAP_OF(s)) return s->cap >= CAP_MAX ? NO_FULL : NO_MEAT; }
+    /* у моряков свой камбуз: полный берег едоков не мешает спустить на воду ещё шесть вымпелов */
+    if (ut < UPG_ATK) { for (i = 0; i < b->qn; i++) if (b->queue[i] < UPG_ATK) m += utype[b->queue[i]].meat; if (m + utype[ut].meat > CAP_OF(s) + (utype[ut].role == R_SHIP ? 18 : 0)) return s->cap >= CAP_MAX ? NO_FULL : NO_MEAT; }
     s->ichor -= cost; b->queue[b->qn++] = ut;
     if (b->qn == 1) { b->prog = 0; b->need = ut >= UPG_ATK ? 900 : utype[ut].time; }
     return NO_OK;

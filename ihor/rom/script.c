@@ -2,6 +2,7 @@
 #include "script.h"
 #include "vwf.h"
 #include "pic.h"
+#include "page.h"
 
 
 static const Seg seg_battle[4] = {{T_ICON, 72}, {T_MINI, 80}, {T_FREE2, 16}, {T_FREE3, 40}};
@@ -14,6 +15,8 @@ static void talk_layout(u8 x0) { /* рамка и сетка холста; ра�
     for (y = 0; y < 7; y++) for (x = 0; x < 29; x++) plane_put(VRAM_WINDOW, x0 + x, 21 + y, ATTR(0, 1, vwf_tile(y * 29 + x)));
 }
 static void talk_port(u8 who, u8 fr) { if (who != NARR) port_char(who, fr); }
+/* страница читает это прямо из памяти: крупные субтитры и кнопки ответов для телефона */
+const char *volatile sub_name, *volatile sub_text, *volatile sub_op[3]; volatile u8 sub_cur;
 static u8 cur_who; const char *talk_cap;                    /* подпись золотом над словами рассказчика */
 static void idle(void) { spr_begin(); idle_draw(); frame_end(); }
 static int pressed(void) { int p; if (cine_on && (pad_down & K_START)) cine_skip = 1; p = (pad_down & (K_A | K_C | K_START | K_B)) || (mouse_down & (MB_L | MB_R)); pad_down = pad_up = 0; mouse_down = 0; mouse_dx = mouse_dy = 0; return p; }
@@ -28,7 +31,7 @@ static void talk_begin(u8 who) {
         txt8n(VRAM_WINDOW, 10, 20, chars[who].name, 3, 29);
     }
 }
-static void talk_end(void) { if (!talk_open) return; talk_open = 0; cvx = 0; hide_cursor = 0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); mus_duck(0); if (!cine_on) { pal_panel[48 + 4] = 0xCCC; panel_restore(); } }
+static void talk_end(void) { if (!talk_open) return; talk_open = 0; sub_text = NULL; cvx = 0; hide_cursor = 0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); mus_duck(0); if (!cine_on) { pal_panel[48 + 4] = 0xCCC; panel_restore(); } }
 void talk_hush(void) { talk_end(); }                          /* кино: убрать слова, панель пуста */
 
 /* набор текста: перенос по словам, постранично; '|' — новая страница, '\n' — новая строка */
@@ -52,17 +55,19 @@ static void type_text(u8 who, const char *s, u8 lines, int hold) {
     vwf_flush(); talk_port(who, 0); idle();
     if (hold) { u16 t = 0; while (!pressed()) { if (!--blink) { blink = (u16)(90 + (rnd() & 127)); talk_port(who, 2); } else if (blink > 80 && !(blink & 7)) talk_port(who, 0); plane_put(VRAM_WINDOW, cvx + 28, 27, ATTR(0, 1, (t++ & 16) ? T_UI + UIT_FILL : T_UI + UIT_VRIVET)); idle(); } plane_put(VRAM_WINDOW, cvx + 28, 27, ATTR(0, 1, vwf_tile(6 * 29 + 28))); }
 }
-void say(u8 who, const char *t) { if (cine_on && cine_skip) return; talk_begin(who); type_text(who, t, 5, 1); }
+void say(u8 who, const char *t) { if (cine_on && cine_skip) return; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who].name; sub_text = t; type_text(who, t, 5, 1); sub_text = NULL; }
 u8 ask(u8 who, const char *t, const char *a, const char *b, const char *c) {
-    const char *op[3]; u8 n = c ? 3 : 2, cur = 0, i, y0, dr = 1; cine_skip = 0; op[0] = a; op[1] = b; op[2] = c; talk_begin(who); type_text(who, t, (u8)(5 - n), 0); y0 = (u8)(5 - n);
-    talk_ask = n;
+    const char *op[3]; u8 n = c ? 3 : 2, cur = 0, i, y0, dr = 1; cine_skip = 0; op[0] = a; op[1] = b; op[2] = c; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who].name; sub_text = t; type_text(who, t, (u8)(5 - n), 0); y0 = (u8)(5 - n);
+    talk_ask = n; for (i = 0; i < 3; i++) sub_op[i] = i < n ? op[i] : NULL; if (cine_on) ptr_load(); else { hide_cursor = 0; cur_kind = 0; }
     for (;;) {
-        if (dr) { for (i = 0; i < n; i++) { const char *s = op[i]; vwf_at(0, (u8)(y0 + i)); vwf_line_clear(); vwf_put(i == cur ? 0xBB : ' '); vwf_at(9, (u8)(y0 + i)); while (*s) vwf_put((u8)*s++); } vwf_flush(); dr = 0; }
-        idle(); if (pad_down & K_UP) { cur = (u8)((cur + n - 1) % n); dr = 1; sfx(SFX_CLICK); } if (pad_down & K_DOWN) { cur = (u8)((cur + 1) % n); dr = 1; sfx(SFX_CLICK); }
-        if (mouse_dy) { static s16 acc; acc += mouse_dy; mouse_dy = 0; if (acc > 10) { acc = 0; if (cur < n - 1) { cur++; dr = 1; } } else if (acc < -10) { acc = 0; if (cur) { cur--; dr = 1; } } }
-        if (pad_down & (K_A | K_C | K_START) || (mouse_down & MB_L)) { pad_down = 0; mouse_down = 0; break; }
+        if (dr) { for (i = 0; i < n; i++) { const char *s = op[i]; vwf_at(0, (u8)(y0 + i)); vwf_line_clear(); vwf_put(i == cur ? 0xBB : ' '); vwf_at(9, (u8)(y0 + i)); while (*s) vwf_put((u8)*s++); } vwf_flush(); sub_cur = cur; dr = 0; }
+        spr_begin(); if (cine_on) ptr_draw(); idle_draw(); frame_end();
+        if (pad_down & K_UP) { cur = (u8)((cur + n - 1) % n); dr = 1; sfx(SFX_CLICK); } if (pad_down & K_DOWN) { cur = (u8)((cur + 1) % n); dr = 1; sfx(SFX_CLICK); }
+        if (ptr_move() || (mouse_down & MB_L)) { s16 k = (s16)((cur_y >> 3) - 21 - y0); if (k >= 0 && k < n) { if (k != cur) { cur = (u8)k; dr = 1; sfx(SFX_CLICK); } if (mouse_down & MB_L) { mouse_down = 0; break; } } }      /* указатель выбирает строку сам */
+        if (pad_down & (K_A | K_C | K_START)) { pad_down = 0; mouse_down = 0; break; }
         pad_down = 0; mouse_down = 0;
     }
+    if (!cine_on) hide_cursor = 1; sub_text = NULL; for (i = 0; i < 3; i++) sub_op[i] = NULL;
     talk_ask = 0; sfx(SFX_OK); return cur;
 }
 /* в бою панель возвращается, когда сценарий отработал кадр: подряд идущие реплики ею не хлопают */

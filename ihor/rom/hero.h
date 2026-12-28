@@ -5,7 +5,7 @@
 enum { HR_VELENA, HR_ZHMYH, HR_SELIE, HR_OZRIK, HR_URGA, HR_COUNT, NHERO };
 typedef struct { u8 on, level; u16 xp; u8 relic[2]; } HeroSt;      /* хранится между миссиями */
 extern HeroSt heroes[NHERO];
-typedef struct { u8 unit, dead; u16 revive; u16 cd[3]; u8 cry; } HeroBt;    /* в бою */
+typedef struct { u8 unit, dead; u16 revive; u16 cd[3]; u8 cry, falls; s16 down; u8 help; } HeroBt;    /* в бою; down — лежит и ждёт, пока поднимут */
 extern HeroBt herob[NHERO];
 typedef struct { const char *name, *hint; u8 mana, icon; u16 cd; } Skill;
 extern const Skill skills[NHERO][3];
@@ -19,6 +19,9 @@ int  hero_think(Unit *u);                    /* 1 — занят умением 
 int  hero_skill(Unit *u, u8 k);              /* применить: 0 — нельзя */
 u16  hero_need(u8 level);
 void heroes_tick(void); void heroes_reset(void);
+extern u8 hero_alone;                         /* помочь некому: упал — значит упал */
+int hero_fall(Unit *u);                       /* 1 — упал, но ещё жив */
+#define HERO_LIES(u) ((u)->hero && herob[(u)->hero - 1].down)
 extern u8 hero_must;                          /* маска героев, чья гибель — провал */
 int  relic_give(u8 r);                        /* отдать первому свободному герою */
 

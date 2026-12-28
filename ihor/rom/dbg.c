@@ -22,6 +22,7 @@ void dbg_tick(void) {
     case 11: r = 0; for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == SD_ME && (UTYPE(u)->fl & UF_HARV) && u->order == O_NONE) { order(u, O_HARVEST, u->cell, 0); r++; } } break;
     case 12: r = 0; for (i = 1; i <= bld_hi; i++) if (blds[i].state == BS_WORK && blds[i].side == SD_ME && blds[i].hp < blds[i].maxhp) { blds[i].repair = 1; r++; } break;
     case 13: { Unit *u = unit_new((u8)a, (u8)c, b); r = u ? (s16)unit_id(u) : 0; break; }
+    case 15: unit_hurt(&units[dbg_a], (s16)dbg_b, 0); break;
     case 14: cam_center(a); r = 0; break;
     }
     dbg_r = r; dbg_cmd = 0;

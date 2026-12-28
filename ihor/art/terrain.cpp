@@ -1,6 +1,7 @@
 // terrain.cpp — клетки местности 16×16 для шести биомов. Переходы — по углам (4 бита: 1 СЗ, 2 СВ, 4 ЮЗ, 8 ЮВ), ихор — по соседям.
 // Палитра PAL0: 1-4 покров (тёмный→светлый), 5-7 грунт, 8-10 камень→белый, 11-13 вода, 14 ихор, 15 чёрный.
 #include "kiln.h"
+#include <map>
 enum { MEADOW, STEPPE, SNOW, SWAMP, FLESH, CITY, NB };
 typedef std::vector<uint8_t> Img; // 16×16
 static int BIO; static const float DY = 21.53f;
@@ -24,12 +25,31 @@ static int base_px(int x, int y, int var) {
     } }
 static Img base_im(int var) { Img o(256); for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) o[y * 16 + x] = (uint8_t)base_px(x, y, var); return o; }
 // --- рыхлый грунт ---
-static int soft_px(int x, int y, int var) { float h = hashf(x, y, 300 + var); float w = vn(x / 4.f + .2f, y / 2.f, 47 + BIO, 4) ; int c = 6; if (w > .70f && ((x + y * 2) & 3) != 0) c = 7; else if (w < .26f) c = 5; if (h > .95f) c = 7; if (h < .05f) c = 5; if (var && x > 1 && x < 14 && y > 1 && y < 14) { float d = hypotf(x - 5.f - var * 2, y - 8.f); if (d < 1.6f) c = 5; else if (d < 2.6f && y > 8) c = 7; } return c; }
+static Img soft_tex(int var) { // камешки и трещинки, рассыпанные ровно: клетка не читается, сколько её ни повторяй
+    Img o(256, 6); auto P = [&](int x, int y, int c) { if (x >= 0 && x < 16 && y >= 0 && y < 16) o[y * 16 + x] = (uint8_t)c; }; std::vector<std::pair<int, int>> q; int S = 900 + var * 17 + BIO * 5;
+    for (int i = 0; i < 400 && (int)q.size() < 13; i++) { int x = (int)(hashf(i, 1, S) * 16), y = (int)(hashf(i, 2, S) * 16); bool ok = true; for (auto &e : q) { int dx = abs(e.first - x), dy = abs(e.second - y); dx = std::min(dx, 16 - dx); dy = std::min(dy, 16 - dy); if (dx * dx + dy * dy < 14) { ok = false; break; } } if (ok) q.push_back({x, y}); }
+    for (size_t i = 0; i < q.size(); i++) { int x = q[i].first, y = q[i].second; float h = hashf((int)i, 3, S); bool in = x > 1 && x < 13 && y > 1 && y < 14;
+        if (in && h < .22f) { P(x, y, 7); P(x + 1, y, 7); P(x, y + 1, 5); P(x + 1, y + 1, 5); P(x + 2, y + 1, 5); }                /* камешек с тенью */
+        else if (in && h < .42f) { P(x, y, 5); P(x + 1, y + 1, 5); P(x + 2, y + 1, 5); P(x + 1, y, 7); }                            /* трещинка */
+        else if (h < .62f) { P(x, y, 5); if (in) P(x + 1, y, 5); } else if (h < .82f) P(x, y, 7); else P(x, y, 5); }
+    if (var) { float cx = var == 1 ? 6.5f : 9.5f, cy = var == 1 ? 9.f : 6.5f; for (int y = 1; y < 15; y++) for (int x = 1; x < 15; x++) { float d = hypotf((x - cx) * .85f, (y - cy) * 1.25f); if (d < 1.7f) P(x, y, 5); else if (d < 2.6f) P(x, y, y > cy ? 7 : 5); } }  /* лунка */
+    return o; }
+static int soft_px(int x, int y, int var) { static std::map<int, Img> T; auto k = var + BIO * 8; auto it = T.find(k); if (it == T.end()) it = T.emplace(k, soft_tex(var)).first; return it->second[y * 16 + x]; }
 static Img soft_im(int c, int var = 0) { Img o = base_im(0); for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { float f = fieldc(c, x, y, 41, .24f); if (f <= .5f) { float g = fieldc(c, x, y + 1.6f, 41, .24f); if (f > .40f && g < .5f && c != 15) o[y * 16 + x] = 2; continue; } int p = soft_px(x, y, var); float up = fieldc(c, x, y - 1.8f, 41, .24f), l = fieldc(c, x - 1.2f, y, 41, .24f); if (c != 15 && y > 0 && up <= .5f) p = 5; else if (c != 15 && l <= .5f && x > 0) p = 5; o[y * 16 + x] = (uint8_t)p; } return o; }
 // --- ихор: жила по соседям (1 С, 2 В, 4 Ю, 8 З) ---
+static float pool(int nb, float X, float Y) { // утопленная в землю лужа: где есть сосед — без края
+    float hx = (X > 0 ? nb & 2 : nb & 8) ? 14.f : 6.3f, hy = (Y > 0 ? nb & 4 : nb & 1) ? 14.f : 6.0f, r = hx < 9 && hy < 9 ? 4.6f : 0; float wx = .8f * sinf(Y * .785f + 1.2f) * cosf(Y * .196f), wy = .7f * sinf(X * .785f + (Y > 0 ? 0 : 2)) * cosf(X * .196f);
+    if (hx < 9) hx += wx; if (hy < 9) hy += wy; float qx = fabsf(X) - hx + r, qy = fabsf(Y) - hy + r; return hypotf(std::max(qx, 0.f), std::max(qy, 0.f)) + std::min(std::max(qx, qy), 0.f) - r; }
 static Img ichor_im(int nb, int poor = 0) {
-    Img o = soft_im(15, 0); for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { float X = x + .5f - 8, Y = y + .5f - 8; float n = (vn(x / 4.f + .12f, y / 4.f + .12f, 61, 4) - .5f) * 3.4f; float d = hypotf(X, Y * 1.08f) - (poor ? 3.2f : 6.0f); auto arm = [&](float t, float s) { return std::max(fabsf(s) - 5.2f, -t); }; if (!poor) { if (nb & 1) d = std::min(d, arm(-Y, X)); if (nb & 4) d = std::min(d, arm(Y, X)); if (nb & 2) d = std::min(d, arm(X, Y)); if (nb & 8) d = std::min(d, arm(-X, Y)); } d += n * .8f;
-        if (d < 0) { int c = 14; if (d > -1.1f) c = Y < 1 ? 5 : 7; else { float g = hashf(x, y, 71), q = vn(x / 4.f, y / 4.f, 72, 4); if (g > .93f && d < -2.2f) c = 10; else if (q < .30f || g < .07f) c = 7; } o[y * 16 + x] = (uint8_t)c; } else if (d < 1.1f) o[y * 16 + x] = 5; }
+    Img o = soft_im(15, 0);
+    auto f = [&](float X, float Y) { if (!poor) return pool(nb, X, Y); float d = hypotf((X + 2.2f) * .8f, Y + 1.6f) - 3.1f; d = std::min(d, hypotf((X - 4.0f) * .85f, Y - 3.4f) - 1.9f); return std::min(d, hypotf(X + 4.2f, Y - 4.8f) - 1.3f); };
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { float X = x + .5f - 8, Y = y + .5f - 8, d = f(X, Y), up = f(X, Y - 1.1f), up2 = f(X, Y - 2.1f), dn = f(X, Y + 1.1f); int c = o[y * 16 + x];
+        if (d < 0) { c = 14;
+            float w = sinf((y + .5f) * .785f + 1.15f * sinf(x * .3927f + .6f)); bool gl = sinf(x * .3927f * 1.f + 2.1f + (y > 7 ? 2.4f : 0)) > .25f;                                       /* ленивая рябь: сшивается с соседями */
+            if (!poor && d < -1.6f) { if (w > .90f && gl) c = 10; else if (w < -.80f && !gl) c = 7; }
+            if (up > 0) c = 5; else if (up2 > 0) c = 7; else if (dn > 0) c = 10; }
+        else if (d < 1.15f) c = Y > 0 && dn > 1.6f ? 7 : 5;
+        o[y * 16 + x] = (uint8_t)c; }
     return o; }
 // --- вода ---
 static int water_px(int x, int y, int var) { float a = sinf((mir(x) * .8f + y * 1.57f) ), b = hashf(mir(x + var * 3), y, 501 + var); int c = 12; if (((y + var * 2) & 7) == 2 && mir(x + 3) > 3 && b > .25f) c = 13; if (((y + var * 2) & 7) == 6 && mir(x + 9) < 4 && b > .2f) c = 11; if (((y + var * 2) & 7) == 3 && mir(x + 3) > 4 && b > .3f) c = 11; (void)a; return c; }
@@ -86,7 +106,7 @@ int main(int argc, char **argv) {
     for (BIO = 0; BIO < NB; BIO++) { C.clear(); auto A = [&](std::string n, Img i) { C.push_back({n, i}); }; char b[32]; auto N = [&](const char *p, int i) { snprintf(b, 32, "%s%d", p, i); return std::string(b); };
         for (int i = 0; i < 4; i++) A(N("BASE", i), base_im(i)); for (int i = 0; i < 8; i++) A(N("DECOR", i), decor(i)); for (int i = 0; i < 2; i++) A(N("RUBBLE", i), rubble(i)); A("BRIDGE_H", bridge(0)); A("BRIDGE_V", bridge(1));
         for (int c = 1; c < 16; c++) A(N("SOFT", c), soft_im(c)); A("SOFT_B", soft_im(15, 1)); A("SOFT_C", soft_im(15, 2));
-        for (int c = 0; c < 16; c++) A(N("ICHOR", c), ichor_im(c)); A("ICHOR_P", ichor_im(0, 1));
+        for (int c = 0; c < 16; c++) A(N("ICHOR", c), ichor_im(c)); A("ICHOR_P", ichor_im(0, 1)); { Img a = ichor_im(15), q(256); for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) q[y * 16 + x] = a[(15 - y) * 16 + 15 - x]; A("ICHOR_Q", q); }   /* та же, перевёрнутая: без новых тайлов */
         for (int c = 1; c < 16; c++) A(N("WATER", c), water_im(c)); A("WATER_B", water_im(15, 1));
         g_per = true; for (int c = 1; c < 16; c++) A(N("TREE", c), vol_im(c, false, 0)); A("TREE_B", vol_im(15, false, 1)); A("TREE_C", vol_im(15, false, 2));
         for (int c = 1; c < 16; c++) A(N("ROCK", c), vol_im(c, true, 0)); A("ROCK_B", vol_im(15, true, 1));

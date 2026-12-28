@@ -175,7 +175,7 @@ static void prep(Unit *u, Look *q, u16 i) {
     /* фаза: сторона и кадр. Не сменилась — вид прежний, осталось продлить место в кеше */
     switch (act) {
     case ACT_STEP: ph = (u8)(8 | (((u->tick >> 2) + i) & 7)); break;
-    case ACT_STAND: ph = (u8)((u->frame & 0x80) ? 3 + (u->frame & 1) : 0); break;
+    case ACT_STAND: ph = (u8)((u->frame & 0x80) ? 3 + (u->frame & 1) : u->frame & 0x40 ? 7 : 0); break;
     case ACT_SWING: ph = u->timer >= 6 ? 2 : 1; break;
     case ACT_CORPSE: ph = u->timer > 90 ? 6 + ((u->timer >> 1) & 1) : 5; break;
     case ACT_DYING: ph = (u8)(8 + (u->frame & 7)); break;
@@ -189,6 +189,7 @@ static void prep(Unit *u, Look *q, u16 i) {
     if (u->type == UG_N_MAGGOT && !u->frame) return;                       /* под землёй */
     g = &ugfx[u->type]; fl = UTYPE(u)->fl; d = u->dir; dm = g->dirs == 1 ? 0 : rng_dir[d & 7]; sz = g->sz;
     if (act >= ACT_DYING) { fr = (u16)(g->dirs * (g->nw + g->na) + u->frame); if (act == ACT_CORPSE && u->timer > 90 && (u->timer & 2)) return; d = d > 4; }
+    else if (act == ACT_STAND && (u->frame & 0xC0) == 0x40) { fr = (u16)(g->dirs * (g->nw + g->na) + g->nd - 1); d = d > 4; }        /* герой лежит */
     else {
         if (u->type == UG_N_MAGGOT) fr = (u16)(u->frame - 1);
         else if (act == ACT_SWING && g->na) fr = (u16)(g->nw + (u->timer >= 6 && g->na > 1));
@@ -199,7 +200,7 @@ static void prep(Unit *u, Look *q, u16 i) {
         if (dm) { u8 k = (u8)(g->nw + g->na); while (dm--) fr += k; }
         d = d > 4 && g->dirs > 1;
     }
-    if ((u->buff & BF_HIDE)) { if (u->side != SD_ME || (u->tick & 1)) return; }
+    if ((u->buff & BF_HIDE) && !(u->frame & 0x40)) { if (u->side != SD_ME || (u->tick & 1)) return; }
     at = d ? sd_at[u->side] | T_HF : sd_at[u->side];
     if (u->flash > 2) at = (u16)((at & ~0x6000) | (1 << 13));               /* вспышка от удара */
     /* за крышей здания — низкий приоритет: дом его заслонит */
