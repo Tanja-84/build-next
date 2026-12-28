@@ -34,7 +34,7 @@ static void sheet(void) {
         dma_push(b, (u16)(VRAM_PLANE_B + (pg_y + y) * 128), 40);
     }
 }
-static void canvas(void) { u16 k = (u16)(pg_h * 38); pseg[0].base = pg_free; pseg[0].n = 1300; vwf_init(38, pg_h, pseg, 1, 3, 2, big_buf); while (k) { u16 n = k > 180 ? 180 : k, *b; k -= n; b = dma_alloc(1); if (!b) { spr_begin(); frame_end(); b = dma_alloc(1); } if (dma_room() < n * 16) { spr_begin(); frame_end(); b = dma_alloc(1); } vram_fill((u16)((pg_free + k) * 32), 0x2222, (u16)(n * 16)); } }
+static void canvas(void) { pseg[0].base = pg_free; pseg[0].n = 1300; vwf_init(38, pg_h, pseg, 1, 3, 2, big_buf); }
 void page_open(u8 sc, u8 row0, u8 rows, u16 fx, const char *title) {
     if (cine_on) cine_close(); else screen_off();
     pg_on = 1; pg_y = rows; pg_h = (u8)(26 - rows); pg_split = rows != 0; idle_draw = pic_draw; pic_top = (u16)(rows * 8); pg_free = T_PIC;

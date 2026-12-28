@@ -52,8 +52,8 @@ extern volatile u16 dbg_sync;                                  /* стенд: к
 static void step(int input) {
     dbg_tick(); talk_sweep();
     if (input) ctrl_tick();
-    if (!puppets) { units_tick(); heroes_tick(); ai_tick(); feed_tick(); credit_tick(); }
-    blds_tick(); fx_tick(); pulse_tick();
+    if (!puppets) units_tick();
+    blds_tick(); fx_tick(); if (!puppets) { heroes_tick(); ai_tick(); feed_tick(); credit_tick(); } pulse_tick();
     due++;
     if (LATE && !skipped) { skipped = 1; if (!reel_tick) panel_tick(); }
     else {

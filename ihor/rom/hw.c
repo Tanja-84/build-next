@@ -66,6 +66,15 @@ u16 vdp_lock(void) {
 }
 void vram_fill(u16 vram, u16 val, u16 words) {
     u32 v = ((u32)val << 16) | val;
+    if (reg1 == 0x34 && !pal_split && words > 64 && !((val ^ (val >> 8)) & 255)) {      /* экран погашен: заливает сам VDP, сто слов за строку. Под замком — не больше десяти строк */
+        while (words) {
+            u16 n = words > 512 ? 512 : words, b = (u16)(n * 2 - 1), s = irq_save();
+            vdp_ctrl(0x8F01); vdp_ctrl((u16)(0x9300 | (b & 255))); vdp_ctrl((u16)(0x9400 | (b >> 8))); vdp_ctrl(0x9780); vdp_ctrl32(CMD_VRAM_W(vram) | 0x80); vdp_data(val);
+            while (vdp_stat() & 2) {}
+            vdp_ctrl(0x8F02); irq_restore(s); vram += (u16)(n * 2); words -= n;
+        }
+        return;
+    }
     while (words) {
         u16 n = words > 32 ? 32 : words, k = n >> 1, s = vdp_lock();
         vdp_ctrl32(CMD_VRAM_W(vram)); while (k--) vdp_data32(v); if (n & 1) vdp_data(val);
@@ -154,7 +163,8 @@ static void pal_tick(void) {
 }
 void pal_set(u16 line, const u16 *c) { copy_words(&pal_dst[line * 16], c, 16); }
 void pal_now(void) { copy_words(pal_cur, pal_dst, 64); pal_dirty = 1; pal_step = 0; }
-void pal_fade(u16 frames) { copy_words(pal_from, pal_cur, 64); pal_step = 1; pal_every = (u16)(frames / 7); pal_wait = 0; }
+/* Чёрное не гасят: если краски уже те самые, ждать нечего */
+void pal_fade(u16 frames) { u16 i = 0; while (i < 64 && pal_cur[i] == pal_dst[i]) i++; if (i == 64) { pal_step = 0; return; } copy_words(pal_from, pal_cur, 64); pal_step = 1; pal_every = (u16)(frames / 7); pal_wait = 0; }
 void pal_black(void) { fill_words(pal_dst, 0, 64); }
 void pal_dim(u16 *o, const u16 *c, u16 m) { u16 k; const s8 *t = mix7[m] + 7; for (k = 0; k < 64; k++) { u16 v = *c++; *o++ = v ? pal_mix(0, v, t) : 0; } }
 int pal_busy(void) { return pal_step; }

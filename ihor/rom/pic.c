@@ -25,7 +25,7 @@ u16 pic_load(u8 sc, u8 row0, u8 rows, u16 plane, u8 x, u8 y, u16 base, u16 attr)
         u16 a = j * 640, n = nb - a; if (ex && j == nc - 1) { a = nb; n = ex; } else if (n > 640) n = 640;      /* у картин-родни последний кусок — свой, остальные взяты у первой картины семьи */
         lz_unpack((const u16 *)(const void *)((const u8 *)h + of[1 + j]), (u16 *)(void *)big_buf);
         if (rows == hh) send((u16 *)(void *)big_buf, (u16)((base + a) * 32), (u16)(n * 16));
-        else { u16 *q = (u16 *)(void *)big_buf, *r = re + a; for (i = 0; i < n; i++) if (r[i] != 0xFFFF) { while (dma_room() < 16) { spr_begin(); frame_end(); } dma_push(q + i * 16, (u16)((base + r[i]) * 32), 16); } spr_begin(); frame_end(); }
+        else { u16 *q = (u16 *)(void *)big_buf, *r = re + a; for (i = 0; i < n; ) { u16 k = 1; if (r[i] == 0xFFFF) { i++; continue; } while (i + k < n && k < 64 && r[i + k] == r[i] + k) k++; while (dma_room() < k * 16) { spr_begin(); frame_end(); } dma_push(q + i * 16, (u16)((base + r[i]) * 32), (u16)(k * 16)); i += k; } spr_begin(); frame_end(); }     /* соседние плитки — одним заданием */
     }
     return used;
 }
@@ -123,7 +123,7 @@ void cine_open(void) {
 }
 void cine_close(void) { if (!cine_on) return; pic_out_all(); screen_off(); }
 static void dim(int all) { /* all — вместе с картиной гаснет и низ экрана */
-    u16 old = pfx, keep[64], m = all ? 14 : 0; copy_words(keep, pal_panel, 64);
+    u16 old = pfx, keep[64], m = 0, i; copy_words(keep, pal_panel, 64); if (all) for (i = 0; i < 64; i++) if (keep[i]) m = 14;
     if (pfx & (PF_BEAT | PF_BOLT)) copy_words(pal_cur, base_pal, 64);
     pfx &= (u16)~(PF_FIRE | PF_BEAT | PF_BOLT); pal_black(); pal_fade(all ? 14 : 10);
     while (pal_busy() || m) { if (m) { m--; pal_dim(pal_panel, keep, m >> 1); } spr_begin(); pic_draw(); frame_end(); }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """shots.py [ПАПКА] — снимки для README: кадры настоящей прошивки, увеличенные вдвое без сглаживания.
-Экраны открываются отладочным входом, бои играет бот. Двенадцать снимков, четыре процесса, меньше минуты."""
+Экраны открываются отладочным входом, бои играет бот. Четырнадцать снимков, четыре процесса, меньше минуты."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from campaign import *
@@ -14,6 +14,12 @@ def screen(name, scr, mission, frames, keys=()):
     m.frame(frames)
     for k, n in keys: m.tap(k, 3, n)
     save(m, name)
+def until(name, scr, sym, val, more):  # экран scr; ждём, пока переменная дорастёт, и ещё more кадров
+    m = MD()
+    for _ in range(16): m.w16('dbg_boot', 4); m.w16('dbg_arg', scr); m.frame(1)
+    m.frame(200)
+    while m.r8(sym) < val and m.frames < 9000: m.frame(2)
+    m.frame(more); save(m, name)
 def title(name):
     m = MD(); m.frame(900); m.tap(START, 3, 60)
     for _ in range(40):
@@ -44,7 +50,7 @@ def talk(name, mission, frames):
     m = MD()
     for _ in range(16): m.w16('dbg_boot', 3); m.w16('dbg_arg', mission - 1); m.frame(1)
     m.frame(frames); save(m, name)
-JOBS = [(title, 'title'), (screen, 'map', 1, 6, 420), (screen, 'news', 2, 4, 420), (screen, 'cauldron', 9, 7, 420), (screen, 'camp', 3, 8, 420), (screen, 'tale', 15, 6 | 11 << 3, 420), (battle, 'sea', '6b', 900, 1), (battle, 'siege', '7a', 500), (battle, 'heart', '13a', 360), (battle, 'city', '11a', 420), (talk, 'talk', 3, 330), (screen, 'ending', 7 | 2 << 13 >> 8 << 8, 0, 900)]
+JOBS = [(title, 'title'), (screen, 'map', 1, 6, 420), (screen, 'news', 2, 4, 420), (screen, 'cauldron', 9, 7, 420), (screen, 'camp', 3, 8, 420), (screen, 'tale', 15, 6 | 11 << 3, 420), (battle, 'sea', '6b', 900, 1), (battle, 'siege', '7a', 500), (battle, 'heart', '13a', 360), (battle, 'city', '11a', 420), (talk, 'talk', 3, 330), (until, 'parade', 20, 'boom', 1, 58), (until, 'reel', 19, 'maggot_on', 1, 40), (screen, 'ending', 7 | 2 << 13 >> 8 << 8, 0, 900)]
 def go(j): j[0](*j[1:]); return j[1]
 if __name__ == '__main__':
     if len(sys.argv) > 1: OUT = sys.argv[1]
