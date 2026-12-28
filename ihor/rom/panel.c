@@ -5,7 +5,6 @@
 #include "page.h"
 
 s16 cur_x = 160, cur_y = 80; u8 cur_kind, place_bt = 255, cmd_wait, sel_bld; u16 sel_n, event_cell;
-enum { PA_NONE, PA_MOVE, PA_AMOVE, PA_STOP, PA_HOLD, PA_PATROL, PA_SKILL, PA_SPELL, PA_BUILD, PA_TRAIN, PA_CANCEL, PA_REPAIR, PA_SELL, PA_RALLY, PA_PAGE, PA_HARVEST, PA_RETURN };
 typedef struct { u8 act, arg, icon, ok; } Btn;
 static Btn btn[8]; static u16 icon_cur[8]; static u8 page, dirty, hot = 255, last_hot, in_panel, pslot, tick8, smart_a;
 #define use_mouse ptr_on                                      /* один признак на всю игру: в меню водили мышью — и в бой она войдёт живой */
@@ -20,6 +19,10 @@ static void wtile(u16 x, u16 y, u16 t) { plane_put(VRAM_WINDOW, x, y, ATTR(0, 1,
 /* ---------- события ---------- */
 void msg(const char *s) { char *d = mbuf; u16 n = 0; while (*s && n < 31) { *d++ = *s++; n++; } *d = 0; mtime = 260; mdirty = 1; }
 void msg_at(const char *s, u16 c) { msg(s); event_cell = c; }
+/* Подсказка: строка внизу, а здание или значок, о котором речь, мигает уголками */
+static u16 tip_t; static u8 tip_bld, tip_act, tip_arg, tip_top;     /* top — строка важнее цены под указателем, пока он не сдвинулся */
+void tip(const char *s, u8 bld, u8 act, u8 arg) { msg(s); tip_bld = bld; tip_act = act; tip_arg = arg; tip_t = mtime; tip_top = 1; sfx(SFX_PAGE); }
+void tip_off(void) { if (tip_t && tip_t == mtime) { mtime = 0; mdirty = 1; } tip_t = 0; }     /* чужую строку, пришедшую следом, не трогаем */
 
 /* ---------- выделение ---------- */
 void panel_refresh(void) { dirty = 1; look_dirty = 2; }
@@ -249,7 +252,8 @@ static void info(int full) {
 }
 static void hint_line(void) {
     char s[48], *d = s; const Btn *b; u16 cost = 0;
-    if (hot > 7 || !btn[hot].act) { if (mtime) txt8n(VRAM_WINDOW, 9, 27, mbuf, 0, 31); else txt8n(VRAM_WINDOW, 9, 27, "", 0, 31); return; }
+    if (hot != last_hot) tip_top = 0;
+    if (hot > 7 || !btn[hot].act || (tip_top && tip_t && tip_t == mtime)) { if (mtime) txt8n(VRAM_WINDOW, 9, 27, mbuf, 0, 31); else txt8n(VRAM_WINDOW, 9, 27, "", 0, 31); return; }
     b = &btn[hot];
     switch (b->act) {
     case PA_BUILD: cost = btype[b->arg].cost; d = fmt_s(d, btype[b->arg].name); break;
@@ -272,7 +276,7 @@ void panel_pal(u8 fac) {
 void panel_init(void) {
     memset(icon_cur, 255, sizeof icon_cur); memset(btn, 0, sizeof btn); panel_pal(side[SD_ME].fac);
     dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2);
-    frame_static(1, 20); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; mark.t = 0; shown_port = port_want = 255; icon_wait = 0; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
+    frame_static(1, 20); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; tip_t = 0; mark.t = 0; shown_port = port_want = 255; icon_wait = 0; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
 }
 void panel_restore(int lost) { /* lost — разговор занимал тайлы значков, лица и мини-карты; пауза пишет только ниже строки со счётом */
     if (lost) { memset(icon_cur, 255, sizeof icon_cur); shown_port = 255; mini_show(); ichor_shown = -1; meat_shown = 0xFFFF; }
@@ -293,8 +297,9 @@ void panel_tick(void) {
         fmt_u(s, (u32)ichor_shown); txt8n(VRAM_WINDOW, 11, 20, s, 0, 7);
         meat_shown = (u16)(side[SD_ME].meat * 256 + CAP_OF(&side[SD_ME])); d = fmt_u(s, side[SD_ME].meat); d = fmt_s(d, "/"); fmt_u(d, CAP_OF(&side[SD_ME])); txt8n(VRAM_WINDOW, 20, 20, s, 0, 7);
     }
-    if (hot != last_hot || mdirty) { last_hot = hot; mdirty = 0; hint_line(); }
+    if (hot != last_hot || mdirty) { mdirty = 0; hint_line(); last_hot = hot; }
     if (mtime && !--mtime) mdirty = 1;
+    if (tip_t) tip_t--;
 }
 
 /* ---------- спрайты панели и курсора: зовётся первой, они выше всех ---------- */
@@ -311,8 +316,10 @@ void panel_sprites(void) {
     if (!hide_cursor) { u16 o = (k == 0) ? 0 : 8; cur_next = (u8)(o + 1); spr_put((s16)(cur_x - o), (s16)(cur_y - o), SPR_SIZE(2, 2), ATTR(2, 1, T_FX + k * 4)); }
     panel_marks();
     if (in_panel || (hot < 8 && btn[hot].act)) { u8 i = in_panel ? pslot : hot; x = (s16)(224 + (i & 3) * 24); y = (s16)(168 + (i >> 2) * 24); corners(x, y, (s16)(x + 24), (s16)(y + 24), FXT_CORNER); }
+    if (tip_t & 8 && tip_act) { u8 i; for (i = 0; i < 8; i++) if (btn[i].act == tip_act && btn[i].arg == tip_arg) { x = (s16)(224 + (i & 3) * 24); y = (s16)(168 + (i >> 2) * 24); corners(x, y, (s16)(x + 24), (s16)(y + 24), FXT_CORNER); } }
     if (event_cell && mtime > 160 && (mtime & 8)) spr_put((s16)(CX(event_cell) + (64 - map_w) / 2 - 4), (s16)(156 + CY(event_cell) + (64 - map_h) / 2), SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_CORNER_E));
 }
+static void bld_frame(const Bld *b, u16 t) { s16 x = (s16)(b->x * 16 - cam_x), y = (s16)(b->y * 16 - cam_y); if (x > -48 && x < 320 && y > -48 && y < 160) corners((s16)(x - 1), (s16)(y - 4), (s16)(x + b->w * 16 + 1), (s16)(y + b->h * 16 + 1), t); }
 void field_sprites(void) { /* поверх поля: разметка стройки, рамка выделения, метка приказа */
     if (place_bt != 255 && cur_y < 160) {
         const BType *b = &btype[place_bt]; u16 x = (u16)((cur_x + cam_x) >> 4), y = (u16)((cur_y + cam_y) >> 4), i, j; int ok;
@@ -323,7 +330,8 @@ void field_sprites(void) { /* поверх поля: разметка строй
     }
     if (dragging) { s16 x0 = (s16)(dx0 - cam_x), y0 = (s16)(dy0 - cam_y), x1 = cur_x, y1 = cur_y, t; if (x0 > x1) { t = x0; x0 = x1; x1 = t; } if (y0 > y1) { t = y0; y0 = y1; y1 = t; } if (x1 - x0 > 10 || y1 - y0 > 10) corners(x0, y0, (s16)(x1 < x0 + 16 ? x0 + 16 : x1), (s16)(y1 < y0 + 16 ? y0 + 16 : y1), FXT_CORNER); }
     if (mark.t) { mark.t--; spr_put((s16)(CX(mark.cell) * 16 - cam_x), (s16)(CY(mark.cell) * 16 - cam_y), SPR_SIZE(2, 2), ATTR(2, 1, T_FX + (mark.kind ? FXT_CUR_ATTACK : (mark.t & 8) ? FXT_CUR_MARK0 : FXT_CUR_MARK1))); }
-    if (sel_bld && blds[sel_bld].state != BS_FREE) { const Bld *b = &blds[sel_bld]; s16 x = (s16)(b->x * 16 - cam_x), y = (s16)(b->y * 16 - cam_y); if (x > -48 && x < 320 && y > -48 && y < 160) corners((s16)(x - 1), (s16)(y - 4), (s16)(x + b->w * 16 + 1), (s16)(y + b->h * 16 + 1), b->side == SD_ME ? FXT_CORNER : FXT_CORNER_E); if (b->side == SD_ME && b->rally && b->type != BT_HQ && b->type < BT_WALL) { s16 rx = (s16)(CX(b->rally) * 16 - cam_x), ry = (s16)(CY(b->rally) * 16 - cam_y); if (rx > -16 && rx < 320 && ry > -16 && ry < 160 && b->type != BT_MEAT && b->type != BT_TOWER) spr_put(rx, ry, SPR_SIZE(2, 2), ATTR(2, 1, T_FX + ((b_frame & 16) ? FXT_CUR_MARK0 : FXT_CUR_MARK1))); } }
+    if (tip_t & 8 && tip_bld && blds[tip_bld].state != BS_FREE) bld_frame(&blds[tip_bld], FXT_CORNER);
+    if (sel_bld && blds[sel_bld].state != BS_FREE) { const Bld *b = &blds[sel_bld]; bld_frame(b, b->side == SD_ME ? FXT_CORNER : FXT_CORNER_E); if (b->side == SD_ME && b->rally && b->type != BT_HQ && b->type < BT_WALL) { s16 rx = (s16)(CX(b->rally) * 16 - cam_x), ry = (s16)(CY(b->rally) * 16 - cam_y); if (rx > -16 && rx < 320 && ry > -16 && ry < 160 && b->type != BT_MEAT && b->type != BT_TOWER) spr_put(rx, ry, SPR_SIZE(2, 2), ATTR(2, 1, T_FX + ((b_frame & 16) ? FXT_CUR_MARK0 : FXT_CUR_MARK1))); } }
 }
 
 /* ---------- ввод ---------- */

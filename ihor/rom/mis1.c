@@ -21,17 +21,17 @@ static void m1_setup(void) {
 static void m1_main(void) {
     BEGIN(0)
     SLEEP(70);
-    say(L, "Казна тощая, мяса мало. Начнём с хозяйства: выберите цитадель и нажмите C — откроется стройка.");
+    say(L, ptr_on ? "Казна тощая, мяса мало. Начнём с хозяйства: щёлкните по цитадели — внизу откроется стройка." : "Казна тощая, мяса мало. Начнём с хозяйства: нажмите C — откроется стройка в цитадели.");
     say(L, "Нужна бойня. Она поднимает лимит мяса.|Да, солдаты официально называются мясом. Нет, это придумал не я.");
     goal_set(0, "Построить бойню"); goal_set(1, "Построить казарму");
     WAIT(side[SD_ME].have & KB(BT_MEAT)); goal_done(0);
     WAIT(side[SD_ME].have & KB(BT_BARR)); goal_done(1); SLEEP(50);
     say(L, "Казарма. Там людям выдают оружие и отнимают иллюзии. Головорез дерётся, мушкетёр стреляет. Возьмите поровну.");
-    say(V, "А если кончится ихор?"); say(L, "Сборщик сам ездит к жиле. Он единственный в роте, кто работает без уговоров."); goal_set(2, "Рота в 10 бойцов");
+    say(V, "А если кончится ихор?"); say(L, "Сборщик сам ездит к жиле. Он единственный в роте, кто работает без уговоров."); goal_set(2, "Рота в 10 бойцов"); ms_var[2] = 1;
     WAIT(army_of(SD_ME) >= 10 || mine_near(M1_CROSS, 8)); goal_done(2); SLEEP(40);
     say(V, "Теперь это рота, а не компания друзей. На тот берег.");
-    say(L, "X — вся армия разом. Z — идти и бить всё, что попадётся. Кнопка для людей с твёрдыми убеждениями."); goals_clear(); goal_set(0, "Перейти реку");
-    WAIT(mine_near(M1_FORD + 6, 5)); goal_done(0); goal_set(1, "Найти бандитов");
+    say(L, ptr_on ? "Обведите роту рамкой. Первый значок внизу — идти и бить всё, что попадётся. Кнопка для людей с твёрдыми убеждениями." : "X — вся армия разом. Z — идти и бить всё, что попадётся. Кнопка для людей с твёрдыми убеждениями."); goals_clear(); goal_set(0, "Перейти реку"); ms_var[2] = 2;
+    WAIT(mine_near(M1_FORD + 6, 5)); goal_done(0); goal_set(1, "Найти бандитов"); ms_var[2] = 3;
     WAIT(!count_tag(20)); SLEEP(60);
     say(CH_SOLDIER, "Капитан... У этого бандита в кармане яблоко. И свистулька."); say(L, "Вель?"); say(V, "Дальше.");
     WAIT(mine_near(M1_VIL, 9)); ms_var[0] = 1;
@@ -66,7 +66,41 @@ static void m1_vein(void) { BEGIN(2) WAIT(side[SD_ME].mined > 60);
     say(L, "Первый ихор. Не нюхай близко. От него хочется жить."); 
     WAIT(side[SD_ME].lost > 0); SLEEP(200);
     say(V, "Как его звали?"); END }
-static void m1_script(void) { m1_main(); if (!b_result) m1_cow(); if (!b_result) m1_vein(); if (ms_var[1] == 1 && !(b_frame & 63) && !b_result && !count_type(SD_NEUT, UG_N_WOMAN) && b_time > 5) defeat("Деревни больше нет."); }
+/* Рота подсказывает, только если капитан стоит без дела: бывалый этих строк не увидит */
+static u8 m1_need(void) {
+    const Side *s = &side[SD_ME]; const Bld *b = &blds[1], *q = sel_bld && blds[sel_bld].side == SD_ME ? &blds[sel_bld] : NULL; const Unit *v = hero_unit(HR_VELENA); u16 i;
+    if (herob[HR_VELENA].cd[0] | herob[HR_VELENA].cd[1] | herob[HR_VELENA].cd[2]) ms_var[3] = 1;                /* умения уже пробовали */
+    if (v && !ms_var[3] && (v->atgt || v->target)) return v->sel ? 9 : 8;
+    if (ms_var[2] == 0) {
+        for (i = bld_hi; i; i--, b++) if (b->side == SD_ME && b->state == BS_BUILD) return 0;
+        i = s->have & KB(BT_MEAT) ? BT_BARR : BT_MEAT;
+        return s->ichor < btype[i].cost ? 0 : place_bt != 255 ? 3 : q && q->type == BT_HQ ? (i == BT_BARR ? 10 : 2) : 1;
+    }
+    if (ms_var[2] == 1) {
+        for (i = bld_hi; i; i--, b++) if (b->side == SD_ME && b->type == BT_BARR && b->state != BS_FREE && b->qn) return 0;
+        return s->ichor < 60 ? 0 : q && q->type == BT_BARR ? 5 : 4;
+    }
+    if (ms_var[2] == 2) { const Unit *u = &units[1]; for (i = unit_hi; i; i--, u++) if (u->side == SD_ME && u->act == ACT_STEP && !(UTYPE(u)->fl & UF_HARV)) return 0; return sel_n ? 7 : 6; }
+    return 0;
+}
+static void m1_hint(void) {
+    static const char *const say_[11][2] = { {NULL, NULL},
+        {"C — СТРОЙКА В ЦИТАДЕЛИ", "ЩЁЛКНИТЕ ПО ЦИТАДЕЛИ"}, {"ВЫБЕРИТЕ БОЙНЮ И НАЖМИТЕ A", "ВНИЗУ ЗНАЧКИ ПОСТРОЕК: БОЙНЯ"}, {"УКАЖИТЕ МЕСТО НА ЗЕЛЁНОМ", "УКАЖИТЕ МЕСТО НА ЗЕЛЁНОМ"},
+        {"НАВЕДИТЕ НА КАЗАРМУ И НАЖМИТЕ A", "ЩЁЛКНИТЕ ПО КАЗАРМЕ: ТАМ НАЁМ"}, {"C — ЗНАЧКИ НАЙМА", "ЗНАЧКИ ВНИЗУ: КОГО НАНЯТЬ"}, {"X — ВСЯ РОТА РАЗОМ", "ОБВЕДИТЕ РОТУ РАМКОЙ"}, {"БРОД НА СЕВЕРО-ВОСТОКЕ, ВЕДИТЕ", "БРОД НА СЕВЕРО-ВОСТОКЕ, ВЕДИТЕ"},
+        {"Y — ВЕЛЕНА, C — ЕЁ УМЕНИЯ", "ВЫБЕРИТЕ ВЕЛЕНУ: ТРИ УМЕНИЯ"}, {"C — ТРИ УМЕНИЯ ВЕЛЕНЫ", "ТРИ УМЕНИЯ ВЕЛЕНЫ — ВНИЗУ"}, {"ВЫБЕРИТЕ КАЗАРМУ И НАЖМИТЕ A", "ВНИЗУ ЗНАЧКИ ПОСТРОЕК: КАЗАРМА"} };
+    u8 n;
+    BEGIN(3)
+    for (;;) {
+        SLEEP(16); n = m1_need();
+        if (n != ms_var[4]) { ms_var[4] = n; ms_var[5] = 0; ms_var[6] = 0; tip_off(); continue; }
+        if (!n || ++ms_var[5] < (n >= 8 && n <= 9 ? 9 : ms_var[6] ? 75 : 35) || ms_var[6] > 3) continue;      /* 9 секунд покоя, потом раз в 20; в бою — через две */
+        ms_var[5] = 0; ms_var[6]++;
+        tip(say_[n][ptr_on != 0], n == 1 ? (u8)bld_near(M1_START, SD_ME, BT_HQ) : n == 4 ? (u8)bld_near(M1_START, SD_ME, BT_BARR) : 0, n == 2 || n == 10 ? PA_BUILD : n == 9 ? PA_SKILL : 0, n == 2 ? BT_MEAT : n == 10 ? BT_BARR : 0);
+        if (n == 7) event_cell = M1_FORD;
+    }
+    END
+}
+static void m1_script(void) { m1_main(); if (!b_result) m1_cow(); if (!b_result) m1_vein(); if (!b_result) m1_hint(); if (ms_var[1] == 1 && !(b_frame & 63) && !b_result && !count_type(SD_NEUT, UG_N_WOMAN) && b_time > 5) defeat("Деревни больше нет."); }
 const Battle b_m1 = {NULL, MAP_M1_W, MAP_M1_H, MAP_M1_B, MUS_CALM, M1_START, FACS(FC_DOGS, FC_EMP, FC_NEUT, FC_NEUT, FC_EMP), FC_EMP, FC_DOGS, FC_NEUT, K1, 900, m1_setup, m1_script, "МИРОТВОРЦЫ", NULL, MAP_M1};
 void m1_after(void) {
     if (F(GF_VILLAGE)) { pic_show(SC_HILL, PF_FLAME); mus_play(MUS_CAMP); say(L, "Поздравляю. Мы только что объявили войну Империи."); say(V, "Нет. Мы отказались от аванса."); say(L, "Ты его вернула?"); say(V, "Нет."); say(L, "...Вот за это я на тебе и женился."); }

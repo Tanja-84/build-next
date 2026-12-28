@@ -232,7 +232,8 @@ $('full').onclick = $('full2').onclick = $('unfull').onclick = full; $('knobs').
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && room.classList.contains('big')) full(); else size(); });
 
 /* ---------- клавиатура ---------- */
-const KEYS = { ArrowUp: PAD.UP, ArrowDown: PAD.DOWN, ArrowLeft: PAD.LEFT, ArrowRight: PAD.RIGHT, Space: PAD.A, KeyZ: PAD.A, KeyX: PAD.B, Escape: PAD.B, Backspace: PAD.B, KeyC: PAD.C, Enter: PAD.START, KeyP: PAD.START, KeyQ: PAD.X, KeyE: PAD.Y, KeyR: PAD.Z, KeyF: PAD.MODE };
+// буква на клавише — та же, что на кнопке: игра говорит «нажмите X», и это X; Q, E, R — те же X, Y, Z под левой рукой
+const KEYS = { ArrowUp: PAD.UP, ArrowDown: PAD.DOWN, ArrowLeft: PAD.LEFT, ArrowRight: PAD.RIGHT, Space: PAD.A, KeyB: PAD.B, Escape: PAD.B, Backspace: PAD.B, KeyC: PAD.C, Enter: PAD.START, KeyP: PAD.START, KeyX: PAD.X, KeyQ: PAD.X, KeyY: PAD.Y, KeyE: PAD.Y, KeyZ: PAD.Z, KeyR: PAD.Z, KeyF: PAD.MODE };
 const WASD = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 addEventListener('keydown', e => {
   const el = document.activeElement; if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -321,9 +322,9 @@ $('keys').innerHTML = [
   ['Выбрать бойца', 'левый щелчок; двойной берёт всех таких же', 'тап'],
   ['Взять рамкой', 'потянуть левой кнопкой', 'подержать палец и потянуть'],
   ['Приказать', 'правый щелчок по земле, врагу или жиле', 'тап по месту или по врагу'],
-  ['Идти с боем', '[R] отправит отряд к курсору', 'Z, затем тап по цели'],
+  ['Идти с боем', '[R] или [Z] отправит отряд к курсору', 'Z, затем тап по цели'],
   ['Двигать карту', '[W] [A] [S] [D], край экрана, средняя кнопка', 'потянуть одним пальцем'],
-  ['Вся армия, герой', '[Q] и [E]', 'X и Y'],
+  ['Вся армия, герой', '[Q] или [X], [E] или [Y]', 'X и Y'],
   ['Значки приказов', 'щелчок или [1]–[8] по порядку', 'тап по значку'],
   ['Отменить', '[Esc]', 'B'],
   ['К событию, пауза', '[F] и [Enter]', 'MODE и START']

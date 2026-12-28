@@ -185,7 +185,7 @@ void snd_tick(void) {
     beat30++;
     if (mus_now) {
         tacc += mus_rush == 1 ? tempo : (u16)(tempo * mus_rush); mus_pos += mus_rush; while (tacc >= 256) { tacc -= 256; if (++mticks >= 24) { mticks = 0; mus_beat++; } for (i = 0; i < NCH; i++) if (mt[i].on) trk_tick(&mt[i]); }
-        for (i = 0; i < NCH; i++) if (mt[i].on) trk_frame(&mt[i]);
+        { Trk *t = mt; for (i = NCH; i; i--, t++) if (t->on && t->key && t->ch != C_DAC) trk_frame(t); }
     }
     for (i = 0; i < NSFXT; i++) if (st[i].on) { trk_tick(&st[i]); if (st[i].on) trk_frame(&st[i]); }
     cq_send();
