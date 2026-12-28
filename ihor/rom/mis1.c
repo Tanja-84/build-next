@@ -121,7 +121,7 @@ static void m2_side(void) {
 static void m2_script(void) { m2_main(); if (!b_result) m2_worm(); if (!b_result) m2_cage(); if (!b_result) m2_side(); }
 const Battle b_m2 = {NULL, MAP_M2_W, MAP_M2_H, MAP_M2_B, MUS_TRIBAL, M2_START, FACS(FC_DOGS, FC_HORDE, FC_NEUT, FC_NEUT, FC_NEUT), FC_NEUT, FC_DOGS, FC_HORDE, K2, 1100, m2_setup, m2_script, "КРОВЬ И ОПАРЫШИ", NULL, MAP_M2};
 void m2_after(void) {
-    heroes[HR_ZHMYH].on = 1; pic_show(SC_KITCHEN, PF_FIRE | PF_EMBER); mus_play(MUS_CAMP); say(Z, "Значит, так. Котёл — мой. Нож — мой. Кто скажет «опять суп» — тоже мой."); say(V, "Чем платить тебе, повар?"); say(Z, "Вопросом. Хочу, чтобы кто-нибудь хоть раз спросил: «Жмых, а ты сам-то ел?»"); say(V, "...Жмых. А ты сам-то ел?"); say(Z, "Нет.|Но теперь поем.");
+    heroes[HR_ZHMYH].on = 1; pic_show(SC_KITCHEN, PF_FIRE | PF_FLAME); mus_play(MUS_CAMP); say(Z, "Значит, так. Котёл — мой. Нож — мой. Кто скажет «опять суп» — тоже мой."); say(V, "Чем платить тебе, повар?"); say(Z, "Вопросом. Хочу, чтобы кто-нибудь хоть раз спросил: «Жмых, а ты сам-то ел?»"); say(V, "...Жмых. А ты сам-то ел?"); say(Z, "Нет.|Но теперь поем.");
 }
 
 /* ================= 3. Лес, который помнит ================= */
@@ -172,7 +172,7 @@ static void m3_grave(void) { BEGIN(2) WAIT(come(5, M3_GRAVE, 5));
     say(Z, "Не соврал ведь. Ходил же."); END }
 static void m3_script(void) { m3_carts(); if (!b_result) m3_main(); if (!b_result) m3_side(); if (!b_result) m3_grave(); }
 const Battle b_m3 = {NULL, MAP_M3_W, MAP_M3_H, MAP_M3_B, MUS_CALM2, M3_START, FACS(FC_DOGS, FC_COURT, FC_NEUT, FC_NEUT, FC_EMP), FC_EMP, FC_DOGS, FC_COURT, 0, 0, m3_setup, m3_script, "ЛЕС, КОТОРЫЙ ПОМНИТ", NULL, MAP_M3};
-void m3_after(void) { heroes[HR_SELIE].on = 1; pic_show(SC_FOREST, PF_FIRE | PF_EMBER); mus_play(MUS_LAMENT); say(S, "Мы защищали пилы?"); say(V, "Мы защищали контракт."); say(S, "А лес?"); say(V, "..."); say(S, "Дома говорили, что люди жестокие. Они ошиблись. Вы просто не смотрите."); say(V, "Смотрим. Потом."); say(S, "Потом — это когда?"); }
+void m3_after(void) { heroes[HR_SELIE].on = 1; pic_show(SC_FOREST, PF_FIRE | PF_EMBER | PF_DRIFT); mus_play(MUS_LAMENT); say(S, "Мы защищали пилы?"); say(V, "Мы защищали контракт."); say(S, "А лес?"); say(V, "..."); say(S, "Дома говорили, что люди жестокие. Они ошиблись. Вы просто не смотрите."); say(V, "Смотрим. Потом."); say(S, "Потом — это когда?"); }
 
 /* ================= 4. Годовщина ================= */
 void m4_brief(void) {

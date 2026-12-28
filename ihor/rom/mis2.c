@@ -45,7 +45,7 @@ static void m5_spoon(void) { BEGIN(5) WAIT(hero_near(HR_ZHMYH, XY(M5_SPOON), 5))
 static void m5_clock(void) { if (ms_var[2] > 0 && !(b_frame % 60)) { ms_var[2]--; goal_time(0, "Песок", (u16)ms_var[2]); } }
 static void m5_script(void) { m5_main(); m5_pits(); m5_pit2(); m5_pit3(); m5_pit4(); if (!b_result) m5_spoon(); m5_clock(); if (ms_var[2] > 0 && !side[SD_ME].nbld) defeat("Товар вернули на полку."); }
 const Battle b_m5 = {NULL, MAP_M5_W, MAP_M5_H, MAP_M5_B, MUS_TRIBAL, M5_START, FACS(FC_DOGS, FC_HORDE, FC_HORDE, FC_NEUT, FC_NEUT), FC_NEUT, FC_DOGS, FC_HORDE, 0, 0, m5_setup, m5_script, "ТРИЖДЫ ПРОДАННАЯ", NULL, MAP_M5};
-void m5_after(void) { pic_show(SC_CAMPS2, PF_FIRE | PF_EMBER); mus_play(MUS_CAMP); say(U, "Лошади твои. Долг запишу. Я всегда записываю."); say(V, "Чем отдавать?"); say(U, "Когда встретишь того, кто всех продаёт, — оставь мне кусок."); say(Z, "Как подавать?"); say(U, "...Кто этот орк? Он мне нравится. Сколько стоит?"); say(V, "Не продаётся."); say(U, "Вот. Теперь ты начинаешь понимать."); }
+void m5_after(void) { pic_show(SC_CAMPS2, PF_FLAME); mus_play(MUS_CAMP); say(U, "Лошади твои. Долг запишу. Я всегда записываю."); say(V, "Чем отдавать?"); say(U, "Когда встретишь того, кто всех продаёт, — оставь мне кусок."); say(Z, "Как подавать?"); say(U, "...Кто этот орк? Он мне нравится. Сколько стоит?"); say(V, "Не продаётся."); say(U, "Вот. Теперь ты начинаешь понимать."); }
 
 /* ================= 6. Море не спрашивает ================= */
 void m6_brief(void) {

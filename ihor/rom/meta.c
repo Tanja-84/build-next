@@ -74,7 +74,7 @@ u8 camp_pic(void) {
     int u = (g.flags & GF_URGA) != 0;
     switch (g.mission) { case 0: case 1: return SC_CAMP; case 2: return SC_CAMPS; case 3: return SC_CAMP2; case 5: return SC_CAMPW; case 6: return SC_CAMPW2; case 7: return SC_CAMPB; case 8: return SC_CAMPS3; case 9: return SC_CAMPN; case 10: return u ? SC_CAMPN2 : SC_CAMPN3; default: return u ? SC_CAMPR2 : SC_CAMPR; }
 }
-u16 camp_fx(void) { return g.mission == 9 || g.mission == 10 ? PF_FIRE | PF_SNOW : PF_FIRE | PF_EMBER; }
+u16 camp_fx(void) { return g.mission == 9 || g.mission == 10 ? PF_FLAME | PF_SNOW : PF_FLAME; }
 /* ---------- отряд ---------- */
 static const u8 h_face[NHERO] = {CH_VELENA, CH_ZHMYH, CH_SELIE, CH_OZRIK, CH_URGA, CH_COUNT};
 static const char *const h_bio[NHERO] = {"Капитан. Стреляет, командует, не прощает.", "Повар. Лечит, рубит, путает эти занятия.", "Лучница. Триста лет, а всё ещё подросток.", "Архимаг. Магии не знает. Это тайна.", "Каган. Кулаки, цепи и право первого удара.", "Пришлый. Считает. Иногда — вслух."};
@@ -84,7 +84,7 @@ static void team_screen(void) {
     u8 on[NHERO], n = 0, i, c = 0;
     for (i = 0; i < NHERO; i++) if (heroes[i].on) on[n++] = i;
     for (;;) {
-        page_open(camp_pic(), 6, 8, camp_fx(), "ОТРЯД"); for (i = 0; i < n; i++) team_line((u8)(2 + i * 2), on[i], 0); page_str(10, 118, "Выберите героя, чтобы сменить ему реликвии."); page_pal(14, 2, PP_DIM); page_show(); c = page_menu(NULL, n, 2, c, 2, NULL); page_close(); if (c == 255) return;
+        page_open(camp_pic(), 9, 8, camp_fx(), "ОТРЯД"); for (i = 0; i < n; i++) team_line((u8)(2 + i * 2), on[i], 0); page_str(10, 118, "Выберите героя, чтобы сменить ему реликвии."); page_pal(14, 2, PP_DIM); page_show(); c = page_menu(NULL, n, 2, c, 2, NULL); page_close(); if (c == 255) return;
         { u8 h = on[c], s = 0; for (;;) { const char *it[RL_COUNT + 3]; u8 id[RL_COUNT + 3], k = 0, r; char t[48], *d; 
             page_open(NOPIC, 0, 0, 0, chars[h_face[h]].name); page_mid(14, h_bio[h], 0); page_pal(2, 1, PP_DIM); d = fmt_s(t, "Уровень "); d = fmt_u(d, heroes[h].level); if (heroes[h].level < 10) { d = fmt_s(d, ", до следующего "); d = fmt_u(d, (u32)(hero_need(heroes[h].level) - heroes[h].xp)); } page_mid(28, t, 0); page_rule(5);
             for (i = 0; i < 2; i++) { d = fmt_s(t, i ? "Вторая: " : "Первая: "); fmt_s(d, heroes[h].relic[i] ? relics[heroes[h].relic[i]].name : "пусто"); page_str(10, (u16)(50 + i * 12), t); if (heroes[h].relic[i]) page_str(20, (u16)(50 + i * 12), ""); }
@@ -105,7 +105,7 @@ void market(void) {
     static const char *const jokes[6] = {"«Всё честное. Кроме цены.»", "«Возврата нет. Покупатели тоже не вернулись.»", "«Берите два — вдруг первый вас переживёт.»", "«Это не краденое. Это освобождённое.»", "«Торговаться можно. Помогает ли? Нет.»", "«Война войной, а обед — пять грошей.»"}; u8 cur = 0; mus_play(MUS_CAMP);
     for (;;) {
         static char nm[10][52]; const char *it[10]; u16 cost[10]; u8 i, k = 0, act[10], c; char t[48], *d;
-        coins(t); page_open(SC_TAVERN, 7, 5, PF_FIRE, t); page_mid(13, jokes[rnd_n(6)], 0); page_pal(2, 1, PP_DIM);
+        coins(t); page_open(SC_TAVERN, 7, 5, PF_FIRE | PF_FLAME, t); page_mid(13, jokes[rnd_n(6)], 0); page_pal(2, 1, PP_DIM);
         for (i = 0; i < 3; i++) if (g.stock[i] < 12) { d = fmt_s(nm[k], ""); d = fmt_s(d, ingr_name[g.stock[i]]); nm[k][0] = (char)((u8)nm[k][0] >= 0xE0 ? (u8)nm[k][0] - 0x20 : (u8)nm[k][0]); cost[k] = (u16)(g.stock[i] == 11 ? 70 : g.stock[i] == 2 || g.stock[i] == 9 || g.stock[i] == 10 ? 55 : 30); act[k++] = i; }
         for (i = 4; i < 6; i++) if (g.stock[i] < RL_COUNT) { d = fmt_s(nm[k], relics[g.stock[i]].name); d = fmt_s(d, " — "); { const char *h = relics[g.stock[i]].hint; fmt_s(d, h); } cost[k] = rl_cost[g.stock[i]]; act[k++] = i; if (slen(nm[k - 1]) > 44) nm[k - 1][44] = 0; }
         if (!(g.bonus & BN_ICHOR)) { fmt_s(nm[k], "Бочка ихора — 400 на старте боя"); cost[k] = 80; act[k++] = 10; } if (!(g.bonus & BN_MEN)) { fmt_s(nm[k], "Трое ветеранов на один бой"); cost[k] = 150; act[k++] = 11; } if (!(g.bonus & BN_LATE)) { fmt_s(nm[k], "Взятка: враг проспит полторы минуты"); cost[k] = 100; act[k++] = 12; } fmt_s(nm[k], "Уйти"); cost[k] = 0; act[k++] = 99;

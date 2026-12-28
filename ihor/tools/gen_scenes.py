@@ -1,14 +1,15 @@
 """gen_scenes.py — большие картины (art/scenes.cpp): трассировка, подбор палитр, тайлы, упаковка кусками по 20 КБ.
 Картина пересчитывается, только если изменились её раздел или общая часть."""
-import hashlib, re, subprocess, sys
+import hashlib, itertools, re, subprocess, sys
 from multiprocessing.pool import ThreadPool
 from mdart import *
 ART = os.path.join(ROOT, 'art'); OUT = os.path.join(BUILD, 'art'); os.makedirs(OUT, exist_ok=True)
 SS = 3; NPAL = {'TITLE': 3, 'MAP': 3, 'LOGO': 1, 'KOTEL': 1}; USES = {'BODY': ['MAP'], 'KOTEL': ['LOGO']}; CHUNK = 20480; SEAM = '4'           # цена шва между тайлами с разными палитрами
 # семья: одно место, разные люди. Палитры общие, а в картридж кладутся только тайлы, которых нет у первой картины семьи
-FAM = {'CAMP': ['CAMP2'], 'CAMPS': ['CAMPS2', 'CAMPS3', 'CAMPZ'], 'CAMPW': ['CAMPW2'], 'CAMPB': [], 'CAMPN2': ['CAMPN', 'CAMPN3'], 'CAMPR': ['CAMPR2']}
-TUNE = {'CAMP': (40, 240, 3, 72, 16), 'CAMPS': (40, 240, 2, 72, 16), 'CAMPW': (24, 120, 1, 72, 16), 'CAMPB': (24, 240, 3, 200, 16), 'CAMPN2': (24, 240, 2, 72, 40), 'CAMPR': (24, 240, 2, 72, 16)}       # веса: люди, зелёное, зерно, знамя, зарево
-KIN = {v: b for b, l in FAM.items() for v in l}; MAXT = 1240
+FAM = {'CAMP': ['CAMP2'], 'CAMPS': ['CAMPS2', 'CAMPS3', 'CAMPZ'], 'CAMPW': ['CAMPW2'], 'CAMPB': [], 'CAMPN2': ['CAMPN', 'CAMPN3'], 'CAMPR': ['CAMPR2'], 'KITCHEN': [], 'TAVERN': []}
+TUNE = {'CAMP': (40, 240, 3, 72, 16), 'CAMPS': (40, 240, 2, 72, 16), 'CAMPW': (24, 120, 1, 72, 16), 'CAMPB': (24, 240, 3, 200, 16), 'CAMPN2': (24, 240, 2, 72, 40), 'CAMPR': (24, 240, 2, 72, 16), 'KITCHEN': (16, 160, 3, 16, 16), 'TAVERN': (16, 64, 3, 16, 16)}       # веса: люди, зелёное, зерно, знамя, зарево
+KIN = {v: b for b, l in FAM.items() for v in l}; MAXT = 1206                                   # дальше в видеопамяти живёт пламя: T_FLAME в rom/pic.c
+FLAME = [(206, 52, 0), (255, 144, 0), (255, 230, 40), (255, 250, 190)]        # край, тело, жар, сердце — четыре тона gen_flame.py
 NEWS = {'HILL': (40, 0), 'PUMPS': (30, 0), 'FOREST': (40, 0), 'BETRAY': (70, 0), 'PIT': (40, 0), 'SEA': (60, 0), 'COUNCIL': (40, 0), 'SWAMP': (50, 0), 'OFFICE': (60, 0), 'PASS': (40, 0), 'SIEGE': (40, 0), 'DUEL': (40, 0), 'CITY': (40, 0)}
 rd = lambda n: open(os.path.join(ART, n), encoding='utf-8').read()
 def build(n, src):
@@ -27,8 +28,23 @@ def stack(b):
         q = r[k].astype(int); g = (q[..., 1] >= q[..., 0] * .92) & (q[..., 1] > q[..., 2] * 1.5) & (q[..., 1] > 58); g = g.reshape(20, 8, 40, 8).sum((1, 3)); g[:9] = 0; w[k][g >= 6] = grn
         if k: w[k][same(r[0], r[k])] = 1
     w[-1][w[-1] > 1] = 64
-    w.astype(np.uint8).tofile(p + '.w'); subprocess.check_call([os.path.join(OUT, 'squant'), p, '320', str(160 * len(r)), '4', '.6', p + '.q', str(seed), '.5', p + '.w', SEAM]); q = open(p + '.q', 'rb').read(); N = 160 * 320; T = N // 64; a = N * len(r); c = a + T * len(r)
+    w.astype(np.uint8).tofile(p + '.w'); subprocess.check_call([os.path.join(OUT, 'squant'), p, '320', str(160 * len(r)), '4', '.6', p + '.q', str(seed), '.5', p + '.w', SEAM]); N = 160 * 320; T = N // 64; a = N * len(r); c = a + T * len(r); q = fire_seat(open(p + '.q', 'rb').read(), a, c)
     for k, n in enumerate(mem): open(os.path.join(OUT, n + '.raw.q'), 'wb').write(q[N * k:N * k + N] + q[a + T * k:a + T * k + T] + q[c:])
+def fire_seat(q, a, c):
+    """краски живого пламени — всегда строка 3, номера 12..15: спрайт едет в видеопамять прямо из картриджа, без перекраски"""
+    i = np.frombuffer(q[:a], np.uint8).copy(); tp = np.frombuffer(q[a:c], np.uint8).copy(); p = np.frombuffer(q[c:], '>u2').reshape(4, 16).copy(); T = lab(np.array(FLAME)); best = (9e9,)
+    for k in range(4):
+        D = ((T[:, None] - lab(pal_rgb([int(v) for v in p[k]]))[None]) ** 2).sum(2) * np.array([[1], [3], [1], [1]]); best = min([best] + [(sum(D[n, j] for n, j in enumerate(s)), k, s) for s in itertools.permutations(range(1, 16), 4)])
+    d, k, s = best; s = list(s); l = np.repeat(np.repeat(tp.reshape(-1, 40), 8, 0), 8, 1).ravel(); W = [0x02C, 0x08E, 0x2CE, 0xAEE]
+    for n in range(4):                     # нет подходящего тона — самая дешёвая краска строки уступает ему место
+        C = lab(pal_rgb([int(v) for v in p[k]]))
+        if ((C[s[n]] - T[n]) ** 2).sum() < .03: continue
+        c = []
+        for j in range(1, 16):
+            if j in s: continue
+            e = ((C - C[j]) ** 2).sum(1); e[j] = 9; c.append((float(((l == k) & (i == j)).sum() * e.min()), j, int(e.argmin())))
+        u, j, t = min(c); i[(l == k) & (i == j)] = t; p[k][j] = W[n]; s[n] = j; print('  пламени — свой тон %d, цена %.1f' % (n + 1, u))
+    rest = [j for j in range(1, 16) if j not in s]; o = np.array([0] + rest + list(s)); inv = np.argsort(o); m = l == k; i[m] = inv[i[m]]; p[k] = p[k][o]; ln = np.arange(4); ln[[k, 3]] = [3, k]; return i.tobytes() + ln[tp].astype(np.uint8).tobytes() + p[ln].astype('>u2').tobytes()
 def same(a, b): return (np.abs(a.astype(int) - b).max(2).reshape(20, 8, 40, 8).max((1, 3)) <= 4)       # на глаз такие тайлы не отличить
 def lab(c): c = np.asarray(c, float) / 255; c = np.sqrt(c * c * .55 + c * .45); r, g, b = c[..., 0], c[..., 1], c[..., 2]; return np.stack([(.35 * r + .55 * g + .10 * b) * 1.30, (.55 * r - .45 * g - .10 * b) * 1.55, (.22 * r + .38 * g - .60 * b) * .95], -1)
 def own_fire(n):
@@ -49,12 +65,13 @@ def own_fire(n):
 def hot(n):
     """по слову на палитру: бит i — краска i огненная"""
     m = [0] * 4
-    if n[:4] == 'CAMP' or NPAL.get(n) == 1: return m
+    if NPAL.get(n) == 1: return m
     g = np.fromfile(os.path.join(OUT, n + '.raw.glow'), np.uint8); N = len(g); b = open(os.path.join(OUT, n + '.raw.q'), 'rb').read(); i = np.frombuffer(b[:N], np.uint8); w = 320; tp = np.frombuffer(b[N:N + N // 64], np.uint8).reshape(-1, w // 8); l = np.repeat(np.repeat(tp, 8, 0), 8, 1).ravel(); p = np.frombuffer(b[N + N // 64:], '>u2').reshape(-1, 16)
     for k in range(len(p)):
         for c in range(1, 16):
             q = (l == k) & (i == c); u = int(q.sum()); e = int((q & (g > 127)).sum()); v = int(p[k][c])
             if u >= 6 and e >= u * .75 and (v >> 1 & 7) >= 5 and (v >> 9 & 7) <= 3: m[k] |= 1 << c
+    if n in FAM or n in KIN: m[3] &= 0xFFF              # краски живого пламени не мигают
     return m
 def main():
     exe = build('scenes', ['scenes.cpp', 'scene.h', 'units.cpp', 'buildings.cpp', 'portraits.cpp', 'figures.h', 'kiln.h']); sq = build('squant', ['squant.cpp'])
@@ -63,7 +80,7 @@ def main():
     for n, w, h in names:
         w, h = int(w), int(h); key = hashlib.md5((common + sec[n] + ''.join(sec[u] for u in USES.get(n, [])) + str((SS, NPAL.get(n, 4), SEAM, TUNE.get(KIN.get(n, n))))).encode()).hexdigest(); raw = os.path.join(OUT, n + '.raw')
         if not (os.path.exists(raw + '.md5') and open(raw + '.md5').read() == key): 
-            camp = n[:4] == 'CAMP'; subprocess.check_call([exe, raw, n, str(SS)], env=dict(os.environ, NOFLAME='1') if camp else None); todo.append(n)     # у костра пламя — спрайт, но его краски в палитре нужны
+            camp = n in FAM or n in KIN; subprocess.check_call([exe, raw, n, str(SS)], env=dict(os.environ, NOFLAME='1') if camp else None); todo.append(n)     # у костра пламя — спрайт, но его краски в палитре нужны
             if n in FAM: subprocess.check_call([exe, os.path.join(OUT, n + '.lit.raw'), n, str(SS)])
             if n not in FAM and n not in KIN: subprocess.check_call([sq, raw, str(w), str(h), str(NPAL.get(n, 4)), '.6', raw + '.q', '1', '.5', '-', SEAM]); (NPAL.get(n, 4) > 1 and own_fire(n)); open(raw + '.md5', 'w').write(key)
             else: late[n] = (raw + '.md5', key)
@@ -89,6 +106,12 @@ def main():
     fire = b''
     for n, _, _, _, _ in sorted(r, key=lambda x: [a[0] for a in names].index(x[0])): fire += words(hot(n))
     res['SCN_FIRE'] = fire
+    # где в картине горит живой огонь: до четырёх пар (вид << 9 | x, y) — середина основания пламени
+    spot = []
+    for n, w, _ in names:
+        f = os.path.join(OUT, n + '.raw.pos'); l = [[int(v) for v in s.split()] for s in open(f)] if os.path.exists(f) else []; assert len(l) <= 4, n
+        spot += sum(([k << 9 | x, y] for k, x, y in l + [[0, 0, 0]] * (4 - len(l))), [])
+    res['SCN_SPOT'] = words(spot)
     B4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16. + 1 / 32.; tot = 0
     for n, blob, nt, rgb, raw in r:
         res.update({'SCN_' + n: blob} if blob else {}); tot += len(blob); Image.fromarray(rgb).save(os.path.join(PREV, 'scene_%s.png' % n)); info.append('%s:%d/%dK' % (n, nt, len(blob) // 1024))

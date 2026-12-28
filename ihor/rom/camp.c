@@ -93,14 +93,14 @@ static u8 tale_now(void) { /* какая байка доступна: Яма п�
     if (g.mission >= 5 && !(g.quests & 1)) return 0; if (g.mission >= 6 && !(g.quests & 2)) return 1; if (g.mission >= 7 && !(g.quests & 4)) return 2; if (g.mission >= 9 && !(g.quests & 8)) return 3; return 255;
 }
 void tavern(void) {
-    static const char *const nm[4] = {"ЯМА: БОИ БЕЗ ПРАВИЛ", "КАЗИНО МЁРТВЫХ МУЖЕЙ", "ЭКЗАМЕН ПО МАГИИ", "СПРАВКА ДЛЯ ВОЙНЫ"}; u8 cur = 0; mus_play(MUS_QUEST); pic_show(SC_TAVERN, PF_FIRE); cine_skip = 0;
+    static const char *const nm[4] = {"ЯМА: БОИ БЕЗ ПРАВИЛ", "КАЗИНО МЁРТВЫХ МУЖЕЙ", "ЭКЗАМЕН ПО МАГИИ", "СПРАВКА ДЛЯ ВОЙНЫ"}; u8 cur = 0; mus_play(MUS_QUEST); pic_show(SC_TAVERN, PF_FIRE | PF_FLAME); cine_skip = 0;
     if (!g.heard) { static const char *const hi[4] = {"В «Последнем глотке» наливают всем. Ограничений по возрасту, расе и наличию пульса нет.", "Таверна полна. Все, кто мог уйти на войну, уже вернулись. Не все целиком.", "Здесь спорят о политике до первой крови, а потом — о крови.", "За стойкой висит табличка: «В долг не даём. Мёртвым — тоже»."}; g.heard = 1; say(NARR, hi[rnd_n(4)]); }
     for (;;) {
         MenuIt it[5]; u8 n = 0, a[5], q = tale_now(), c; char gd[40]; fmt_u(fmt_s(gd, "В КОШЕЛЕ ГРОШЕЙ: "), g.gold);
         it[n].name = "СЛУХИ"; it[n].hint = "БЕСПЛАТНО. ТОГО И СТОЯТ"; a[n++] = 0; it[n].name = "КОСТИ"; it[n].hint = gd; a[n++] = 1; it[n].name = "РАБОТА"; it[n].hint = contracts[g.mission].kind ? contracts[g.mission].name : "ДОСКА ПУСТА"; a[n++] = 2;
         if (q != 255) { it[n].name = "БАЙКА"; it[n].hint = nm[q]; a[n++] = 3; } it[n].name = "НАРУЖУ"; it[n].hint = "ТАМ ХОЛОДНЕЕ, НО ЧЕСТНЕЕ"; a[n++] = 4;
         c = cine_menu("ТАВЕРНА «ПОСЛЕДНИЙ ГЛОТОК»", it, n, cur); if (c == 255 || a[c] == 4) break; cur = c;
-        cine_skip = 0; if (a[c] == 0) rumor(); else if (a[c] == 1) dice(); else if (a[c] == 2) job(); else { cine_close(); quest_run(q); mus_play(MUS_QUEST); pic_show(SC_TAVERN, PF_FIRE); }
+        cine_skip = 0; if (a[c] == 0) rumor(); else if (a[c] == 1) dice(); else if (a[c] == 2) job(); else { cine_close(); quest_run(q); mus_play(MUS_QUEST); pic_show(SC_TAVERN, PF_FIRE | PF_FLAME); }
     }
     talk_hush();
 }
@@ -126,7 +126,7 @@ void campaign(void) {
 }
 /* ---------- концовки ---------- */
 static void epilogue(void) {
-    pic_show(SC_TAVERN, PF_FIRE);
+    pic_show(SC_TAVERN, PF_FIRE | PF_FLAME);
     say(NARR, "Жмых открыл харчевню «У Отбивной». Свинина в меню есть. Напротив неё написано: «Нет»."); say(NARR, "Сэлие нашла первый седой волос и три дня показывала его всем подряд.");
     say(NARR, "Озрик Нуль выучил один фокус: достаёт монету из-за уха. Настоящая магия, говорит он, — когда ребёнок смеётся."); if (F(GF_URGA)) say(NARR, "Урга купила коня. Продавать его отказалась за любые деньги. Конь не понимает, как ему повезло.");
     say(NARR, "Счетовод спросил, можно ли теперь считать вперёд. Ему разрешили."); if (F(GF_LORENZ)) say(NARR, "Лоренц чистит картошку на заднем дворе. Велена с ним не разговаривает. Кроме вторников."); else say(NARR, "На краю кратера стоит шахматная доска. Белые сдались. Раз в год кто-то стирает с неё пыль.");
@@ -155,5 +155,5 @@ void credits(void) {
         {"В РОЛЯХ", "Motorola 68000 — терпел", "Zilog Z80 — разговаривал", "YM2612 — пел", "SN76489 — шипел", "64 килобайта памяти —", "помнили всех", ""},
         {"БЛАГОДАРНОСТИ", "Всем, кто строил империи", "из шестнадцати цветов", "", "Страны, лица и боги вымышлены.", "Совпадения — на совести", "тех, с кого совпало", ""}};
       for (n = 0; n < 3; n++) { page_open(NOPIC, 0, 0, 0, NULL); page_mid(24, who[n][0], 1); page_pal(3, 3, PP_RED); page_rule(7); for (i = 1; i < 8; i++) page_mid((u16)(60 + i * 16), who[n][i], 0); page_show(); page_wait(); page_close(); } }
-    pic_show(SC_CAMPZ, PF_FIRE | PF_EMBER); cine_skip = 0; say(CH_ZHMYH, "Всё съели? Молодцы.|Добавка — в меню «Новая игра»."); talk_hush(); mus_fade(); cine_close();
+    pic_show(SC_CAMPZ, PF_FLAME); cine_skip = 0; say(CH_ZHMYH, "Всё съели? Молодцы.|Добавка — в меню «Новая игра»."); talk_hush(); mus_fade(); cine_close();
 }

@@ -56,7 +56,7 @@ static const char *const diff_name[3] = {"Турист", "Наёмник", "Мя
 static char *two(char *d, u16 v) { *d++ = (char)('0' + v / 10 % 10); *d++ = (char)('0' + v % 10); *d = 0; return d; }
 int slot_screen(int load) { /* → 1, если выбрана ячейка */
     static char ln[3][56]; const char *it[3]; u8 i, c; Save s;
-    page_open(SC_TAVERN, 4, 9, PF_FIRE, load ? "Какую из своих жизней вы хотите продолжить?" : "Куда записать эту глупость?");
+    page_open(SC_TAVERN, 4, 9, PF_FIRE | PF_FLAME, load ? "Какую из своих жизней вы хотите продолжить?" : "Куда записать эту глупость?");
     for (i = 0; i < 3; i++) {
         char *d = fmt_s(ln[i], ""); *d++ = (char)('1' + i); d = fmt_s(d, ".  ");
         if (save_ok(i, &s)) { d = fmt_s(d, s.mission >= NMIS ? "Всё кончено" : missions[s.mission].title); d = fmt_s(d, "  ·  "); d = fmt_s(d, diff_name[s.diff]); d = fmt_s(d, "  ·  "); d = fmt_u(d, s.time / 3600); *d++ = ':'; two(d, (u16)(s.time / 60 % 60)); } else fmt_s(d, "пусто"); it[i] = ln[i]; }
