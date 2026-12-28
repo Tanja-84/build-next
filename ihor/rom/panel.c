@@ -25,14 +25,16 @@ void sel_clear(void) { u16 i; for (i = 1; i <= unit_hi; i++) units[i].sel = 0; s
 void sel_add(Unit *u) { if (!u->sel && ALIVE(u) && u->act != ACT_INSIDE) { u->sel = 1; sel_n++; sel_bld = 0; focus = (u8)unit_id(u); page = 0; dirty = 1; look_dirty = 2; } }
 static Unit *first_sel(void) { u16 i; if (focus && units[focus].sel && ALIVE(&units[focus])) return &units[focus]; for (i = 1; i <= unit_hi; i++) if (units[i].sel && ALIVE(&units[i])) { focus = (u8)i; return &units[i]; } return NULL; }
 u8 cursor_over(void) {
-    s16 mx = cur_x + cam_x, my = cur_y + cam_y; u16 i, best = 0; s16 bd = 200; u16 c; u8 b;
+    s16 mx = cur_x + cam_x, my = cur_y + cam_y, m4 = (s16)((mx - 13) << 4); u16 best = 0; s16 bd = 200; u16 c; u8 b; const Unit *u = &units[1], *e = &units[unit_hi];
     if (cur_y >= 160) return 0;
-    for (i = 1; i <= unit_hi; i++) {
-        const Unit *u = &units[i]; s16 dx, dy, r = ugfx[u->type].sz == 3 ? 10 : ugfx[u->type].sz == 4 ? 13 : 9;
-        if (!ALIVE(u) || u->act == ACT_INSIDE || !u->vis || (u->type == UG_N_MAGGOT && !u->frame) || ((u->buff & BF_HIDE) && u->side != SD_ME)) continue;
+    for (; u <= e; u++) {
+        s16 dx, dy, r;
+        if ((u16)(u->x - m4) > 27 * 16 || !u->vis) continue;               /* чаще всего отсев уже здесь */
+        r = ugfx[u->type].sz == 3 ? 10 : ugfx[u->type].sz == 4 ? 13 : 9;
+        if (!ALIVE(u) || u->act == ACT_INSIDE || (u->type == UG_N_MAGGOT && !u->frame) || ((u->buff & BF_HIDE) && u->side != SD_ME)) continue;
         dx = (s16)((u->x >> 4) - mx); dy = (s16)((u->y >> 4) - 5 - my); if (UTYPE(u)->fl & UF_FLY) dy -= 18;
         dx = ABS(dx); dy = ABS(dy); if (dx > r || dy > r + 2) continue;
-        dx += dy; if (dx < bd) { bd = dx; best = i; }
+        dx += dy; if (dx < bd) { bd = dx; best = unit_id(u); }
     }
     if (best) return (u8)best;
     c = CELL(mx >> 4, my >> 4); b = m_bld[c];
@@ -197,8 +199,8 @@ static void frame_static(void) {
 }
 static void icon_tiles(u8 i) { /* плашка значка: палитра 2 — доступен, 3 — тускло */
     u16 k = (u16)(T_ICON + i * 9), j, x = (u16)(28 + (i & 3) * 3), y = (u16)(21 + (i >> 2) * 3);
-    if (!btn[i].act) { for (j = 0; j < 9; j++) wtile(x + j % 3, y + j / 3, T_UI + UIT_FILL); icon_cur[i] = 0xFFFF; return; }
-    for (j = 0; j < 9; j++) plane_put(VRAM_WINDOW, x + j % 3, y + j / 3, ATTR(btn[i].ok ? 2 : 3, 1, k + j));
+    if (!btn[i].act) { for (j = 0; j < 3; j++) plane_rect(VRAM_WINDOW, x, y + j, 3, 1, ATTR(0, 1, T_UI + UIT_FILL)); icon_cur[i] = 0xFFFF; return; }
+    { static const u16 q[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8}; plane_map(VRAM_WINDOW, x, y, 3, 3, q, ATTR(btn[i].ok ? 2 : 3, 1, k)); }
     if (icon_cur[i] != btn[i].icon) { dma_push(A16(ICONS + (u32)btn[i].icon * 288), (u16)(k * 32), 144); icon_cur[i] = btn[i].icon; }
 }
 static void gauge(u16 x, u16 y, u16 n, s16 v, s16 mx, u16 t0) { u16 k = mx > 0 && v > 0 ? (u16)(((u32)(u16)v * (n * 8)) / (u16)mx) : 0, i; if (k > n * 8) k = n * 8; for (i = 0; i < n; i++) { u16 q = k > 8 ? 8 : k; wtile(x + i, y, t0 + q); k -= q; } }
@@ -269,11 +271,15 @@ void panel_init(void) {
     frame_static(); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; mark.t = 0; shown_port = 255; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
 }
 void panel_restore(void) { memset(icon_cur, 255, sizeof icon_cur); frame_static(); vram_fill(T_MINI * 32, 0x1111, 64 * 16); mini_fast = 16; shown_port = 255; dirty = 1; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; }
+static u8 gdirty;
+void panel_goals(void) { gdirty = 1; }
 void panel_tick(void) {
     char s[24], *d; u8 i;
     if (sel_n && !first_sel()) { sel_n = 0; dirty = 1; }
     if (dirty) { rebuild(); info(1); for (i = 0; i < 8; i++) icon_tiles(i); dirty = 0; hint_line(); }
+    else if (gdirty && !sel_n && !sel_bld) info(1);
     else { tick8++; if ((tick8 & 15) == 3) { Btn old[8]; memcpy(old, btn, sizeof btn); rebuild(); for (i = 0; i < 8; i++) if (old[i].act != btn[i].act || old[i].icon != btn[i].icon || old[i].ok != btn[i].ok) icon_tiles(i); } else if ((tick8 & 15) == 11) info(0); }
+    gdirty = 0;
     if (side[SD_ME].ichor != ichor_shown || (u16)(side[SD_ME].meat * 256 + side[SD_ME].cap) != meat_shown) {
         s32 v = side[SD_ME].ichor, q = v - ichor_shown; if (ichor_shown < 0) ichor_shown = v; else if (q > 40 || q < -40) ichor_shown += q >> 3; else if (q) ichor_shown += q > 0 ? 1 + (q > 8) * 4 : -1 - (q < -8) * 4;
         fmt_u(s, (u32)ichor_shown); txt8n(VRAM_WINDOW, 11, 20, s, 0, 7);

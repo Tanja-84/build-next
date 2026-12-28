@@ -62,9 +62,7 @@ static void ichor_one(u16 c) {
 void ichor_fix(u16 c) { ichor_one(c); ichor_one(c - MW); ichor_one(c + MW); ichor_one(c - 1); ichor_one(c + 1); }
 
 /* ---------- туман ---------- */
-static const u8 span[11][11] = {
-    {0}, {1, 1}, {2, 2, 1}, {3, 3, 2, 1}, {4, 4, 4, 3, 1}, {5, 5, 5, 4, 3, 1}, {6, 6, 6, 5, 5, 3, 1}, {7, 7, 7, 6, 6, 5, 4, 1},
-    {8, 8, 8, 8, 7, 6, 5, 4, 1}, {9, 9, 9, 9, 8, 8, 7, 6, 4, 1}, {10, 10, 10, 10, 9, 9, 8, 7, 6, 4, 1}};
+#define SPAN(r) (A8(FOG_SPAN) + (r) * 11)             /* полуширина круга радиуса r по строкам */
 void map_dirty(s16 x0, s16 x1, s16 y) {
     if (y < 0 || y >= MW) return;
     if (x0 < 0) x0 = 0;
@@ -78,7 +76,7 @@ void fog_eye(u16 c, u8 r, s8 d) {
     for (dy = -(s16)r; dy <= (s16)r; dy++) {
         s16 y = cy + dy, w, x0, x1, lo = 99, hi = -1; u8 *f;
         if (y < 0 || y >= map_h) continue;
-        w = span[r][dy < 0 ? -dy : dy]; x0 = cx - w; x1 = cx + w;
+        w = SPAN(r)[dy < 0 ? -dy : dy]; x0 = cx - w; x1 = cx + w;
         if (x0 < 0) x0 = 0;
         if (x1 >= map_w) x1 = map_w - 1;
         f = &m_fog[CELL(x0, y)];
@@ -86,6 +84,28 @@ void fog_eye(u16 c, u8 r, s8 d) {
         else for (; x0 <= x1; x0++, f++) { u8 v = (u8)(*f - 1); *f = v; if (!(v & 0x7F)) { if (lo > x0) lo = x0; hi = x0; } }
         if (hi >= 0) { map_dirty(lo - 1, hi + 1, y - 1); map_dirty(lo - 1, hi + 1, y); map_dirty(lo - 1, hi + 1, y + 1); }
     }
+}
+/* шаг на соседнюю клетку: у круга обзора меняются только края. Таблица: для радиуса и стороны — клетки круга, за которыми круга уже нет */
+static void fog_rim(u16 c, u8 r, u8 d, int on) {
+    const u16 *ix = A16(FOG_RIMX) + r * 8 + d; const s8 *p = (const s8 *)A8(FOG_RIM) + ix[0] * 2; u16 n = (u16)(ix[1] - ix[0]); s16 cx = (s16)CX(c), cy = (s16)CY(c);
+    while (n--) {
+        s16 x = (s16)(cx + p[0]), y = (s16)(cy + p[1]); u8 *f, v; p += 2;
+        if ((u16)x >= map_w || (u16)y >= map_h) continue;
+        f = &m_fog[CELL(x, y)];
+        if (on) { v = *f; *f = (u8)((v | FOG_SEEN) + 1); } else { v = (u8)(*f - 1); *f = v; }
+        if (v & 0x7F) continue;
+        if ((u16)(x - view_x + 1) > 22 || (u16)(y - view_y + 1) > 12) continue;         /* не на экране: при прокрутке нарисуется заново */
+        { u8 lo = (u8)(x ? x - 1 : 0), hi = (u8)(x < MW - 1 ? x + 1 : x), *l = &rd_lo[y], *h = &rd_hi[y];
+          if (lo < l[0]) l[0] = lo;
+          if (hi > h[0]) h[0] = hi;
+          if (y) { if (lo < l[-1]) l[-1] = lo; if (hi > h[-1]) h[-1] = hi; }
+          if (y < MW - 1) { if (lo < l[1]) l[1] = lo; if (hi > h[1]) h[1] = hi; } }
+    }
+}
+void fog_step(u16 from, u16 to, u8 r, u8 d) { if (r > 10) r = 10; fog_rim(to, r, d, 1); fog_rim(from, r, (u8)((d + 4) & 7), 0); }
+void fog_shift(u16 from, u16 to, u8 r) {
+    static const u8 dt[9] = {7, 0, 1, 6, 8, 2, 5, 4, 3}; s16 dx = (s16)CX(to) - (s16)CX(from), dy = (s16)CY(to) - (s16)CY(from);
+    if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) { u8 d = dt[(dy + 1) * 3 + dx + 1]; if (d < 8) fog_step(from, to, r, d); } else { fog_eye(to, r, 1); fog_eye(from, r, -1); }
 }
 void fog_reveal(u16 c, u8 r) { fog_eye(c, r, 1); fog_eye(c, r, -1); }
 void fog_reset(int seen) { u16 i; for (i = 0; i < MCELLS; i++) m_fog[i] = seen ? FOG_SEEN : 0; view_ok = 0; }
@@ -228,16 +248,18 @@ static void mini_row(void) {
     static const u8 scol[NSIDE] = {14, 9, 13, 13, 13, 12, 7, 13};
     memset(px, 0, 64);
     if (my > 0 && my < map_h - 1) {
-        u16 c = CELL(0, my); const u8 *cm = A8(CELL_MINI);
-        for (x = 0; x < map_w; x++, c++) {
-            u8 f = m_fog[c], k, b;
-            if (!(f & 0x80)) continue;
-            b = m_bld[c];
-            if (b & BC_WALL) k = scol[b & 7];
-            else if (b && !(b & BC_OVER)) k = scol[blds[b].side];
-            else if ((f & 0x7F) && m_unit[c]) k = scol[units[m_unit[c]].side];
-            else k = mc[cm[m_ter[c]]];
-            px[ox + x] = k;
+        u16 c = CELL(0, my); const u8 *cm = A8(CELL_MINI), *f = &m_fog[c], *b = &m_bld[c], *q = &m_unit[c], *t = &m_ter[c]; u8 *o = &px[ox];
+        for (x = map_w; x; x--) {
+            u8 v = *f++, w = *b++, u = *q++, k = *t++;
+            if (v & 0x80) {
+                if (!(w | u)) k = mc[cm[k]];
+                else if (w & BC_WALL) k = scol[w & 7];
+                else if (w && !(w & BC_OVER)) k = scol[blds[w].side];
+                else if (u && (v & 0x7F)) k = scol[units[u].side];
+                else k = mc[cm[k]];
+                *o = k;
+            }
+            o++;
         }
     }
     /* восемь точек в строку тайла */

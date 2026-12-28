@@ -55,7 +55,7 @@ void map_gfx_load(u8 biome);                   /* тайлы и палитра �
 void map_pass(u16 c);                          /* пересчитать проходимость клетки */
 void ter_set(u16 c, u8 id);
 void ichor_fix(u16 c);                         /* автотайл жилы вокруг клетки */
-void fog_reset(int seen); void fog_eye(u16 c, u8 r, s8 d); void fog_reveal(u16 c, u8 r);
+void fog_reset(int seen); void fog_eye(u16 c, u8 r, s8 d); void fog_step(u16 from, u16 to, u8 r, u8 dir); void fog_shift(u16 from, u16 to, u8 r); void fog_reveal(u16 c, u8 r);
 void map_dirty(s16 x0, s16 x1, s16 y);         /* перерисовать слой A в строке */
 void map_view(void);                           /* подрисовать края прокрутки и грязные строки */
 void map_redraw(void);                         /* вся видимая часть заново */
@@ -105,7 +105,7 @@ typedef struct {
     u8 slot, load, hero, vis;                  /* ячейка кадра; груз; герой 1..; виден игроку */
     u16 key; s8 vx, vy;
     u8 buff, buft, sel, tick;                  /* состояния, их время, выделен */
-    u8 tag, sight, flash, var;                 /* метка сценария */
+    u8 tag, sight, flash, lazy;                /* метка сценария; lazy: 1 — без дела можно не думать, 2 — летун, 0 — думает всегда; +4 — ждёт перезарядки у цели */
 } Unit;
 extern Unit units[MAXU + 1];                   /* с 1; 0 — «никто» */
 extern u16 unit_hi;                            /* последний занятый номер */
@@ -119,7 +119,7 @@ u16  unit_id(const Unit *u);
 void unit_kill(Unit *u, int gore);
 void unit_remove(Unit *u);
 void unit_hurt(Unit *u, s16 dmg, u8 from);
-void units_tick(void);
+void units_tick(void); void units_spots(void); extern u8 *flyers, fly_n;
 void order(Unit *u, u8 o, u16 cell, u8 target);
 void order_group(u8 sd, u8 o, u16 cell, u8 target);          /* всем выделенным */
 u16  free_near(u16 c, u8 mask, u8 r);                         /* свободная клетка рядом или 0xFFFF */
@@ -200,7 +200,7 @@ void fx_tick(void);
 void scene_draw(void);                                        /* спрайты кадра */
 
 /* ---------- панель и управление ---------- */
-void panel_init(void); void panel_tick(void); void panel_refresh(void); void panel_restore(void);
+void panel_init(void); void panel_tick(void); void panel_refresh(void); void panel_restore(void); void panel_goals(void);
 void msg(const char *s);                                      /* строка событий */
 void msg_at(const char *s, u16 cell);
 extern s16 cur_x, cur_y; extern u8 cur_kind; extern u8 place_bt; extern u16 event_cell;

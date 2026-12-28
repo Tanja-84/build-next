@@ -26,7 +26,7 @@ static u32 md_mute;                                    /* биты канало�
 #include "vdp.inc"
 
 #ifdef MD_PROFILE
-u32 md_prof[ROM_MAX / 2];
+u32 md_prof[ROM_MAX / 2]; static u32 md_sp_min = 0xFFFFFF;      /* счётчик тактов по адресам; самое глубокое дно стека */
 #endif
 
 /* ---------- звук ---------- */
@@ -253,6 +253,7 @@ static void run68k(s64 t) {
     while (cpu.cyc * 7 < t) {
 #ifdef MD_PROFILE
         s64 c0 = cpu.cyc; cpu_step(); if (cpu.ppc < ROM_MAX) md_prof[cpu.ppc >> 1] += (u32)(cpu.cyc - c0);
+        if ((cpu.a[7] & 0xFFFFFF) < md_sp_min && (cpu.a[7] & 0xFFFFFF) > 0xFF0000) md_sp_min = cpu.a[7] & 0xFFFFFF;
 #else
         cpu_step();
 #endif
@@ -328,5 +329,8 @@ u32 md_dbg_stack(u32 i) { return md_un_st[i & 15]; }
 void md_dbg_info(s32 *o) {
     o[0] = (s32)cpu.faults; o[1] = (s32)cpu.fault_addr; o[2] = (s32)cpu.fault_pc; o[3] = (s32)cpu.pc; o[4] = (s32)ym.busy_viol; o[5] = (s32)md_unmapped;
     o[6] = (s32)vdp.dma_bytes_frame; o[7] = (s32)vdp.dma_lines_over; o[8] = (s32)vdp.spr_max_line; o[9] = (s32)ym.dac_cnt; o[10] = (s32)md_un_a; o[11] = (s32)md_un_pc;
+#ifdef MD_PROFILE
+    o[12] = (s32)md_sp_min;
+#endif
 }
 #endif

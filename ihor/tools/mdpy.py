@@ -70,7 +70,7 @@ class MD:
     def w16(self, s, v, off=0): self.L.md_ram_w16((self.sym[s] if isinstance(s, str) else s) + off, v & 0xFFFF)
     def info(self):
         a = (C.c_int32 * 16)(); self.L.md_dbg_info(a)
-        k = ['faults', 'fault_addr', 'fault_pc', 'pc', 'ymviol', 'unmapped', 'dma_bytes', 'dma_over', 'spr_line', 'dac_cnt', 'un_a', 'un_pc']
+        k = ['faults', 'fault_addr', 'fault_pc', 'pc', 'ymviol', 'unmapped', 'dma_bytes', 'dma_over', 'spr_line', 'dac_cnt', 'un_a', 'un_pc', 'sp_min']
         return dict(zip(k, [int(x) & 0xFFFFFFFF for x in a]))
     def blame(self):
         """кто первым обратился мимо памяти: функция и возможные вызывавшие"""

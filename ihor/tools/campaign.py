@@ -197,18 +197,20 @@ def run(a):
         globals()['m%d' % k](b); b.until(lambda *a: 0, 'конец')
     except Exception as e: import traceback; b.note.append('ОШИБКА ' + traceback.format_exc()[-300:])
     r = b.res(); b.shot(); b.m.frame(120); b.shot(); i = b.m.info(); q = b.side(1)
-    head = '%-4s %s  время %d:%02d  ихор %d  убито %d потеряно %d  сбои %s  скорость от %d%%  на «%s»  %s  [%.0f с]' % (key, ['НЕ КОНЧЕНО', 'ПОБЕДА', 'ПОРАЖЕНИЕ', 'ВЫХОД', 'ЗАНОВО'][r], b.t // 3600, b.t // 60 % 60, q.mined, q.kills, q.lost, (i['faults'], i['dma_over'], i['unmapped'], i['ymviol']), b.slow * 100, b.at, '; '.join(b.note), time.time() - t)
+    head = '%-4s %s  время %d:%02d  ихор %d  убито %d потеряно %d  сбои %s  стек %d  скорость от %d%%  на «%s»  %s  [%.0f с]' % (key, ['НЕ КОНЧЕНО', 'ПОБЕДА', 'ПОРАЖЕНИЕ', 'ВЫХОД', 'ЗАНОВО'][r], b.t // 3600, b.t // 60 % 60, q.mined, q.kills, q.lost, (i['faults'], i['dma_over'], i['unmapped'], i['ymviol']), 0x1000000 - i['sp_min'], b.slow * 100, b.at, '; '.join(b.note), time.time() - t)
     return key, head, b.log, b.S
 if __name__ == '__main__':
     diff = 1; ks = []
     for a in sys.argv[1:]:
-        if a.startswith('-d'): diff = int(a[2:])
+        if a == "-v": continue
+        if a.startswith("-m"): Bot.limit = int(a[2:]) * 3600; continue
+        if a.startswith("-d"): diff = int(a[2:])
         else: ks += [k for k in RUNS if k == a or re.match(a + r'[a-z]$', k)]
     ks = ks or list(RUNS); D = os.path.join(ROOT, 'build', 'preview', 'camp'); os.makedirs(D, exist_ok=True)
     with Pool(4) as p:
         for key, head, log, S in p.imap_unordered(run, [(k, diff) for k in ks], chunksize=1):
             print(head)
-            if len(ks) < 6: print('\n'.join(log))
+            if len(ks) < 6 or "-v" in sys.argv: print('\n'.join(log))
             sys.stdout.flush(); r = (len(S) + 3) // 4; o = np.zeros((r * 226, 4 * 322, 3), np.uint8)
             for i, x in enumerate(S): o[i // 4 * 226:i // 4 * 226 + 224, i % 4 * 322:i % 4 * 322 + 320] = x
             Image.fromarray(o).save(os.path.join(D, key + '.png'))

@@ -60,9 +60,10 @@ static void fm_inst(Trk *t) {
     fmw(t->ch, 0xB4, (u8)(t->pan | in[1])); fm_vol(t);
 }
 static void freq(Trk *t, s16 p) {
-    u8 o = 0; u16 v; const u16 *tab;
+    static const u8 oct[32] = {0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10};
+    u8 o; u16 v; const u16 *tab;
     if (p < 0) p = 0;
-    while (p >= 768) { p -= 768; o++; }
+    o = oct[p >> 8]; p -= (s16)((o << 9) + (o << 8));
     if (t->ch < 5) {
         tab = A16(SND_FNUM); if (o > 7) o = 7;
         v = (u16)((o << 11) | tab[p >> 2]); if (v == t->last || !can(t)) return; t->last = v;
@@ -122,9 +123,14 @@ static void trk_tick(Trk *t) {
     }
     t->p = p; t->wait = t->len;
 }
+static u8 beat30;                       /* дрожание FM-голосов считаем через кадр, по очереди: на слух то же, а время вдвое */
 static void trk_frame(Trk *t) {
     s16 p;
     if (t->ch == C_DAC || !t->key) return;
+    if (t->ch < 5 && !t->bend && !t->arp && t->pit == t->tgt && !t->sfx) {
+        if (!t->vib_d) { if (t->last != 0xFFFF) return; }
+        else if ((beat30 ^ t->ch) & 1) { if (t->vib_c) t->vib_c--; else t->vib_p += t->vib_s; return; }
+    }
     if (t->ch != C_NOI) {
         if (t->pit != t->tgt) { s16 d = t->tgt - t->pit, s = t->porta; if (d > 0) { if (d > s) d = s; } else if (d < -s) d = -s; t->pit += d; }
         if (t->bend) { t->pit += t->bend; t->tgt = t->pit; }
@@ -176,6 +182,7 @@ void snd_tick(void) {
     if (fade_on) { if ((fade += 2) >= 60) { start_mus(0); } }
     { u8 want = (u8)((duck ? 9 : 0) + (voice_on ? 9 : 0)); if (duck_v < want) duck_v++; else if (duck_v > want) duck_v--; }
     a = (u8)(fade + duck_v); if (a != att_now) { att_now = a; for (i = 0; i < 5; i++) if (mt[i].on && !mt[i].dirty) fm_vol(&mt[i]); }
+    beat30++;
     if (mus_now) {
         tacc += tempo; while (tacc >= 256) { tacc -= 256; if (++mticks >= 24) { mticks = 0; mus_beat++; } for (i = 0; i < NCH; i++) if (mt[i].on) trk_tick(&mt[i]); }
         for (i = 0; i < NCH; i++) if (mt[i].on) trk_frame(&mt[i]);

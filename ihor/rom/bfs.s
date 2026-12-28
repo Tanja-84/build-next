@@ -59,7 +59,7 @@ bfs_run:
 10: movem.l (%sp)+,%d2-%d4/%a2-%a3
     rts
 
-| void grid_init(u32 *dst, const u32 *src, u16 shift) — сетка: 80h там, где закрыт бит (80h >> shift)
+| void grid_init(u32 *dst, const u32 *src, u16 shift, u16 n) — сетка: 80h там, где закрыт бит (80h >> shift); n — по 16 клеток
     .globl grid_init
 grid_init:
     movem.l %d2-%d3,-(%sp)
@@ -67,7 +67,8 @@ grid_init:
     move.l  16(%sp),%a1
     move.w  22(%sp),%d2
     move.l  #0x80808080,%d3
-    move.w  #255,%d1
+    move.w  26(%sp),%d1
+    subq.w  #1,%d1
 1:  .rept 4
     move.l  (%a1)+,%d0
     lsl.l   %d2,%d0
