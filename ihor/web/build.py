@@ -52,6 +52,11 @@ def sheets():
     return png(u, 128), png(f, 128), *(png(Image.open(os.path.join(BUILD, 'preview', 'scene_%s.png' % n)), 64) for n in ('MAP', 'TITLE'))
 
 
+def tales():
+    """По картине на байку, в том порядке, в каком их рассказывают; точки те же, что в картридже."""
+    return [png(Image.open(os.path.join(BUILD, 'preview', 'scene_%s.png' % n)), 64) for n in ('REFER', 'COURT', 'BOOK', 'WHEEL', 'DRAGON', 'TUESDAY', 'SHEEP', 'TRENCH')]
+
+
 def fonts():
     css = ''
     for part, rng in (('cyrillic', 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'), ('latin', 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+25AE-25AF')):
@@ -91,7 +96,7 @@ def main():
     rom, wasm = read(os.path.join(BUILD, 'ihor.bin'), 'rb'), read(os.path.join(BUILD, 'md.wasm'), 'rb')
     page, css, code = read(os.path.join(HERE, 'page.html')), read(os.path.join(HERE, 'page.css')), read(os.path.join(HERE, 'page.js'))
     c = {k: v for k, v in symbols().items()}; c['hash'] = '%08x%08x' % (zlib.crc32(rom), zlib.crc32(wasm)); c['bars'] = [[a, b, round(min(100, p), 1)] for a, b, p in usage(rom)]
-    units, faces, world, title = sheets(); css = css.replace('/*FONTS*/', fonts()).replace(':root{color-scheme', ':root{--sheet:url(%s);--faces:url(%s);--map:url(%s);color-scheme' % (units, faces, world), 1)
+    c['tales'] = tales(); units, faces, world, title = sheets(); css = css.replace('/*FONTS*/', fonts()).replace(':root{color-scheme', ':root{--sheet:url(%s);--faces:url(%s);--map:url(%s);color-scheme' % (units, faces, world), 1)
     code = code.replace('/*CONST*/{}', js(c), 1)
     data = '<script type="text/plain" id="wasm">%s</script>\n' % b64(wasm)
     for i in range(0, len(rom), CHUNK):

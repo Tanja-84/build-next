@@ -106,6 +106,11 @@ dl{margin:18px 0 0;display:grid;gap:9px}dt{font-weight:700;display:inline}dd{dis
 .cast{background:var(--field);color:#fff4e6}
 .cast ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:26px clamp(20px,3vw,40px);margin-top:28px}
 .cast li{display:grid;grid-template-columns:96px 1fr;gap:16px;align-items:start}.cast .pic{box-shadow:0 0 0 3px #2b0d07,0 8px 14px #0006}.cast p{margin-top:4px;line-height:1.4;color:#ffe3d3}.cast small{display:block;margin-top:6px;color:#ffd27a;font-size:15px}
+/* полосы из картриджа — ровно вдвое крупнее: лишнее по бокам уходит за рамку, точка остаётся точкой */
+.tales{background:var(--paper)}.tales div p{margin-top:12px;max-width:60ch;color:var(--ink2)}
+.tales ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,500px),1fr));gap:36px clamp(20px,3vw,40px);margin-top:30px}
+.tales li{max-width:640px}.tales img{display:block;width:100%;height:176px;object-fit:cover;image-rendering:pixelated;border-radius:10px;box-shadow:0 0 0 4px #2b1a12,0 0 0 6px #8a5a34,0 14px 22px -10px #0008}
+.tales h3{font-size:21px;line-height:1.15;margin-top:18px}.tales li p{margin-top:4px}.tales small{color:var(--ink2);font-size:15px}
 .sides{background:var(--wall);color:var(--onwall)}
 #armies{display:grid;gap:22px;margin-top:28px}
 .army{display:grid;grid-template-columns:minmax(210px,270px) minmax(0,1fr);gap:8px 28px;align-items:center;padding-top:20px;border-top:2px solid #ffffff2b}
@@ -128,7 +133,7 @@ footer{background:var(--wall2);color:var(--onwall2);padding-block:34px}footer p+
   body{font-size:16px}.room header p{display:none}h1{font-size:25px}.room::after{top:62px}nav{display:none}.vol span{display:none}
   .tv{padding:9px;border-radius:20px}.tube{padding:7px;border-radius:16px}.table{padding-inline:8px}
   .playing .room{padding-top:0}.playing .room header{display:none}.playing .room::after{top:26px}.playing .tv{margin-top:8px}.playing .strip{display:grid;grid-template-columns:1fr 1fr;gap:8px}.strip button{min-height:44px;border:0;border-radius:9px;color:#f7e9d8;background:linear-gradient(#4a3f3b,#241d1b);box-shadow:inset 0 1px 0 #7b6d66,0 2px 0 #5d1409}
-  .playing .tv:not(.open) .board{display:none}.playing .room{padding-bottom:12px}.playing .table{padding-top:10px}.subs{margin:14px auto 0;min-height:92px;font-size:17px;padding:10px 14px}.map span{display:none}
+  .playing .tv:not(.open) .board{display:none}.playing .room{padding-bottom:12px}.playing .table{padding-top:10px}.subs{margin:14px auto 0;min-height:92px;font-size:17px;padding:10px 14px}.map span{display:none}.tales img{height:auto;aspect-ratio:320/88}
   .army ul{grid-template-columns:repeat(5,minmax(0,1fr))}.pad button small{font-size:13px}
   .stack thead{display:none}.stack tr{display:block;padding:10px 0;border-top:1px solid var(--rule)}.stack td{display:block;border:0;padding:1px 0}.how{margin-inline:0}
 }

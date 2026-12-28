@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """shots.py [ПАПКА] — снимки для README: кадры настоящей прошивки, увеличенные вдвое без сглаживания.
-Экраны открываются отладочным входом, бои играет бот. Одиннадцать снимков, четыре процесса, меньше минуты."""
+Экраны открываются отладочным входом, бои играет бот. Двенадцать снимков, четыре процесса, меньше минуты."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from campaign import *
@@ -44,7 +44,7 @@ def talk(name, mission, frames):
     m = MD()
     for _ in range(16): m.w16('dbg_boot', 3); m.w16('dbg_arg', mission - 1); m.frame(1)
     m.frame(frames); save(m, name)
-JOBS = [(title, 'title'), (screen, 'map', 1, 6, 420), (screen, 'news', 2, 4, 420), (screen, 'cauldron', 9, 7, 420), (screen, 'camp', 3, 8, 420), (battle, 'sea', '6b', 900, 1), (battle, 'siege', '7a', 500), (battle, 'heart', '13a', 360), (battle, 'city', '11a', 420), (talk, 'talk', 3, 330), (screen, 'ending', 7 | 2 << 13 >> 8 << 8, 0, 900)]
+JOBS = [(title, 'title'), (screen, 'map', 1, 6, 420), (screen, 'news', 2, 4, 420), (screen, 'cauldron', 9, 7, 420), (screen, 'camp', 3, 8, 420), (screen, 'tale', 15, 6 | 11 << 3, 420), (battle, 'sea', '6b', 900, 1), (battle, 'siege', '7a', 500), (battle, 'heart', '13a', 360), (battle, 'city', '11a', 420), (talk, 'talk', 3, 330), (screen, 'ending', 7 | 2 << 13 >> 8 << 8, 0, 900)]
 def go(j): j[0](*j[1:]); return j[1]
 if __name__ == '__main__':
     if len(sys.argv) > 1: OUT = sys.argv[1]
