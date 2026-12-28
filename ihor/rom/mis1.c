@@ -44,7 +44,7 @@ static void m1_main(void) {
     else { ms_var[1] = 1; g.flags |= GF_VILLAGE; }
     letterbox(0); goals_clear();
     if (ms_var[1] == 1) {
-        say(V, "Лейтенант. Я пересчитала. Бандитов тут шестеро. Все в вашей форме."); say(CH_OFFICER, "Это измена порядку! Корпус — к бою! Во имя мира — огонь!"); say(L, "...Двенадцать лет прошу тебя читать контракты.");
+        say(V, "Лейтенант. Я пересчитала. Бандитов тут шестеро. Все в вашей форме."); say(CH_OFFICER, "Это измена порядку! Корпус — к бою! Во имя мира — огонь!"); say(L, "...Двенадцать лет прошу тебя читать контракты."); say(V, "Прочту. Рота, держим мельницу: они придут сами. Лоренц, на тебе казарма — нанимай.");
         team_colors(FC_NEUT, FC_EMP); convert_all(SD_E2, SD_ALLY); tag_side(30, SD_E1); convert_all(SD_ALLY, SD_ALLY); { u16 i; for (i = 1; i <= bld_hi; i++) if (blds[i].side == SD_ALLY) blds[i].side = SD_E1; } side[SD_E1].nbld = side[SD_ALLY].nbld; side[SD_ALLY].nbld = 0;
         side[SD_ALLY].foe = 1 << SD_E1 | 1 << SD_WILD; side[SD_E1].foe = 1 << SD_ME | 1 << SD_ALLY; side[SD_ALLY].share = 1; tag_go(21, O_HOLD, M1_VIL); mus_play(MUS_WAR); goal_set(0, "Разбить корпус"); goal_set(1, "Сберечь деревню"); squad_go(SD_E1, 30, O_AMOVE, XY(M1_VIL), 0);
         SLEEP(900); mission_wave(SD_E1, "IIRR", XY(M1_CAMP), XY(M1_VIL)); SLEEP(1500); mission_wave(SD_E1, "IIIRRM", XY(M1_CAMP), XY(M1_VIL)); msg_at("ИДЁТ ПОДКРЕПЛЕНИЕ МИРА", M1_CAMP);
@@ -68,34 +68,38 @@ static void m1_vein(void) { BEGIN(2) WAIT(side[SD_ME].mined > 60);
     say(V, "Как его звали?"); END }
 /* Рота подсказывает, только если капитан стоит без дела: бывалый этих строк не увидит */
 static u8 m1_need(void) {
-    const Side *s = &side[SD_ME]; const Bld *b = &blds[1], *q = sel_bld && blds[sel_bld].side == SD_ME ? &blds[sel_bld] : NULL; const Unit *v = hero_unit(HR_VELENA); u16 i;
+    const Side *s = &side[SD_ME]; const Bld *b = &blds[1], *q = sel_bld && blds[sel_bld].side == SD_ME ? &blds[sel_bld] : NULL; const Unit *v = hero_unit(HR_VELENA); u16 i; u8 pad = (u8)(in_panel && !ptr_on);       /* крестовина сейчас ходит по значкам */
     if (herob[HR_VELENA].cd[0] | herob[HR_VELENA].cd[1] | herob[HR_VELENA].cd[2]) ms_var[3] = 1;                /* умения уже пробовали */
-    if (v && !ms_var[3] && (v->atgt || v->target)) return v->sel ? 9 : 8;
+    if (v && !ms_var[3] && (v->atgt || v->target)) return icon_has(PA_SKILL) ? (pad ? 14 : 9) : 8;
     if (ms_var[2] == 0) {
         for (i = bld_hi; i; i--, b++) if (b->side == SD_ME && b->state == BS_BUILD) return 0;
         i = s->have & KB(BT_MEAT) ? BT_BARR : BT_MEAT;
-        return s->ichor < btype[i].cost ? 0 : place_bt != 255 ? 3 : q && q->type == BT_HQ ? (i == BT_BARR ? 10 : 2) : 1;
+        if (s->ichor < btype[i].cost) return 0;
+        if (place_bt != 255) return 3;
+        if (q && q->type == BT_HQ) return !ptr_on && !pad ? 1 : i == BT_BARR ? 10 : 2;
+        return !ptr_on && (sel_n | sel_bld) ? 12 : 1;
     }
     if (ms_var[2] == 1) {
         for (i = bld_hi; i; i--, b++) if (b->side == SD_ME && b->type == BT_BARR && b->state != BS_FREE && b->qn) return 0;
-        return s->ichor < 60 ? 0 : q && q->type == BT_BARR ? 5 : 4;
+        return s->ichor < 60 ? 0 : q && q->type == BT_BARR ? (pad ? 11 : 5) : pad ? 13 : 4;
     }
     if (ms_var[2] == 2) { const Unit *u = &units[1]; for (i = unit_hi; i; i--, u++) if (u->side == SD_ME && u->act == ACT_STEP && !(UTYPE(u)->fl & UF_HARV)) return 0; return sel_n ? 7 : 6; }
     return 0;
 }
 static void m1_hint(void) {
-    static const char *const say_[11][2] = { {NULL, NULL},
+    static const char *const say_[15][2] = { {NULL, NULL},
         {"C — СТРОЙКА В ЦИТАДЕЛИ", "ЩЁЛКНИТЕ ПО ЦИТАДЕЛИ"}, {"ВЫБЕРИТЕ БОЙНЮ И НАЖМИТЕ A", "ВНИЗУ ЗНАЧКИ ПОСТРОЕК: БОЙНЯ"}, {"УКАЖИТЕ МЕСТО НА ЗЕЛЁНОМ", "УКАЖИТЕ МЕСТО НА ЗЕЛЁНОМ"},
         {"НАВЕДИТЕ НА КАЗАРМУ И НАЖМИТЕ A", "ЩЁЛКНИТЕ ПО КАЗАРМЕ: ТАМ НАЁМ"}, {"C — ЗНАЧКИ НАЙМА", "ЗНАЧКИ ВНИЗУ: КОГО НАНЯТЬ"}, {"X — ВСЯ РОТА РАЗОМ", "ОБВЕДИТЕ РОТУ РАМКОЙ"}, {"БРОД НА СЕВЕРО-ВОСТОКЕ, ВЕДИТЕ", "БРОД НА СЕВЕРО-ВОСТОКЕ, ВЕДИТЕ"},
-        {"Y — ВЕЛЕНА, C — ЕЁ УМЕНИЯ", "ВЫБЕРИТЕ ВЕЛЕНУ: ТРИ УМЕНИЯ"}, {"C — ТРИ УМЕНИЯ ВЕЛЕНЫ", "ТРИ УМЕНИЯ ВЕЛЕНЫ — ВНИЗУ"}, {"ВЫБЕРИТЕ КАЗАРМУ И НАЖМИТЕ A", "ВНИЗУ ЗНАЧКИ ПОСТРОЕК: КАЗАРМА"} };
+        {"Y — ВЕЛЕНА, C — ЕЁ УМЕНИЯ", "ВЫБЕРИТЕ ВЕЛЕНУ: ТРИ УМЕНИЯ"}, {"C — ТРИ УМЕНИЯ ВЕЛЕНЫ", "ТРИ УМЕНИЯ ВЕЛЕНЫ — ВНИЗУ"}, {"ВЫБЕРИТЕ КАЗАРМУ И НАЖМИТЕ A", "ВНИЗУ ЗНАЧКИ ПОСТРОЕК: КАЗАРМА"},
+        {"ВЫБЕРИТЕ БОЙЦА И НАЖМИТЕ A", ""}, {"B СНИМАЕТ ВЫБОР, C — СТРОЙКА", ""}, {"B — ОБРАТНО В ПОЛЕ", ""}, {"ВЫБЕРИТЕ УМЕНИЕ И НАЖМИТЕ A", ""} };     /* четыре последних — только для пада */
     u8 n;
     BEGIN(3)
     for (;;) {
         SLEEP(16); n = m1_need();
         if (n != ms_var[4]) { ms_var[4] = n; ms_var[5] = 0; ms_var[6] = 0; tip_off(); continue; }
-        if (!n || ++ms_var[5] < (n >= 8 && n <= 9 ? 9 : ms_var[6] ? 75 : 35) || ms_var[6] > 3) continue;      /* 9 секунд покоя, потом раз в 20; в бою — через две */
+        if (!n || ++ms_var[5] < (n == 8 || n == 9 || n == 14 ? 9 : ms_var[6] ? 75 : 35) || ms_var[6] > 3) continue;      /* 9 секунд покоя, потом раз в 20; в бою — через две */
         ms_var[5] = 0; ms_var[6]++;
-        tip(say_[n][ptr_on != 0], n == 1 ? (u8)bld_near(M1_START, SD_ME, BT_HQ) : n == 4 ? (u8)bld_near(M1_START, SD_ME, BT_BARR) : 0, n == 2 || n == 10 ? PA_BUILD : n == 9 ? PA_SKILL : 0, n == 2 ? BT_MEAT : n == 10 ? BT_BARR : 0);
+        tip(say_[n][ptr_on != 0], n == 1 || n == 12 ? (u8)bld_near(M1_START, SD_ME, BT_HQ) : n == 4 || n == 13 ? (u8)bld_near(M1_START, SD_ME, BT_BARR) : 0, n == 2 || n == 10 ? PA_BUILD : n == 9 || n == 14 ? PA_SKILL : 0, n == 2 ? BT_MEAT : n == 10 ? BT_BARR : 0);
         if (n == 7) event_cell = M1_FORD;
     }
     END

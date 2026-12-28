@@ -128,15 +128,25 @@ function spot(e) {
   if (mode === 0) { let a = x * 2 - 1, b = y * 2 - 1; const c = a * b * b * .018, d = b * a * a * .026; a += c; b += d; x = a * .5 + .5; y = b * .5 + .5; }
   return { x: clampX(x * 320), y: clampY(y * 224), out: x < 0 || y < 0 || x > 1 || y > 1 };
 }
+/* Тачпад и быстрый палец нажимают и отпускают между двумя кадрами. Игра обязана это увидеть: кнопка пада держится хотя бы три кадра,
+   а щелчок, которого никто не успел заметить, доигрывается отдельно — в той точке, где он был, пусть рука уже ушла дальше. */
+const stick = new Map(), press = new Map(); let later = null;
+const idle = () => { acts = []; want = later = null; stick.clear(); press.clear(); };      // новая игра не доигрывает чужих щелчков
+const tap = bit => { if (bit) stick.set(bit, 3); };
+const go = p => { if (acts.length) later = { x: p.x, y: p.y }; else want = { x: p.x, y: p.y }; };
+const btnDown = (bit, p) => { mb |= bit; press.set(bit, { x: p.x, y: p.y, seen: 0 }); };
+const btnUp = (bit, p) => { mb &= ~bit; const q = press.get(bit); press.delete(bit); if (!q || bit === MM) return; if (q.seen) act(p.x, p.y, { n: 1, gap: 1 }); else act(q.x, q.y, { mb: bit }); };      // отпускание — тоже в своей точке, иначе щелчок с рывком станет рамкой
 const act = (x, y, o) => acts.push({ x: clampX(x), y: clampY(y), n: 3, gap: 2, w: 0, t: 0, ...o });
 const icon = i => act(224 + 12 + (i & 3) * 24, 168 + 12 + (i >> 2) * 24, { mb: ML, home: true });
 function feed() {                                           // ввод перед каждым кадром
-  let dx = 0, dy = 0, bits = padBits | keyBits | gpBits, b = mb;
+  let dx = 0, dy = 0, bits = padBits | keyBits | gpBits, b = acts.length ? mb & MM : mb;
+  for (const [k, n] of stick) { bits |= k; if (n > 1) stick.set(k, n - 1); else stick.delete(k); }
+  for (const [k, q] of press) if (b & k) q.seen++;
   if (acts.length) {
     const a = acts[0];
     if (!a.w++ && a.home) a.back = { x: r16(C.cur_x), y: r16(C.cur_y) };
-    if (!a.t) { want = { x: a.x, y: a.y }; if ((r16(C.cur_x) === a.x && r16(C.cur_y) === a.y) || a.w > 6) a.t = 1; }
-    if (a.t) { if (a.t <= a.n) { bits |= a.pad || 0; b |= a.mb || 0; } if (++a.t > a.n + a.gap) { acts.shift(); want = a.back || null; } }
+    want = { x: a.x, y: a.y }; if (!a.t && ((r16(C.cur_x) === a.x && r16(C.cur_y) === a.y) || a.w > 6)) a.t = 1;
+    if (a.t) { if (a.t <= a.n) { bits |= a.pad || 0; b |= a.mb || 0; } if (++a.t > a.n + a.gap) { acts.shift(); if (!acts.length) { want = later || a.back || null; later = null; } } }
   }
   if (held.size) { const v = 7; if (held.has('KeyA')) dx += v; if (held.has('KeyD')) dx -= v; if (held.has('KeyW')) dy += v; if (held.has('KeyS')) dy -= v; b |= MM; }
   if (pan.on || pan.x || pan.y || ax || ay) { pan.x += ax; pan.y += ay; const px = Math.trunc(pan.x), py = Math.trunc(pan.y); pan.x -= px; pan.y -= py; dx += px; dy += py; b |= MM; if (!pan.on && !px && !py) pan.x = pan.y = 0; }
@@ -158,7 +168,7 @@ function tick(now) {
   acc += dt; let n = Math.floor(acc / FT + .02); if (n < 1) return; acc -= n * FT; if (acc < 0) acc = 0; if (n > 3) { n = 3; acc = 0; }
   if (snd.put && live) M.rate(Math.round(snd.rate * (1 + Math.max(-.006, Math.min(.006, (9600 - snd.fill) / 9600 * .006)))));
   gamepad();
-  for (let i = 0; i < n; i++) { feed(); M.frame(); sound(); played++; if (M.sram_dirty()) dirty = 40; else if (dirty && !--dirty) store.set('sram', pack(new Uint8Array(mem8.buffer, M.sram(), 16384))); }
+  for (let i = 0; i < n; i++) { if (!live) M.ram_w16(C.tv_off, 1); feed(); M.frame(); sound(); played++; if (M.sram_dirty()) dirty = 40; else if (dirty && !--dirty) store.set('sram', pack(new Uint8Array(mem8.buffer, M.sram(), 16384))); }
   scr.draw(fbuf, mode); subs(); if (!coarse && ++glowT > 9) { glowT = 0; glow(); }
 }
 function glow() { let r = 0, g = 0, b = 0, n = 0; for (let y = 8; y < 224; y += 26) for (let x = 8; x < 320; x += 30) { const i = (y * 320 + x) * 4; r += fbuf[i]; g += fbuf[i + 1]; b += fbuf[i + 2]; n++; } doc.style.setProperty('--glow', `${r / n | 0} ${g / n | 0} ${b / n | 0}`); }
@@ -183,14 +193,14 @@ function subs() {
 /* ---------- экранные надписи, снимки ---------- */
 let osdT = 0; const osd = s => { const o = $('osd'); o.textContent = s; o.classList.add('see'); clearTimeout(osdT); osdT = setTimeout(() => o.classList.remove('see'), 1500); };
 const freeze = () => { M.state_save(); return pack(mem8.slice(M.stage(), M.stage() + M.state_size())); };
-const thaw = t => { const a = unpack(t); if (a.length !== M.state_size()) return false; mem8.set(a, M.stage()); if (!M.state_load()) return false; acts = []; want = null; subP = -1; snd.clear(); return true; };
+const thaw = t => { const a = unpack(t); if (a.length !== M.state_size()) return false; mem8.set(a, M.stage()); if (!M.state_load()) return false; idle(); subP = -1; snd.clear(); return true; };
 const keep = (k) => { if (!on || !live) return false; return store.set(k, C.hash + '|' + freeze()); };
 const back = k => { const s = store.get(k); if (!s) return false; const i = s.indexOf('|'); return s.slice(0, i) === C.hash && thaw(s.slice(i + 1)); };
 const autosave = () => { if (live && played > 1800) keep('auto'); };
 
 /* ---------- питание ---------- */
 function cold() { mem8.set(rom, M.stage()); M.load(rom.length);          // снимки состояния ходят через тот же буфер: прошивку кладём заново
-  const s = store.get('sram'); if (s) try { const a = unpack(s); if (a.length === 16384) mem8.set(a, M.sram()); } catch { /* испорчено — начнём с чистой */ } M.overclock($('oc').checked ? 200 : 100); M.ym_clean($('ym').checked ? 1 : 0); played = 0; acts = []; want = null; subP = -1; snd.clear(); }
+  const s = store.get('sram'); if (s) try { const a = unpack(s); if (a.length === 16384) mem8.set(a, M.sram()); } catch { /* испорчено — начнём с чистой */ } M.overclock($('oc').checked ? 200 : 100); M.ym_clean($('ym').checked ? 1 : 0); played = 0; idle(); subP = -1; snd.clear(); }
 function power(v, fresh) {
   on = v; $('power').setAttribute('aria-pressed', v); document.body.classList.toggle('on', v);
   if (!v) { resumeText = live && played > 600 ? freeze() : null; if (resumeText) store.set('auto', C.hash + '|' + resumeText); live = false; waiting = false; document.body.classList.remove('playing'); fbuf.fill(0); scr.draw(fbuf, mode); doc.style.setProperty('--glow', '0 0 0'); snd.clear(); plate(!!resumeText); return; }
@@ -242,12 +252,12 @@ addEventListener('keydown', e => {
   if (el && el !== cv && el !== document.body && /^(INPUT|A|BUTTON|SUMMARY)$/.test(el.tagName) && /^(Space|Enter|Arrow|Escape)/.test(e.code)) return;
   if (e.code === 'Escape' && room.classList.contains('big') && !document.fullscreenElement) { full(); return; }
   if (WASD.includes(e.code) && inBattle()) { held.add(e.code); e.preventDefault(); return; }
-  if (WASD.includes(e.code)) { keyBits |= [PAD.UP, PAD.LEFT, PAD.DOWN, PAD.RIGHT][WASD.indexOf(e.code)]; e.preventDefault(); return; }
+  if (WASD.includes(e.code)) { const k = [PAD.UP, PAD.LEFT, PAD.DOWN, PAD.RIGHT][WASD.indexOf(e.code)]; keyBits |= k; if (!e.repeat) tap(k); e.preventDefault(); return; }
   if (/^(Digit|Numpad)[1-8]$/.test(e.code) && !e.repeat && inBattle()) { icon(+e.code.slice(-1) - 1); e.preventDefault(); return; }
-  const k = KEYS[e.code]; if (k) { if (k < 16) want = null; keyBits |= k; e.preventDefault(); }
+  const k = KEYS[e.code]; if (k) { if (k < 16) want = null; keyBits |= k; if (!e.repeat) tap(k); e.preventDefault(); }
 });
 addEventListener('keyup', e => { held.delete(e.code); if (WASD.includes(e.code)) keyBits &= ~[PAD.UP, PAD.LEFT, PAD.DOWN, PAD.RIGHT][WASD.indexOf(e.code)]; const k = KEYS[e.code]; if (k) keyBits &= ~k; });
-addEventListener('blur', () => { held.clear(); keyBits = 0; mb = 0; pan.on = false; });
+addEventListener('blur', () => { held.clear(); keyBits = 0; mb = 0; press.clear(); pan.on = false; });
 
 /* ---------- геймпад ---------- */
 let gpSeen = false;
@@ -263,7 +273,7 @@ function gamepad() {
 const tv = $('tube');
 const BTN = [ML, MM, MR];
 cv0.addEventListener('contextmenu', e => e.preventDefault());
-function mouseMove(e) { if (!live || e.pointerType === 'touch') return; if (mb & MM) { const r = cv.getBoundingClientRect(), s = 320 / r.width; pan.x += e.movementX * s; pan.y += e.movementY * s; pan.on = true; return; } const p = spot(e); want = { x: p.x, y: p.y }; }
+function mouseMove(e) { if (!live || e.pointerType === 'touch') return; if (mb & MM) { const r = cv.getBoundingClientRect(), s = 320 / r.width; pan.x += e.movementX * s; pan.y += e.movementY * s; pan.on = true; return; } go(spot(e)); }
 let over = false;                                          // на стене и на ручках указатель — обычная стрелка, внутри кинескопа (а в полном экране везде) — курсор игры
 const away = e => { if (!live || e.pointerType === 'touch' || mb || !over) return; over = false; if (inBattle()) want = { x: Math.max(10, Math.min(309, r16(C.cur_x))), y: Math.max(10, Math.min(213, r16(C.cur_y))) }; };     // ушли с экрана — карта не едет
 $('tv').addEventListener('pointermove', e => { if (tv.contains(e.target) || (e.target.id !== 'unfull' && room.classList.contains('big'))) { over = true; mouseMove(e); } else away(e); });
@@ -272,10 +282,10 @@ cv0.addEventListener('pointerdown', e => {
   if (!live) { if (M) $('go').click(); return; }
   cv.focus({ preventScroll: true }); if (snd.ctx && snd.ctx.state !== 'running') snd.ctx.resume();
   if (e.pointerType === 'touch') { touchDown(e); return; }
-  e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { /* уже отпустили */ } const p = spot(e); want = { x: p.x, y: p.y }; mb |= BTN[e.button] || 0;
+  e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { /* уже отпустили */ } const p = spot(e); go(p); if (BTN[e.button]) btnDown(BTN[e.button], p);
 });
-const mouseUp = e => { if (e.pointerType === 'touch') return; mb &= ~(BTN[e.button] || 0); if (!(mb & MM)) pan.on = false; };
-cv0.addEventListener('pointerup', mouseUp); cv0.addEventListener('pointercancel', () => { mb = 0; pan.on = false; });
+const mouseUp = e => { if (e.pointerType === 'touch') return; if (BTN[e.button]) btnUp(BTN[e.button], spot(e)); if (!(mb & MM)) pan.on = false; };
+cv0.addEventListener('pointerup', mouseUp); cv0.addEventListener('pointercancel', () => { mb = 0; press.clear(); pan.on = false; });
 
 /* ---------- палец: тап — приказ, протянуть — карта, подержать — рамка ---------- */
 let tch = null;
@@ -283,35 +293,35 @@ function touchDown(e) {
   e.preventDefault(); if (tch) return; try { cv.setPointerCapture(e.pointerId); } catch { /* палец уже ушёл */ }
   const p = spot(e), war = inBattle(), panel = p.y >= 160, place = war && r8(C.place_bt) !== 255;
   tch = { id: e.pointerId, p, x: e.clientX, y: e.clientY, war, kind: !war || panel ? 'press' : place ? 'ghost' : 'maybe' };
-  if (tch.kind === 'press') { want = { x: p.x, y: p.y }; if (war && p.x < 64) mb |= ML; }
-  else if (tch.kind === 'ghost') want = { x: p.x, y: p.y };
-  else tch.t = setTimeout(() => { if (tch && tch.kind === 'maybe') { tch.kind = 'box'; want = { x: tch.p.x, y: tch.p.y }; tch.arm = setTimeout(() => { if (tch) mb |= ML; }, 50); try { navigator.vibrate && navigator.vibrate(12); } catch { /* тихо */ } } }, 330);
+  if (tch.kind === 'press') { go(p); if (war && p.x < 64) btnDown(ML, p); }
+  else if (tch.kind === 'ghost') go(p);
+  else tch.t = setTimeout(() => { if (tch && tch.kind === 'maybe') { tch.kind = 'box'; go(tch.p); tch.arm = setTimeout(() => { if (tch) btnDown(ML, tch.p); }, 50); try { navigator.vibrate && navigator.vibrate(12); } catch { /* тихо */ } } }, 330);
 }
 cv0.addEventListener('pointermove', e => {
   if (!tch || e.pointerId !== tch.id) return; const p = spot(e), dx = e.clientX - tch.x, dy = e.clientY - tch.y;
   if (tch.kind === 'maybe') { if (Math.hypot(dx, dy) < 9) return; clearTimeout(tch.t); tch.kind = 'pan'; tch.x = e.clientX; tch.y = e.clientY; pan.on = true; return; }
   if (tch.kind === 'pan') { const s = 320 / cv.getBoundingClientRect().width; pan.x += dx * s; pan.y += dy * s; tch.x = e.clientX; tch.y = e.clientY; return; }
-  want = { x: p.x, y: p.y }; tch.p = p;
+  go(p); tch.p = p;
 });
 const touchUp = e => {
   if (!tch || e.pointerId !== tch.id) return; const t = tch; tch = null; clearTimeout(t.t); clearTimeout(t.arm);
   if (t.kind === 'maybe') act(t.p.x, t.p.y, { pad: PAD.A }); else if (t.kind === 'ghost') act(t.p.x, t.p.y, { pad: PAD.A }); else if (t.kind === 'press' && !(mb & ML)) act(t.p.x, t.p.y, { mb: ML });
-  mb &= ~ML; pan.on = false;
+  btnUp(ML, t.p); pan.on = false;
 };
-cv0.addEventListener('pointerup', touchUp); cv0.addEventListener('pointercancel', e => { if (tch && e.pointerId === tch.id) { clearTimeout(tch.t); tch = null; mb &= ~ML; pan.on = false; } });
+cv0.addEventListener('pointerup', touchUp); cv0.addEventListener('pointercancel', e => { if (tch && e.pointerId === tch.id) { clearTimeout(tch.t); clearTimeout(tch.arm); tch = null; mb &= ~ML; press.delete(ML); pan.on = false; } });
 cv0.addEventListener('touchstart', e => { if (live) e.preventDefault(); }, { passive: false });
 
 /* ---------- нарисованный геймпад — рабочий ---------- */
 const pad = $('pad'), dp = $('dpad'); let dpId = null;
 for (const b of pad.querySelectorAll('button')) {
-  const bit = +b.dataset.b, down = v => { b.classList.toggle('hit', v); if (v) { if (!live) { if (M) $('go').click(); return; } if (bit === PAD.Z && coarse && inBattle()) { icon(0); return; } padBits |= bit; } else padBits &= ~bit; };
+  const bit = +b.dataset.b, down = v => { b.classList.toggle('hit', v); if (v) { if (!live) { if (M) $('go').click(); return; } if (bit === PAD.Z && coarse && inBattle()) { icon(0); return; } padBits |= bit; tap(bit); } else padBits &= ~bit; };
   b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* уже отпустили */ } down(true); });
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => down(false));
   b.addEventListener('keydown', e => { if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); down(true); } }); b.addEventListener('keyup', () => down(false)); b.addEventListener('contextmenu', e => e.preventDefault());
 }
 const DIRS = PAD.UP | PAD.DOWN | PAD.LEFT | PAD.RIGHT;
 const steer = e => { const r = dp.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1; let b = 0; if (Math.hypot(x, y) > .18) { if (x < -Math.abs(y) * .42) b |= PAD.LEFT; if (x > Math.abs(y) * .42) b |= PAD.RIGHT; if (y < -Math.abs(x) * .42) b |= PAD.UP; if (y > Math.abs(x) * .42) b |= PAD.DOWN; } if (b) want = null; padBits = (padBits & ~DIRS) | b; dp.firstElementChild.style.transform = `perspective(300px) rotateX(${b & PAD.UP ? 12 : b & PAD.DOWN ? -12 : 0}deg) rotateY(${b & PAD.LEFT ? -12 : b & PAD.RIGHT ? 12 : 0}deg)`; };
-dp.addEventListener('pointerdown', e => { e.preventDefault(); if (!live) { if (M) $('go').click(); return; } dpId = e.pointerId; try { dp.setPointerCapture(dpId); } catch { /* уже отпустили */ } steer(e); });
+dp.addEventListener('pointerdown', e => { e.preventDefault(); if (!live) { if (M) $('go').click(); return; } dpId = e.pointerId; try { dp.setPointerCapture(dpId); } catch { /* уже отпустили */ } steer(e); tap(padBits & DIRS); });
 dp.addEventListener('pointermove', e => { if (e.pointerId === dpId) steer(e); });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) dp.addEventListener(n, () => { dpId = null; padBits &= ~DIRS; dp.firstElementChild.style.transform = ''; });
 pad.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
@@ -326,6 +336,8 @@ $('keys').innerHTML = [
   ['Двигать карту', '[W] [A] [S] [D], край экрана, средняя кнопка', 'потянуть одним пальцем'],
   ['Вся армия, герой', '[Q] или [X], [E] или [Y]', 'X и Y'],
   ['Значки приказов', 'щелчок или [1]–[8] по порядку', 'тап по значку'],
+  ['К цитадели, строить', '[C], если никто не выбран', 'C'],
+  ['Умения другого героя', 'щелчок по его строке в составе отряда', 'тап по его строке'],
   ['Отменить', '[Esc]', 'B'],
   ['К событию, пауза', '[F] и [Enter]', 'MODE и START']
 ].map(r => `<tr><td>${r[0]}</td><td data-l="Мышь и клавиши">${kb(r[1])}</td><td data-l="Палец">${r[2]}</td></tr>`).join('');
@@ -384,7 +396,7 @@ async function boot(hot) {
   scr = makeScreen(cv0); if (scr.cv) cv = scr.cv; size(); cold(); on = true; document.body.classList.add('on');
   const s = store.get('auto'); let res = false; if (s && s.startsWith(C.hash + '|')) { resumeText = s.slice(C.hash.length + 1); res = thaw(resumeText); if (!res) { resumeText = null; cold(); } }
   if (res) { M.pad(0, 0); M.frame(); waiting = true; } else for (let i = 0; i < 900 && r16(C.mus_now) !== 1; i++) M.frame();                    // без звука докручиваем до заставки
-  for (let i = 0; i < 90 && !res; i++) M.frame(); M.audio(4096); while (M.audio(4096) > 0) { /* немое кино */ }
+  for (let i = 0; i < 90 && !res; i++) { M.ram_w16(C.tv_off, 1); M.frame(); } M.audio(4096); while (M.audio(4096) > 0) { /* немое кино */ }
   played = 0; scr.draw(fbuf, mode); glow(); plate(res); last = performance.now(); raf = requestAnimationFrame(tick);
   if (hot && hot.r && res) play(false).then(() => thaw(resumeText));
 }

@@ -9,6 +9,7 @@ void logo_screen(void) {
     screen_off();
 }
 /* ---------- титул ---------- */
+volatile u16 tv_off;
 u8 title_screen(void) {
     static const char *const it[5] = {"ПРОДОЛЖИТЬ", "НОВАЯ ИГРА", "СХВАТКА", "КОДЕКС", "НАСТРОЙКИ"}; u16 n, t, idle_t = 0; u8 i, cur, first = 1, was = 255; Save s;
     for (i = 0; i < 3; i++) if (save_ok(i, &s)) first = 0;
@@ -16,7 +17,7 @@ u8 title_screen(void) {
     pic_fx(PF_EMBER | PF_FIRE | PF_GLINT); display_on(); mus_play(MUS_TITLE); pal_fade(50); pad_down = 0; mouse_down = 0;
     while (pal_busy()) { spr_begin(); pic_draw(); frame_end(); }
     for (t = 0;; t++) { /* жмите старт */
-        if (!(t & 31)) txt8n(VRAM_PLANE_A, 14, 23, t & 32 ? "" : "НАЖМИТЕ START", 3, 13);
+        if (!(t & 31)) txt8n(VRAM_PLANE_A, 14, 23, (t & 32) || tv_off ? "" : "НАЖМИТЕ START", 3, 13);
         spr_begin(); pic_draw(); frame_end(); if (hit()) break; if (t > 1500) { screen_off(); mus_fade(); return 9; }
     }
     voice(VO_TITLE); sfx(SFX_OK);

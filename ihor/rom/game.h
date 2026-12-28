@@ -19,6 +19,7 @@ typedef struct {
 extern Save g; extern u8 g_slot;
 int  save_ok(u8 slot, Save *out); void save_put(u8 slot); void save_get(u8 slot); void game_new(void); void opts_load(void); void opts_save(void);
 /* ---------- экраны ---------- */
+extern volatile u16 tv_off;              /* страница пишет сюда единицу, пока зритель не включил телевизор: звать к кнопке START ещё рано */
 void logo_screen(void); u8 title_screen(void); void intro(void); void options_screen(void); int slot_screen(int load); int diff_screen(void); void skirmish(void);
 void map_screen(u8 mission); void news_screen(u8 mission); void camp(void); void codex_screen(void); void result_screen(u8 mission); int defeat_screen(void); void ending(void); void credits(void);
 void parade(void);                                            /* парад участников в финале */

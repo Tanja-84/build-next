@@ -1,8 +1,8 @@
 # пики по четырём тяжёлым боям, tools/usage.py
-colors = 68.0
+colors = 67.0
 cpu = 100.0
-line = 23.0
-ram = 62790.0
+line = 27.0
+ram = 62838.0
 sprites = 76.0
-stack = 1182.0
-vram = 59.0
+stack = 1214.0
+vram = 59.5

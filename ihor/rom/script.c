@@ -7,6 +7,8 @@
 
 static const Seg seg_battle[4] = {{T_ICON, 72}, {T_MINI, 80}, {T_FREE2, 16}, {T_FREE3, 40}};
 static u8 talk_open, cvx = 10; u8 cine_skip, talk_ask;
+#define HASTE 24                                              /* окно открылось под занесённой рукой: столько кадров щелчок ещё предназначен полю, а не словам */
+static u16 talk_t0;
 static void talk_port(u8 who, u8 fr) { if (who < CH_N) port_char(who, fr); }
 /* страница читает это прямо из памяти: крупные субтитры и кнопки ответов для телефона */
 const char *volatile sub_name, *volatile sub_text, *volatile sub_op[3]; volatile u8 sub_cur;
@@ -25,10 +27,10 @@ static void talk_layout(u8 x0) { /* рамка и сетка холста; ра�
     cvx = x0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); vwf_setup(29, 7, seg_battle, 4, 1, 2, NULL); inked = 1; wipe();
 }
 u8 say_turn, say_tap; void (*say_page_cb)(void);
-static int pressed(void) { int p; if (reel_tick) { p = say_tap; say_tap = 0; return p || b_result != BR_RUN; } if (cine_on && (say_auto ? pad_down || mouse_down : pad_down & K_START)) cine_skip = 1; p = (pad_down & (K_A | K_C | K_START | K_B)) || (mouse_down & (MB_L | MB_R)); pad_down = pad_up = 0; mouse_down = 0; mouse_dx = mouse_dy = 0; return p; }
+static int pressed(void) { int p; if (reel_tick) { p = say_tap; say_tap = 0; return p || b_result != BR_RUN; } if (cine_on && (say_auto ? pad_down || mouse_down : pad_down & K_START)) cine_skip = 1; p = (pad_down & (K_A | K_C | K_START | K_B)) || (mouse_down & (MB_L | MB_R)); pad_down = pad_up = 0; mouse_down = 0; mouse_dx = mouse_dy = 0; return p && (u16)(vbl_count - talk_t0) >= HASTE; }
 static void talk_begin(u8 who) {
     u16 x, y; u8 x0 = who == NARR ? 5 : 10;
-    if (!talk_open) { talk_open = 1; if (!reel_tick) mus_duck(1); hide_cursor = 1; port_forget(); if (!cine_on) idle_only(); pal_panel[48 + 4] = 0x0CE; cvx = 0; }      /* сперва уходят метки с мини-карты, потом она сама */
+    if (!talk_open) { talk_open = 1; talk_t0 = vbl_count; if (!reel_tick) mus_duck(1); hide_cursor = 1; port_forget(); if (!cine_on) idle_only(); pal_panel[48 + 4] = 0x0CE; cvx = 0; }      /* сперва уходят метки с мини-карты, потом она сама */
     if (cvx != x0) { talk_layout(x0); cur_who = 254; } else wipe();
     if (who == CH_CAST) { cur_who = who; return; }
     if (who == NARR) { if (cur_who != who && talk_cap) txt8n(VRAM_WINDOW, 5, 20, talk_cap, 3, 34); cur_who = who; return; }
@@ -69,14 +71,14 @@ static void type_text(u8 who, const char *s, u8 lines, int hold) {
 }
 void say(u8 who, const char *t) { if (cine_on && cine_skip) return; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who == CH_CAST ? CH_NEWS : who].name; sub_text = t; type_text(who, t, 5, 1); sub_text = NULL; }
 u8 ask(u8 who, const char *t, const char *a, const char *b, const char *c) {
-    const char *op[3]; u8 n = c ? 3 : 2, cur = 0, i, y0, dr = 1; cine_skip = 0; op[0] = a; op[1] = b; op[2] = c; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who].name; sub_text = t; type_text(who, t, (u8)(5 - n), 0); y0 = (u8)(5 - n);
+    const char *op[3]; u8 n = c ? 3 : 2, cur = 0, i, y0, dr = 1, ok; u16 t0; cine_skip = 0; op[0] = a; op[1] = b; op[2] = c; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who].name; sub_text = t; type_text(who, t, (u8)(5 - n), 0); y0 = (u8)(5 - n);
     talk_ask = n; for (i = 0; i < 3; i++) sub_op[i] = i < n ? op[i] : NULL; if (cine_on) ptr_load();
-    for (;;) {
+    for (t0 = vbl_count;;) {
         if (dr) { for (i = 0; i < n; i++) { const char *s = op[i]; u8 keep[32 * 11]; vwf_at(0, (u8)(y0 + i)); vwf_edit(keep); vwf_put(i == cur ? 0xBB : ' '); vwf_at(9, (u8)(y0 + i)); while (*s) vwf_put((u8)*s++); vwf_done(); } vwf_flush(); sub_cur = cur; dr = 0; }
-        vwf_flush(); spr_begin(); if (cine_on) ptr_draw(); else menu_sprites(0); idle_draw(); frame_end();
+        vwf_flush(); spr_begin(); if (cine_on) ptr_draw(); else menu_sprites(0); idle_draw(); frame_end(); ok = (u16)(vbl_count - t0) >= HASTE;      /* ответ решает судьбы: нечаянным щелчком его не дают */
         if (pad_down & K_UP) { cur = (u8)((cur + n - 1) % n); dr = 1; sfx(SFX_CLICK); } if (pad_down & K_DOWN) { cur = (u8)((cur + 1) % n); dr = 1; sfx(SFX_CLICK); }
-        if (ptr_move() || (mouse_down & MB_L)) { s16 k = (s16)(cur_y - 169 - y0 * 11); if (k >= 0 && (k /= 11) < n) { if (k != cur) { cur = (u8)k; dr = 1; sfx(SFX_CLICK); } if (mouse_down & MB_L) { mouse_down = 0; break; } } }      /* указатель выбирает строку сам */
-        if (pad_down & (K_A | K_C | K_START)) { pad_down = 0; mouse_down = 0; break; }
+        if (ptr_move() || (mouse_down & MB_L)) { s16 k = (s16)(cur_y - 169 - y0 * 11); if (k >= 0 && (k /= 11) < n) { if (k != cur) { cur = (u8)k; dr = 1; sfx(SFX_CLICK); } if (mouse_down & MB_L && ok) { mouse_down = 0; break; } } }      /* указатель выбирает строку сам */
+        if (pad_down & (K_A | K_C | K_START) && ok) { pad_down = 0; mouse_down = 0; break; }
         pad_down = 0; mouse_down = 0;
     }
     sub_text = NULL; for (i = 0; i < 3; i++) sub_op[i] = NULL;

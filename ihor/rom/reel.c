@@ -72,7 +72,7 @@ static void roll(void) { /* один кадр хроники */
     const Show *s = &show[rn]; u8 i;
     if ((pad_down & (K_A | K_B | K_C | K_START)) || (mouse_down & (MB_L | MB_R | MB_S))) b_result = BR_QUIT;
     if (b_result) { spr_begin(); scene_draw(); frame_end(); return; }
-    if (!(rt & 31)) txt8n(VRAM_WINDOW, 22, 20, rt & 32 ? "НАЖМИТЕ START" : "", 3, 13);
+    if (!(rt & 31)) txt8n(VRAM_WINDOW, 22, 20, (rt & 32) && !tv_off ? "НАЖМИТЕ START" : "", 3, 13);
     if (rt == 250) { copy_words(pal_dst, base_pal, 64); pal_fade(60); }                  /* плёнка кончилась: дальше в красках */
     if (rt % 50 == 49) { lead(s->h1); lead(s->h2); }
     if (rt % 160 == 159) for (i = 0; i < 4; i++) { u8 sd = (u8)(i ? SD_E1 + i - 1 : SD_ME); if (s->more[i] && army_of(sd) < 12) { u16 c = backstage(s->front[i], s->at[i]); squad(sd, s->more[i], XY(c), 91); } }

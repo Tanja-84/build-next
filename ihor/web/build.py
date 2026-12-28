@@ -12,7 +12,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 BUILD = os.environ.get('IHOR_BUILD') or os.path.join(ROOT, 'build')
 FONTS = os.path.join(HERE, 'fonts')
-SYMS = ('cur_x', 'cur_y', 'mouse_dx', 'mouse_dy', 'ctrl_vbl', 'vbl_count', 'place_bt', 'cmd_wait', 'sub_name', 'sub_text', 'sub_op', 'sub_cur', 'mus_now')
+SYMS = ('cur_x', 'cur_y', 'mouse_dx', 'mouse_dy', 'ctrl_vbl', 'vbl_count', 'place_bt', 'cmd_wait', 'sub_name', 'sub_text', 'sub_op', 'sub_cur', 'mus_now', 'tv_off')
 CHUNK = 768 * 1024                                          # делится на 3: base64 без хвостов внутри
 
 

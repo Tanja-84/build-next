@@ -64,7 +64,7 @@ class Bot:
         while m.r8('talk_open') and n < 400 and not s.res():
             a = m.r8('talk_ask')
             if a:
-                s.shot(); c = s.choice.pop(0) if s.choice else 0; s.note.append('выбор %d из %d' % (c, a)); m.frame(4)
+                s.shot(); c = s.choice.pop(0) if s.choice else 0; s.note.append('выбор %d из %d' % (c, a)); m.frame(26)      # раньше игра ответа не примет: вдруг это щелчок по полю
                 for _ in range(c): m.tap(DOWN, 3, 4)
                 m.tap(A, 3, 6)
             else: m.tap(A, 2, 5)
