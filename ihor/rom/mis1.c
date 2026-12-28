@@ -45,7 +45,7 @@ static void m1_main(void) {
     letterbox(0); goals_clear();
     if (ms_var[1] == 1) {
         say(V, "Лейтенант. Я пересчитала. Бандитов тут шестеро. Все в вашей форме."); say(CH_OFFICER, "Это измена порядку! Корпус — к бою! Во имя мира — огонь!"); say(L, "...Двенадцать лет прошу тебя читать контракты."); say(V, "Прочту. Рота, держим мельницу: они придут сами. Лоренц, на тебе казарма — нанимай.");
-        team_colors(FC_NEUT, FC_EMP); convert_all(SD_E2, SD_ALLY); tag_side(30, SD_E1); convert_all(SD_ALLY, SD_ALLY); { u16 i; for (i = 1; i <= bld_hi; i++) if (blds[i].side == SD_ALLY) blds[i].side = SD_E1; } side[SD_E1].nbld = side[SD_ALLY].nbld; side[SD_ALLY].nbld = 0;
+        team_colors(FC_NEUT, FC_EMP); convert_all(SD_E2, SD_ALLY); tag_side(30, SD_E1); convert_all(SD_ALLY, SD_ALLY); { u16 i; for (i = 1; i <= bld_hi; i++) if (blds[i].side == SD_ALLY) blds_moved = 1, blds[i].side = SD_E1; } side[SD_E1].nbld = side[SD_ALLY].nbld; side[SD_ALLY].nbld = 0;
         side[SD_ALLY].foe = 1 << SD_E1 | 1 << SD_WILD; side[SD_E1].foe = 1 << SD_ME | 1 << SD_ALLY; side[SD_ALLY].share = 1; tag_go(21, O_HOLD, M1_VIL); mus_play(MUS_WAR); goal_set(0, "Разбить корпус"); goal_set(1, "Сберечь деревню"); squad_go(SD_E1, 30, O_AMOVE, XY(M1_VIL), 0);
         SLEEP(900); mission_wave(SD_E1, "IIRR", XY(M1_CAMP), XY(M1_VIL)); SLEEP(1500); mission_wave(SD_E1, "IIIRRM", XY(M1_CAMP), XY(M1_VIL)); msg_at("ИДЁТ ПОДКРЕПЛЕНИЕ МИРА", M1_CAMP);
         WAIT(!side[SD_E1].nbld && army_of(SD_E1) == 0); goal_done(0); SLEEP(60); say(CH_OLDMAN, "Корпус кончился. А мы думали, это мы кончимся."); say(V, "Прячьте детей и выключайте мельницу. Они пришлют других."); victory();

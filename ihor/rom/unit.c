@@ -8,9 +8,9 @@ const s8 dir_x[8] = {0, 1, 1, 1, 0, -1, -1, -1}, dir_y[8] = {-1, -1, 0, 1, 1, 1,
 const s16 dir_off[8] = {-64, -63, 1, 65, 64, 63, -1, -65};
 /* перепись в двух экземплярах: по одному работаем, второй собирается по дюжине бойцов за кадр */
 static u8 cen_a[2][64], cen_h[2][NSIDE], cen_n[2][MAXU + 1], cen_f[2][24], cen_fn[2], cen_b, cen_i;
-static u8 *sect = cen_a[0], *s_head = cen_h[0], *s_next = cen_n[0];     /* квадраты 8x8: какие стороны там есть; списки бойцов по сторонам */
+u8 *sect = cen_a[0], *s_head = cen_h[0], *s_next = cen_n[0];     /* квадраты 8x8: какие стороны там есть; списки бойцов по сторонам */
 u8 *flyers = cen_f[0]; u8 fly_n;          /* кто не числится в m_unit */
-static u8 bsect[64], b_head[NSIDE], b_next[MAXB + 1];      /* то же для зданий: их перебирают, только если чужие рядом */
+u8 bsect[64]; static u8 bs_head[NSIDE], bs_next[MAXB + 1];      /* то же для зданий: их перебирают, только если чужие рядом */
 static u8 nap[MAXU + 1];                  /* стоящему без дела думать раз в 8 тактов: сколько ещё дремать */
 static u16 spots[16]; static u16 sweep;   /* ихор по секторам 16x16 */
 #define RING ((const s16 *)A16(RING_OFF))
@@ -24,6 +24,7 @@ static const u8 dmg_tab[6][6] = {
 /* ---------- мелочи ---------- */
 u16 unit_id(const Unit *u) { return (u16)(u - units); }
 u8 pass_mask(const UType *t) { return t->fl & UF_FLY ? 0 : t->fl & UF_SHIP ? PB_SHIP : t->fl & UF_HOVER ? PB_HOVER : t->fl & UF_ELF ? PB_ELF : PB_FOOT; }
+static u8 pmask[UG_COUNT];                /* pass_mask по роду: считается раз на бой */
 u16 dist_cells(u16 a, u16 b) { s16 dx = (s16)CX(a) - (s16)CX(b), dy = (s16)CY(a) - (s16)CY(b); if (dx < 0) dx = -dx; if (dy < 0) dy = -dy; return (u16)(dx > dy ? dx + (dy >> 1) : dy + (dx >> 1)); }
 u8 dir_to(s16 dx, s16 dy) {
     s16 ax = ABS(dx), ay = ABS(dy);
@@ -51,6 +52,7 @@ u16 target_cell(u8 t, u16 from) {
         return CELL(x, y);
     }
 }
+INLINE u16 tcell(u8 t, u16 from) { const Unit *u = &units[t]; return t & TB ? target_cell(t, from) : t && ALIVE(u) ? u->cell : 0xFFFF; }      /* чаще всего цель — боец */
 void target_clear(u8 t) {
     u16 i;
     for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (u->target == t) { u->target = 0; if (u->order == O_ATTACK || u->order == O_FOLLOW) { u->order = O_NONE; u->home = u->cell; } } if (u->atgt == t) u->atgt = 0; }
@@ -173,27 +175,12 @@ void splash(u16 c, u8 r, s16 dmg, u8 wpn, u8 sd, u8 from) {
 }
 
 /* ---------- кого бить ---------- */
-u8 scan_from(u16 c, u8 sd, u8 r, int air) { /* ближайший враг; мирные и здания — если бойцов нет */
-    u8 k, best = 0, civ = 0, s; s16 x = (s16)CX(c), y = (s16)CY(c), R = r; u16 bd = (u16)(r + 1), cd = bd, any = 0, bany = 0, foe = side[sd].foe;
-    { s16 x0 = (x - R) >> 3, x1 = (x + R) >> 3, y0 = (y - R) >> 3, y1 = (y + R) >> 3, n; const u8 *q, *b; if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > 7) x1 = 7; if (y1 > 7) y1 = 7;
-      q = &sect[(y0 << 3) + x0]; b = &bsect[(y0 << 3) + x0]; x1 -= x0; x0 = 7 - x1;
-      for (y1 -= y0; y1 >= 0; y1--) { n = x1; do { any |= *q++; bany |= *b++; } while (--n >= 0); q += x0; b += x0; } }
-    any &= foe; bany &= foe; if (!(any | bany)) return 0;
-    for (s = 0; any; s++, any >>= 1) if (any & 1) for (k = s_head[s]; k; k = s_next[k]) {
-        const Unit *u = &units[k]; s16 dx = (s16)((u->cell & 63) - x), dy; u16 d, fl;
-        if (dx < 0) dx = -dx;
-        if (dx > R) continue;
-        dy = (s16)((u->cell >> 6) - y); if (dy < 0) dy = -dy;
-        if (dy > R) continue;
-        d = (u16)(dx > dy ? dx + (dy >> 1) : dy + (dx >> 1)); if (d >= bd) continue;
-        if (!ALIVE(u) || u->act == ACT_INSIDE || u->side != s || (u->buff & BF_HIDE)) continue;
-        fl = UTYPE(u)->fl; if ((fl & UF_FLY) && !air) continue;
-        if (u->type == UG_N_MAGGOT) continue;
-        if (fl & UF_NOATK) { if (d < cd) { cd = d; civ = k; } } else { bd = d; best = k; }
-    }
-    if (best) return best;
-    if (civ) return civ;
-    for (s = 0; bany; s++, bany >>= 1) if (bany & 1) for (k = b_head[s]; k; k = b_next[k]) {
+/* сама перепись бойцов — scan_from в bfs.s; если из бойцов никого, а чужие стены рядом есть, она уходит сюда */
+_Static_assert(sizeof(Side) == 48 && sizeof(Unit) == 64 && UG_N_MAGGOT < 128 && BF_HIDE == 16 && UF_FLY == 1 && UF_NOATK == 64, "scan_from в bfs.s знает эти размеры и биты");
+u8 scan_bany; const u8 scan_worm = UG_N_MAGGOT;
+u8 scan_blds(u16 c, u8 sd, u8 r, int air) {
+    u8 k, best = 0, s, bany = scan_bany; s16 x = (s16)CX(c), y = (s16)CY(c), R = r; u16 bd = (u16)(r + 1);
+    for (s = 0; bany; s++, bany >>= 1) if (bany & 1) for (k = bs_head[s]; k; k = bs_next[k]) {
         const Bld *b = &blds[k]; s16 dx = (s16)(b->x - x), dy; u16 d;
         if (dx > R) continue;
         if (dx < 0) { dx = (s16)(1 - dx - b->w); if (dx < 0) dx = 0; else if (dx > R) continue; }
@@ -224,12 +211,14 @@ static void step_go(Unit *u, const UType *t, u16 n, u8 d) { /* пошёл: та�
     else u->vis = VISIBLE(n) != 0;
 }
 static int corner(u16 c, u8 d, u8 m) { return (d & 1) && ((m_pass[c + dir_off[(d - 1) & 7]] | m_pass[c + dir_off[(d + 1) & 7]]) & m); }
-static int try_step(Unit *u, const UType *t, u8 d) {
-    u16 n = (u16)(u->cell + dir_off[d]); u8 m = pass_mask(t);
-    if (n >= MCELLS || (m_pass[n] & m) || m_unit[n]) return 0;
-    if ((d & 1) && ((m_pass[u->cell + dir_off[(d - 1) & 7]] | m_pass[u->cell + dir_off[(d + 1) & 7]]) & m)) return 0;
+static NOINLINE int step_to(Unit *u, const UType *t, u16 n, u8 d) {
+    if ((d & 1) && ((m_pass[u->cell + dir_off[(d - 1) & 7]] | m_pass[u->cell + dir_off[(d + 1) & 7]]) & pmask[u->type])) return 0;
     m_unit[u->cell] = 0; m_unit[n] = (u8)unit_id(u); step_go(u, t, n, d);
     return 1;
+}
+INLINE int try_step(Unit *u, const UType *t, u8 d) { /* занято или закрыто — ответ на месте, без вызова */
+    u16 n = (u16)(u->cell + dir_off[d]);
+    return n < MCELLS && !m_unit[n] && !(m_pass[n] & pmask[u->type]) && step_to(u, t, n, d);
 }
 static int greedy(Unit *u, const UType *t, u16 c) {
     static const s8 alt[5] = {0, 1, -1, 2, -2}; u8 d = dir_cell(u->cell, c), k; s8 s = (u->tick & 8) ? 1 : -1; u16 d0 = dist_cells(u->cell, c);
@@ -298,8 +287,9 @@ static void strike(Unit *u, const UType *t) { /* момент удара */
 static u8 range_of(const Unit *u, const UType *t) { u8 r = t->range; if (u->hero) r = hero_range(u, r); return r; }
 /* сражаться с целью: 1 — занят этим */
 static int engage(Unit *u, const UType *t, u8 tg, int chase) {
-    u16 c = target_cell(tg, u->cell), d; u8 r = range_of(u, t);
+    u16 c = tcell(tg, u->cell), d; u8 r;
     if (c == 0xFFFF) return 0;
+    r = range_of(u, t);
     if (tg < TB && ((UTYPE(&units[tg])->fl & UF_FLY) && !can_air(t))) return 0;
     if (tg < TB && (units[tg].buff & BF_HIDE)) return 0;
     d = dist_cells(u->cell, c);
@@ -352,7 +342,7 @@ static void harvest(Unit *u, const UType *t) {
             if (++u->timer >= 14) {
                 u->timer = 0; u->load += 10; u->xp = 0; maggot_noise(u->cell);
                 if (rnd_n(9) == 0) { c = u->cell; if (m_ter[c] == CELL_ICHOR_P) ter_set(c, (rnd() & 1) ? CELL_SOFT_B : CELL_SOFT_C); else ter_set(c, CELL_ICHOR_P); ichor_fix(c); }
-                if (u->vis && !(rnd() & 3)) sfx_at(SFX_SLURP, u->x >> 4, u->y >> 4);
+                if (!(rnd() & 3) && u->vis) sfx_at(SFX_SLURP, u->x >> 4, u->y >> 4);
             }
             return;
         }
@@ -382,7 +372,7 @@ static void harvest(Unit *u, const UType *t) {
       if (!go_to(u, t, k, (u8)b)) u->stuck = 0;
     }
 }
-static void inside(Unit *u) {
+static NOINLINE void inside(Unit *u) {
     Bld *f = &blds[u->goal]; u16 c;
     if (f->state == BS_FREE || f->type != BT_REF || f->busy != unit_id(u)) { goto out; }
     if (u->load) {
@@ -443,7 +433,7 @@ static int caster(Unit *u, const UType *t) {
 }
 
 /* ---------- летуны ---------- */
-static void fly_tick(Unit *u, const UType *t) {
+static NOINLINE void fly_tick(Unit *u, const UType *t) {
     u8 tg = u->target ? u->target : u->atgt; u16 c = 0xFFFF; s16 tx, ty, dx, dy, ax, ay; u16 sp = speed_of(u, t); u8 r = range_of(u, t), i;
     if (u->buff & BF_STUN) return;
     if (tg) { c = target_cell(tg, u->cell); if (c == 0xFFFF || (tg < TB && (UTYPE(&units[tg])->fl & UF_FLY) && !can_air(t))) { u->atgt = 0; tg = 0; } }
@@ -479,7 +469,8 @@ static void fly_tick(Unit *u, const UType *t) {
 }
 
 /* ---------- такт бойца ---------- */
-static void brain(Unit *u, const UType *t) {
+_Static_assert(sizeof(UType) == 24, "units_walk в bfs.s сам считает адрес рода");
+void brain(Unit *u, const UType *t) {
     u8 tg; u->lazy &= 3;
     if (u->buff & BF_STUN) return;
     if (t->fl & UF_HARV) { if (u->order == O_HARVEST || u->order == O_RETURN) { harvest(u, t); return; } }
@@ -527,45 +518,47 @@ static void brain(Unit *u, const UType *t) {
         break;
     }
 }
-static void buffs(Unit *u) {
+static NOINLINE void buffs(Unit *u) {
     if ((u->buff & BF_TEMP) && !(u->tick & 7) && u->tag && !--u->tag) { if (u->vis) fx_new(UG_FX_PUFF, u->x >> 4, u->y >> 4, 5, 1); unit_remove(u); return; }   /* призванные уходят */
     if (u->buff & BF_BURN && !(u->tick & 15)) { unit_hurt(u, 4, 0); if (!ALIVE(u)) return; }
     if (u->buft) { if (!--u->buft) u->buff &= (u8)~(BF_RAGE | BF_ROOT | BF_CURSE | BF_BURN | BF_STUN | BF_SHIELD | BF_HIDE); }
 }
-static void unit_tick(Unit *u) {
-    const UType *t = UTYPE(u);
+static NOINLINE void land(Unit *u) { /* дошагал до клетки */
+    u->cell = u->next; u->x = (s16)(CX(u->cell) * 256 + 128); u->y = (s16)(CY(u->cell) * 256 + 128); u->act = ACT_STAND;
+    if (u->hero || (u->side == SD_ME)) pickup(u);
+    if (u->type != UG_N_MAGGOT && (m_pass[u->cell] & PB_SOFT) && !(rnd() & 15)) maggot_noise(u->cell);
+}
+static NOINLINE void swing(Unit *u, const UType *t) { u->timer++; if (u->timer == 6) strike(u, t); if (u->timer == 12 || u->timer >= 112) u->act = ACT_STAND; }
+static NOINLINE void decay(Unit *u) {
+    if (u->act == ACT_DYING) { if (++u->timer >= 10) { u->timer = 0; if (++u->frame >= ugfx[u->type].nd) { u->frame = (u8)(ugfx[u->type].nd - 1); u->act = ACT_CORPSE; } } }
+    else if (++u->timer >= 120) { u->act = ACT_FREE; while (unit_hi && units[unit_hi].act == ACT_FREE) unit_hi--; }
+}
+void unit_tick(Unit *u) {
+    const UType *t; u8 act;
     u->tick++;
     if (u->reload) u->reload--;
     if (u->flash) u->flash--;
     if (u->buff) { buffs(u); if (!ALIVE(u)) return; }
-    if ((t->fl & UF_REGEN) && !(u->tick & 31) && u->hp < u->maxhp && ALIVE(u)) u->hp++;
-    switch (u->act) {
-    case ACT_STEP:
+    act = u->act; t = UTYPE(u);
+    if (!(u->tick & 31) && (t->fl & UF_REGEN) && u->hp < u->maxhp && ALIVE(u)) u->hp++;
+    if (act == ACT_STEP) {
         u->x += u->vx; u->y += u->vy;
         if (--u->timer) return;
-        u->cell = u->next; u->x = (s16)(CX(u->cell) * 256 + 128); u->y = (s16)(CY(u->cell) * 256 + 128); u->act = ACT_STAND;
-        if (u->hero || (u->side == SD_ME)) pickup(u);
-        if (u->type != UG_N_MAGGOT && (m_pass[u->cell] & PB_SOFT) && !(rnd() & 15)) maggot_noise(u->cell);
-        brain(u, t); return;
-    case ACT_SWING:
-        u->timer++;
-        if (u->timer == 6 && u->timer < 100) strike(u, t);
-        if (u->timer == 12 || u->timer >= 112) u->act = ACT_STAND;
-        return;
-    case ACT_DYING: if (++u->timer >= 10) { u->timer = 0; if (++u->frame >= ugfx[u->type].nd) { u->frame = (u8)(ugfx[u->type].nd - 1); u->act = ACT_CORPSE; } } return;
-    case ACT_CORPSE: if (++u->timer >= 120) { u->act = ACT_FREE; while (unit_hi && units[unit_hi].act == ACT_FREE) unit_hi--; } return;
-    case ACT_INSIDE: inside(u); return;
-    case ACT_STAND: if (u->type == UG_N_MAGGOT) { maggot_tick(u); return; } if (t->fl & UF_FLY) fly_tick(u, t); else brain(u, t); return;
+        land(u); brain(u, t); return;
     }
+    if (act == ACT_STAND) { if (u->type == UG_N_MAGGOT) maggot_tick(u); else if (t->fl & UF_FLY) fly_tick(u, t); else brain(u, t); return; }
+    if (act == ACT_SWING) { swing(u, t); return; }
+    if (act == ACT_INSIDE) inside(u); else if (act != ACT_FREE) decay(u);
 }
 static void census(void) {
     u8 *A = cen_a[cen_b], *H = cen_h[cen_b], *N = cen_n[cen_b]; u16 i = cen_i, k;
     if (!i) { /* начало круга: здания */
         memset(A, 0, 64); memset(H, 0, NSIDE); cen_fn[cen_b] = 0; cen_i = 1;
-        memset(bsect, 0, 64); memset(b_head, 0, NSIDE);
+        if (!blds_moved) return;                          /* дома не ходят: их список пересобирается, только когда что-то построили, снесли или отдали */
+        blds_moved = 0; memset(bsect, 0, 64); memset(bs_head, 0, NSIDE);
         { const Bld *b = &blds[1]; for (i = 1; i <= bld_hi; i++, b++) if (b->state != BS_FREE) {
             u8 bit = (u8)(1 << b->side), y0 = (u8)((b->y >> 3) << 3), y1 = (u8)(((b->y + b->h - 1) >> 3) << 3), x0 = b->x >> 3, x1 = (u8)((b->x + b->w - 1) >> 3);
-            bsect[y0 | x0] |= bit; bsect[y0 | x1] |= bit; bsect[y1 | x0] |= bit; bsect[y1 | x1] |= bit; b_next[i] = b_head[b->side]; b_head[b->side] = (u8)i; } }
+            bsect[y0 | x0] |= bit; bsect[y0 | x1] |= bit; bsect[y1 | x0] |= bit; bsect[y1 | x1] |= bit; bs_next[i] = bs_head[b->side]; bs_head[b->side] = (u8)i; } }
         return;
     }
     { const Unit *u = &units[i]; for (k = 0; k < 12 && i <= unit_hi; k++, i++, u++) {
@@ -575,27 +568,16 @@ static void census(void) {
     if (i > unit_hi) { sect = A; s_head = H; s_next = N; flyers = cen_f[cen_b]; fly_n = cen_fn[cen_b]; cen_b ^= 1; cen_i = 0; } else cen_i = (u8)i;
 }
 void units_spots(void) { u16 c; for (c = 0; c < MCELLS; c++) if (m_pass[c] & PB_ICHOR) spots[((c >> 10) << 2) | ((c & 63) >> 4)] = c; copy_words(seeds, spots, 16); memset(lost, 0, sizeof lost); }
+/* bfs.s: обойти n бойцов через одного. Большинству в этот такт думать не о чем: шагающим — только шагнуть, замахнувшимся,
+   мёртвым и стоящим — только стареть; это делается на месте, а в unit_tick идут те, у кого и правда что-то случилось */
+void units_walk(Unit *u, u8 *z, u16 n);
 void units_tick(void) {
-    u16 f = (u16)b_frame; Unit *u; const Unit *end = &units[unit_hi];
+    u16 f = (u16)b_frame;
     census(); if (!(f & 3)) booms_tick(); bleed();
     { u16 k, w = sweep; for (k = 0; k < 8; k++) { if (m_pass[w] & PB_ICHOR) spots[((w >> 10) << 2) | ((w & 63) >> 4)] = w; if (!(w & 15)) { u16 s = (u16)(((w >> 10) << 2) | ((w & 63) >> 4)); if (spots[s] && !(m_pass[spots[s]] & PB_ICHOR)) spots[s] = 0; } w = (w + 1) & 4095; } sweep = w; }
-    { u8 *z = &nap[(f & 1) - 1]; for (u = &units[1 + (f & 1)]; u <= end; u += 2) {
-        u8 act; z += 2; if (*z) { --*z; continue; }
-        act = u->act; if (act == ACT_FREE) continue;
-        /* большинству в этот такт думать не о чем: шагающим — только шагнуть, стоящим — только стареть */
-        if (!(u->buff | u->flash)) {
-            if (act == ACT_STEP) { if (u->timer > 1 && !u->reload) { u->tick++; u->timer--; u->x += u->vx; u->y += u->vy; continue; } }
-            else if (act == ACT_STAND && (u->lazy & 1)) {
-                u8 k = (u8)(u->tick + 1);
-                if (u->lazy & 4) { if (u->reload > 1 && (k & 3)) { u->tick = k; u->reload--; continue; } }          /* враг под рукой, оружие заряжается */
-                else if (u->target | u->atgt) {}
-                else if (!u->reload) { if (u->order == O_NONE || u->order == O_HOLD) { if (k & 7) { *z = (u8)(7 - (k & 7)); u->tick = k | 7; continue; } } else if (u->pwait ? k & 3 : u->stuck > 2 && (k & 1)) { u->tick = k; continue; } }      /* ждёт путь; стоит в толпе */
-            }
-        }
-        unit_tick(u);
-    } }
+    f = (u16)(1 + (f & 1)); if (f <= unit_hi) units_walk(&units[f], &nap[f], (u16)(((unit_hi - f) >> 1) + 1));
 }
-void units_reset(void) { memset(nap, 0, sizeof nap); memset(units, 0, sizeof units); unit_hi = 0; fly_n = 0; boom_n = 0; memset(spots, 0, sizeof spots); memset(cen_a, 0, sizeof cen_a); memset(cen_h, 0, sizeof cen_h); cen_b = 1; cen_i = 0; sect = cen_a[0]; s_head = cen_h[0]; s_next = cen_n[0]; flyers = cen_f[0]; sweep = 0; }
+void units_reset(void) { { u16 i; for (i = 0; i < UG_COUNT; i++) pmask[i] = pass_mask(&utype[i]); } blds_moved = 1; memset(nap, 0, sizeof nap); memset(units, 0, sizeof units); unit_hi = 0; fly_n = 0; boom_n = 0; memset(spots, 0, sizeof spots); memset(cen_a, 0, sizeof cen_a); memset(cen_h, 0, sizeof cen_h); cen_b = 1; cen_i = 0; sect = cen_a[0]; s_head = cen_h[0]; s_next = cen_n[0]; flyers = cen_f[0]; sweep = 0; }
 
 /* ---------- приказы ---------- */
 void order(Unit *u, u8 o, u16 c, u8 tg) {

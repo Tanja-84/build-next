@@ -164,6 +164,320 @@ chain_units:
     moveq   #0,%d2
     bra.s   2b
 
+| void units_walk(Unit *u, u8 *z, u16 n) — такт бойцов, через одного. z — кому сколько тактов дремать.
+| Unit: 2 act, 3 order, 4 x, 6 y, 22 timer, 23 reload, 24 target, 25 atgt, 28 pwait, 31 stuck, 54 vx, 55 vy, 56 buff, 59 tick, 62 flash, 63 lazy
+    .globl units_walk
+units_walk:
+    movem.l %d7/%a2-%a4,-(%sp)
+    move.l  20(%sp),%a2
+    move.l  24(%sp),%a3
+    move.w  30(%sp),%d7
+    lea     unit_tick,%a4
+    jbra   .Lw_in
+.Lw_nap:  subq.b  #1,(%a3)
+.Lw_next: lea     128(%a2),%a2
+    addq.l  #2,%a3
+.Lw_in:   dbra    %d7,1f
+    movem.l (%sp)+,%d7/%a2-%a4
+    rts
+1:  tst.b   (%a3)
+    jbne   .Lw_nap
+    move.b  2(%a2),%d0
+    jbeq   .Lw_next              | места нет
+    move.b  56(%a2),%d1
+    or.b    62(%a2),%d1         | заколдован или вздрагивает от удара
+    jbne   .Lw_slow
+    subq.b  #2,%d0
+    jbeq   .Lw_step
+    jbcs   .Lw_stand
+    subq.b  #1,%d0
+    jbeq   .Lw_swing
+    subq.b  #2,%d0
+    jbeq   .Lw_dead
+.Lw_slow: move.l  %a2,-(%sp)
+    jsr     (%a4)
+    addq.l  #4,%sp
+    jbra   .Lw_next
+.Lw_step: move.b  22(%a2),%d1     | шаг: до клетки ещё не дошёл
+    subq.b  #1,%d1
+    jbls   .Lw_slow
+    tst.b   23(%a2)
+    jbeq   2f
+    moveq   #31,%d0             | раз в 32 такта живучие лечатся — это в общем порядке
+    addq.b  #1,59(%a2)
+    and.b   59(%a2),%d0
+    jbeq   .Lw_back
+    subq.b  #1,23(%a2)
+    jbra   3f
+2:  addq.b  #1,59(%a2)
+3:  move.b  %d1,22(%a2)
+    move.b  54(%a2),%d0
+    ext.w   %d0
+    add.w   %d0,4(%a2)
+    move.b  55(%a2),%d0
+    ext.w   %d0
+    add.w   %d0,6(%a2)
+    lea     128(%a2),%a2
+    addq.l  #2,%a3
+    dbra    %d7,1b
+    movem.l (%sp)+,%d7/%a2-%a4
+    rts
+.Lw_back: subq.b  #1,59(%a2)
+    jbra   .Lw_slow
+.Lw_swing: move.b 22(%a2),%d1     | замах: удар на шестом такте, конец на двенадцатом
+    addq.b  #1,%d1
+    cmpi.b  #6,%d1
+    jbeq   .Lw_slow
+    cmpi.b  #12,%d1
+    jbcc   .Lw_slow
+    moveq   #31,%d0
+    addq.b  #1,59(%a2)
+    and.b   59(%a2),%d0
+    jbeq   .Lw_back
+    move.b  %d1,22(%a2)
+    tst.b   23(%a2)
+    jbeq   .Lw_next
+    subq.b  #1,23(%a2)
+    jbra   .Lw_next
+.Lw_dead: move.b  22(%a2),%d1     | труп: лежит, пока не выйдет срок
+    addq.b  #1,%d1
+    cmpi.b  #120,%d1
+    jbcc   .Lw_slow
+    tst.b   23(%a2)
+    jbne   .Lw_slow
+    move.b  %d1,22(%a2)
+.Lw_tick: addq.b  #1,59(%a2)
+    jbra   .Lw_next
+.Lw_stand: move.b 63(%a2),%d0   | стоит. Нечётный lazy — простой пехотинец: может и не думать, а думает сразу brain
+    btst    #0,%d0
+    jbeq    .Lw_slow
+    move.b  59(%a2),%d1
+    addq.b  #1,%d1
+    btst    #2,%d0
+    jbne    5f
+    tst.w   24(%a2)             | есть цель
+    jbne    .Lw_think
+    tst.b   23(%a2)
+    jbne    .Lw_think
+    move.b  3(%a2),%d0
+    jbeq    4f                  | без приказа
+    subq.b  #4,%d0
+    jbeq    4f                  | стоять насмерть
+    tst.b   28(%a2)
+    jbeq    6f
+    moveq   #3,%d0              | ждёт путь
+    and.b   %d1,%d0
+    jbeq    .Lw_think
+    move.b  %d1,59(%a2)
+    jbra    .Lw_next
+6:  cmpi.b  #2,31(%a2)          | стоит в толпе: дёргается через раз
+    jbls    .Lw_think
+    btst    #0,%d1
+    jbeq    .Lw_think
+    move.b  %d1,59(%a2)
+    jbra    .Lw_next
+4:  moveq   #7,%d0              | думать раз в 8 тактов: до тех пор дремлет
+    and.b   %d1,%d0
+    jbeq    .Lw_think
+    eori.b  #7,%d0
+    move.b  %d0,(%a3)
+    ori.b   #7,%d1
+    move.b  %d1,59(%a2)
+    jbra    .Lw_next
+5:  move.b  23(%a2),%d0         | враг под рукой, оружие заряжается
+    subq.b  #1,%d0
+    jbls    .Lw_think
+    moveq   #3,%d0
+    and.b   %d1,%d0
+    jbeq    .Lw_think
+    move.b  %d1,59(%a2)
+    subq.b  #1,23(%a2)
+    jbra    .Lw_next
+.Lw_think: moveq #31,%d0        | раз в 32 такта — общим порядком: живучие лечатся
+    and.b   %d1,%d0
+    jbeq    .Lw_slow
+    move.b  %d1,59(%a2)
+    tst.b   23(%a2)
+    jbeq    7f
+    subq.b  #1,23(%a2)
+7:  moveq   #0,%d0              | UTYPE(u): 24 байта на род
+    move.b  (%a2),%d0
+    lsl.w   #3,%d0
+    move.w  %d0,%d1
+    add.w   %d0,%d0
+    add.w   %d1,%d0
+    lea     utype,%a0
+    pea     (%a0,%d0.w)
+    move.l  %a2,-(%sp)
+    jsr     brain
+    addq.l  #8,%sp
+    jbra    .Lw_next
+
+| u8 scan_from(u16 c, u8 sd, u8 r, int air) — ближайший враг; мирные и здания — если бойцов нет.
+| Side: 48 байт, 2 foe. Сперва — есть ли чужие в квадратах 8x8 вокруг, потом списки этих сторон
+    .globl scan_from
+scan_from:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)      | теперь c — 50(sp), sd — 55, r — 59, air — 60
+    moveq   #0,%d0
+    move.b  55(%sp),%d0
+    lsl.w   #4,%d0
+    move.w  %d0,%d1
+    add.w   %d0,%d0
+    add.w   %d1,%d0
+    lea     side,%a0
+    move.b  2(%a0,%d0.w),%d6            | враги
+    move.w  50(%sp),%d4
+    move.w  %d4,%d5
+    andi.w  #63,%d4                     | x
+    lsr.w   #6,%d5                      | y
+    moveq   #0,%d3
+    move.b  59(%sp),%d3                 | R
+    move.w  %d4,%d0
+    sub.w   %d3,%d0
+    jbpl   1f
+    moveq   #0,%d0
+1:  lsr.w   #3,%d0                      | x0
+    move.w  %d4,%d1
+    add.w   %d3,%d1
+    lsr.w   #3,%d1
+    cmpi.w  #7,%d1
+    jbls   1f
+    moveq   #7,%d1
+1:  sub.w   %d0,%d1                     | x1 - x0
+    move.w  %d5,%d2
+    sub.w   %d3,%d2
+    jbpl   1f
+    moveq   #0,%d2
+1:  andi.w  #0xF8,%d2                   | y0 * 8
+    add.w   %d2,%d0
+    move.w  %d5,%d7
+    add.w   %d3,%d7
+    cmpi.w  #63,%d7
+    jbls   1f
+    moveq   #63,%d7
+1:  sub.w   %d2,%d7
+    lsr.w   #3,%d7                      | y1 - y0
+    move.l  sect,%a0
+    adda.w  %d0,%a0
+    lea     bsect,%a1
+    adda.w  %d0,%a1
+    moveq   #7,%d0
+    sub.w   %d1,%d0
+    move.w  %d0,%a2                     | до следующего ряда
+    move.w  %d1,%a3
+    moveq   #0,%d0                      | стороны бойцов
+    moveq   #0,%d2                      | стороны зданий
+2:  move.w  %a3,%d1
+3:  or.b    (%a0)+,%d0
+    or.b    (%a1)+,%d2
+    dbra    %d1,3b
+    adda.w  %a2,%a0
+    adda.w  %a2,%a1
+    dbra    %d7,2b
+    and.b   %d6,%d2
+    move.b  %d2,scan_bany
+    and.b   %d6,%d0
+    jbeq   .Lsc_none
+    move.b  %d0,%d2                     | осталось сторон
+    move.w  %d3,%d6
+    addq.w  #1,%d6                      | bd: лучше — только ближе
+    move.w  %d6,%a5                     | то же для мирных
+    suba.l  %a2,%a2                     | лучший (младшее слово), мирный — в a6
+    suba.l  %a6,%a6
+    move.l  s_head,%a0
+    move.l  s_next,%a4
+    lea     unit_at,%a3
+    move.w  #-1,-(%sp)                  | номер стороны
+.Lsc_side: addq.w #1,(%sp)
+    moveq   #0,%d7
+    move.b  (%a0)+,%d7
+    lsr.b   #1,%d2
+    jbcc   .Lsc_more
+    tst.b   %d7
+    jbeq   .Lsc_more
+.Lsc_u: move.w %d7,%d0
+    add.w   %d0,%d0
+    move.w  (%a3,%d0.w),%a1
+    move.w  8(%a1),%d0
+    moveq   #63,%d1
+    and.w   %d0,%d1
+    sub.w   %d4,%d1
+    jbpl   1f
+    neg.w   %d1
+1:  cmp.w   %d3,%d1
+    jbhi   .Lsc_next
+    lsr.w   #6,%d0
+    sub.w   %d5,%d0
+    jbpl   1f
+    neg.w   %d0
+1:  cmp.w   %d3,%d0
+    jbhi   .Lsc_next
+    cmp.w   %d0,%d1
+    jbhi   1f
+    lsr.w   #1,%d1
+    jbra   2f
+1:  lsr.w   #1,%d0
+2:  add.w   %d1,%d0                     | расстояние: большее + половина меньшего
+    cmp.w   %d6,%d0
+    jbcc   .Lsc_next
+    move.b  2(%a1),%d1                  | жив: стоит, шагает или бьёт
+    subq.b  #1,%d1
+    cmpi.b  #3,%d1
+    jbcc   .Lsc_next
+    move.b  1(%a1),%d1
+    cmp.b   1(%sp),%d1
+    jbne   .Lsc_next                   | успел сменить сторону
+    btst    #4,56(%a1)
+    jbne   .Lsc_next                   | спрятался
+    moveq   #0,%d1
+    move.b  (%a1),%d1
+    cmp.b   scan_worm,%d1
+    jbeq   .Lsc_next
+    lsl.w   #3,%d1
+    move.w  %d1,%a1
+    add.w   %d1,%d1
+    add.w   %a1,%d1
+    lea     utype+2,%a1
+    move.w  (%a1,%d1.w),%d1             | fl
+    btst    #0,%d1
+    jbeq   1f
+    tst.l   62(%sp)                     | летун, а бить вверх нечем
+    jbeq   .Lsc_next
+1:  btst    #6,%d1
+    jbne   3f
+    move.w  %d0,%d6
+    move.w  %d7,%a2
+.Lsc_next: move.b (%a4,%d7.w),%d7
+    jbne   .Lsc_u
+.Lsc_more: tst.b %d2
+    jbne   .Lsc_side
+    addq.l  #2,%sp
+    move.l  %a2,%d0
+    jbne   .Lsc_out
+    move.l  %a6,%d0
+    jbne   .Lsc_out
+.Lsc_none: tst.b scan_bany
+    jbne   4f
+    moveq   #0,%d0
+.Lsc_out: movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+3:  cmp.w   %a5,%d0                     | мирный: пригодится, если бойцов нет
+    jbcc   .Lsc_next
+    move.w  %d0,%a5
+    move.w  %d7,%a6
+    jbra   .Lsc_next
+4:  movem.l (%sp)+,%d2-%d7/%a2-%a6
+    jmp     scan_blds
+    .section .rodata
+    .balign 2
+unit_at:                                | номер бойца — адрес, младшее слово
+    .set    i, 0
+    .rept   121
+    .word   units_lo + 64 * i
+    .set    i, i + 1
+    .endr
+    .text
+
 | u16 mouse_nibs(volatile u8 *port, u8 *n) — Sega Mouse: линия TR щёлкает, мышь отвечает на TL и выкладывает полубайт. 0 — молчит
         .globl mouse_nibs
         .macro  NIB tr, cc

@@ -158,7 +158,7 @@ typedef struct {
     u8 queue[5], qn; u16 rally;
     u8 repair, flash, tag, busy;               /* busy: в воротах сборщик */
 } Bld;
-extern Bld blds[MAXB + 1]; extern u16 bld_hi;
+extern Bld blds[MAXB + 1]; extern u16 bld_hi; extern u8 blds_moved;       /* blds_moved — дом появился, пропал или сменил хозяина */
 extern const char *const fac_name[7]; extern const char *const bname_fac[6][11];
 int  bld_can(u8 sd, u8 type, u16 x, u16 y); int bld_airy(u8 type, u16 x, u16 y);
 Bld *bld_new(u8 type, u8 sd, u16 x, u16 y, int ready);

@@ -92,6 +92,20 @@ static void zbus_w(u16 a, u8 v) {
 
 /* ---------- порты: пад 3/6 кнопок и мышь Sega ---------- */
 static struct { u8 data, ctrl; int buttons; int phase; s64 t; } port[2];
+#ifdef MD_PROFILE
+/* сверка миров (tools/xcheck/world.py): каждый раз, когда процессор проходит адрес md_trap, в журнал ложится отпечаток
+ * перечисленных байтов RAM; на заходе номер md_trap_at память снимается целиком. md_poke — что сделать на заходе номер [0]:
+ * записать в RAM по адресу [1] слово [2], а при адресе 0 — зажать кнопки [2]: так приказы попадают в один и тот же шаг мира */
+u32 md_trap = 1, md_trap_n, md_trap_len, md_trap_at = ~0u, md_trap_log[65536]; u16 md_trap_list[65536]; u8 md_trap_ram[65536]; u32 md_poke[8192][3], md_poke_n, md_poke_i;
+static void trap(void) {
+    u32 h = 0x811C9DC5u, i; const u8 *m = (const u8 *)ram;
+#define RB(a) m[(a) ^ 1]                                 /* слова памяти лежат в порядке хозяина */
+    for (i = 0; i < md_trap_len; i++) h = (h ^ RB(md_trap_list[i])) * 0x01000193u;
+    if (md_trap_n == md_trap_at) for (i = 0; i < 65536; i++) md_trap_ram[i] = RB(i);
+    for (; md_poke_i < md_poke_n && md_poke[md_poke_i][0] <= md_trap_n; md_poke_i++) { const u32 *q = md_poke[md_poke_i]; if (q[1]) ram[(q[1] & 0xFFFF) >> 1] = (u16)q[2]; else port[0].buttons = (int)q[2]; }
+    md_trap_log[md_trap_n++ & 65535] = h;
+}
+#endif
 static struct { int on, port, dx, dy, btn, cnt; u8 state; int wait; s16 ldx, ldy; u8 lbtn; } ms;
 
 static u8 pad_read(int p) {
@@ -254,6 +268,7 @@ static void run68k(s64 t) {
     while (cpu.cyc * 7 < t) {
 #ifdef MD_PROFILE
         s64 c0 = cpu.cyc; cpu_step(); if (cpu.ppc < ROM_MAX) md_prof[cpu.ppc >> 1] += (u32)(cpu.cyc - c0);
+        if (cpu.ppc == md_trap) trap();
         if ((cpu.a[7] & 0xFFFFFF) < md_sp_min && (cpu.a[7] & 0xFFFFFF) > 0xFF0000) md_sp_min = cpu.a[7] & 0xFFFFFF;
 #else
         cpu_step();

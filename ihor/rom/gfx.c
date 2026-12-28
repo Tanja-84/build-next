@@ -126,6 +126,7 @@ static Look look[MAXU + 1]; u8 look_dirty;
 static void bar(s16 x, s16 y, s16 hp, s16 mx) { u16 k = hp <= 0 ? 0 : (u16)((u16)((u16)hp * 8 + (u16)mx - 1) / (u16)mx); if (k > 8) k = 8; spr_put(x, y, SPR_SIZE(2, 1), ATTR(2, 1, T_FX + FXT_BAR + k * 2)); }
 static const u8 rng_dir[8] = {0, 1, 2, 3, 4, 3, 2, 1};
 
+static u16 zz;                                                 /* дрожь молнии — своя: мир не должен зависеть от того, сколько раз его нарисовали */
 static void draw_shots(void) {
     u16 i;
     if (!shot_live) return;
@@ -135,7 +136,9 @@ static void draw_shots(void) {
         x = (s16)((s->x >> 3) - cam_x); y = (s16)((s->y >> 3) - cam_y);
         if (!VISIBLE(CELL((s->x >> 7) & 63, (s->y >> 7) & 63))) continue;
         if (s->kind == PJ_ZAP) { /* молния: ломаная из восьмёрок */
-            u16 q; for (q = 0; q < 6; q++) spr_put((s16)(x - 4 + ((s->vx * (s16)q) / 6) + (s16)(rnd() & 3) - 1), (s16)(y - 4 + ((s->vy * (s16)q) / 6) + (s16)(rnd() & 3) - 1), sz, ATTR(2, 1, T_FX + FXT_ZAP0 + ((q + s->ttl) & 1))); continue; }
+            u16 q; for (q = 0; q < 6; q++) { s16 jx, jy; zz = (u16)(zz * 5 + 0x3619); jx = (s16)(zz >> 14); zz = (u16)(zz * 5 + 0x3619); jy = (s16)(zz >> 14);
+                spr_put((s16)(x - 5 + (s->vx * (s16)q) / 6 + jx), (s16)(y - 5 + (s->vy * (s16)q) / 6 + jy), sz, ATTR(2, 1, T_FX + FXT_ZAP0 + ((q + s->ttl) & 1))); }
+            continue; }
         if (s->kind == PJ_SHOT) { spr_put((s16)(x - 4), (s16)(y - 4), sz, ATTR(2, 1, T_FX + FXT_BOLT0 + (s->ttl & 1))); continue; }
         if (s->kind == PJ_ROCK || s->kind == PJ_BOMB || s->kind == PJ_BALL) { /* навесом */
             s16 a = (s16)(s->total - s->ttl), h = (s16)(((u16)(a * s->ttl)) / (s->kind == PJ_BALL ? 12 : 5)); if (h > 60) h = 60;

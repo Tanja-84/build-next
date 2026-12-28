@@ -6,7 +6,7 @@ Bld blds[MAXB + 1]; u16 bld_hi; u32 tech_mask; u8 upg_prog;
 static u8 bg_of(u8 type, u8 fac) { return type < BT_WALL ? (u8)((fac < 6 ? fac : 0) * 10 + type) : (u8)(BG_NEUT_HOUSE + type - BT_HOUSE); }
 static int sees(u8 sd) { return side[sd].share; }
 
-void blds_reset(void) { memset(blds, 0, sizeof blds); bld_hi = 0; upg_prog = 0; }
+u8 blds_moved; void blds_reset(void) { memset(blds, 0, sizeof blds); bld_hi = 0; upg_prog = 0; blds_moved = 1; }
 
 static void have_fix(u8 sd) { u16 i, h = 0; for (i = 1; i <= bld_hi; i++) if (blds[i].state == BS_WORK && blds[i].side == sd && blds[i].type < 16) h |= (u16)(1 << blds[i].type); side[sd].have = h; }
 int bld_avail(u8 sd, u8 type) { if (!(tech_mask & (1ul << type)) && side[sd].ai == 0) return 0; return (btype[type].need & ~side[sd].have) == 0; }
@@ -48,7 +48,7 @@ Bld *bld_new(u8 type, u8 sd, u16 x, u16 y, int ready) {
     const BType *t = &btype[type]; u16 id, i, j; Bld *b; u8 g;
     for (id = 1; id <= MAXB; id++) if (blds[id].state == BS_FREE) break;
     if (id > MAXB) return NULL;
-    b = &blds[id]; memset(b, 0, sizeof *b); if (id > bld_hi) bld_hi = id;
+    b = &blds[id]; memset(b, 0, sizeof *b); blds_moved = 1; if (id > bld_hi) bld_hi = id;
     g = bg_of(type, side[sd].fac);
     b->type = type; b->side = sd; b->x = (u8)x; b->y = (u8)y; b->w = t->w; b->h = t->h; b->ov = bgfx[g].ov; b->gfx = g; b->map = A16(BLD_MAPS) + bgfx[g].map;
     b->maxhp = (s16)(t->hp + ((t->hp * side[sd].up_arm) >> 4)); b->state = ready ? BS_WORK : BS_BUILD; b->hp = ready ? b->maxhp : (s16)(b->maxhp >> 3); b->need = t->time; b->rows = ready ? (u8)(t->h * 2 + b->ov) : 1;
@@ -76,7 +76,7 @@ void bld_destroy(u8 id) {
     for (j = 0; j < b->h; j++) for (i = 0; i < b->w; i++) { u16 c = CELL(b->x + i, b->y + j); if (b->type != BT_DOCK) ter_set(c, (rnd() & 1) ? CELL_RUBBLE0 : CELL_RUBBLE1); if (vis && ((i + j) & 1) == 0) fx_new(UG_FX_BOOM, (s16)(CX(c) * 16 + 8), (s16)(CY(c) * 16 + 8), (u8)(4 + (rnd() & 3)), 1); }
     side[sd].nbld--; side[sd].razed++;
     if (b->busy) { Unit *u = &units[b->busy]; if (u->act == ACT_INSIDE) u->act = ACT_INSIDE; }
-    b->state = BS_FREE; b->busy = 0; target_clear((u8)(TB + id)); have_fix(sd);
+    b->state = BS_FREE; blds_moved = 1; b->busy = 0; target_clear((u8)(TB + id)); have_fix(sd);
     while (bld_hi && blds[bld_hi].state == BS_FREE) bld_hi--;
     if (sel_bld == id) { sel_bld = 0; panel_refresh(); }
     if (vis) { shake = b->w >= 3 ? 24 : 12; sfx_at(b->w >= 2 ? SFX_BIGBOOM : SFX_CRUMBLE, (s16)(b->x * 16), (s16)(b->y * 16)); }
