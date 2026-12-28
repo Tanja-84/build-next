@@ -54,17 +54,17 @@ static void step(int input) {
     if (input) ctrl_tick();
     units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick(); feed_tick(); credit_tick(); pulse_tick();
     due++;
-    if (LATE && !skipped) { skipped = 1; panel_tick(); }
+    if (LATE && !skipped) { skipped = 1; if (!reel_tick) panel_tick(); }
     else {
         int late; skipped = 0; frame_sync(); map_view();
-        spr_begin(); panel_sprites(); scene_draw();
-        panel_tick(); if (++mini_t & 1) mini_tick();
+        spr_begin(); if (!reel_tick) panel_sprites(); scene_draw();
+        if (!reel_tick) { panel_tick(); if (++mini_t & 1) mini_tick(); }          /* в хронике панель занята словами диктора */
         late = LATE; path_idle(late); if (late) frame_post(); else frame_end();
         if ((s16)(vbl_count - due) > 2 || (s16)(vbl_count - due) < 0) due = vbl_count;     /* больше двух кадров не навёрстываем */
     }
     b_frame++; if (!(b_frame % 60)) b_time++;
 }
-void run_frames(u16 n) { u8 h = hide_cursor; hide_cursor = 1; while (n-- && !b_result) step(0); hide_cursor = h; pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = 0; }
+void run_frames(u16 n) { u8 h = hide_cursor; hide_cursor = 1; while (n-- && !b_result) step(0); hide_cursor = h; if (reel_tick) return; pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = 0; }     /* хронике нажатия нужны: они её обрывают */
 void cam_pan(u16 c, u8 sp) {
     s16 tx = (s16)(CX(c) * 16 + 8 - 160), ty = (s16)(CY(c) * 16 + 8 - 80); u16 guard = 600; u8 h = hide_cursor; hide_cursor = 1;
     while (guard-- && !b_result) {
@@ -201,17 +201,17 @@ again:
     ai_init(); cam_center(b->start); ctrl_init(); panel_init();
     dish_pre(); b->setup(); dish_apply(); units_spots();
     vdp_ctrl(0x9294); sh_mode(1); split_on(159); map_redraw(); pal_now(); { u16 k; for (k = 0; k < 64; k++) pal_cur[k] = 0; } pal_fade(21);
-    for (i = 0; i < 64; i++) mini_tick();
-    for (i = 0; i < 12; i++) { map_view(); spr_begin(); scene_draw(); panel_tick(); mini_tick(); frame_end(); if (i == 3) display_on(); }
+    for (i = 0; i < 64 && !reel_tick; i++) mini_tick();
+    for (i = 0; i < 12; i++) { map_view(); spr_begin(); scene_draw(); if (!reel_tick) { panel_tick(); mini_tick(); } frame_end(); if (i == 3) display_on(); }
     mus_play(b->music);
-    while (!b_result) { step(!cine); if (b->script && !b_result && !(b_frame & 3)) { b->script(); talk_sweep(); } if (b_pause) pause_menu(); }
+    while (!b_result) { step(!cine && !reel_tick); if (b->script && !b_result && !(b_frame & 3)) { b->script(); talk_sweep(); } if (b_pause) pause_menu(); }
     if (b_result == BR_RESTART) { pal_black(); pal_fade(14); while (pal_busy()) { spr_begin(); scene_draw(); frame_end(); } goto again; }
     if (b_result != BR_QUIT) {
         mus_play(b_result == BR_WIN ? MUS_WIN : MUS_LOSE); voice(b_result == BR_WIN ? VO_WIN : VO_LOSE); sel_clear(); place_bt = 255; cmd_wait = 0; hide_cursor = 1; run_quiet(30); banner(b_result == BR_WIN); pad_down = 0; mouse_down = 0;
         for (i = 0; i < 420; i++) { spr_begin(); fx_tick(); scene_draw(); frame_end(); if (i > 60 && ((pad_down & (K_A | K_START | K_C)) || (mouse_down & MB_L))) break; }
     }
     bstat.kills = side[SD_ME].kills; bstat.lost = side[SD_ME].lost; bstat.razed = side[SD_E1].razed + side[SD_E2].razed + side[SD_E3].razed; bstat.mined = side[SD_ME].mined; bstat.time = b_time;
-    mus_fade(); pal_black(); pal_fade(21); while (pal_busy()) { spr_begin(); scene_draw(); frame_end(); }
+    mus_fade(); pal_black(); pal_fade(21); { u16 keep[64]; u8 m = 21; copy_words(keep, pal_panel, 64); while (pal_busy() || m) { if (m) { m--; pal_dim(pal_panel, keep, m / 3); } spr_begin(); scene_draw(); frame_end(); } }     /* поле и панель гаснут вместе */
     display_off(); split_off(); sh_mode(0); vdp_ctrl(0x9200); spr_begin(); hide_cursor = 0; pad_down = pad_up = 0; txt_blank = 0; band_h = 0;
     return b_result;
 }

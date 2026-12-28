@@ -174,6 +174,8 @@ void pickup(Unit *u) {
 /* ---------- Опарыш ---------- */
 u8 maggot_on; static u16 mg_noise, mg_cell; static u8 mg_unit;
 void maggot_put(u16 c) { Unit *u = unit_new(UG_N_MAGGOT, SD_WILD, c); maggot_on = u != NULL; if (u) { u->frame = 0; u->sight = 0; mg_unit = (u8)unit_id(u); } mg_noise = 0; }
+static void rise(Unit *u, u16 c) { u->order = 1; u->timer = 0; u->cell = u->next = c; u->x = (s16)(CX(c) * 256 + 128); u->y = (s16)(CY(c) * 256 + 128); sfx_at(SFX_MAGGOT, u->x >> 4, u->y >> 4); if (VISIBLE(c)) shake = 20; }
+void maggot_rise(u16 c) { if (maggot_on && c && !units[mg_unit].order) { units[mg_unit].vis = 1; rise(&units[mg_unit], c); } }      /* вылезти здесь и сейчас: по знаку диктора */
 void maggot_noise(u16 c) { if (maggot_on) { mg_noise += 6; if (mg_noise > 1200) mg_noise = 1200; if (!(rnd() & 3)) mg_cell = c; } }
 void maggot_tick(Unit *u) {
     /* order: 0 рыщет, 1 всплывает, 2 жуёт, 3 уходит */
@@ -192,7 +194,7 @@ void maggot_tick(Unit *u) {
             if (!(u->tick & 15) && VISIBLE(u->cell)) { fx_new(UG_FX_MOUND, u->x >> 4, u->y >> 4, 10, 2); if (!(u->tick & 63)) sfx_at(SFX_MAGGOT, u->x >> 4, u->y >> 4); }
         }
         if (!(u->tick & 7) && mg_noise > 60) { /* добыча рядом? */
-            u16 i; for (i = 0; i < ring_cnt[1]; i++) { c = (u16)(u->cell + RING[i]) & 4095; if (m_unit[c] && (m_pass[c] & PB_SOFT) && units[m_unit[c]].act != ACT_INSIDE) { u->order = 1; u->timer = 0; u->cell = u->next = c; u->x = (s16)(CX(c) * 256 + 128); u->y = (s16)(CY(c) * 256 + 128); sfx_at(SFX_MAGGOT, u->x >> 4, u->y >> 4); if (VISIBLE(c)) { shake = 20; msg_at("ОПАРЫШ!", c); } break; } }
+            u16 i; for (i = 0; i < ring_cnt[1]; i++) { c = (u16)(u->cell + RING[i]) & 4095; if (m_unit[c] && (m_pass[c] & PB_SOFT) && units[m_unit[c]].act != ACT_INSIDE) { rise(u, c); if (VISIBLE(c)) msg_at("ОПАРЫШ!", c); break; } }
         }
     } else if (u->order == 1) { u->timer++; u->frame = (u8)(1 + (u->timer >> 3)); if (u->timer >= 31) { u->order = 2; u->timer = 0; } }
     else if (u->order == 2) {

@@ -5,6 +5,14 @@ R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 H = open(R + '/build/assets.h').read(); B = open(R + '/build/assets.bin', 'rb').read()
 VW = int(re.search(r'#define FONT_VW (0x[0-9A-F]+)', H).group(1), 16)
 def w(s): return sum(B[VW + (c - 0x20) * 10] for c in s.encode('cp1251', 'replace') if c >= 0x20)
+def split_w(s):
+    """слова с шириной для переноса, как vwf_word: тире держится за предыдущее, предлог и число в один-два знака — за следующее"""
+    q = s.split(' '); o = []
+    for i, x in enumerate(q):
+        j = i; k = w(x)
+        while len(q[j]) in (1, 2) and q[j][0].isalnum() and q[j][-1].isalnum() and j + 1 < len(q) and q[j + 1] != '—': j += 1; k += w(' ' + q[j])
+        o.append((x, k + (w(' —') if q[j + 1:j + 2] == ['—'] else 0)))
+    return o
 t = subprocess.run(['m68k-linux-gnu-gcc', '-E', '-P', '-m68000', '-DDEBUG', '-I' + R + '/build', '-I' + R + '/rom', R + '/rom/quest.c'], capture_output=True, text=True, check=True).stdout
 enum = {}
 for body in re.findall(r'enum \{([^}]*)\}', t):
@@ -57,8 +65,8 @@ E = lambda k: enum[k]
 OUT, LATER, SAME = 255, 253, 254
 def lines(s, x0=4, lim=300):
     cx = x0; n = 1
-    for q in s.split(' '):
-        if cx + w(q) > lim and cx > x0: n += 1; cx = x0
+    for q, k in split_w(s):
+        if cx + k > lim and cx > x0: n += 1; cx = x0
         cx += w(q) + w(' ')
     return n
 bad = 0

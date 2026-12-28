@@ -327,7 +327,7 @@ void field_sprites(void) { /* поверх поля: разметка строй
 }
 
 /* ---------- ввод ---------- */
-void ctrl_init(void) { pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = mouse_up = 0; }
+void ctrl_init(void) { if (reel_tick) return; pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = mouse_up = 0; }
 volatile u16 ctrl_vbl;                                        /* страница смотрит сюда: управление боем живо, жесты — боевые */
 void ctrl_tick(void) {
     ctrl_vbl = vbl_count;

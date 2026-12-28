@@ -29,7 +29,7 @@ static void dbg_start(void) {
     case 3: for (;;) { u8 h = (u8)(a >> 8); dbg_give((u8)a); if (h & 128) { g.flags = h & 31; difficulty = (h >> 5) & 3; } /* ветки сюжета и сложность — старшим байтом */ { Battle b = *missions[a & 255].b; dbg_cmd = 0; dbg_a = battle_run(&b); } }
     case 4: dbg_give((u8)(a >> 8)); for (;;) switch (a & 255) {
         case 0: intro(); break; case 1: map_screen(g.mission); break; case 2: news_screen(g.mission); break; case 3: camp(); break; case 4: codex_screen(); break; case 5: result_screen(g.mission); break; case 6: defeat_screen(); break; case 7: g.end = (u8)(a >> 13); g.flags = (a >> 8) & 24; ending(); break; case 8: credits(); break;
-        case 9: cauldron(); break; case 10: market(); break; case 11: options_screen(); break; case 12: slot_screen(0); break; case 13: diff_screen(); break; case 14: skirmish(); break; case 15: quest_run(g.mission); break; case 16: missions[g.mission].brief(); cine_close(); break; case 17: if (missions[g.mission].after) missions[g.mission].after(); cine_close(); break; case 18: campaign(); break; }
+        case 9: cauldron(); break; case 10: market(); break; case 11: options_screen(); break; case 12: slot_screen(0); break; case 13: diff_screen(); break; case 14: skirmish(); break; case 15: quest_run(g.mission); break; case 16: missions[g.mission].brief(); cine_close(); break; case 17: if (missions[g.mission].after) missions[g.mission].after(); cine_close(); break; case 18: campaign(); break; case 19: reel_show(g.mission); break; }
     }
 }
 #endif
@@ -45,6 +45,6 @@ int main(void) {
         case 2: skirmish(); break;
         case 3: codex_screen(); break;
         case 4: options_screen(); break;
-        default: intro(); break;
+        default: { static u8 n; if (n++ & 1) { say_auto = 260; intro(); say_auto = 0; } else reel_show((u8)(n >> 1)); break; }      /* никто не играет: то кинохроника, то вступление */
     }
 }

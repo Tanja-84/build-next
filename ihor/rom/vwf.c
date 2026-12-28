@@ -70,7 +70,14 @@ void vwf_flush(void) { /* подряд идущие тайлы — одной п
 }
 int vwf_busy(void) { u16 y; for (y = 0; y < ch; y++) if (dirty[y][0] | dirty[y][1]) return 1; return 0; }
 void vwf_flush_all(void) { while (vwf_busy()) { vwf_flush(); frame_end(); } }
-void vwf_para(const char *s, u8 max) { while (*s) { if (*s == '\n') { s++; if (!vwf_nl(max)) return; continue; } if (*s == ' ') { vwf_put(' '); s++; continue; } { const char *e = s; u16 w = 0; while (*e && *e != ' ' && *e != '\n') w += vwf_w((u8)*e++); if (px + w > cw * 8u && px) if (!vwf_nl(max)) return; while (s < e) vwf_put((u8)*s++); } } }
+static int alnum(u8 c) { return c >= 0xC0 || c == 0xA8 || c == 0xB8 || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); }
+u16 vwf_word(const char *s) { /* ширина слова для переноса. Тире держится за слово перед ним, а предлог, союз и число в один-два знака — за следующее: строку ими не кончают */
+    u16 n = 0;
+    for (;;) { const char *b = s; while (*s && *s != ' ' && *s != '\n' && *s != '|') n += vwf_w((u8)*s++); if (*s != ' ' || !s[1] || s - b > 2 || s == b || !alnum((u8)b[0]) || !alnum((u8)s[-1]) || (u8)s[1] == 0x97) break; n += vwf_w(' '); s++; }
+    if (*s == ' ' && (u8)s[1] == 0x97 && (s[2] == ' ' || !s[2])) n += vwf_w(' ') + vwf_w(0x97);
+    return n;
+}
+void vwf_para(const char *s, u8 max) { while (*s) { if (*s == '\n') { s++; if (!vwf_nl(max)) return; continue; } if (*s == ' ') { vwf_put(' '); s++; continue; } if (px + vwf_word(s) > cw * 8u && px) if (!vwf_nl(max)) return; while (*s && *s != ' ' && *s != '\n') vwf_put((u8)*s++); } }
 
 void vwf_xy(u16 x, u16 y) { px = x; py = y; }
 void vwf_big(const char *s) { /* заголовки: удвоение с достройкой диагоналей, сразу по восемь точек */

@@ -4,6 +4,14 @@ R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 H = open(R + '/build/assets.h').read(); B = open(R + '/build/assets.bin', 'rb').read()
 VW = int(re.search(r'#define FONT_VW (0x[0-9A-F]+)', H).group(1), 16)
 def w(s): return sum(B[VW + (c - 0x20) * 10] for c in s.encode('cp1251', 'replace') if c >= 0x20)
+def words(s):
+    """слова с шириной для переноса, как vwf_word: тире держится за предыдущее, предлог и число в один-два знака — за следующее"""
+    q = s.split(' '); o = []
+    for i, x in enumerate(q):
+        j = i; k = w(x)
+        while len(q[j]) in (1, 2) and q[j][0].isalnum() and q[j][-1].isalnum() and j + 1 < len(q) and q[j + 1] != '—': j += 1; k += w(' ' + q[j])
+        o.append((x, k + (w(' —') if q[j + 1:j + 2] == ['—'] else 0)))
+    return o
 def lit(t): return [m.group(1).replace('\\"', '"').replace('\\n', '\n') for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', t)]
 src = {f: open(R + '/rom/' + f, encoding='utf8').read() for f in sorted(os.listdir(R + '/rom')) if f.endswith('.c')}
 bad = 0
@@ -24,13 +32,13 @@ for h, l, sh, sd, ad in ent:
         for q in (h[:cut], h[cut + 1:]):
             if w(q) * 2 > 304: rep('заголовок', q, w(q) * 2, 304)
     yy = y * 8; cx = 128
-    for wd in l.split(' '):
-        if cx + w(wd) > 300: yy += 11; cx = 128 if yy < (y + 10) * 8 else 6
+    for wd, wk in words(l):
+        if cx + wk > 300: yy += 11; cx = 128 if yy < (y + 10) * 8 else 6
         cx += w(wd) + w(' ')
     if yy + 9 > 208: rep('лид', h, yy + 9, 208)
     cx = 0; n = 1
-    for wd in sd.split(' '):
-        if cx + w(wd) > 298: n += 1; cx = 0
+    for wd, wk in words(sd):
+        if cx + wk > 298: n += 1; cx = 0
         cx += w(wd) + w(' ')
     if n > 4: rep('хроника', sd[:40], n, 4)
     if ad != 'NULL' and w(lit(ad)[0]) > 304: rep('объявление', lit(ad)[0], w(lit(ad)[0]), 304)
@@ -59,8 +67,8 @@ for f, t in src.items():
             if s and len(s) > 27: rep('весть ' + f, s, len(s), 27)
     for m in re.finditer(r'\bask\((?:[^"]*?), "((?:[^"\\]|\\.)*)",\s*((?:"(?:[^"\\]|\\.)*"|NULL)),\s*((?:"(?:[^"\\]|\\.)*"|NULL)),\s*((?:"(?:[^"\\]|\\.)*"|NULL))', t):
         q = m.group(1); op = [lit(x)[0] for x in m.groups()[1:] if x != 'NULL']; cx = 0; n = 1
-        for wd in q.split(' '):
-            if cx + w(wd) > 232: n += 1; cx = 0
+        for wd, wk in words(q):
+            if cx + wk > 232: n += 1; cx = 0
             cx += w(wd) + w(' ')
         if n > 5 - len(op): rep('вопрос ' + f, q[:50], n, 5 - len(op))
         for s in op:
@@ -69,6 +77,16 @@ for f, t in src.items():
         if len(m.group(1)) > 37: rep('подсказка ' + f, m.group(1), len(m.group(1)), 37)
     for m in re.finditer(r'\{"([^"]*)", "([^"]*)", 0\}', t):
         if len(m.group(2)) > 37: rep('подсказка ' + f, m.group(2), len(m.group(2)), 37)
+# разговоры: страница реплики — пять строк по 232 точки, иначе последняя уедет на отдельный лист
+for f, t in src.items():
+    for m in re.finditer(r'\bsay\((\w+), ((?:"(?:[^"\\]|\\.)*"|[^;"]|\n)*?)\);', t):
+        for s in lit(m.group(2)):
+            for p in s.split('|'):
+                cx = 0; n = 1 + p.count('\n')
+                for wd, wk in words(p.replace('\n', ' ')):
+                    if cx + wk > 232 and cx: n += 1; cx = 0
+                    cx += w(wd) + w(' ')
+                if n > 5: rep('реплика ' + f, p[:60], n, 5)
 # строки на бумажном листе
 for f, t in src.items():
     for m in re.finditer(r'page_str\((\d+), [^,]*?(?:\([^)]*\)[^,]*)*, ((?:\w+ \? )?"[^;]*?)\);', t):

@@ -86,7 +86,7 @@ u16 page_para(u16 x, u16 y, const char *s, u8 lines) { /* свой перено�
     while (*s && lines) {
         if (*s == '\n') { s++; y += vwf_pitch; cx = x; lines--; continue; }
         if (*s == ' ') { cx += vwf_w(' '); s++; continue; }
-        { const char *e = s; u16 w = 0; while (*e && *e != ' ' && *e != '\n') w += vwf_w((u8)*e++); if (cx + w > 304 - x && cx > x) { y += vwf_pitch; cx = x; if (!--lines) break; } vwf_xy(cx, y); while (s < e) vwf_put((u8)*s++); cx += w; }
+        { const char *e = s; u16 w = 0; while (*e && *e != ' ' && *e != '\n') w += vwf_w((u8)*e++); if (cx + vwf_word(s) > 304 - x && cx > x) { y += vwf_pitch; cx = x; if (!--lines) break; } vwf_xy(cx, y); while (s < e) vwf_put((u8)*s++); cx += w; }
     }
     return (u16)(y + vwf_pitch);
 }

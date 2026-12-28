@@ -3,14 +3,14 @@
 #include "hero.h"
 
 typedef struct { u8 on, size, wave, step; u16 target, period; u32 next; u8 spot, group, max, sea, rise, skip, miss; u16 shore; } Ai;
-static Ai ais[4];                                             /* SD_E1..SD_E3 и союзник */
-static Ai *ai_of(u8 sd) { return &ais[sd == SD_ALLY ? 3 : sd - SD_E1]; }
+static Ai ais[5];                                             /* SD_E1..SD_E3, союзник и — в кинохронике — сам игрок */
+static Ai *ai_of(u8 sd) { return &ais[sd == SD_ALLY ? 3 : sd == SD_ME ? 4 : sd - SD_E1]; }
 #define RING ((const s16 *)A16(RING_OFF))
 
 void ai_init(void) { memset(ais, 0, sizeof ais); }
 void ai_side(u8 sd, u16 first, u16 period, u8 size) {
     Ai *a = ai_of(sd); a->on = 1; a->size = size; a->period = period; side[sd].ai = 1; a->group = 100; a->skip = 255;
-    { static const u8 lim[4] = {32, 24, 18, 16}; u16 i, n = 0; for (i = 0; i < 4; i++) n += ais[i].on; for (i = 0; i < 4; i++) if (ais[i].on) ais[i].max = lim[n - 1]; }   /* чем больше держав, тем меньше полки: 68000 один на всех */
+    { static const u8 lim[5] = {32, 24, 18, 16, 14}; u16 i, n = 0; for (i = 0; i < 5; i++) n += ais[i].on; for (i = 0; i < 5; i++) if (ais[i].on) ais[i].max = lim[n - 1]; }   /* чем больше держав, тем меньше полки: 68000 один на всех */
     if (difficulty == 0) { first += first >> 1; period += period >> 1; a->period = period; } else if (difficulty == 2) { first -= first >> 2; a->period = (u16)(period - (period >> 2)); }
     a->next = b_frame + (u32)first * 60; side[sd].handicap = difficulty == 0 ? 6 : difficulty == 2 ? 10 : 8;
 }
@@ -99,5 +99,5 @@ static void think(u8 sd) {
     /* волны, оставшиеся без дела, ищут следующую цель */
     for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == sd && u->tag >= 90 && u->order == O_NONE && !u->atgt && !u->target && !(rnd() & 3)) { u16 t; if (UTYPE(u)->fl & UF_SHIP && a->sea) { if (!ts) ts = pick_shore(sd, u->cell); t = ts; } else t = pick_target(sd, u->cell); if (t) order(u, O_AMOVE, t, 0); } else if (ALIVE(u) && u->side == sd && (UTYPE(u)->fl & UF_HARV) && u->order == O_NONE) order(u, O_HARVEST, u->cell, 0); }
 }
-void ai_tick(void) { u8 k = (u8)(b_frame & 31); if (k < 24 && !(k & 7)) { if (ais[k >> 3].on) think((u8)(SD_E1 + (k >> 3))); } else if (k == 28 && ais[3].on) think(SD_ALLY); }
+void ai_tick(void) { u8 k = (u8)(b_frame & 31); if (k < 24 && !(k & 7)) { if (ais[k >> 3].on) think((u8)(SD_E1 + (k >> 3))); } else if (k == 28 && ais[3].on) think(SD_ALLY); else if (k == 30 && ais[4].on) think(SD_ME); }
 void ai_delay(u16 sec) { u8 i; for (i = 0; i < 3; i++) if (ais[i].on) ais[i].next += (u32)sec * 60; }

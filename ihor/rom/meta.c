@@ -43,7 +43,7 @@ void news_screen(u8 m) { /* разворот: на первой полосе —
     /* фото 112x80 слева, текст справа и под ним: холст один, поэтому переносим сами */
     y++; lz_unpack(A16(news_off[n->photo]), (u16 *)(void *)(big_buf + 8704)); dma_now(big_buf + 8704, (u16)(1300 * 32), 140 * 16);
     for (x = 0; x < 10; x++) { for (i = 0; i < 14; i++) cell[i] = ATTR(0, 1, 1300 + x * 14 + i); while (dma_room() < 20) { spr_begin(); frame_end(); } { u16 *b = dma_alloc(14); if (b) { copy_words(b, cell, 14); dma_push(b, (u16)(VRAM_PLANE_B + (1 + y + x) * 128 + 4), 14); } } }
-    { const char *s = n->lead; u16 yy = (u16)(y * 8), cx = 128; while (*s) { if (*s == ' ') { cx += vwf_w(' '); s++; continue; } { const char *e = s; u16 w = 0, lim = 300; while (*e && *e != ' ') w += vwf_w((u8)*e++); if (cx + w > lim) { yy += 11; cx = yy < (y + 10) * 8 ? 128 : 6; } vwf_xy(cx, yy); while (s < e) vwf_put((u8)*s++); cx += w; } } }
+    { const char *s = n->lead; u16 yy = (u16)(y * 8), cx = 128; while (*s) { if (*s == ' ') { cx += vwf_w(' '); s++; continue; } { const char *e = s; u16 w = 0; while (*e && *e != ' ') w += vwf_w((u8)*e++); if (cx + vwf_word(s) > 300) { yy += 11; cx = yy < (y + 10) * 8 ? 128 : 6; } vwf_xy(cx, yy); while (s < e) vwf_put((u8)*s++); cx += w; } } }
     page_show(); sfx(SFX_PAGE); page_wait(); page_turn(); vwf_pitch = 11;
     /* вторая полоса */
     news_head("ВЕСТНИК ИСТИНЫ · СТРАНИЦА ВТОРАЯ", 0, PP_DIM); page_rule(2); news_head(n->side_h, 3, PP_RED); page_para(6, 40, n->side, 4); page_rule(11); news_head("КУРС ДНЯ", 12, PP_RED);
