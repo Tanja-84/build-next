@@ -26,15 +26,17 @@ class Keys:
         d = C.c_void_p(self.d); self.T.XTestFakeMotionEvent(d, -1, x, y, C.c_ulong(0)); self.X.XFlush(d); time.sleep(0.1)
         for on in (1, 0): self.T.XTestFakeButtonEvent(d, 1, on, C.c_ulong(0)); self.X.XFlush(d); time.sleep(0.1)
     def tap(self, k, t=0.08): self.ev(k, 1); time.sleep(t); self.ev(k, 0)
-def shoot(out, b, a, secs, keys, extra=None):
+def shoot(out, b, a, secs, keys, tries=4):
     home = tempfile.mkdtemp(); os.makedirs(home + '/.config/blastem'); c = open('/etc/blastem/default.cfg').read().replace('vsync off', 'vsync on'); open(home + '/.config/blastem/blastem.cfg', 'w').write(c)
     rom = home + '/ihor.bin'; boot_rom(b, a, rom); disp = ':%d' % (100 + os.getpid() % 400); env = dict(os.environ, HOME=home, DISPLAY=disp, SDL_AUDIODRIVER='dummy', LIBGL_ALWAYS_SOFTWARE='1')
     xv = subprocess.Popen(['Xvfb', disp, '-screen', '0', '700x520x24', '-nolisten', 'tcp'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); kb = Keys(disp)
     bl = subprocess.Popen(['/usr/games/blastem', rom, '640', '480'], env=env, stdout=open(home + '/log', 'w'), stderr=subprocess.STDOUT); t0 = time.time(); ev = sorted([(t, 'p', i) for i, t in enumerate(secs)] + [(float(k.split(':')[1]), k.split(':')[0], -1) for k in keys]); n = 0; res = []
-    time.sleep(1.5); kb.click(350, 234); time.sleep(0.3); t0 = time.time()      # окно с жалобой на vsync у виртуального экрана
+    time.sleep(1.5); kb.click(350, 234); time.sleep(0.8); t0 = time.time() - 0.5      # окно с жалобой на vsync у виртуального экрана
     try:
         for t, k, i in ev:
-            time.sleep(max(0, t0 + t - time.time())); old = set(glob.glob(home + '/blastem_*.png')); kb.tap(k)
+            time.sleep(max(0, t0 + t - time.time()))
+            if bl.poll() is not None: break
+            old = set(glob.glob(home + '/blastem_*.png')); kb.tap(k)
             if i >= 0:
                 for _ in range(30):
                     new = set(glob.glob(home + '/blastem_*.png')) - old
@@ -43,6 +45,7 @@ def shoot(out, b, a, secs, keys, extra=None):
                 if new: time.sleep(0.2); f = '%s_%d.png' % (out, i); shutil.copy(new.pop(), f); res.append(f)
                 else: subprocess.call(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'x11grab', '-video_size', '700x520', '-i', disp, '-frames:v', '1', '%s_%d_screen.png' % (out, i)]); res.append('%s_%d_screen.png' % (out, i))
     finally: bl.kill(); xv.kill(); bl.wait(); xv.wait(); log = open(home + '/log').read(); shutil.rmtree(home, ignore_errors=True)
+    if 'stack smashing' in log and tries > 1: return shoot(out, b, a, secs, keys, tries - 1)      # эмулятор сам падает на виртуальном экране примерно раз в четыре запуска, ещё до первой картинки
     if log.strip(): print(log.strip()[:300])
     return res
 if __name__ == '__main__': print(shoot(sys.argv[1], int(sys.argv[2]), int(sys.argv[3], 0), [float(x) for x in sys.argv[4].split(',')], sys.argv[5:]))
