@@ -7,5 +7,5 @@ typedef struct { const char *name; s8 pitch; u8 timbre; } Char;                 
 extern const Char chars[CH_N];
 void port_char(u8 who, u8 fr);                                /* портрет в T_PORT: 0 молчит, 1 говорит, 2 моргнул */
 void blip_voice(u8 who, u8 c);
-void talk_more(void); u8 script_next(void);
+
 #endif

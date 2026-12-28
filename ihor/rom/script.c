@@ -5,7 +5,7 @@
 
 
 static const Seg seg_battle[4] = {{T_ICON, 72}, {T_MINI, 80}, {T_FREE2, 16}, {T_FREE3, 40}};
-static u8 talk_open, cvx = 10; u8 cine_skip;
+static u8 talk_open, cvx = 10; u8 cine_skip, talk_ask;
 static void talk_layout(u8 x0) { /* рамка и сетка холста; рассказчику портрет не нужен — текст стоит по центру */
     u16 x, y; cvx = x0;
     plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL));
@@ -52,9 +52,10 @@ static void type_text(u8 who, const char *s, u8 lines, int hold) {
     vwf_flush(); talk_port(who, 0); idle();
     if (hold) { u16 t = 0; while (!pressed()) { if (!--blink) { blink = (u16)(90 + (rnd() & 127)); talk_port(who, 2); } else if (blink > 80 && !(blink & 7)) talk_port(who, 0); plane_put(VRAM_WINDOW, cvx + 28, 27, ATTR(0, 1, (t++ & 16) ? T_UI + UIT_FILL : T_UI + UIT_VRIVET)); idle(); } plane_put(VRAM_WINDOW, cvx + 28, 27, ATTR(0, 1, vwf_tile(6 * 29 + 28))); }
 }
-void say(u8 who, const char *t) { u8 k; if (cine_on && cine_skip) return; talk_begin(who); type_text(who, t, 5, 1); k = script_next(); if (!k && !cine_on) talk_end(); }
+void say(u8 who, const char *t) { if (cine_on && cine_skip) return; talk_begin(who); type_text(who, t, 5, 1); }
 u8 ask(u8 who, const char *t, const char *a, const char *b, const char *c) {
     const char *op[3]; u8 n = c ? 3 : 2, cur = 0, i, y0, dr = 1; cine_skip = 0; op[0] = a; op[1] = b; op[2] = c; talk_begin(who); type_text(who, t, (u8)(5 - n), 0); y0 = (u8)(5 - n);
+    talk_ask = n;
     for (;;) {
         if (dr) { for (i = 0; i < n; i++) { const char *s = op[i]; vwf_at(0, (u8)(y0 + i)); vwf_line_clear(); vwf_put(i == cur ? 0xBB : ' '); vwf_at(9, (u8)(y0 + i)); while (*s) vwf_put((u8)*s++); } vwf_flush(); dr = 0; }
         idle(); if (pad_down & K_UP) { cur = (u8)((cur + n - 1) % n); dr = 1; sfx(SFX_CLICK); } if (pad_down & K_DOWN) { cur = (u8)((cur + 1) % n); dr = 1; sfx(SFX_CLICK); }
@@ -62,7 +63,7 @@ u8 ask(u8 who, const char *t, const char *a, const char *b, const char *c) {
         if (pad_down & (K_A | K_C | K_START) || (mouse_down & MB_L)) { pad_down = 0; mouse_down = 0; break; }
         pad_down = 0; mouse_down = 0;
     }
-    sfx(SFX_OK); if (!cine_on) talk_end(); return cur;
+    talk_ask = 0; sfx(SFX_OK); return cur;
 }
-/* подряд идущие реплики не должны хлопать панелью: сценарий сам говорит, что разговор продолжается */
-static u8 more_; void talk_more(void) { more_ = 1; } u8 script_next(void) { u8 m = more_; more_ = 0; return m; }
+/* в бою панель возвращается, когда сценарий отработал кадр: подряд идущие реплики ею не хлопают */
+void talk_sweep(void) { if (talk_open && !cine_on) talk_end(); }

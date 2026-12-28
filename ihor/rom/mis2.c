@@ -16,21 +16,21 @@ static void m5_setup(void) {
 static u8 m5_cage(u8 bit, u16 c) { if ((ms_flag >> bit) & 1) return 0; if (mine_near(c, 4) && !foes_near(c, 5)) { ms_flag |= (u16)(1 << bit); cage_out(c); ms_var[1]++; goal_num(0, "Клетки", (u16)ms_var[1], 4); if (ms_var[1] == 4) goal_done(0); return 1; } return 0; }
 static void m5_main(void) {
     BEGIN(0)
-    letterbox(1); SLEEP(50); talk_more(); say(CH_ORC, "Подъём, мясо! Норма — три телеги. Вода — по вторникам."); talk_more(); say(V, "А сегодня какой день?"); talk_more(); say(CH_ORC, "Сегодня — норма."); talk_more(); say(V, "Цепь вы мне дали длинную."); talk_more(); say(CH_ORC, "И что?"); say(V, "Спасибо."); letterbox(0); goal_num(0, "Клетки", 0, 4); goal_set(1, "Взять контору");
+    letterbox(1); SLEEP(50); say(CH_ORC, "Подъём, мясо! Норма — три телеги. Вода — по вторникам."); say(V, "А сегодня какой день?"); say(CH_ORC, "Сегодня — норма."); say(V, "Цепь вы мне дали длинную."); say(CH_ORC, "И что?"); say(V, "Спасибо."); letterbox(0); goal_num(0, "Клетки", 0, 4); goal_set(1, "Взять контору");
     WAIT(count_near(SD_E1, XYD(M5_HQ, 0, 1), 11) == 0 && mine_near(M5_HQ, 9)); goal_done(1); SLEEP(30); convert_all(SD_E1, SD_ME); tech_mask = K2; side[SD_ME].ichor += 1100; side[SD_ME].cap = 34; gate_open(M5_GATE - 3, 7, 1); panel_refresh(); mus_fade();
-    talk_more(); say(Z, "Контора наша. Котёл — на месте, котёл хороший. Только в нём варили сапоги."); talk_more(); say(S, "На холме всадники. Много. И кто-то на троне. Трон несут."); say(Z, "Это Урга. Каган. Прячьте всё, что можно продать. Прячьтесь."); letterbox(1); cam_pan(M5_GATE, 6);
+    say(Z, "Контора наша. Котёл — на месте, котёл хороший. Только в нём варили сапоги."); say(S, "На холме всадники. Много. И кто-то на троне. Трон несут."); say(Z, "Это Урга. Каган. Прячьте всё, что можно продать. Прячьтесь."); letterbox(1); cam_pan(M5_GATE, 6);
     { Unit *u = put(UG_H_URGA, SD_E2, XYD(M5_GATE, 0, 4)); if (u) u->tag = 60; } squad(SD_E2, "MMII", XYD(M5_GATE, 0, 5), 61); side[SD_E2].foe = 0; side[SD_ME].foe &= (u8)~(1 << SD_E2); tag_go(60, O_MOVE, M5_GATE + MW); run_frames(130);
-    talk_more(); say(U, "Кто тут торгуется?"); talk_more(); say(V, "Я."); talk_more(); say(U, "Чем?"); talk_more(); say(V, "Кулаком."); talk_more(); say(U, "Меня продавали трижды. Потом я купила продавцов. Вон они, у трона, на цепи. Левый — мой отец."); talk_more(); say(V, "Меня — один раз. Мне хватило.");
-    talk_more(); say(U, "Докажи, что ты не товар. Продержись, пока песок не вытечет. Выстоишь — уйдёшь на моих лошадях. Нет — останешься. На видном месте."); say(V, "Жмых. Сколько у нас времени?"); 
+    say(U, "Кто тут торгуется?"); say(V, "Я."); say(U, "Чем?"); say(V, "Кулаком."); say(U, "Меня продавали трижды. Потом я купила продавцов. Вон они, у трона, на цепи. Левый — мой отец."); say(V, "Меня — один раз. Мне хватило.");
+    say(U, "Докажи, что ты не товар. Продержись, пока песок не вытечет. Выстоишь — уйдёшь на моих лошадях. Нет — останешься. На видном месте."); say(V, "Жмых. Сколько у нас времени?"); 
     tag_rm(60); tag_rm(61); side[SD_E2].foe = 1 << SD_ME; side[SD_ME].foe |= 1 << SD_E2; cam_pan(M5_HQ, 8); letterbox(0); mus_play(MUS_WAR); goals_clear(); ms_var[2] = 240; goal_time(0, "Песок", 240); feast(M5_HQ); SLEEP(480);
     for (ms_var[3] = 0; ms_var[3] < 9; ms_var[3]++) { { static const char *const w[9] = {"III", "IIRR", "MM", "IIIRR", "IIRRC", "MMM", "HIIRR", "MMRRI", "HHIIRC"}; mission_wave(SD_E2, w[ms_var[3]], XYD((ms_var[3] & 1) ? M5_PIT4 : M5_GATE, 0, (ms_var[3] & 1) ? 0 : 3), XY(M5_HQ)); } SLEEP(1500 - 0); if (ms_var[2] <= 0) break; }
     WAIT(ms_var[2] <= 0); goal_done(0); { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == SD_E2) order(&units[i], O_HOLD, units[i].cell, 0); } side[SD_E2].foe = 0; side[SD_ME].foe &= (u8)~(1 << SD_E2); mus_fade(); letterbox(1);
-    talk_more(); say(U, "Хватит! Песок кончился. А они — нет."); talk_more(); say(U, "Кто тебя продал?"); talk_more(); say(V, "Муж."); talk_more(); say(U, "За что?"); talk_more(); say(V, "Не знаю."); say(U, "Узнай. Я своего спросила. Он сказал — за мир. Я ему этот мир потом показала. Весь. С самого высокого места."); victory();
+    say(U, "Хватит! Песок кончился. А они — нет."); say(U, "Кто тебя продал?"); say(V, "Муж."); say(U, "За что?"); say(V, "Не знаю."); say(U, "Узнай. Я своего спросила. Он сказал — за мир. Я ему этот мир потом показала. Весь. С самого высокого места."); victory();
     END
 }
 static void m5_pits(void) {
     BEGIN(1)
-    WAIT(m5_cage(1, M5_PIT1)); hero_min(HR_ZHMYH, 4); hero_at(HR_ZHMYH, M5_PIT1); puts_n(UG_N_PEASANT, SD_ME, XYD(M5_PIT1, 0, 1), 4); talk_more(); say(Z, "Тебя тоже за суп?"); talk_more(); say(V, "За доверие."); say(Z, "А, это дольше.|Ребята, капитан пришла! Кто может — встать. Кто не может — лежать в сторону врага.");
+    WAIT(m5_cage(1, M5_PIT1)); hero_min(HR_ZHMYH, 4); hero_at(HR_ZHMYH, M5_PIT1); puts_n(UG_N_PEASANT, SD_ME, XYD(M5_PIT1, 0, 1), 4); say(Z, "Тебя тоже за суп?"); say(V, "За доверие."); say(Z, "А, это дольше.|Ребята, капитан пришла! Кто может — встать. Кто не может — лежать в сторону врага.");
     WAIT(ms_var[1] >= 2); if (!b_result) { squad(SD_E1, "II", XYD(M5_HQ, 0, 4), 90); say(CH_ORC, "Бунт! Мясо разговаривает! Поднимай сторожей!"); squad_go(SD_E1, 90, O_AMOVE, XY(M5_PIT1), 0); }
     END
 }
@@ -64,10 +64,10 @@ static void m6_setup(void) {
 static void m6_main(void) {
     BEGIN(0)
     SLEEP(80); goal_set(0, "Убить змея"); goal_set(1, "Сжечь порт врага"); if (!F(GF_GROB)) goal_set(2, "Взять остров Гроб");
-    talk_more(); say(V, "Верфь стоит, шлюпы на воде. По морю ходят только корабли. По морю ходят только осторожные."); say(Z, "Меня тошнит. Это не страх. Страх у меня в желудке не помещается.");
+    say(V, "Верфь стоит, шлюпы на воде. По морю ходят только корабли. По морю ходят только осторожные."); say(Z, "Меня тошнит. Это не страх. Страх у меня в желудке не помещается.");
     WAIT(!tag_unit(50)); goal_done(0); ingr[8] = (u8)(ingr[8] < 8 ? ingr[8] + 2 : 9); SLEEP(50); if (F(GF_GROB)) say(CH_GROB, "Плывёт кверху брюхом! Двенадцать лет он ел моих должников. Теперь придётся прощать долги. ...Нет, не придётся."); else say(Z, "Филе. Тонны филе. Капитан, это самый счастливый день в моей жизни.");
     WAIT(!side[SD_E1].nbld && (F(GF_GROB) || !side[SD_E2].nbld)); goal_done(1); SLEEP(80);
-    if (F(GF_GROB)) { talk_more(); say(CH_GROB, "Горит адмиралтейство! Мальчики, смотрите! Поверните третьего, ему не видно!"); say(V, "Корабли мои?"); say(CH_GROB, "Наши, дочка. Слово вдовы — кремень."); } else { talk_more(); say(CH_GROB, "Утопила. Молодая, злая, красивая... Как я себя узнаю."); say(V, "Я не вы."); say(CH_GROB, "Все так говорят. На первом муже."); } victory();
+    if (F(GF_GROB)) { say(CH_GROB, "Горит адмиралтейство! Мальчики, смотрите! Поверните третьего, ему не видно!"); say(V, "Корабли мои?"); say(CH_GROB, "Наши, дочка. Слово вдовы — кремень."); } else { say(CH_GROB, "Утопила. Молодая, злая, красивая... Как я себя узнаю."); say(V, "Я не вы."); say(CH_GROB, "Все так говорят. На первом муже."); } victory();
     END
 }
 static void m6_fleet(void) { BEGIN(1) SLEEP(5400);
@@ -75,7 +75,7 @@ static void m6_fleet(void) { BEGIN(1) SLEEP(5400);
     END }
 static void m6_side(void) {
     BEGIN(2)
-    WAIT(mine_near(M6_LONE, 9)); talk_more(); say(CH_OLDMAN, "Стойте! Не стреляйте! Я картограф. Последний, который вернулся."); talk_more(); say(V, "Откуда?"); talk_more(); say(CH_OLDMAN, "Я обошёл Твердь кругом. Дважды. Она... лежит."); talk_more(); say(V, "Кто лежит?"); talk_more(); say(CH_OLDMAN, "Земля. На боку. Рисую берег — а рука не поднимается. То есть поднимается. В том и дело, что рука."); say(V, "Старик на солнце перегрелся."); g.codex[0] |= 1; g.gold += 60; msg("+60 ГРОШЕЙ ЗА КАРТУ");
+    WAIT(mine_near(M6_LONE, 9)); say(CH_OLDMAN, "Стойте! Не стреляйте! Я картограф. Последний, который вернулся."); say(V, "Откуда?"); say(CH_OLDMAN, "Я обошёл Твердь кругом. Дважды. Она... лежит."); say(V, "Кто лежит?"); say(CH_OLDMAN, "Земля. На боку. Рисую берег — а рука не поднимается. То есть поднимается. В том и дело, что рука."); say(V, "Старик на солнце перегрелся."); g.codex[0] |= 1; g.gold += 60; msg("+60 ГРОШЕЙ ЗА КАРТУ");
     END
 }
 static void m6_bottle(void) { BEGIN(3) WAIT(mine_near(M6_BOTTLE, 7));
@@ -96,15 +96,15 @@ static void m7_setup(void) {
 static Bld *m7_house(u8 t) { u16 i; for (i = 1; i <= bld_hi; i++) if (blds[i].state != BS_FREE && blds[i].tag == t && blds[i].type == BT_ALTAR) return &blds[i]; return NULL; }
 static void m7_main(void) {
     BEGIN(0)
-    SLEEP(70); ms_var[2] = 600; goal_time(0, "Выстоять", 600); goal_set(1, "Библиотека"); goal_set(2, "Школа"); talk_more(); say(O, "Лестниц три: юг, запад и восток. Лестницы — единственное, что мы строили без магии. И единственное, что ни разу не падало."); say(V, "Башни к лестницам. Стрелков к башням. Архимага — подальше от огня."); 
+    SLEEP(70); ms_var[2] = 600; goal_time(0, "Выстоять", 600); goal_set(1, "Библиотека"); goal_set(2, "Школа"); say(O, "Лестниц три: юг, запад и восток. Лестницы — единственное, что мы строили без магии. И единственное, что ни разу не падало."); say(V, "Башни к лестницам. Стрелков к башням. Архимага — подальше от огня."); 
     WAIT(ms_var[2] <= 330); mus_play(MUS_BOSS); { Bld *a = m7_house(1), *b = m7_house(2); u8 k; for (k = 0; k < 5; k++) { if (a) fx_cell(UG_FX_FIRE, CELL(a->x + (k & 1), a->y + (k >> 1)), 9); if (b) fx_cell(UG_FX_FIRE, CELL(b->x + (k & 1), b->y + (k >> 1)), 9); } } shake = 40; sfx(SFX_BIGBOOM); SLEEP(40); sfx(SFX_BIGBOOM); shake = 40; SLEEP(40);
     if (m7_house(1) && m7_house(2)) {
-        talk_more(); say(CH_MAGE, "Горят библиотека и школа! В школе сорок два ученика! В библиотеке — три тысячи лет!"); talk_more(); say(O, "Людей хватит на одно.");
-        if (ask(V, "Воды — на одно здание. Времени — на полвздоха.", "Спасать учеников", "Спасать книги", NULL)) { g.flags |= GF_LIBRARY; { Bld *b = m7_house(2); if (b) bld_destroy((u8)(b - blds)); } goal_fail(2); side[SD_ME].up_atk++; side[SD_ME].up_arm++; talk_more(); say(O, "...Я помню их всех по фамилиям."); say(CH_MAGE, "Книги целы. В них написано, как жить с этим. Глава двенадцатая. Она пустая."); msg("УСИЛЕНИЕ: УРОН И БРОНЯ"); }
-        else { g.flags &= (u16)~GF_LIBRARY; { Bld *b = m7_house(1); u16 c = CELL(M7_SCH & 63, (M7_SCH >> 6) + 3); if (b) bld_destroy((u8)(b - blds)); puts_n(UG_COLL_RNG, SD_ME, XY(c), 4); puts_n(UG_COLL_CAST, SD_ME, XY(c), 1); } goal_fail(1); talk_more(); say(O, "Три тысячи лет наблюдений.|Ничего. Начнём сначала. Первое наблюдение: дети целы."); say(CH_MAGE, "Старшие просятся в строй. Я сказал им про нейтралитет. Они сказали мне такое, чего мы не преподаём."); }
+        say(CH_MAGE, "Горят библиотека и школа! В школе сорок два ученика! В библиотеке — три тысячи лет!"); say(O, "Людей хватит на одно.");
+        if (ask(V, "Воды — на одно здание. Времени — на полвздоха.", "Спасать учеников", "Спасать книги", NULL)) { g.flags |= GF_LIBRARY; { Bld *b = m7_house(2); if (b) bld_destroy((u8)(b - blds)); } goal_fail(2); side[SD_ME].up_atk++; side[SD_ME].up_arm++; say(O, "...Я помню их всех по фамилиям."); say(CH_MAGE, "Книги целы. В них написано, как жить с этим. Глава двенадцатая. Она пустая."); msg("УСИЛЕНИЕ: УРОН И БРОНЯ"); }
+        else { g.flags &= (u16)~GF_LIBRARY; { Bld *b = m7_house(1); u16 c = CELL(M7_SCH & 63, (M7_SCH >> 6) + 3); if (b) bld_destroy((u8)(b - blds)); puts_n(UG_COLL_RNG, SD_ME, XY(c), 4); puts_n(UG_COLL_CAST, SD_ME, XY(c), 1); } goal_fail(1); say(O, "Три тысячи лет наблюдений.|Ничего. Начнём сначала. Первое наблюдение: дети целы."); say(CH_MAGE, "Старшие просятся в строй. Я сказал им про нейтралитет. Они сказали мне такое, чего мы не преподаём."); }
     }
-    WAIT(ms_var[2] <= 120); { Unit *u; u = put(UG_COLL_FLY, SD_E1, 28, 1); if (u) { u->tag = 70; u->rank = 3; unit_stats(u); u->hp = u->maxhp = 620; order(u, O_AMOVE, M7_BASE, 0); } u = put(UG_COLL_FLY, SD_E1, 34, 1); if (u) { u->tag = 70; u->rank = 2; unit_stats(u); u->hp = u->maxhp = 480; order(u, O_AMOVE, M7_TOP, 0); } } mission_wave(SD_E1, "FFF", 30, 1, XY(M7_BASE)); talk_more(); say(CH_OFFICER, "Говорит флагман «Гуманизм»! Сдавайтесь, пока мы вас не спасли!"); say(S, "Их можно сбить стрелой. Они большие и очень горды собой."); goal_set(3, "Сбить «Гуманизм»");
-    WAIT(ms_var[2] <= 0 && !tag_unit(70)); goal_done(0); goal_done(3); SLEEP(60); talk_more(); say(O, "Они уходят. Мы победили?"); talk_more(); say(V, "Мы остались."); say(O, "Это считается?"); victory();
+    WAIT(ms_var[2] <= 120); { Unit *u; u = put(UG_COLL_FLY, SD_E1, 28, 1); if (u) { u->tag = 70; u->rank = 3; unit_stats(u); u->hp = u->maxhp = 620; order(u, O_AMOVE, M7_BASE, 0); } u = put(UG_COLL_FLY, SD_E1, 34, 1); if (u) { u->tag = 70; u->rank = 2; unit_stats(u); u->hp = u->maxhp = 480; order(u, O_AMOVE, M7_TOP, 0); } } mission_wave(SD_E1, "FFF", 30, 1, XY(M7_BASE)); say(CH_OFFICER, "Говорит флагман «Гуманизм»! Сдавайтесь, пока мы вас не спасли!"); say(S, "Их можно сбить стрелой. Они большие и очень горды собой."); goal_set(3, "Сбить «Гуманизм»");
+    WAIT(ms_var[2] <= 0 && !tag_unit(70)); goal_done(0); goal_done(3); SLEEP(60); say(O, "Они уходят. Мы победили?"); say(V, "Мы остались."); say(O, "Это считается?"); victory();
     END
 }
 static void m7_waves(void) {
@@ -131,10 +131,10 @@ static void m8_setup(void) {
 static void m8_main(void) {
     BEGIN(0)
     SLEEP(80); goal_num(0, "Склепы", 0, 3); goal_set(1, "Сберечь посёлок"); goal_set(2, "Найти Счетовода"); say(O, "Мертвецы идут из склепов. Пока склеп стоит — они не кончатся. Как бюрократия.");
-    WAIT(come(0, M8_VIL, 5)); talk_more(); say(C, "Сорок."); talk_more(); say(V, "Велена."); talk_more(); say(C, "Я знаю. Я считаю не вас."); talk_more(); say(V, "А что?"); say(C, "То, что останется.|Я пойду с вами. Одному считать... тише."); { Unit *u = tag_unit(61); u16 c = u ? u->cell : M8_VIL; if (u) unit_remove(u); hero_min(HR_COUNT, 6); hero_at(HR_COUNT, c); } goal_done(2);
+    WAIT(come(0, M8_VIL, 5)); say(C, "Сорок."); say(V, "Велена."); say(C, "Я знаю. Я считаю не вас."); say(V, "А что?"); say(C, "То, что останется.|Я пойду с вами. Одному считать... тише."); { Unit *u = tag_unit(61); u16 c = u ? u->cell : M8_VIL; if (u) unit_remove(u); hero_min(HR_COUNT, 6); hero_at(HR_COUNT, c); } goal_done(2);
     WAIT(side[SD_E1].nbld <= 2); goal_num(0, "Склепы", 1, 3); SLEEP(40); say(Z, "Заколотили. Знаешь, что страшно? Они спасибо сказали. Ртом. Без звука.");
     WAIT(side[SD_E1].nbld <= 1); goal_num(0, "Склепы", 2, 3); SLEEP(40); say(C, "Тридцать девять."); 
-    WAIT(side[SD_E1].nbld == 0); goal_num(0, "Склепы", 3, 3); goal_done(0); SLEEP(90); goal_done(1); talk_more(); say(CH_ALIEN, "Спасибо. Мы остались в количестве, достаточном для благодарности."); say(O, "Они все шли к середине Тверди. Все до одного. Капитан, что там, в середине?"); say(C, "Тридцать восемь."); victory();
+    WAIT(side[SD_E1].nbld == 0); goal_num(0, "Склепы", 3, 3); goal_done(0); SLEEP(90); goal_done(1); say(CH_ALIEN, "Спасибо. Мы остались в количестве, достаточном для благодарности."); say(O, "Они все шли к середине Тверди. Все до одного. Капитан, что там, в середине?"); say(C, "Тридцать восемь."); victory();
     END
 }
 static void m8_crypts(void) { /* склепы рожают молчунов: по очереди на посёлок и на базу */
@@ -145,10 +145,10 @@ static void m8_crypts(void) { /* склепы рожают молчунов: п�
     END }
 static void m8_mute(void) {
     BEGIN(2)
-    WAIT(come(1, M8_MUTE, 3)); talk_more(); say(CH_MUTE, "(Ладонь к груди. Ладонь к земле. И снова: к груди — к земле.)"); talk_more(); say(V, "Чего он хочет?"); talk_more(); say(O, "Осторожно, это их пророк. Он сам зашил себе рот."); if (hero_unit(HR_COUNT)) { talk_more(); say(C, "Он просит послушать."); } mus_fade(); sfx(SFX_BEAT); run_frames(50); sfx(SFX_BEAT); run_frames(50); sfx(SFX_BEAT); run_frames(60); talk_more(); say(V, "Это моё сердце?"); talk_more(); say(CH_MUTE, "(Он качает головой. Он плачет. У Безмолвных не бывает слёз — но вот они.)"); say(Z, "Дайте ему супа, что ли."); ingr[7] = (u8)(ingr[7] < 9 ? ingr[7] + 1 : 9); g.flags |= GF_COUNT; mus_play(MUS_ALIEN);
+    WAIT(come(1, M8_MUTE, 3)); say(CH_MUTE, "(Ладонь к груди. Ладонь к земле. И снова: к груди — к земле.)"); say(V, "Чего он хочет?"); say(O, "Осторожно, это их пророк. Он сам зашил себе рот."); if (hero_unit(HR_COUNT)) { say(C, "Он просит послушать."); } mus_fade(); sfx(SFX_BEAT); run_frames(50); sfx(SFX_BEAT); run_frames(50); sfx(SFX_BEAT); run_frames(60); say(V, "Это моё сердце?"); say(CH_MUTE, "(Он качает головой. Он плачет. У Безмолвных не бывает слёз — но вот они.)"); say(Z, "Дайте ему супа, что ли."); ingr[7] = (u8)(ingr[7] < 9 ? ingr[7] + 1 : 9); g.flags |= GF_COUNT; mus_play(MUS_ALIEN);
     END
 }
-static void m8_lamp(void) { BEGIN(3) WAIT(come(2, M8_LANT, 4)); talk_more(); say(CH_PRIEST, "Стой! Живые? Докажи. Скажи что-нибудь глупое."); talk_more(); say(Z, "Война скоро кончится."); say(CH_PRIEST, "Живые. Держи фляжку, повар. Она без дна. Как и всё тут."); if (!relic_give(RL_FLASK)) g.bag[RL_FLASK]++; msg("ФЛЯГА БЕЗ ДНА"); sfx(SFX_PICK); END }
+static void m8_lamp(void) { BEGIN(3) WAIT(come(2, M8_LANT, 4)); say(CH_PRIEST, "Стой! Живые? Докажи. Скажи что-нибудь глупое."); say(Z, "Война скоро кончится."); say(CH_PRIEST, "Живые. Держи фляжку, повар. Она без дна. Как и всё тут."); if (!relic_give(RL_FLASK)) g.bag[RL_FLASK]++; msg("ФЛЯГА БЕЗ ДНА"); sfx(SFX_PICK); END }
 static void m8_script(void) { m8_main(); if (!b_result) m8_crypts(); if (!b_result) m8_mute(); if (!b_result) m8_lamp(); if (!(b_frame & 63) && b_time > 5) { if (!side[SD_ALLY].nbld) defeat("ПОСЁЛОК ЗАМОЛЧАЛ"); else if (!side[SD_ME].nbld) defeat("ТЕПЕРЬ ТИХО И ЗДЕСЬ"); } }
 const Battle b_m8 = {NULL, MAP_M8_W, MAP_M8_H, MAP_M8_B, MUS_ALIEN, M8_START, FACS(FC_DOGS, FC_NEUT, FC_NEUT, FC_NEUT, FC_HIVE), FC_HIVE, FC_DOGS, FC_NEUT, K4, 1700, m8_setup, m8_script, "СЧЁТ НЕ СОШЁЛСЯ", NULL, MAP_M8};
 void m8_after(void) { heroes[HR_COUNT].on = 1; pic_show(SC_SWAMP, PF_DRIFT); mus_play(MUS_ALIEN); say(CH_ALIEN, "Вы спрашивали, почему мы прилетели. Наш мир тоже был чей-то."); say(V, "Чей?"); say(CH_ALIEN, "Мы не знали, что чей-то. Мы думали — просто мир. Тёплый, вкусный. Мы строили вышки. У нас были газеты.|А потом стало тихо."); say(V, "И что было в тишине?"); say(CH_ALIEN, "Он открыл глаза.|Простите. Мне надо покормить детей."); }

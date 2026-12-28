@@ -18,7 +18,7 @@ static void side_pal(u16 line, u8 fac) { u16 c[16], i; copy_words(c, uni_pal, 16
 void dbg_tick(void); void dish_pre(void); void dish_apply(void);
 static void feed_tick(void) { u16 i; if ((side[SD_ME].b_fl & BFL_REGEN) && !(b_frame & 127)) for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == SD_ME && u->hp < u->maxhp) { u->hp += 2 + (u->maxhp >> 6); if (u->hp > u->maxhp) u->hp = u->maxhp; } } }
 static void step(int input) {
-    dbg_tick();
+    dbg_tick(); talk_sweep();
     if (input) ctrl_tick();
     units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick(); feed_tick();
     map_view();
@@ -121,9 +121,9 @@ void ai_alarm(u16 c) { if (b_frame - alarm_at < 700 && alarm_at) return; alarm_a
 
 /* ---------- бой ---------- */
 static void banner(int win) { /* крупная строка на слое A поверх поля */
-    const char *s = win ? "ПОБЕДА" : "ПОРАЖЕНИЕ", *q = win ? "ВЫЖИВШИЕ ПОЛУЧАТ ЕЩЁ ОДНУ ВОЙНУ" : lose_why ? lose_why : "ЗАТО КАКИЕ БЫЛИ ПЛАНЫ"; u16 i, n = slen(s), m = slen(q), y = (u16)((cam_y >> 3) + 9), x = (u16)((cam_x >> 3) + 20);
+    const char *s = win ? "ПОБЕДА" : "ПОРАЖЕНИЕ", *q = win ? "ВЫЖИВШИЕ ПОЛУЧАТ ЕЩЁ ОДНУ ВОЙНУ" : lose_why ? lose_why : "ЗАТО КАКИЕ БЫЛИ ПЛАНЫ"; u16 i, n = slen(s), m = slen(q), y = (u16)((cam_y >> 3) + 9), x = (u16)((cam_x >> 3) + 20), tb = txt_blank; txt_blank = T_SHROUD;
     for (i = 0; i < 40; i++) { plane_put(VRAM_PLANE_A, x - 20 + i, y - 1, ATTR(0, 1, T_SHROUD)); plane_put(VRAM_PLANE_A, x - 20 + i, y, ATTR(0, 1, T_SHROUD)); plane_put(VRAM_PLANE_A, x - 20 + i, y + 1, ATTR(0, 1, T_SHROUD)); plane_put(VRAM_PLANE_A, x - 20 + i, y + 2, ATTR(0, 1, T_SHROUD)); }
-    { char t[2] = {0, 0}; for (i = 0; i < n; i++) { t[0] = s[i]; txt8(VRAM_PLANE_A, (u16)(x - n + i * 2), y, t, 2); } } txt8(VRAM_PLANE_A, (u16)(x - (m >> 1)), (u16)(y + 1), q, 2);
+    { char t[2] = {0, 0}; for (i = 0; i < n; i++) { t[0] = s[i]; txt8(VRAM_PLANE_A, (u16)(x - n + i * 2), y, t, 2); } } txt8(VRAM_PLANE_A, (u16)(x - (m >> 1)), (u16)(y + 1), q, 2); txt_blank = tb;
 }
 BStat bstat;
 u8 battle_run(const Battle *b) {
@@ -150,7 +150,7 @@ again:
     for (i = 0; i < 40; i++) { mini_tick(); }
     for (i = 0; i < 12; i++) { map_view(); spr_begin(); scene_draw(); panel_tick(); mini_tick(); frame_end(); if (i == 3) display_on(); }
     mus_play(b->music);
-    while (!b_result) { step(!cine); if (b->script && !b_result) b->script(); if (b_pause) pause_menu(); }
+    while (!b_result) { step(!cine); if (b->script && !b_result) { b->script(); talk_sweep(); } if (b_pause) pause_menu(); }
     if (b_result == BR_RESTART) { pal_black(); pal_fade(14); while (pal_busy()) { spr_begin(); scene_draw(); frame_end(); } goto again; }
     if (b_result != BR_QUIT) {
         mus_play(b_result == BR_WIN ? MUS_WIN : MUS_LOSE); voice(b_result == BR_WIN ? VO_WIN : VO_LOSE); sel_clear(); place_bt = 255; cmd_wait = 0; hide_cursor = 1; run_quiet(30); banner(b_result == BR_WIN); pad_down = 0; mouse_down = 0;

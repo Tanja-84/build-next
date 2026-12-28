@@ -57,6 +57,11 @@ class MD:
         w = wave.open(path, 'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(a.tobytes()); w.close()
         return a.reshape(-1, 2)
 
+    def mem(self, s, off, n):
+        """n байт памяти разом, в порядке 68000"""
+        a = ((self.sym[s] if isinstance(s, str) else s) + off) & 0xFFFF
+        if not hasattr(self, '_ram'): self.L.md_ram_ptr.restype = C.POINTER(C.c_uint16); self._ram = np.ctypeslib.as_array(self.L.md_ram_ptr(), (0x8000,))
+        return self._ram[a >> 1:(a + n + 1) >> 1].astype('>u2').tobytes()
     def r16(self, s, off=0): return self.L.md_ram16((self.sym[s] if isinstance(s, str) else s) + off)
     def r8(self, s, off=0): return self.L.md_ram8((self.sym[s] if isinstance(s, str) else s) + off)
     def s16(self, s, off=0):
@@ -65,8 +70,12 @@ class MD:
     def w16(self, s, v, off=0): self.L.md_ram_w16((self.sym[s] if isinstance(s, str) else s) + off, v & 0xFFFF)
     def info(self):
         a = (C.c_int32 * 16)(); self.L.md_dbg_info(a)
-        k = ['faults', 'fault_addr', 'fault_pc', 'pc', 'ymviol', 'unmapped', 'dma_bytes', 'dma_over', 'spr_line', 'dac_cnt']
+        k = ['faults', 'fault_addr', 'fault_pc', 'pc', 'ymviol', 'unmapped', 'dma_bytes', 'dma_over', 'spr_line', 'dac_cnt', 'un_a', 'un_pc']
         return dict(zip(k, [int(x) & 0xFFFFFFFF for x in a]))
+    def blame(self):
+        """кто первым обратился мимо памяти: функция и возможные вызывавшие"""
+        i = self.info(); self.L.md_dbg_stack.restype = C.c_uint32; st = [self.L.md_dbg_stack(k) for k in range(16)]
+        return '%06X из %s' % (i['un_a'], self.func_at(i['un_pc'])), [self.func_at(x) for x in st if 0x200 < x < 0x80000]
     def func_at(self, pc):
         best = None
         for n, a in self.sym.items():

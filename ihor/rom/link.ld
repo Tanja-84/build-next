@@ -21,7 +21,7 @@ SECTIONS {
     } > ram
     __data_words = (__data_end - __data_start) / 2;
     .bss (NOLOAD) : {
-        *(.bss .bss.[!z]* COMMON)
+        *(.bss .bss.[!z]* .bss.z[!h]* .bss.zh[!i]* COMMON)
         . = ALIGN(4);
         __bss_low_end = .;
     } > ram

@@ -34,7 +34,8 @@ u32 md_prof[ROM_MAX / 2];
 static s16 abuf[ABUF * 2]; static u32 a_w, a_r;
 static s64 ym_time, psg_time; static u32 a_rate = 48000; static u32 a_frac; static int a_pl, a_pr;
 static s32 lp_l, lp_r, dc_l, dc_r;
-static u32 md_unmapped;
+static u32 md_unmapped, md_un_a, md_un_pc, md_un_st[16];
+static void unmapped(u32 a);
 
 static void audio_sync(s64 t) {
     while (ym_time < t) {
@@ -155,7 +156,7 @@ static void io_write(u32 a, u8 v) {
 /* ---------- шина 68000 ---------- */
 static u8 z_space_r(u32 a) {
     z80_sync(cpu.cyc * 7);
-    if (!z_busreq || !z_run) { if (z_run) md_unmapped++; }
+    if (!z_busreq || !z_run) { if (z_run) unmapped(a); }
     a &= 0x7FFF;
     if (a < 0x4000) return zram[a & 0x1FFF];
     if (a < 0x6000) { audio_sync(cpu.cyc * 7); return (u8)(ym.status | (cpu.cyc < ym.busy_until ? 0x80 : 0)); }
@@ -163,12 +164,16 @@ static u8 z_space_r(u32 a) {
 }
 static void z_space_w(u32 a, u8 v) {
     z80_sync(cpu.cyc * 7);
-    if (z_run && !z_busreq) md_unmapped++;
+    if (z_run && !z_busreq) unmapped(a);
     a &= 0x7FFF;
     if (a < 0x4000) zram[a & 0x1FFF] = v;
     else if (a < 0x6000) { audio_sync(cpu.cyc * 7); ym_write(a & 3, v, cpu.cyc); }
     else if (a < 0x6100) zbus_w((u16)a, v);
     else if (a >= 0x7F00) { audio_sync(cpu.cyc * 7); psg_write(v); }
+}
+/* первое обращение мимо: адрес, место и верх стека — чтобы найти виновника */
+static void unmapped(u32 a) {
+    if (!md_unmapped++) { u32 i, sp = cpu.a[7] & 0xFFFF; md_un_a = a; md_un_pc = cpu.pc; for (i = 0; i < 16; i++) { md_un_st[i] = ((u32)ram[(sp & 0xFFFF) >> 1] << 16) | ram[((sp + 2) & 0xFFFF) >> 1]; sp += 2; } }
 }
 static u16 vdp_rd(u32 a) {
     switch (a & 0x1C) { case 0: return vdp_r_data(); case 4: return vdp_status(); case 8: return vdp_hv(); }
@@ -181,7 +186,7 @@ static u32 bus_r16(u32 a) {
     if ((a >> 16) == 0xA0) { u32 v = z_space_r(a); return (v << 8) | v; }
     if ((a & 0xFFFFE0) == 0xA10000) { u32 v = io_read(a); return (v << 8) | v; }
     if ((a & 0xFFFF00) == 0xA11100) { z80_sync(cpu.cyc * 7); return (z_busreq && z_run) ? 0x0000 : 0x0100; }
-    md_unmapped++;
+    unmapped(a);
     return 0;
 }
 static u32 bus_r8(u32 a) {
@@ -212,7 +217,7 @@ static void bus_w16(u32 a, u32 v) {
     if (a < 0x400000) { if (sram_map && a >= 0x200000 && a < 0x208000) { sram[(a & 0x7FFF) >> 1] = (u8)v; sram_dirt = 1; } return; }
     if (a == 0xA130F0) { sram_map = v & 1; return; }
     if ((a & 0xFFFFF0) == 0xA14000 || (a & 0xFFFF00) == 0xA13000) return;
-    md_unmapped++;
+    unmapped(a);
 }
 static void bus_w8(u32 a, u32 v) {
     if (a >= 0xE00000) { u16 *p = &ram[(a & 0xFFFF) >> 1]; *p = (a & 1) ? (u16)((*p & 0xFF00) | (v & 0xFF)) : (u16)((*p & 0xFF) | (v << 8)); return; }
@@ -317,9 +322,11 @@ int md_state_load(const u8 *b) { u32 h[2]; memcpy(h, b, 8); if (h[0] != 0x494B48
 #undef X
     return 1; }
 #ifdef MD_NATIVE
-void md_dbg_info(s32 *o);
+void md_dbg_info(s32 *o); u32 md_dbg_stack(u32 i); u16 *md_ram_ptr(void);
+u16 *md_ram_ptr(void) { return ram; }
+u32 md_dbg_stack(u32 i) { return md_un_st[i & 15]; }
 void md_dbg_info(s32 *o) {
     o[0] = (s32)cpu.faults; o[1] = (s32)cpu.fault_addr; o[2] = (s32)cpu.fault_pc; o[3] = (s32)cpu.pc; o[4] = (s32)ym.busy_viol; o[5] = (s32)md_unmapped;
-    o[6] = (s32)vdp.dma_bytes_frame; o[7] = (s32)vdp.dma_lines_over; o[8] = (s32)vdp.spr_max_line; o[9] = (s32)ym.dac_cnt;
+    o[6] = (s32)vdp.dma_bytes_frame; o[7] = (s32)vdp.dma_lines_over; o[8] = (s32)vdp.spr_max_line; o[9] = (s32)ym.dac_cnt; o[10] = (s32)md_un_a; o[11] = (s32)md_un_pc;
 }
 #endif

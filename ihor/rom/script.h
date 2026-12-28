@@ -23,7 +23,7 @@ void goal_set(u8 i, const char *s); void goal_done(u8 i); void goal_fail(u8 i); 
 /* ---------- разговоры: бой стоит, пока говорят ---------- */
 void say(u8 who, const char *text);
 u8   ask(u8 who, const char *text, const char *a, const char *b, const char *c);     /* выбор: 0, 1, 2 */
-void talk_hush(void); void panel_pal_reset(void); extern u8 cine_skip; extern const char *talk_cap;                  /* кино: замолчать; START пропускает сцену */
+void talk_hush(void); void talk_sweep(void); void panel_pal_reset(void); extern u8 cine_skip; extern const char *talk_cap;                  /* кино: замолчать; START пропускает сцену */
 void letterbox(int on);                                     /* сценка: курсор спрятан, управление отобрано */
 void cam_pan(u16 cell, u8 speed);                           /* плавно довести камеру, мир живёт */
 void run_frames(u16 n);                                     /* мир живёт n кадров без управления */
