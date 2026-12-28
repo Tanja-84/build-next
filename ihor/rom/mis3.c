@@ -66,7 +66,7 @@ static void m9_inn(void) {
 static void m9_sheep(void) { BEGIN(3) WAIT(come(1, M9_SHEEP, 5));
     say(CH_PEASANT, "Капитан, запретили экспорт овец. А они не знают и экспортируются сами. Каждую ночь. По одной, через забор."); 
     say(Z, "Я пробовал их считать. Проснулся через сутки."); END }
-static void m9_script(void) { m9_tick(); m9_main(); if (!b_result) m9_carts(); if (!b_result) m9_inn(); if (!b_result) m9_sheep(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld) defeat("ПОМОЩЬ НЕ ДОШЛА"); }
+static void m9_script(void) { m9_tick(); m9_main(); if (!b_result) m9_carts(); if (!b_result) m9_inn(); if (!b_result) m9_sheep(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld) defeat("Помощь не дошла."); }
 const Battle b_m9 = {NULL, MAP_M9_W, MAP_M9_H, MAP_M9_B, MUS_CALM2, M9_START, FACS(FC_DOGS, FC_EMP, FC_NEUT, FC_NEUT, FC_NEUT), FC_NEUT, FC_DOGS, FC_EMP, K4 & ~(KB(BT_REF) | KR(R_HARV)), 1500, m9_setup, m9_script, "САНКЦИИ", NULL, MAP_M9};
 void m9_after(void) {
     g.flags |= GF_LETTER; pic_show(SC_OFFICE, PF_FIRE); mus_play(MUS_LAMENT); say(S, "Капитан. В подвале ящики. На каждом: «Вскрыто. Проверено. Не доставлено». Там тысячи писем."); say(S, "Это — вам. Я не читала. Только имя на конверте."); say(V, "...Почерк.");
@@ -101,7 +101,7 @@ static void m10_main(void) {
 }
 static void m10_dragon(void) {
     BEGIN(1)
-    WAIT(come(0, M10_DRAG, 4) && tag_unit(50)); say(NARR, "Дракон лежит на горе золота и кашляет. Дым идёт колечками. Ему очень много лет, и последние двести — подряд."); say(O, "Последний. Ихор кончается — и драконы тоже.");
+    WAIT(tag_unit(50) && come(0, M10_DRAG, 4)); say(NARR, "Дракон лежит на горе золота и кашляет. Дым идёт колечками. Ему очень много лет, и последние двести — подряд."); say(O, "Последний. Ихор кончается — и драконы тоже.");
     { u8 a = ask(V, "Золотой глаз приоткрылся и ждёт.", "Накормить (400 ихора)", "Добить из жалости", "Не будить"); if (a == 0 && side[SD_ME].ichor >= 400) { side[SD_ME].ichor -= 400; say(Z, "Сорок порций, без соли. В его возрасте соль нельзя."); say(NARR, "Дракон ест. Потом смотрит на перевал. Потом на Жмыха. Встаёт — и гора золота осыпается, как песок."); { Unit *u = tag_unit(50); if (u) { unit_convert(u, SD_ALLY); u->tag = 51; u->hp = u->maxhp; order(u, O_AMOVE, F(GF_URGA) ? M10_G1 : M10_G1, 0); } } side[SD_ME].ichor += 500; sfx(SFX_COIN); msg("ДРАКОН СЫТ. ДРАКОН ЗА НАС"); ms_var[1] = 1; mus_play(MUS_BOSS); }
       else if (a == 1) { Unit *u = tag_unit(50); if (u) { unit_convert(u, SD_WILD); u->tag = 0; } say(V, "Прости, старик."); } else { say(V, "Пусть спит. Хоть кто-то."); ms_flag &= (u16)~1; ptp->at = 0; } }
     SLEEP(400); if (!b_result && !ms_var[1] && !count_type(SD_WILD, UG_N_DRAGON)) { side[SD_ME].ichor += 1200; ingr[0] = (u8)(ingr[0] < 8 ? ingr[0] + 2 : 9); }
@@ -110,7 +110,7 @@ static void m10_dragon(void) {
 static void m10_fly(void) { if (ms_var[1] != 1 || (b_frame & 127)) return; { Unit *u = tag_unit(51); static const u16 to[4] = {M10_G1, M10_MID, M10_G2, M10_HQ}; if (u && !u->atgt && !u->target) { if (dist_cells(u->cell, to[ms_var[2] & 3]) < 4 && ms_var[2] < 3) ms_var[2]++; order(u, O_AMOVE, to[ms_var[2]], 0); } } }
 static void m10_ice(void) { BEGIN(2) WAIT(come(1, M10_ICE, 5)); say(NARR, "Во льду — корабль. Похож на раковину. Внутри, рядами, спят Пришлые."); say(C, "Вторая лодка. Сто сорок четыре. Мы думали, они передумали лететь."); say(S, "Они живы?"); say(C, "Им снится, что долетели."); say(O, "Можно растопить. Я взял спички."); say(V, "Не надо. Пусть хоть кто-то долетел."); if (!relic_give(RL_CLOCK)) g.bag[RL_CLOCK]++; msg("ЧАСЫ СЧЕТОВОДА"); sfx(SFX_LEVEL); END }
 static void m10_rival(void) { BEGIN(3) WAIT(b_time > 10 && !has_hq(SD_E2) && !side[SD_E2].nbld); goal_done(3); SLEEP(40); if (F(GF_URGA)) { say(CH_AELVIN, "Мы отступаем. Мы помним это место. Мы будем помнить его дольше, чем оно простоит."); } else say(U, "Хорошо дерёшься. Ухожу. Долг удвою: за моральный ущерб. Моральный — это когда больно, а продать нечего."); { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == SD_E2) { units[i].tag = 99; order(&units[i], O_MOVE, F(GF_URGA) ? CELL(53, 50) : CELL(3, 50), 0); } } SLEEP(900); { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == SD_E2) unit_remove(&units[i]); } END }
-static void m10_script(void) { m10_main(); if (!b_result) m10_dragon(); m10_fly(); if (!b_result) m10_ice(); if (!b_result) m10_rival(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld) defeat("ПЕРЕВАЛ НЕПРИСТУПЕН"); }
+static void m10_script(void) { m10_main(); if (!b_result) m10_dragon(); m10_fly(); if (!b_result) m10_ice(); if (!b_result) m10_rival(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld) defeat("Перевал неприступен."); }
 const Battle b_m10 = {NULL, MAP_M10_W, MAP_M10_H, MAP_M10_B, MUS_WAR, M10_START, FACS(FC_DOGS, FC_EMP, FC_COURT, FC_NEUT, FC_HORDE), FC_HORDE, FC_DOGS, FC_EMP, K5, 1900, m10_setup, m10_script, "ПЕРЕВАЛ", NULL, MAP_M10};
 void m10_after(void) { pic_show(SC_PASS, PF_SNOW); mus_play(MUS_LAMENT); say(S, "Отсюда видно весь Златоглав. Купола. Огни. Красиво. Похоже на..."); say(O, "Не говори."); say(S, "...на лицо."); say(V, "Это проспекты."); say(S, "Проспекты улыбаются?"); say(V, "Спите. Завтра рано вставать."); say(C, "Десять."); }
 
@@ -140,7 +140,7 @@ static void m11_main(void) {
 }
 static void m11_press(void) {
     BEGIN(1)
-    WAIT(come(0, M11_PRESS, 5) && !foes_near(M11_PRESS, 6)); say(CH_NEWS, "Не стреляйте! Я редактор! Я сорок лет писал правду! ...Наоборот. Но грамотно!");
+    WAIT(!(b_frame & 15) && !foes_near(M11_PRESS, 6) && come(0, M11_PRESS, 5)); say(CH_NEWS, "Не стреляйте! Я редактор! Я сорок лет писал правду! ...Наоборот. Но грамотно!");
     { u8 a = ask(V, "Станки тёплые. Завтрашний номер уже набран: «ГРОШ РАЗБИТА».", "«Можно домой»", "«Враг во дворце!»", "Сжечь станки"); ms_var[1] = (s16)(a + 1);
       if (a == 0) { say(CH_NEWS, "Два слова? На первую полосу? Да у нас шрифта такого нет... честного."); { u16 i; u8 n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == SD_E1 && units[i].type < UG_H_VELENA && (rnd_n(5) < 2)) { unit_convert(&units[i], SD_NEUT); units[i].tag = 0; n++; } } msg("ГАРНИЗОН УХОДИТ ДОМОЙ"); }
       else if (a == 1) { say(CH_NEWS, "Это же ложь! ...Прекрасная. Сейчас наберём."); squad_go(SD_E1, 41, O_MOVE, XY(M11_HQ), 0); squad_go(SD_E1, 42, O_MOVE, XY(M11_HQ), 0); squad_go(SD_E1, 44, O_MOVE, XY(M11_HQ), 0); squad_go(SD_E1, 45, O_MOVE, XY(M11_HQ), 0); msg("ФЛАНГИ БРОШЕНЫ"); }
@@ -157,7 +157,7 @@ static void m11_help(void) {
     for (;;) { SLEEP(8000); mission_wave(SD_ALLY, F(GF_URGA) ? "IIIRRMH" : "RRRRIIM", 4, 47, XY(M11_GATE)); }
     END
 }
-static void m11_script(void) { m11_main(); if (!b_result) m11_press(); if (!b_result) m11_help(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld) defeat("ПОРЯДОК НАВЕДЁН"); }
+static void m11_script(void) { m11_main(); if (!b_result) m11_press(); if (!b_result) m11_help(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld) defeat("Порядок наведён."); }
 const Battle b_m11 = {NULL, MAP_M11_W, MAP_M11_H, MAP_M11_B, MUS_WAR, M11_START, FACS(FC_DOGS, FC_EMP, FC_NEUT, FC_NEUT, FC_HORDE), FC_HORDE, FC_DOGS, FC_EMP, K5, 2600, m11_setup, m11_script, "ЗЛАТОГЛАВ", NULL, MAP_M11};
 void m11_after(void) {
     pic_show(SC_CITY, 0); mus_play(MUS_LAMENT); say(NARR, "Когда оглянулись, на ступенях стояла пустая корзинка. Канцлера Агату больше никто не видел. Говорят, в одной деревне завелась новая бабушка. Очень порядочная."); say(Z, "Ваше величество? Мы тут... войну выиграли. ...Он не отвечает."); say(O, "И не дышит. Лет сорок."); say(S, "И никто не заметил?"); say(V, "Никто не спросил.");
@@ -180,9 +180,9 @@ static void m12_main(void) {
     WAIT(hero_near(HR_VELENA, XY(M12_DUEL), 5)); mus_fade(); letterbox(1); { u8 h; for (h = 1; h < NHERO; h++) hero_leave(h); } { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == SD_ME && !units[i].hero) { unit_convert(&units[i], SD_NEUT); units[i].order = O_HOLD; } else if (ALIVE(&units[i]) && (units[i].side == SD_E1 || units[i].side == SD_X)) unit_remove(&units[i]); } { Unit *u = hero_unit(HR_VELENA); if (u) { u->hp = u->maxhp; u->load = 100; } } cam_pan(M12_DUEL, 5); run_frames(40);
     say(V, "Дальше я одна. Кто пойдёт следом — уволен."); say(L, "Ты пришла на восемь минут раньше, чем я рассчитал."); say(V, "Торопилась."); say(L, "Двенадцать лет придумывал, что скажу, если всё сломаю. Получилось «здравствуй»."); say(V, "Где она?"); say(L, "Внизу. Поёт. Она здорова, Вель. Она рисует собак."); say(V, "Рябой. Марта. Близнецы. Сорок человек, Лоренц."); say(L, "Сорок один. Я знаю всех. Каждую ночь, по списку.");
     say(V, "Отойди."); say(L, "Нет. Послушай. Я просчитал все варианты. В каждом, где ты спускаешься, — ты не возвращаешься."); say(V, "А где не спускаюсь?"); say(L, "Живёшь. Ненавидишь меня. Хороший вариант."); say(V, "Ты всегда паршиво играл в шахматы."); say(L, "Я поддавался."); say(V, "Я знаю.");
-    { Unit *u = tag_unit(80); if (u) unit_remove(u); u = must(UG_H_LORENZ, SD_E1, M12_TOP + MW); if (u) { u->tag = 81; u->maxhp = u->hp = (s16)(900 + heroes[HR_VELENA].level * 70 + difficulty * 250); order(u, O_AMOVE, M12_DUEL, 0); } } letterbox(0); mus_play(MUS_BOSS); goals_clear(); goal_set(0, "Лоренц");
-    WAIT(!tag_unit(81) || tag_unit(81)->hp < tag_unit(81)->maxhp * 2l / 3); { Unit *u = tag_unit(81); if (u) { fx_cell(UG_FX_DUST, u->cell, 4); say(L, "Рокировка."); m12_guard("HH"); sfx(SFX_ALARM); } }
-    WAIT(!tag_unit(81) || tag_unit(81)->hp < tag_unit(81)->maxhp / 3); if (tag_unit(81)) { say(L, "Гардэ, Вель. Это значит — береги себя."); m12_guard("MM"); sfx(SFX_ALARM); }
+    { Unit *u = tag_unit(80); if (u) unit_remove(u); u = must(UG_H_LORENZ, SD_E1, M12_TOP + MW); if (u) { u->tag = 81; u->maxhp = u->hp = (s16)(520 + heroes[HR_VELENA].level * 45 + difficulty * 160); order(u, O_AMOVE, M12_DUEL, 0); } side[SD_E1].handicap = (u8)(3 + difficulty * 2); }   /* он бьёт вполсилы — и ни разу слева */ letterbox(0); mus_play(MUS_BOSS); goals_clear(); goal_set(0, "Лоренц");
+    WAIT(!tag_unit(81) || tag_unit(81)->hp < tag_unit(81)->maxhp * 2l / 3); { Unit *u = tag_unit(81); if (u) { fx_cell(UG_FX_DUST, u->cell, 4); say(L, "Рокировка."); m12_guard("HH"); item_put(M12_DUEL - 5 + 2 * MW, IT_HEAL, 0); sfx(SFX_ALARM); } }
+    WAIT(!tag_unit(81) || tag_unit(81)->hp < tag_unit(81)->maxhp / 3); if (tag_unit(81)) { say(L, "Гардэ, Вель. Это значит — береги себя."); m12_guard("MM"); item_put(M12_DUEL + 5 + 2 * MW, IT_HEAL, 0); sfx(SFX_ALARM); }
     WAIT(!tag_unit(81) || tag_unit(81)->hp < 130); mus_play(MUS_LAMENT); letterbox(1); tag_rm(91); tag_rm(90); { Unit *u = tag_unit(81); u16 c = u ? u->cell : M12_TOP; if (u) unit_remove(u); u = must(UG_H_LORENZ, SD_NEUT, c); if (u) { u->tag = 82; u->order = O_HOLD; } cam_pan(c, 5); } run_frames(40);
     say(L, "Мат. Нет, погоди. Дай посмотреть на доску.|...Красиво."); say(V, "Ты ни разу не ударил слева. У меня там плечо не поднимается."); say(L, "Я помню.");
     if (ask(V, "Сабля у его горла. Рука не дрожит. Жаль.", "Убить", "Не прощать. Но не убить", NULL)) { g.flags |= GF_LORENZ; say(V, "Вставай."); say(L, "Я не прошу прощения."); say(V, "А я и не прощаю. Я тебя нанимаю. На кухню."); say(Z, "Картошку чистить умеешь?"); say(L, "...Научусь."); }
@@ -217,7 +217,7 @@ static void m13_beat(void) { /* удар сердца: земля вздраги
 static void m13_main(void) {
     BEGIN(0)
     SLEEP(60); goal_num(0, "Ударов", 3, 3); goal_set(1, "Дойти до Сердца"); say(CH_SOLDIER, "Капитан, тут все! Империя, " "молчуны... и каждый с ведром!"); say(V, "Последняя жила на свете. Конечно, они тут.|К Сердцу. Пока считают — мы живы.");
-    for (;;) { SLEEP(60); if (ms_var[3]) break; if (hero_near(HR_VELENA, XYD(M13_HEART, 2, 3), 6)) { ms_var[3] = 1; break; } if (--ms_var[1] <= 0) { ms_var[1] = 240; ms_var[0]--; m13_beat(); goal_num(0, "Ударов", (u16)ms_var[0], 3); if (ms_var[0] <= 0) { defeat("ОН ОТКРЫЛ ГЛАЗА"); return; } if (ms_var[0] == 2) say(C, "Два."); else say(C, "Один.|Капитан. Я больше не хочу считать."); } else if (ms_var[1] == 60) msg("СЕРДЦЕ ЗАМИРАЕТ"); }
+    for (;;) { SLEEP(60); if (ms_var[3]) break; if (hero_near(HR_VELENA, XYD(M13_HEART, 2, 3), 6)) { ms_var[3] = 1; break; } if (--ms_var[1] <= 0) { ms_var[1] = 240; ms_var[0]--; m13_beat(); goal_num(0, "Ударов", (u16)ms_var[0], 3); if (ms_var[0] <= 0) { defeat("Он открыл глаза."); return; } if (ms_var[0] == 2) say(C, "Два."); else say(C, "Один.|Капитан. Я больше не хочу считать."); } else if (ms_var[1] == 60) msg("СЕРДЦЕ ЗАМИРАЕТ"); }
     goal_done(1); mus_fade(); letterbox(1); truce(SD_ME, SD_X); cam_pan(M13_HEART + 2 + 4 * MW, 6); run_frames(40);
     say(CH_MIRA, "Мама?|...Ты постарела."); say(V, "Немного."); say(CH_MIRA, "Не подходи близко. Я пою. Когда я замолкаю, он ворочается."); say(V, "Сколько ты уже поёшь?"); say(CH_MIRA, "Всё время. Ему страшно, мам. Он думает, что его никто не любит, а только пьют."); say(V, "..."); say(CH_MIRA, "Осталось допеть. Там ещё три куплета. Но все так шумят..."); say(V, "Пой, милая. Мы сделаем тихо.");
     letterbox(0); enmity(SD_ME, SD_X); mus_play(MUS_END); ms_var[2] = 210; goals_clear(); goal_time(0, "Допеть", 210); goal_set(1, "Беречь Миру"); ai_target(SD_E1, M13_HEART + 5 * MW); ai_target(SD_E2, M13_HEART + 5 * MW); ai_target(SD_ALLY, M13_HEART + 5 * MW); { Unit *u = tag_unit(80); if (u) { u16 c = u->cell; unit_remove(u); u = must(UG_H_MIRA, SD_ALLY, c); if (u) { u->tag = 81; u->order = O_HOLD; u->maxhp = u->hp = 700; } } }
@@ -228,8 +228,8 @@ static void m13_main(void) {
       if (a == 0) { say(V, "Спи. Никто больше не придёт с ведром.|Я прослежу."); } else if (a == 1) { say(CH_MIRA, "Мам?"); say(V, "Когда темно — положи ладонь на землю. Я отвечу."); say(V, "Жизнь — грош. Моя — два.|Сдачи не надо."); } else { say(V, "Хватит на сорок лет. Если по норме. Если в очередь. Если порядок."); say(Z, "Капитан... ты сейчас её голосом сказала."); say(V, "Работаем."); } } run_frames(30); victory();
     END
 }
-static void m13_mira(void) { if (ms_var[2] > 0) { if (!(b_frame % 60)) { ms_var[2]--; goal_time(0, "Допеть", (u16)ms_var[2]); if (!(ms_var[2] % 20)) { sfx(SFX_BEAT); shake = 8; } } if (!tag_unit(81)) defeat("ПЕСНЯ ОБОРВАЛАСЬ"); } }
-static void m13_script(void) { m13_main(); if (!b_result) m13_mira(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld && !ms_var[3]) defeat("НЕКОМУ СЛУШАТЬ"); }
+static void m13_mira(void) { if (ms_var[2] > 0) { if (!(b_frame % 60)) { ms_var[2]--; goal_time(0, "Допеть", (u16)ms_var[2]); if (!(ms_var[2] % 20)) { sfx(SFX_BEAT); shake = 8; } } if (!tag_unit(81)) defeat("Песня оборвалась."); } }
+static void m13_script(void) { m13_main(); if (!b_result) m13_mira(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld && !ms_var[3]) defeat("Некому слушать."); }
 const Battle b_m13 = {NULL, MAP_M13_W, MAP_M13_H, MAP_M13_B, MUS_WAR, M13_START, FACS(FC_DOGS, FC_EMP, FC_HORDE, FC_NEUT, FC_COURT), FC_COURT, FC_DOGS, FC_EMP, K5, 2800, m13_setup, m13_script, "СЕРДЦЕ", NULL, MAP_M13};
 void m13_after(void) { }
 

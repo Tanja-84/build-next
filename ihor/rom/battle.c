@@ -1,5 +1,6 @@
 /* battle.c — бой целиком: подготовка, кадр, пауза, итог; и слова сценария. */
 #include "battle.h"
+#include "vwf.h"
 #include "hero.h"
 #include "ui.h"
 #include "script.h"
@@ -17,12 +18,26 @@ static void side_pal(u16 line, u8 fac) { u16 c[16], i; copy_words(c, uni_pal, 16
 /* один кадр мира; ввод — по желанию */
 void dbg_tick(void); void dish_pre(void); void dish_apply(void);
 static void feed_tick(void) { u16 i; if ((side[SD_ME].b_fl & BFL_REGEN) && !(b_frame & 127)) for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == SD_ME && u->hp < u->maxhp) { u->hp += 2 + (u->maxhp >> 6); if (u->hp > u->maxhp) u->hp = u->maxhp; } } }
+/* диктор: не частит и не перебивает живых */
+void announce(u8 v) { static u32 at[3]; u8 k = v == VO_NOICHOR ? 1 : v == VO_NOMEAT ? 2 : 0; if (voice_busy() || (at[k] && b_frame >= at[k] && b_frame - at[k] < 480)) return; at[k] = b_frame + 1; voice(v); }
+/* хозяйственный тупик: нет ни сборщика, ни денег на него — дают в долг */
+static void credit_tick(void) {
+    static u16 wait; Side *s = &side[SD_ME]; u16 i, q, ref = 0, hq = 0; u8 pend = 0, hv = (u8)(s->fac * 9 + R_HARV);
+    if (b_frame & 255) return;
+    if (b_frame < 1024) wait = 0;
+    if (wait) { wait--; return; }
+    if (s->ntype[R_HARV] || !(tech_mask & (1ul << BT_REF)) || !(tech_mask & TECH_ROLE(R_HARV))) return;
+    for (i = 1; i <= bld_hi; i++) { const Bld *b = &blds[i]; if (b->state == BS_FREE || b->side != SD_ME) continue; if (b->type == BT_HQ) hq = i; if (b->type == BT_REF) { if (b->state != BS_WORK) return; ref = i; } for (q = 0; q < b->qn; q++) if (b->queue[q] == hv) pend = 1; }
+    if (pend || !hq) return;
+    if (ref) { if (s->ichor >= utype[hv].cost) return; { const Bld *b = &blds[ref]; Unit *u = unit_new(hv, SD_ME, free_near(CELL(b->x + 1, b->y + b->h), PB_FOOT, 6)); if (u) { order(u, O_HARVEST, u->cell, 0); msg_at("КООПЕРАТИВ ДАЛ ТЕЛЕГУ В ДОЛГ", u->cell); sfx(SFX_COIN); wait = 20; } } }
+    else if (s->ichor < btype[BT_REF].cost) { s->ichor = btype[BT_REF].cost; msg("БАНК ДАЛ В ДОЛГ. ПОД ВАШУ ГОЛОВУ"); sfx(SFX_COIN); wait = 60; }
+}
 /* Мир идёт 60 шагов в секунду. Не успели к лучу — следующий шаг не рисуем: картинка пожертвует кадром, время — нет. */
 static u16 due; static u8 skipped, mini_t;
 static void step(int input) {
     dbg_tick(); talk_sweep();
     if (input) ctrl_tick();
-    units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick(); feed_tick();
+    units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick(); feed_tick(); credit_tick();
     due++;
     if ((s16)(vbl_count - due) >= 0 && !skipped) { skipped = 1; panel_tick(); }
     else {
@@ -134,10 +149,20 @@ static u32 alarm_at;
 void ai_alarm(u16 c) { if (b_frame - alarm_at < 700 && alarm_at) return; alarm_at = b_frame + 1; msg_at("НАС БЬЮТ!", c); sfx(SFX_ALARM); voice(VO_ALARM); }
 
 /* ---------- бой ---------- */
-static void banner(int win) { /* крупная строка на слое A поверх поля */
-    const char *s = win ? "ПОБЕДА" : "ПОРАЖЕНИЕ", *q = win ? "ВЫЖИВШИЕ ПОЛУЧАТ ЕЩЁ ОДНУ ВОЙНУ" : lose_why ? lose_why : "ЗАТО КАКИЕ БЫЛИ ПЛАНЫ"; u16 i, n = slen(s), m = slen(q), y = (u16)((cam_y >> 3) + 9), x = (u16)((cam_x >> 3) + 20), tb = txt_blank; txt_blank = T_SHROUD;
-    for (i = 0; i < 40; i++) { plane_put(VRAM_PLANE_A, x - 20 + i, y - 1, ATTR(0, 1, T_SHROUD)); plane_put(VRAM_PLANE_A, x - 20 + i, y, ATTR(0, 1, T_SHROUD)); plane_put(VRAM_PLANE_A, x - 20 + i, y + 1, ATTR(0, 1, T_SHROUD)); plane_put(VRAM_PLANE_A, x - 20 + i, y + 2, ATTR(0, 1, T_SHROUD)); }
-    { char t[2] = {0, 0}; for (i = 0; i < n; i++) { t[0] = s[i]; txt8(VRAM_PLANE_A, (u16)(x - n + i * 2), y, t, 2); } } txt8(VRAM_PLANE_A, (u16)(x - (m >> 1)), (u16)(y + 1), q, 2); txt_blank = tb;
+static void banner(int win) { /* кинолента поперёк поля: крупное слово и приговор под ним */
+    static const Seg sg[4] = {{T_ICON, 72}, {T_MINI, 80}, {T_FREE2, 16}, {T_FREE3, 38}};
+    static const u8 rw[40] = {4, 4, 4, 4, 4, 4, 4, 10, 10, 10, 10, 10, 14, 14, 14, 7, 7, 6, 6, 6, 6, 6, 6, 6, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4}, rl[40] = {14, 14, 14, 14, 14, 14, 14, 14, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3};
+    const char *s = win ? "ПОБЕДА" : "ПОРАЖЕНИЕ", *q = win ? "Выжившие получат ещё одну войну." : lose_why ? lose_why : "Зато какие были планы."; u16 i, j, x = (u16)((cam_x >> 3) & 63), y = (u16)((cam_y >> 3) + 6);
+    port_forget(); plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL));
+    vwf_init(36, 5, sg, 4, 5, 1, NULL); vwf_ramp = win ? rw : rl;
+    vram_fill((T_FREE3 + 38) * 32, 0x1111, 32); vram_fill((T_FREE3 + 39) * 32 + 24, win ? 0xAAAA : 0x5555, 2);
+    band_y = (u16)(48 - (cam_y & 7)); band_h = 56;
+    for (i = 0; i < 41; i++) { plane_put(VRAM_PLANE_A, x + i, y, ATTR(1, 1, T_FREE3 + 39)); plane_put(VRAM_PLANE_A, x + i, y + 6, ATTR(1, 1, T_FREE3 + 39) | T_VF); }
+    for (j = 0; j < 5; j++) for (i = 0; i < 41; i++) plane_put(VRAM_PLANE_A, x + i, y + 1 + j, ATTR(1, 1, i >= 2 && i < 38 ? vwf_tile((u16)(j * 36 + i - 2)) : T_FREE3 + 38));
+    vwf_xy((u16)(144 - vwf_len(s)), 2); vwf_big(s); vwf_xy((u16)(144 - (vwf_len(q) >> 1)), 26); vwf_puts(q); vwf_flush_all();
+    { char t[44], *d = t; const Side *me = &side[SD_ME]; txt8(VRAM_WINDOW, (u16)(20 - (slen(cur_battle->title) >> 1)), 22, cur_battle->title, 3);
+      d = fmt_s(d, "УБИТО "); d = fmt_u(d, me->kills); d = fmt_s(d, "   ПОТЕРЯНО "); d = fmt_u(d, me->lost); d = fmt_s(d, "   ВРЕМЯ "); d = fmt_u(d, b_time / 60); *d++ = ':'; *d++ = (char)('0' + b_time % 60 / 10); *d++ = (char)('0' + b_time % 10); *d = 0;
+      txt8(VRAM_WINDOW, (u16)(20 - (slen(t) >> 1)), 25, t, 0); }
 }
 BStat bstat;
 u8 battle_run(const Battle *b) {
@@ -156,7 +181,7 @@ again:
     if (difficulty == 0) side[SD_ME].ichor += b->ichor >> 1;
     (void)col;
     map_gfx_load(b->biome); side_pal(1, b->pal1); side_pal(2, b->fac[SD_ME]); side_pal(3, b->pal3);
-    heroes_reset(); units_reset(); blds_reset(); gfx_reset(); look_reset(); bld_tiles_reset(); memset(fxs, 0, sizeof fxs); memset(shots, 0, sizeof shots);
+    heroes_reset(); units_reset(); blds_reset(); gfx_reset(); look_reset(); bld_tiles_reset(); memset(fxs, 0, sizeof fxs); memset(shots, 0, sizeof shots); band_h = 0;
     map_load(A8(b->map_off), b->w, b->h, b->biome);
     ai_init(); cam_center(b->start); ctrl_init(); panel_init();
     dish_pre(); b->setup(); dish_apply(); units_spots();
@@ -172,7 +197,7 @@ again:
     }
     bstat.kills = side[SD_ME].kills; bstat.lost = side[SD_ME].lost; bstat.razed = side[SD_E1].razed + side[SD_E2].razed + side[SD_E3].razed; bstat.mined = side[SD_ME].mined; bstat.time = b_time;
     mus_fade(); pal_black(); pal_fade(21); while (pal_busy()) { spr_begin(); scene_draw(); frame_end(); }
-    display_off(); split_off(); sh_mode(0); vdp_ctrl(0x9200); spr_begin(); hide_cursor = 0; pad_down = pad_up = 0; txt_blank = 0;
+    display_off(); split_off(); sh_mode(0); vdp_ctrl(0x9200); spr_begin(); hide_cursor = 0; pad_down = pad_up = 0; txt_blank = 0; band_h = 0;
     return b_result;
 }
 void run_quiet(u16 n) { while (n--) { units_tick(); fx_tick(); map_view(); spr_begin(); scene_draw(); panel_tick(); frame_end(); b_frame++; } }

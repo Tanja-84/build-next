@@ -175,7 +175,9 @@ u16  bld_near(u16 c, u8 sd, u8 type);                         /* ближайш�
 extern u8 upg_prog;
 extern u32 tech_mask;                                         /* что разрешено миссией: биты типов зданий и ролей */
 #define TECH_ROLE(r) (1ul << (16 + (r)))
-enum { NO_OK, NO_ICHOR, NO_MEAT, NO_QUEUE, NO_TECH, NO_PLACE };
+enum { NO_OK, NO_ICHOR, NO_MEAT, NO_QUEUE, NO_TECH, NO_PLACE, NO_FULL };
+#define CAP_MAX 50                                            /* больше едоков не прокормит ни одна кухня (и ни один 68000) */
+#define CAP_OF(s) ((s)->cap > CAP_MAX ? CAP_MAX : (s)->cap)
 enum { UPG_ATK = 200, UPG_ARM, UPG_ECO };
 
 /* ---------- картинка ---------- */
@@ -216,7 +218,7 @@ extern u8 cmd_wait;
 /* ---------- бой целиком ---------- */
 enum { BR_RUN, BR_WIN, BR_LOSE, BR_QUIT, BR_RESTART };
 typedef struct { u16 kills, lost, razed, mined, time; } BStat; extern BStat bstat;
-void run_quiet(u16 n); extern const u16 uni_pal[16];
+void announce(u8 v); void run_quiet(u16 n); extern u16 band_y, band_h; extern const u16 uni_pal[16];
 extern u8 b_result; extern u16 b_time; extern u32 b_frame; extern u8 b_pause;
 typedef struct Battle Battle;
 struct Battle {
@@ -227,6 +229,7 @@ u8   battle_run(const Battle *b);
 extern const Battle *cur_battle;
 void ai_init(void); void ai_tick(void); void ai_alarm(u16 cell);
 void ai_side(u8 sd, u16 first_wave, u16 period, u8 size);     /* отдать сторону ИИ: первая волна и период в секундах, размер волны */
+void ai_cap(u8 sd, u8 n);                                    /* потолок войска стороны */
 void ai_target(u8 sd, u16 cell);                              /* куда ходят волны, 0 — сам выбирает */
 extern u8 difficulty;                                         /* 0 турист, 1 наёмник, 2 мясо */
 extern const u16 team_ramp[7][3];

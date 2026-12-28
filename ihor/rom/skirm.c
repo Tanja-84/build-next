@@ -26,7 +26,7 @@ static void sk_setup(void) {
 static void sk_script(void) {
     u8 i, left = 0; static const char *const bye[4] = {"ОДНИМ СОСЕДОМ МЕНЬШЕ", "СТАЛО ТИШЕ", "НАСЛЕДНИКОВ НЕТ", "ЗЕМЛЯ ОСВОБОДИЛАСЬ"}; if (b_frame & 31) return;
     for (i = 0; i < 3; i++) { u8 s = (u8)(SD_E1 + i); if (sb.fac[s] == FC_NEUT) continue; if (side[s].nbld || side[s].nunit) left++; else if (!(ms_var[0] & (1 << i))) { ms_var[0] |= (s16)(1 << i); msg(bye[rnd_n(4)]); sfx(SFX_WIN); } }
-    if (!left) victory(); if (!side[SD_ME].nbld && army_of(SD_ME) == 0) defeat("ЗДЕСЬ БЫЛИ ВЫ");
+    if (!left) victory(); if (!side[SD_ME].nbld && army_of(SD_ME) == 0) defeat("Здесь были вы.");
 }
 static void line(u8 row, const char *a, const char *b) { vwf_pitch = 16; vwf_xy(0, (u16)(row * 8 + 4)); vwf_line_clear(); page_str(10, (u16)(row * 8 + 4), a); page_right(294, (u16)(row * 8 + 4), b); }
 static void all(void) { const SkMap *m = &maps[o_map]; line(3, "Карта", m->name); line(5, "Ваша армия", fac_n[o_fac]); line(7, "Герой", hero_n[o_hero]); line(9, "Первый враг", fac_n[o_foe[0]]); line(11, "Второй враг", m->np > 2 ? fac_n[o_foe[1]] : "не поместится"); line(13, "Третий враг", m->np > 3 ? fac_n[o_foe[2]] : "не поместится"); line(15, "Ихор", rich_n[o_rich]); line(17, "Сложность", df[difficulty]); vwf_pitch = 11; vwf_xy(0, 180); vwf_line_clear(); page_mid(180, m->hint, 0); }

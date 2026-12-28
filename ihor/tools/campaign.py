@@ -36,6 +36,21 @@ class Bot:
         return o
     def side(s, k):
         q = s.m.mem('side', k * 48, 48); o = U(); o.fac, o.foe = q[0], q[2]; o.ichor = struct.unpack('>i', q[4:8])[0]; o.meat, o.cap = struct.unpack('>HH', q[8:12]); o.nunit, o.nbld, o.kills, o.lost, o.razed = struct.unpack('>5H', q[16:26]); o.mined = struct.unpack('>H', q[38:40])[0]; o.have = struct.unpack('>H', q[42:44])[0]; return o
+    def ghosts(s):
+        """клетки, занятые никем: след оборванного шага"""
+        un = s.m.mem('big_buf', 4096, 4096); d = s.m.mem('units', 0, 64 * 121); o = []
+        for c in range(4096):
+            if un[c]:
+                q = d[un[c] * 64:un[c] * 64 + 64]
+                if q[2] in (0, 5) or c not in (q[8] << 8 | q[9], q[10] << 8 | q[11]): o.append((xy(c), un[c], q[0], q[2]))
+        return o
+    def why(s):
+        p = s.m.r32('lose_why'); r = b''
+        while p and len(r) < 60:
+            ch = s.m.rom[p + len(r)]
+            if not ch: break
+            r += bytes([ch])
+        return r.decode('cp1251')
     def var(s, i): return s.m.s16('ms_var', 2 * i)
     def res(s): return s.m.r8('b_result')
     # ---- приказы
@@ -91,14 +106,27 @@ class Bot:
         en = [u for u in us if u.side in s.foes()]
         for h in us:
             if h.side == 1 and h.hero and any(dist(u.cell, h.cell) < 6 for u in en): s.cmd(10, h.i, (s.t // 60) % 3)
+    def save(s, us, bs):
+        """раненых героев внимательный игрок отводит"""
+        f = s.foes(); hq = [b for b in bs if b.side == 1 and b.type == 0]
+        for h in us:
+            if h.side != 1 or not h.hero or h.hp * 5 >= h.mhp * 2: continue
+            en = [u for u in us if u.side in f and dist(u.cell, h.cell) < 9 and u.act != 6]
+            if not en: continue
+            x, y = xy(h.cell); ex = sum(xy(u.cell)[0] for u in en) / len(en); ey = sum(xy(u.cell)[1] for u in en) / len(en); L = max(abs(x - ex), abs(y - ey), 1)
+            to = hq[0].cell if hq and dist(hq[0].cell, h.cell) < 40 else cell(int(min(62, max(1, x + (x - ex) / L * 9))), int(min(62, max(1, y + (y - ey) / L * 9))))
+            s.cmd(9, h.i, to, 1 << 8)
     def foes(s): f = s.side(1).foe; return [i for i in range(8) if f >> i & 1]
     # ---- шаг мира
     def tick(s, n=60):
         s.talk(); m = s.m; f0 = m.frames; l0 = m.r32('b_frame'); us = s.units(); bs = s.blds(); me = s.side(1)
-        s.econ(us, bs, me); s.skills(us)
+        s.econ(us, bs, me); s.skills(us); s.save(us, bs)
         if n > m.frames - f0: m.frame(n - (m.frames - f0))
         if not m.r8('talk_open') and not s.res(): s.fr += m.frames - f0; s.lf += m.r32('b_frame') - l0
         s.talk(); s.t += m.frames - f0
+        if s.t % 1200 < 60 and not s.res():
+            g = s.ghosts()
+            if g and not any('призраки' in n for n in s.note): s.note.append('призраки %s' % g[:4])
         if s.t // 3600 != s.t0:
             s.t0 = s.t // 3600; e = [s.side(q) for q in (2, 3, 4, 5)]; a = s.army(us)
             v = s.lf / max(1, s.fr); s.slow = min(s.slow, v); s.fr = s.lf = 0
@@ -123,7 +151,7 @@ class Bot:
             near = [u for u in a if dist(u.cell, c) <= r]
             en = [u for u in us if u.side in f and dist(u.cell, c) <= clear]
             if len(near) >= need and not en: return 1
-            if s.t - last > 240: s.cmd(1, 2, c, 0 if s.t - last > 900 else 1); s.cmd(1, 2, c, 0) if s.t - t0 < 60 else None; last = s.t
+            if s.t - last > 240: s.cmd(1, 2, c, 2 if s.t - last > 900 else 3); s.cmd(1, 2, c, 2) if s.t - t0 < 60 else None; last = s.t
         if not s.over(): s.note.append('не дошли: ' + s.at)
         return 0
     def raze(s, sd, size=10, name=None, mx=40000, stop=None):
@@ -139,7 +167,7 @@ class Bot:
             if thr: c = thr[0].cell
             elif len(a) >= wave or not hq: ax = sum(xy(u.cell)[0] for u in a) / max(1, len(a)); ay = sum(xy(u.cell)[1] for u in a) / max(1, len(a)); q = min(tg, key=lambda b: abs(xy(b.cell)[0] - ax) + abs(xy(b.cell)[1] - ay)); c = q.cell; wave = max(3, size // 2)
             else: wave = size; continue
-            if s.t - last > 200: s.cmd(1, 2, c, 0); last = s.t
+            if s.t - last > 200: s.cmd(1, 2, c, 2); last = s.t
         return 0
 
 # ---------- планы миссий: как их прошёл бы внимательный игрок ----------
@@ -152,16 +180,27 @@ def m2(b):
     b.harv = 4; b.grow(12); b.go(PT['M2_WELL'], 3); b.grow(16); b.go(PT['M2_CAGE'], 3); b.until(lambda u, q, m: b.var(4), 'клетка', 30); b.raze(2, 14); b.until(lambda u, q, m: m.mined >= 2500, 'добыча')
 def m3(b):
     P = PT; b.go(P['M3_W1'], 3, mx=3000); b.go(P['M3_W2'], 3)
-    def cart(k): return b.until(lambda u, q, m: b.var(0) > k or not any(x.tag == 50 for x in u), 'ждём телеги %d' % k, 30)
+    def cart(k):
+        b.at = 'телеги %d' % k; idle = 0
+        while not b.over():
+            us, bs, me = b.tick(30); c = [u for u in us if u.tag == 50]
+            if b.var(0) > k or not c: return 1
+            idle = 0 if b.var(4) else idle + 1
+            if idle > 12: b.go(c[0].cell, 4, mx=2400); idle = 0; b.at = 'телеги %d' % k
     cart(1); cart(2); b.go(P['M3_W3'], 4); cart(3); b.go(P['M3_W4'], 4); b.go(P['M3_NEST'], 3); b.until(lambda u, q, m: b.var(2), 'Сэлие', 30); b.go(P['M3_W4'], 3); cart(4); b.go(P['M3_W5'], 4); cart(5); b.go(P['M3_W6'], 4); b.go(P['M3_W7'], 5); b.until(lambda u, q, m: b.var(3), 'Двор', 30); b.go(P['M3_W6'], 4); cart(6); b.go(P['M3_W8'], 5); cart(7); b.go(P['M3_EXIT'], 5); cart(9)
-def m4(b): P = PT; b.until(lambda u, q, m: 1, 'свадьба'); b.go(P['M4_DOOR'] + 2, 3, need=3); b.go(P['M4_DOOR'], 3, need=3); b.go(P['M4_EXIT'], 4, need=6); b.until(lambda *a: 0, 'сток')
+def m4(b):
+    P = PT; b.until(lambda u, q, m: 1, 'свадьба'); pot = cell(39, 37); b.go(pot, 5, need=4)
+    for _ in range(40):
+        if b.m.r8('item_story') or b.over(): break
+        h = [u for u in b.units() if u.hero and u.side == 1]; h and b.cmd(9, h[0].i, pot, 1 << 8); b.tick(60)
+    b.go(P['M4_DOOR'] + 2, 3, need=3); b.go(P['M4_DOOR'], 3, need=3); b.go(P['M4_EXIT'], 4, need=6); b.until(lambda *a: 0, 'сток')
 def m5(b):
     P = PT; b.go(P['M5_PIT1'], 2); b.until(lambda *a: b.var(1) >= 1, 'клетка 1', 30); b.go(P['M5_PIT2'], 2); b.until(lambda *a: b.var(1) >= 2, 'клетка 2', 30); b.go(P['M5_PIT3'], 2); b.until(lambda *a: b.var(1) >= 3, 'клетка 3', 30); b.go(P['M5_PIT4'], 2); b.until(lambda *a: b.var(1) >= 4, 'клетка 4', 30); b.go(P['M5_HQ'], 5); b.until(lambda *a: b.var(2) > 0, 'контора', 30); b.plan = ['MEAT', 'TOWER', 'TOWER', 'MEAT', 'TOWER', 'BARR', 'TOWER', 'TOWER']; guard(b, P['M5_HQ'], lambda: 0)
 def guard(b, c, done, name='оборона'):
     b.at = name; last = -999
     while not b.over() and not done():
         us, bs, me = b.tick(60); f = b.foes(); near = [u for u in us if u.side in f and dist(u.cell, c) < 15 and u.act != 6]
-        if b.t - last > 200: b.cmd(1, 2, near[0].cell if near else c, 0 if near else 1); last = b.t
+        if b.t - last > 200: b.cmd(1, 2, near[0].cell if near else c, 2 if near else 3); last = b.t
 def m6(b):
     P = PT; b.plan = ['MEAT', 'BARR', 'REF', 'DOCK', 'MEAT', 'DOCK', 'MEAT', 'TOWER', 'MEAT', 'MEAT']; b.dock = P['M6_DOCK']; b.roles = [8, 8, 2, 8, 8, 1]; b.harv = 4; b.at = 'флот'; last = -999; big = 7
     while not b.over():
@@ -171,7 +210,7 @@ def m6(b):
         if near: tg = near[0].cell
         elif len(sh) >= (4 if snake else big):
             if snake: tg = snake[0].cell
-            else: q = [x for x in bs if x.side in f and x.side in (2, 3)]; tg = min(q, key=lambda x: dist(x.cell, sh[0].cell)).cell if q else None
+            else: q = [x for x in bs if x.side in f and x.side in (2, 3) and x.type in (0, 7)] or [x for x in bs if x.side in f and x.side in (2, 3)]; tg = min(q, key=lambda x: dist(x.cell, sh[0].cell)).cell if q else None
             big = 4
         else: big = 7
         if tg is not None and b.t - last > 180:
@@ -197,7 +236,7 @@ def run(a):
         globals()['m%d' % k](b); b.until(lambda *a: 0, 'конец')
     except Exception as e: import traceback; b.note.append('ОШИБКА ' + traceback.format_exc()[-300:])
     r = b.res(); b.shot(); b.m.frame(120); b.shot(); i = b.m.info(); q = b.side(1)
-    head = '%-4s %s  время %d:%02d  ихор %d  убито %d потеряно %d  сбои %s  стек %d  скорость от %d%%  на «%s»  %s  [%.0f с]' % (key, ['НЕ КОНЧЕНО', 'ПОБЕДА', 'ПОРАЖЕНИЕ', 'ВЫХОД', 'ЗАНОВО'][r], b.t // 3600, b.t // 60 % 60, q.mined, q.kills, q.lost, (i['faults'], i['dma_over'], i['unmapped'], i['ymviol']), 0x1000000 - i['sp_min'], b.slow * 100, b.at, '; '.join(b.note), time.time() - t)
+    head = '%-4s %s  время %d:%02d  ихор %d  убито %d потеряно %d  сбои %s  стек %d  скорость от %d%%  на «%s»  %s  [%.0f с]' % (key, ['НЕ КОНЧЕНО', 'ПОБЕДА', 'ПОРАЖЕНИЕ', 'ВЫХОД', 'ЗАНОВО'][r], b.t // 3600, b.t // 60 % 60, q.mined, q.kills, q.lost, (i['faults'], i['dma_over'], i['unmapped'], i['ymviol']), 0x1000000 - i['sp_min'], b.slow * 100, b.at, '; '.join(([b.why()] if r == 2 else []) + b.note), time.time() - t)
     return key, head, b.log, b.S
 if __name__ == '__main__':
     diff = 1; ks = []

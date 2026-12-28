@@ -1,5 +1,6 @@
 /* hero.c — герои игрока, находки на карте, Опарыш. */
 #include "hero.h"
+#include "script.h"
 
 HeroSt heroes[NHERO]; HeroBt herob[NHERO]; u8 hero_must;
 Item items[MAXITEM]; u8 item_story; u8 ingr[12];
@@ -53,7 +54,8 @@ void hero_down(Unit *u) {
     u8 h = (u8)(u->hero - 1);
     herob[h].unit = 0; herob[h].dead = 1; herob[h].revive = 45 * 60;
     msg_at("ГЕРОЙ ПАЛ", u->cell); sfx(SFX_ALARM);
-    if (hero_must & (1 << h)) b_result = BR_LOSE;
+    if (hero_must & (1 << h)) {
+        static const char *const fell[NHERO] = {"Велена не встала.", "Суп остался на огне.", "Лес забрал своё обратно.", "Озрик всё-таки не врал.", "Дороже её уже не продать.", "Счёт закрыт."}; defeat(fell[h]); }
 }
 void heroes_reset(void) { memset(herob, 0, sizeof herob); memset(items, 0, sizeof items); hero_must = 0; item_story = 0; }
 void heroes_tick(void) {
@@ -65,7 +67,8 @@ void heroes_tick(void) {
           Unit *u = &units[b->unit]; const HeroSt *s = &heroes[h]; s16 g = relic_sum(s, 5);
           if (!(b_frame & 0x18) && u->load < 100) u->load += (u8)(1 + relic_sum(s, 4) + ((side[SD_ME].b_fl & BFL_MANA) != 0));
           if (u->load > 100) u->load = 100;
-          if (!(b_frame & 0x38) && u->hp < u->maxhp) { u->hp += 1 + g * 2; if (u->hp > u->maxhp) u->hp = u->maxhp; }
+          if ((hero_must & (1 << h)) && u->hp < u->maxhp / 4) { if (!b->cry) { static const char *const hurt[NHERO] = {"ВЕЛЕНА ЕДВА СТОИТ!", "ЖМЫХА ДОБИВАЮТ!", "СЭЛИЕ РАНЕНА!", "ОЗРИК РАНЕН!", "УРГА РАНЕНА!", "СЧЕТОВОД ТРЕСНУЛ!"}; b->cry = 1; msg_at(hurt[h], u->cell); sfx(SFX_ALARM); } } else if (u->hp > u->maxhp / 2) b->cry = 0;
+          if (!(b_frame & 0x38) && u->hp < u->maxhp) { u->hp += 1 + g * 2 + (u->atgt || u->target ? 0 : 3);     /* вне боя герой отдышится сам */ if (u->hp > u->maxhp) u->hp = u->maxhp; }
       } else if (b->dead) {
           b->revive = b->revive > 8 ? b->revive - 8 : 0;
           if (!b->revive) { u16 q = bld_near(0, SD_ME, BT_HQ); if (q) { u16 c = CELL(blds[q].x + 1, blds[q].y + blds[q].h); if (hero_place(h, c)) { fx_cell(UG_FX_RING, c, 5); sfx(SFX_READY); msg_at("ГЕРОЙ ВЕРНУЛСЯ", c); panel_refresh(); } } else b->revive = 60; }
@@ -111,7 +114,7 @@ int hero_skill(Unit *u, u8 k) {
     case 17: for (i = 1; i < ring_cnt[4]; i++) if ((q = each(u->cell, 4, i)) && m_unit[q] && FOES(u->side, units[m_unit[q]].side)) { units[m_unit[q]].buff |= BF_STUN; units[m_unit[q]].buft = (u8)(120 + lv * 10); } sfx(SFX_MIND); break;
     }
     if ((h * 3 + k) != 0 && (h * 3 + k) != 4) fx_new(UG_FX_RING, px, py, 4, 1);
-    u->load -= s->mana; herob[h].cd[k] = s->cd; u->act = ACT_SWING; u->timer = 7; msg(s->name); return 1;
+    u->load -= s->mana; herob[h].cd[k] = s->cd; if (u->act == ACT_STAND) { u->act = ACT_SWING; u->timer = 7; } /* на ходу шаг не рвём: иначе в клетке останется призрак */ msg(s->name); return 1;
 none:
     msg("НЕКОГО"); sfx(SFX_DENY); return 0;
 }

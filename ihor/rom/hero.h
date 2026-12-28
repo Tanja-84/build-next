@@ -5,7 +5,7 @@
 enum { HR_VELENA, HR_ZHMYH, HR_SELIE, HR_OZRIK, HR_URGA, HR_COUNT, NHERO };
 typedef struct { u8 on, level; u16 xp; u8 relic[2]; } HeroSt;      /* хранится между миссиями */
 extern HeroSt heroes[NHERO];
-typedef struct { u8 unit, dead; u16 revive; u16 cd[3]; } HeroBt;    /* в бою */
+typedef struct { u8 unit, dead; u16 revive; u16 cd[3]; u8 cry; } HeroBt;    /* в бою */
 extern HeroBt herob[NHERO];
 typedef struct { const char *name, *hint; u8 mana, icon; u16 cd; } Skill;
 extern const Skill skills[NHERO][3];

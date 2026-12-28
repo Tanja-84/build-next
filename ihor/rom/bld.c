@@ -60,7 +60,7 @@ static void finish_build(Bld *b) {
     b->state = BS_WORK; b->rows = (u8)(b->h * 2 + b->ov); b->hp += (s16)(b->maxhp - (b->maxhp >> 3)) - (s16)((b->maxhp - (b->maxhp >> 3))); b->prog = b->need = 0; have_fix(b->side);
     if (b->type == BT_HQ) side[b->side].cap += 12; else if (b->type == BT_MEAT) side[b->side].cap += 10;
     else if (b->type == BT_REF) { Unit *u = unit_new((u8)(side[b->side].fac * 9 + R_HARV), b->side, CELL(b->x + 1, b->y + b->h)); if (u) order(u, O_HARVEST, u->cell, 0); }
-    if (b->side == SD_ME) { sfx(SFX_READY); msg_at(btype[b->type].name, CELL(b->x, b->y)); panel_refresh(); }
+    if (b->side == SD_ME) { sfx(SFX_READY); announce(VO_READY); msg_at(btype[b->type].name, CELL(b->x, b->y)); panel_refresh(); }
 }
 void bld_destroy(u8 id) {
     Bld *b = &blds[id]; u16 i, j; u8 sd = b->side; int vis = VISIBLE(CELL(b->x + (b->w >> 1), b->y + (b->h >> 1))) != 0;
@@ -126,7 +126,7 @@ int bld_train(Bld *b, u8 ut) {
     if (b->qn >= 5) return NO_QUEUE;
     if (ut >= UPG_ATK) for (i = 0; i < b->qn; i++) if (b->queue[i] >= UPG_ATK) return NO_QUEUE;
     if (s->ichor < cost) return NO_ICHOR;
-    if (ut < UPG_ATK) { for (i = 0; i < b->qn; i++) if (b->queue[i] < UPG_ATK) m += utype[b->queue[i]].meat; if (m + utype[ut].meat > s->cap) return NO_MEAT; }
+    if (ut < UPG_ATK) { for (i = 0; i < b->qn; i++) if (b->queue[i] < UPG_ATK) m += utype[b->queue[i]].meat; if (m + utype[ut].meat > CAP_OF(s)) return s->cap >= CAP_MAX ? NO_FULL : NO_MEAT; }
     s->ichor -= cost; b->queue[b->qn++] = ut;
     if (b->qn == 1) { b->prog = 0; b->need = ut >= UPG_ATK ? 900 : utype[ut].time; }
     return NO_OK;

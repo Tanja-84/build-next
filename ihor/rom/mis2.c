@@ -8,7 +8,7 @@ void m5_brief(void) {
     pic_show(SC_PIT, PF_FIRE); mus_play(MUS_LAMENT); say(NARR, "Рудники Рёбер. Цепь, кирка, вода по вторникам."); say(CH_ORC, "Имя?"); say(V, "Грош."); say(CH_ORC, "Цена?"); say(V, "Это имя."); say(CH_ORC, "А, шутница. Шутники у нас идут по две за одного.|Умеешь что?"); say(V, "Считать.|Вас тут девятеро. Нас — триста."); say(CH_ORC, "И что?"); say(V, "Ничего. Считаю.");
 }
 static void m5_setup(void) {
-    Unit *u; hero_at(HR_VELENA, M5_START); hero_must = 1; u = hero_unit(0); if (u) u->hp = (s16)(u->maxhp >> 1); side[SD_ME].cap = 40; put(UG_HORDE_INF, SD_E1, XYD(M5_START, 4, -1));
+    Unit *u; hero_at(HR_VELENA, M5_START); hero_must = 1; u = hero_unit(0); if (u) u->hp = (s16)(u->maxhp - (u->maxhp >> 2)); side[SD_ME].cap = 40; put(UG_HORDE_INF, SD_E1, XYD(M5_START, 4, -1));
     put_b(BT_CAGE, SD_NEUT, XY(M5_PIT1)); put_b(BT_CAGE, SD_NEUT, XYD(M5_PIT1, 2, 0)); squad(SD_E1, "II", XYD(M5_PIT1, 0, 2), 41); put_b(BT_CAGE, SD_NEUT, XY(M5_PIT2)); squad(SD_E1, "IIR", XYD(M5_PIT2, 2, 2), 42); put_b(BT_CAGE, SD_NEUT, XY(M5_PIT3)); put_b(BT_CAGE, SD_NEUT, XYD(M5_PIT3, -2, 1)); squad(SD_E1, "IIRR", XYD(M5_PIT3, 1, -2), 43); put_b(BT_CAGE, SD_NEUT, XY(M5_PIT4)); squad(SD_E1, "IRRM", XYD(M5_PIT4, 3, 1), 44);
     base_put(SD_E1, M5_HQ, "HBMRT", "IIRR"); side[SD_E1].ichor = 300; put(UG_HORDE_HVY, SD_E1, XYD(M5_HQ, 0, 4)); put(UG_HORDE_HVY, SD_E1, XYD(M5_HQ, -3, 3)); put_wall(SD_NEUT, XYD(M5_GATE, -3, 0), XYD(M5_GATE, 3, 0)); put_b(BT_GALLOWS, SD_NEUT, XYD(M5_MID, 3, -2)); put_b(BT_TOTEM, SD_NEUT, XYD(M5_MID, -3, 1)); squad(SD_E1, "RI", XYD(M5_MID, 2, 1), 45);
     item_put(M5_SPOON, IT_RELIC, RL_SPOON); herd(UG_N_SPIDER, XYD(M5_SPOON, 1, 0), 2); item_put(M5_PIT1 - 2, IT_HEAL, 0); item_put(M5_PIT3 + 2, IT_FOOD, 6); item_put(M5_PIT4 - 2, IT_HEAL, 0); item_put(M5_PIT2 - 2, IT_FOOD, 3); item_put(M5_MID - 3 * MW, IT_ICHOR, 50); herd(UG_N_CROW, XY(M5_MID), 2);
@@ -30,20 +30,20 @@ static void m5_main(void) {
 }
 static void m5_pits(void) {
     BEGIN(1)
-    WAIT(m5_cage(1, M5_PIT1)); hero_min(HR_ZHMYH, 4); hero_at(HR_ZHMYH, M5_PIT1); puts_n(UG_N_PEASANT, SD_ME, XYD(M5_PIT1, 0, 1), 4); say(Z, "Тебя тоже за суп?"); say(V, "За доверие."); say(Z, "А, это дольше.|Ребята, капитан пришла! Кто может — встать. Кто не может — лежать в сторону врага.");
+    WAIT(m5_cage(1, M5_PIT1)); hero_min(HR_ZHMYH, 4); hero_at(HR_ZHMYH, M5_PIT1); puts_n(UG_N_PEASANT, SD_ME, XYD(M5_PIT1, 0, 1), 4); say(Z, "Тебя тоже за суп?"); say(V, "За доверие."); say(Z, "А, это дольше.|Ребята, капитан пришла! Кто может — встать. Кто не может — лежать в сторону врага."); say(Z, "И похлебайте. Вода по вторникам, а суп — по мне."); feast(M5_PIT1);
     WAIT(ms_var[1] >= 2); if (!b_result) { squad(SD_E1, "II", XYD(M5_HQ, 0, 4), 90); say(CH_ORC, "Бунт! Мясо разговаривает! Поднимай сторожей!"); squad_go(SD_E1, 90, O_AMOVE, XY(M5_PIT1), 0); }
     END
 }
 static void m5_pit2(void) { BEGIN(2) WAIT(m5_cage(2, M5_PIT2)); hero_min(HR_SELIE, 4); hero_at(HR_SELIE, M5_PIT2); puts_n(UG_DOGS_RNG, SD_ME, XYD(M5_PIT2, 1, 1), 2);
     say(S, "Нас тут кормили камнями. Я думала, это местная кухня, и вежливо хвалила."); END }
 static void m5_pit3(void) { BEGIN(3) WAIT(m5_cage(3, M5_PIT3)); puts_n(UG_N_PEASANT, SD_ME, XYD(M5_PIT3, -1, 2), 3); puts_n(UG_DOGS_HVY, SD_ME, XYD(M5_PIT3, 1, 2), 2);
-    say(CH_SOLDIER, "Капитан? Нас из форта привезли. Мы тогда глаза не опустили. Нам за это надбавку дали. Цепью."); END }
+    say(CH_SOLDIER, "Капитан? Помните сток? Мы тогда к стене отвернулись. Нам за это надбавку дали. Цепью."); END }
 static void m5_pit4(void) { BEGIN(4) WAIT(m5_cage(4, M5_PIT4)); puts_n(UG_HORDE_INF, SD_ME, XYD(M5_PIT4, 0, 2), 3); puts_n(UG_HORDE_RNG, SD_ME, XYD(M5_PIT4, 1, 2), 2);
     say(CH_ORC, "Мы своих тоже продаём. Мы не расисты.|Дай топор. Покажу, где контора."); END }
 static void m5_spoon(void) { BEGIN(5) WAIT(hero_near(HR_ZHMYH, XY(M5_SPOON), 5));
     say(Z, "Ложка! Моя ложка! Ею убили троих и накормили тысячу. Счёт пока в пользу супа."); END }
 static void m5_clock(void) { if (ms_var[2] > 0 && !(b_frame % 60)) { ms_var[2]--; goal_time(0, "Песок", (u16)ms_var[2]); } }
-static void m5_script(void) { m5_main(); m5_pits(); m5_pit2(); m5_pit3(); m5_pit4(); if (!b_result) m5_spoon(); m5_clock(); if (ms_var[2] > 0 && !side[SD_ME].nbld) defeat("ТОВАР ВЕРНУЛИ НА ПОЛКУ"); }
+static void m5_script(void) { m5_main(); m5_pits(); m5_pit2(); m5_pit3(); m5_pit4(); if (!b_result) m5_spoon(); m5_clock(); if (ms_var[2] > 0 && !side[SD_ME].nbld) defeat("Товар вернули на полку."); }
 const Battle b_m5 = {NULL, MAP_M5_W, MAP_M5_H, MAP_M5_B, MUS_TRIBAL, M5_START, FACS(FC_DOGS, FC_HORDE, FC_HORDE, FC_NEUT, FC_NEUT), FC_NEUT, FC_DOGS, FC_HORDE, 0, 0, m5_setup, m5_script, "ТРИЖДЫ ПРОДАННАЯ", NULL, MAP_M5};
 void m5_after(void) { pic_show(SC_CAMP, PF_FIRE | PF_EMBER); mus_play(MUS_CAMP); say(U, "Лошади твои. Долг запишу. Я всегда записываю."); say(V, "Чем отдавать?"); say(U, "Когда встретишь того, кто всех продаёт, — оставь мне кусок."); say(Z, "Как подавать?"); say(U, "...Кто этот орк? Он мне нравится. Сколько стоит?"); say(V, "Не продаётся."); say(U, "Вот. Теперь ты начинаешь понимать."); }
 
@@ -55,7 +55,7 @@ void m6_brief(void) {
 static u16 m6_isle(void) { return M6_GROB + 4 * MW; }
 static void m6_setup(void) {
     dock_put(SD_ME, M6_DOCK); hero_at(HR_VELENA, M6_START + 3 + 2 * MW); hero_at(HR_ZHMYH, M6_START + 4 + 2 * MW); hero_at(HR_SELIE, M6_START + 2 + 3 * MW); hero_must = 1; base_put(SD_ME, M6_START, "HRMBT", "IIRR"); squad(SD_ME, "BB", XYD(M6_DOCK, 5, 1), 0);
-    dock_put(SD_E1, M6_PORT); base_put(SD_E1, M6_PORT + 6 + 2 * MW, "HTTBMR", "IIRRR"); side[SD_E1].ichor = 900; ai_side(SD_E1, 9999, 9999, 0); squad(SD_E1, "BB", XYD(M6_PORT, -6, -2), 30); squad(SD_E1, "B", 34, 45, 31); tag_go(30, O_PATROL, CELL(30, 40)); tag_go(31, O_PATROL, CELL(52, 34));
+    dock_put(SD_E1, M6_PORT); base_put(SD_E1, M6_PORT + 6 + 2 * MW, "HTTBMR", "IIRRR"); side[SD_E1].ichor = 900; ai_side(SD_E1, 9999, 9999, 0); ai_cap(SD_E1, 14); squad(SD_E1, "BB", XYD(M6_PORT, -6, -2), 30); squad(SD_E1, "B", 34, 45, 31); tag_go(30, O_PATROL, CELL(30, 40)); tag_go(31, O_PATROL, CELL(52, 34));
     { Unit *u = put(UG_N_SERPENT, SD_WILD, XY(M6_SNAKE)); if (u) { u->tag = 50; order(u, O_PATROL, CELL(25, 24), 0); } }
     { u8 sd = F(GF_GROB) ? SD_ALLY : SD_E2; Unit *u; dock_put(sd, m6_isle() + 3 * MW - 6); base_put(sd, m6_isle(), "HTBMT", "IIRR"); u = put(UG_H_GROB, sd, XYD(m6_isle(), 1, 3)); if (u) { u->tag = 51; u->order = O_HOLD; } squad(sd, "BB", XYD(m6_isle(), 0, 9), 52); }
     if (F(GF_GROB)) side[SD_ALLY].foe = 1 << SD_E1 | 1 << SD_WILD; else side[SD_E2].foe = 1 << SD_ME; side[SD_E1].foe = 1 << SD_ME | 1 << SD_ALLY; side[SD_WILD].foe |= 1 << SD_E1;
@@ -66,12 +66,12 @@ static void m6_main(void) {
     SLEEP(80); goal_set(0, "Убить змея"); goal_set(1, "Сжечь порт врага"); if (!F(GF_GROB)) goal_set(2, "Взять остров Гроб");
     say(V, "Верфь стоит, шлюпы на воде. По морю ходят только корабли. По морю ходят только осторожные."); say(Z, "Меня тошнит. Это не страх. Страх у меня в желудке не помещается.");
     WAIT(!tag_unit(50)); goal_done(0); ingr[8] = (u8)(ingr[8] < 8 ? ingr[8] + 2 : 9); SLEEP(50); if (F(GF_GROB)) say(CH_GROB, "Плывёт кверху брюхом! Двенадцать лет он ел моих должников. Теперь придётся прощать долги. ...Нет, не придётся."); else say(Z, "Филе. Тонны филе. Капитан, это самый счастливый день в моей жизни.");
-    WAIT(!side[SD_E1].nbld && (F(GF_GROB) || !side[SD_E2].nbld)); goal_done(1); SLEEP(80);
+    WAIT(!((side[SD_E1].have | (F(GF_GROB) ? 0 : side[SD_E2].have)) & (KB(BT_HQ) | KB(BT_DOCK)))); goal_done(1); if (!F(GF_GROB)) goal_done(2); SLEEP(80);
     if (F(GF_GROB)) { say(CH_GROB, "Горит адмиралтейство! Мальчики, смотрите! Поверните третьего, ему не видно!"); say(V, "Корабли мои?"); say(CH_GROB, "Наши, дочка. Слово вдовы — кремень."); } else { say(CH_GROB, "Утопила. Молодая, злая, красивая... Как я себя узнаю."); say(V, "Я не вы."); say(CH_GROB, "Все так говорят. На первом муже."); } victory();
     END
 }
 static void m6_fleet(void) { BEGIN(1) SLEEP(5400);
-    for (;;) { mission_wave(SD_E1, ms_var[2] < 2 ? "B" : "BB", XYD(M6_PORT, -5, -2), XYD(M6_DOCK, 5, 0)); ms_var[2]++; SLEEP(4200); if (!side[SD_E1].nbld) break; if (ms_var[2] == 2) { mission_wave(SD_E1, "FF", 62, 40, XY(M6_START)); msg("ГРИФОНЫ!"); } if (F(GF_GROB) && side[SD_ALLY].nbld) { squad(SD_ALLY, "B", XYD(m6_isle(), 0, 9), 53); squad_go(SD_ALLY, 53, O_AMOVE, XYD(M6_PORT, -4, 0), 0); msg("ПИРАТЫ ВЫШЛИ В МОРЕ"); } SLEEP(3000); }
+    for (;;) { mission_wave(SD_E1, ms_var[2] < 2 ? "B" : "BB", XYD(M6_PORT, -5, -2), XYD(M6_DOCK, 5, 0)); ms_var[2]++; SLEEP(4200); if (!(side[SD_E1].have & KB(BT_DOCK))) break; if (ms_var[2] == 2) { mission_wave(SD_E1, "FF", 62, 40, XY(M6_START)); msg("ГРИФОНЫ!"); } if (F(GF_GROB) && side[SD_ALLY].nbld) { squad(SD_ALLY, "B", XYD(m6_isle(), 0, 9), 53); squad_go(SD_ALLY, 53, O_AMOVE, XYD(M6_PORT, -4, 0), 0); msg("ПИРАТЫ ВЫШЛИ В МОРЕ"); } SLEEP(3000); }
     END }
 static void m6_side(void) {
     BEGIN(2)
@@ -80,7 +80,7 @@ static void m6_side(void) {
 }
 static void m6_bottle(void) { BEGIN(3) WAIT(mine_near(M6_BOTTLE, 7));
     say(NARR, "Бутылка с запиской: «Если вы это читаете, я ошибся берегом. Сокровище под камнем. Камень большой. Извините»."); side[SD_ME].ichor += 600; sfx(SFX_COIN); msg("КЛАД: 600 ИХОРА"); END }
-static void m6_script(void) { m6_main(); if (!b_result) m6_fleet(); if (!b_result) m6_side(); if (!b_result) m6_bottle(); if (!(b_frame & 127) && b_time > 10 && !side[SD_ME].nbld) defeat("БЕРЕГ ОПУСТЕЛ"); }
+static void m6_script(void) { m6_main(); if (!b_result) m6_fleet(); if (!b_result) m6_side(); if (!b_result) m6_bottle(); if (!(b_frame & 127) && b_time > 10 && !side[SD_ME].nbld) defeat("Берег опустел."); }
 const Battle b_m6 = {NULL, MAP_M6_W, MAP_M6_H, MAP_M6_B, MUS_CALM, M6_START, FACS(FC_DOGS, FC_EMP, FC_DOGS, FC_NEUT, FC_DOGS), FC_NEUT, FC_DOGS, FC_EMP, K3 | KSEA, 2200, m6_setup, m6_script, "МОРЕ НЕ СПРАШИВАЕТ", NULL, MAP_M6};
 void m6_after(void) { pic_show(SC_SEA, PF_SWAY); mus_play(MUS_CAMP); say(S, "Я первый раз вижу столько воды, которая никуда не торопится."); say(V, "Она торопится. Просто не к нам."); say(S, "А что там, за морем?"); say(V, "Никто не возвращался."); say(S, "Может, там хорошо?"); }
 
@@ -113,7 +113,7 @@ static void m7_waves(void) {
     SLEEP(1500);
     for (ms_var[3] = 0; ms_var[3] < 28; ms_var[3]++) { { u8 k = (u8)(ms_var[3] % 14), f = from[k]; u16 c = f == 0 ? M7_S : f == 1 ? M7_W : f == 2 ? M7_E : CELL(28, 1); mission_wave(SD_E1, w[k], XY(c), XY(M7_BASE)); if (f != 3) msg_at("ВРАГ НА ЛЕСТНИЦЕ", c); else msg("ВОЗДУХ!"); } SLEEP(2300); if (ms_var[2] <= 0) break; }
     END }
-static void m7_script(void) { m7_main(); if (!b_result) m7_waves(); if (ms_var[2] > 0 && !(b_frame % 60)) { ms_var[2]--; goal_time(0, "Выстоять", (u16)ms_var[2]); } if (!(b_frame & 63) && b_time > 5) { if (!side[SD_ME].nbld) defeat("НЕЙТРАЛИТЕТ СОБЛЮДЁН"); else if (ms_var[2] > 330 && !m7_house(1) && !m7_house(2)) defeat("СПАСАТЬ УЖЕ НЕЧЕГО"); } }
+static void m7_script(void) { m7_main(); if (!b_result) m7_waves(); if (ms_var[2] > 0 && !(b_frame % 60)) { ms_var[2]--; goal_time(0, "Выстоять", (u16)ms_var[2]); } if (!(b_frame & 63) && b_time > 5) { if (!side[SD_ME].nbld) defeat("Нейтралитет соблюдён."); else if (ms_var[2] > 330 && !m7_house(1) && !m7_house(2)) defeat("Спасать уже нечего."); } }
 const Battle b_m7 = {NULL, MAP_M7_W, MAP_M7_H, MAP_M7_B, MUS_WAR, M7_START, FACS(FC_DOGS, FC_EMP, FC_NEUT, FC_NEUT, FC_COLL), FC_COLL, FC_DOGS, FC_EMP, K4, 1500, m7_setup, m7_script, "НЕЙТРАЛИТЕТ", NULL, MAP_M7};
 void m7_after(void) { heroes[HR_OZRIK].on = 1; pic_show(SC_EXAM, PF_FIRE); mus_play(MUS_LAMENT); if (F(GF_LIBRARY)) { say(O, "Сорок две фамилии. Я прочёл их вслух в пустом зале. Книги слушали очень внимательно."); say(V, "Я решила. Не вы."); say(O, "Нет, капитан. Решила война. Мы только подписали."); } else { say(O, "Знаете, что сказал мне Тимофей, первый курс? «Дядя архимаг, я всё помню. Я вам расскажу»."); say(V, "И что он помнит?"); say(O, "Что земля круглая. Что дважды два — четыре. И что я в прошлый вторник подарил ему спички.|Начнём с этого."); } say(O, "Я еду с вами. Надо кое-что проверить. В топях, говорят, ихор возвращается. Ихор не должен возвращаться."); }
 
@@ -149,6 +149,6 @@ static void m8_mute(void) {
     END
 }
 static void m8_lamp(void) { BEGIN(3) WAIT(come(2, M8_LANT, 4)); say(CH_PRIEST, "Стой! Живые? Докажи. Скажи что-нибудь глупое."); say(Z, "Война скоро кончится."); say(CH_PRIEST, "Живые. Держи фляжку, повар. Она без дна. Как и всё тут."); if (!relic_give(RL_FLASK)) g.bag[RL_FLASK]++; msg("ФЛЯГА БЕЗ ДНА"); sfx(SFX_PICK); END }
-static void m8_script(void) { m8_main(); if (!b_result) m8_crypts(); if (!b_result) m8_mute(); if (!b_result) m8_lamp(); if (!(b_frame & 63) && b_time > 5) { if (!side[SD_ALLY].nbld) defeat("ПОСЁЛОК ЗАМОЛЧАЛ"); else if (!side[SD_ME].nbld) defeat("ТЕПЕРЬ ТИХО И ЗДЕСЬ"); } }
+static void m8_script(void) { m8_main(); if (!b_result) m8_crypts(); if (!b_result) m8_mute(); if (!b_result) m8_lamp(); if (!(b_frame & 63) && b_time > 5) { if (!side[SD_ALLY].nbld) defeat("Посёлок замолчал."); else if (!side[SD_ME].nbld) defeat("Теперь тихо и здесь."); } }
 const Battle b_m8 = {NULL, MAP_M8_W, MAP_M8_H, MAP_M8_B, MUS_ALIEN, M8_START, FACS(FC_DOGS, FC_NEUT, FC_NEUT, FC_NEUT, FC_HIVE), FC_HIVE, FC_DOGS, FC_NEUT, K4, 1700, m8_setup, m8_script, "СЧЁТ НЕ СОШЁЛСЯ", NULL, MAP_M8};
 void m8_after(void) { heroes[HR_COUNT].on = 1; pic_show(SC_SWAMP, PF_DRIFT); mus_play(MUS_ALIEN); say(CH_ALIEN, "Вы спрашивали, почему мы прилетели. Наш мир тоже был чей-то."); say(V, "Чей?"); say(CH_ALIEN, "Мы не знали, что чей-то. Мы думали — просто мир. Тёплый, вкусный. Мы строили вышки. У нас были газеты.|А потом стало тихо."); say(V, "И что было в тишине?"); say(CH_ALIEN, "Он открыл глаза.|Простите. Мне надо покормить детей."); }

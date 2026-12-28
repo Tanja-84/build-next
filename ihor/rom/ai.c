@@ -2,7 +2,7 @@
 #include "battle.h"
 #include "hero.h"
 
-typedef struct { u8 on, size, wave, step, target_set; u16 hq, target, period; u32 next; u8 spot, group; } Ai;
+typedef struct { u8 on, size, wave, step, target_set; u16 hq, target, period; u32 next; u8 spot, group, max; } Ai;
 static Ai ais[4];                                             /* SD_E1..SD_E3 и союзник */
 static Ai *ai_of(u8 sd) { return &ais[sd == SD_ALLY ? 3 : sd - SD_E1]; }
 #define RING ((const s16 *)A16(RING_OFF))
@@ -10,9 +10,11 @@ static Ai *ai_of(u8 sd) { return &ais[sd == SD_ALLY ? 3 : sd - SD_E1]; }
 void ai_init(void) { memset(ais, 0, sizeof ais); }
 void ai_side(u8 sd, u16 first, u16 period, u8 size) {
     Ai *a = ai_of(sd); a->on = 1; a->size = size; a->period = period; side[sd].ai = 1; a->group = 100;
+    { static const u8 lim[4] = {32, 24, 18, 16}; u16 i, n = 0; for (i = 0; i < 4; i++) n += ais[i].on; for (i = 0; i < 4; i++) if (ais[i].on) ais[i].max = lim[n - 1]; }   /* чем больше держав, тем меньше полки: 68000 один на всех */
     if (difficulty == 0) { first += first >> 1; period += period >> 1; a->period = period; } else if (difficulty == 2) { first -= first >> 2; a->period = (u16)(period - (period >> 2)); }
     a->next = b_frame + (u32)first * 60; side[sd].handicap = difficulty == 0 ? 6 : difficulty == 2 ? 11 : 8;
 }
+void ai_cap(u8 sd, u8 n) { ai_of(sd)->max = (u8)(difficulty == 0 ? n - (n >> 2) : difficulty == 2 ? n + (n >> 2) : n); }   /* потолок войска */
 void ai_target(u8 sd, u16 c) { ai_of(sd)->target = c; }
 
 static u8 nb[BT_WALL + 1]; static u16 b_hq;
@@ -45,7 +47,7 @@ static void train(Ai *a, u8 sd) {
         if (b->type == BT_REF) { if (s->ntype[R_HARV] < nb[BT_REF] + 1) bld_train(b, (u8)(f * 9 + R_HARV)); continue; }
         n = bld_units(b, out);
         for (k = 0; k < n; k++) { u8 r; u16 v; if (out[k] >= UPG_ATK) { if (s->ichor > 1400 && !(rnd() & 3)) { best = out[k]; break; } continue; } r = utype[out[k]].role; if (r == R_SHIP || !(tech_mask & TECH_ROLE(r))) { if (r != R_SHIP) { /* миссия не открыла роль — и врагу рано */ } continue; } v = (u16)((s->ntype[r] * 16) / (mix[r] ? mix[r] : 1)); if (v < bv) { bv = v; best = out[k]; } }
-        if (best != 255) { if (s->nunit > 44) continue; b->rally = CELL(b->x + (b->w >> 1), b->y + b->h + 2); if (s->ichor > (best < UPG_ATK ? utype[best].cost : 1200) + (a->step ? 120 : 0)) bld_train(b, best); }
+        if (best != 255) { if (s->nunit >= a->max) continue; b->rally = CELL(b->x + (b->w >> 1), b->y + b->h + 2); if (s->ichor > (best < UPG_ATK ? utype[best].cost : 1200) + (a->step ? 120 : 0)) bld_train(b, best); }
     }
 }
 static u16 pick_target(u8 sd, u16 from) { /* что громить: сборщики, кубы, цитадель — по настроению */

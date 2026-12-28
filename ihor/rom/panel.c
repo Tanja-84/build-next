@@ -152,7 +152,7 @@ static void rebuild(void) {
         }
     }
 }
-static void deny(int why) { static const char *const w[] = {"", "НЕ ХВАТАЕТ ИХОРА", "МАЛО МЯСА. НУЖНА БОЙНЯ", "ОЧЕРЕДЬ ПОЛНА", "ПОКА НЕДОСТУПНО", "ЗДЕСЬ НЕЛЬЗЯ"}; msg(w[why]); sfx(SFX_DENY); }
+static void deny(int why) { static const char *const w[] = {"", "НЕ ХВАТАЕТ ИХОРА", "МАЛО МЯСА. НУЖНА БОЙНЯ", "ОЧЕРЕДЬ ПОЛНА", "ПОКА НЕДОСТУПНО", "ЗДЕСЬ НЕЛЬЗЯ", "СТОЛЬКО НЕ ПРОКОРМИТЬ"}; msg(w[why]); sfx(SFX_DENY); if (why == NO_ICHOR) announce(VO_NOICHOR); else if (why == NO_MEAT) announce(VO_NOMEAT); }
 void panel_key(u8 i) {
     const Btn *b = &btn[i & 7]; Unit *u = first_sel(); u16 k; int r;
     switch (b->act) {
@@ -280,10 +280,10 @@ void panel_tick(void) {
     else if (gdirty && !sel_n && !sel_bld) info(1);
     else { tick8++; if ((tick8 & 15) == 3) { Btn old[8]; memcpy(old, btn, sizeof btn); rebuild(); for (i = 0; i < 8; i++) if (old[i].act != btn[i].act || old[i].icon != btn[i].icon || old[i].ok != btn[i].ok) icon_tiles(i); } else if ((tick8 & 15) == 11) info(0); }
     gdirty = 0;
-    if (side[SD_ME].ichor != ichor_shown || (u16)(side[SD_ME].meat * 256 + side[SD_ME].cap) != meat_shown) {
+    if (side[SD_ME].ichor != ichor_shown || (u16)(side[SD_ME].meat * 256 + CAP_OF(&side[SD_ME])) != meat_shown) {
         s32 v = side[SD_ME].ichor, q = v - ichor_shown; if (ichor_shown < 0) ichor_shown = v; else if (q > 40 || q < -40) ichor_shown += q >> 3; else if (q) ichor_shown += q > 0 ? 1 + (q > 8) * 4 : -1 - (q < -8) * 4;
         fmt_u(s, (u32)ichor_shown); txt8n(VRAM_WINDOW, 11, 20, s, 0, 7);
-        meat_shown = (u16)(side[SD_ME].meat * 256 + side[SD_ME].cap); d = fmt_u(s, side[SD_ME].meat); d = fmt_s(d, "/"); fmt_u(d, side[SD_ME].cap); txt8n(VRAM_WINDOW, 20, 20, s, 0, 7);
+        meat_shown = (u16)(side[SD_ME].meat * 256 + CAP_OF(&side[SD_ME])); d = fmt_u(s, side[SD_ME].meat); d = fmt_s(d, "/"); fmt_u(d, CAP_OF(&side[SD_ME])); txt8n(VRAM_WINDOW, 20, 20, s, 0, 7);
     }
     if (hot != last_hot || mdirty) { last_hot = hot; mdirty = 0; hint_line(); }
     if (mtime && !--mtime) mdirty = 1;

@@ -8,12 +8,12 @@ void dbg_tick(void) {
     u16 i, a = dbg_a, b = dbg_b, c = dbg_c; s16 r = -1;
     if (!dbg_cmd) return;
     switch (dbg_cmd) {
-    case 1: r = 0; for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == SD_ME && !(UTYPE(u)->fl & (UF_NOATK | UF_SHIP)) && (!c || u->order == O_NONE)) { order(u, (u8)a, b, 0); r++; } } break;
+    case 1: r = 0; for (i = 1; i <= unit_hi; i++) { Unit *u = &units[i]; if (ALIVE(u) && u->side == SD_ME && !(UTYPE(u)->fl & (UF_NOATK | UF_SHIP)) && (!(c & 1) || u->order == O_NONE) && !((c & 2) && u->hero && u->hp < u->maxhp * 2 / 5)) { order(u, (u8)a, b, 0); r++; } } break;
     case 2: { u16 k, cost = btype[a].cost; r = 0; if (!bld_avail(SD_ME, (u8)a) || side[SD_ME].ichor < cost) { r = -2; break; }
               for (k = 0; k < 12 && !r; k++) { s16 x, y; for (y = (s16)(CY(b) - k); y <= (s16)(CY(b) + k) && !r; y++) for (x = (s16)(CX(b) - k); x <= (s16)(CX(b) + k); x++) { if (ABS(x - CX(b)) != (s16)k && ABS(y - CY(b)) != (s16)k) continue; if (x < 1 || y < 1) continue; if (bld_can(SD_ME, (u8)a, (u16)x, (u16)y)) { Bld *q = bld_new((u8)a, SD_ME, (u16)x, (u16)y, 0); if (q) { side[SD_ME].ichor -= cost; r = 1; } break; } } } break; }
     case 3: r = NO_TECH; for (i = 1; i <= bld_hi; i++) { Bld *q = &blds[i]; u8 l[8], n, k; if (q->state != BS_WORK || q->side != SD_ME || q->qn > 1) continue; n = bld_units(q, l); for (k = 0; k < n; k++) if (l[k] == a) { r = (s16)bld_train(q, (u8)a); break; } if (r == NO_OK) break; } break;
     case 4: victory(); r = 0; break;
-    case 5: defeat("ПРОВЕРКА"); r = 0; break;
+    case 5: defeat("Проверка."); r = 0; break;
     case 6: fog_reset(1); map_redraw(); r = 0; break;
     case 7: side[SD_ME].ichor += a; r = 0; break;
     case 8: for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == a) unit_kill(&units[i], 0); for (i = 1; i <= bld_hi; i++) if (blds[i].state != BS_FREE && blds[i].side == a) bld_destroy((u8)i); r = 0; break;

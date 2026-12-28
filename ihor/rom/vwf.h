@@ -11,4 +11,5 @@ u16  vwf_x(void); u16 vwf_wd(void); u16 vwf_w(u8 c); u16 vwf_len(const char *s);
 void vwf_para(const char *s, u8 max);                         /* абзац с переносом по словам, без эффектов */
 void vwf_xy(u16 x, u16 y); void vwf_big(const char *s);       /* в точках; вдвое крупнее со сглаженными углами */
 extern u8 vwf_pitch;                                          /* шаг строк, точек */
+extern const u8 *vwf_ramp;                                    /* цвет букв по строкам точек холста; сбрасывает vwf_init */
 #endif

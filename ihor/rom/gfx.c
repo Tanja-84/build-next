@@ -158,13 +158,16 @@ static void draw_fx(void) {
 static void draw_items(void) {
     static u8 is[MAXITEM]; u16 i, a = (u16)((b_frame >> 3) & 15);
     for (i = 0; i < MAXITEM; i++) if (items[i].kind && VISIBLE(items[i].cell)) {
-        s16 x = (s16)(CX(items[i].cell) * 16 + 8 - cam_x - 12), y = (s16)(CY(items[i].cell) * 16 + 8 - cam_y - 16); u16 t; int rel = items[i].kind == IT_RELIC || items[i].kind == IT_STORY;
+        static const u8 face[8] = {0, UG_FX_FLASK, UG_FX_POT, UG_FX_RELIC, UG_FX_CRATE, UG_FX_SACK, UG_FX_FLAG, UG_FX_POT}; u8 f = face[items[i].kind & 7];
+        s16 x = (s16)(CX(items[i].cell) * 16 + 8 - cam_x - 12), y = (s16)(CY(items[i].cell) * 16 + 8 - cam_y - 16); u16 t;
         if (x < -24 || x > 320 || y < -24 || y > 160) continue;
-        t = gfx_frame(rel ? UG_FX_RELIC : UG_FX_CRATE, rel ? a & 3 : a == 0, &is[i]); if (t) spr_put(x, y, SPR_SIZE(3, 3), ATTR(2, 1, t));
+        t = gfx_frame(f, f == UG_FX_CRATE || f == UG_FX_SACK ? a == 0 : (a >> (f != UG_FX_RELIC)) & 3, &is[i]); if (t) spr_put(x, y, SPR_SIZE(3, 3), ATTR(2, 1, t));
     }
 }
 /* тело панели прикрыто: спрайты поля не должны вылезать ниже 160-й строки */
-static void mask_panel(void) { SprEnt *e; u16 i; for (i = 0; i < 4; i++) if (sat_n < 80) { e = &sat[sat_n++]; e->y = (u16)(128 + 160 + (i & 1) * 32); e->size = (u16)(SPR_SIZE(1, 4) | sat_n); e->attr = 0; e->x = i < 2 ? 1 : 0; } }
+u16 band_y, band_h;                             /* полоса поля, закрытая от спрайтов: под надписью */
+static void mask_band(void) { SprEnt *e; u16 y = band_y, left = band_h; while (left && sat_n < 78) { u16 h = left > 32 ? 32 : left, k; for (k = 0; k < 2; k++) { e = &sat[sat_n++]; e->y = (u16)(128 + y); e->size = (u16)(SPR_SIZE(1, h >> 3) | sat_n); e->attr = 0; e->x = k ? 0 : 1; } y += h; left -= h; } }
+static void mask_panel(void) { SprEnt *e; u16 i; if (band_h) mask_band(); for (i = 0; i < 4; i++) if (sat_n < 80) { e = &sat[sat_n++]; e->y = (u16)(128 + 160 + (i & 1) * 32); e->size = (u16)(SPR_SIZE(1, 4) | sat_n); e->attr = 0; e->x = i < 2 ? 1 : 0; } }
 
 static u16 sd_at[NSIDE]; static u8 sd_see[NSIDE];           /* палитра стороны; видим ли её бойцов всегда */
 static void prep(Unit *u, Look *q, u16 i) {

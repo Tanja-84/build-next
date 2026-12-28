@@ -5,8 +5,8 @@ static u8 small_cv[57 * 30]; static u8 *cvp; static u16 st;    /* холст: в
 #define CV(y, x) cvp[mul_st(y) + (x)]
 static u16 rowof[CH * 8 + 1];
 #define mul_st(y) rowof[y]
-static u32 dirty[CH][2]; static u8 cw, ch, fg_, sh_, bg_; static const Seg *sg; static u16 px, py; u8 vwf_pitch = 11; static u8 top;
-void vwf_init(u8 w, u8 h, const Seg *s, u8 fg, u8 sh, u8 bg, u8 *mem) { const Seg *q = s; u16 left = (u16)(w * h), i; st = (u16)(w + 1); cvp = mem ? mem : small_cv; top = mem ? 0 : 2; for (i = 0; i <= h * 8u; i++) rowof[i] = (u16)(i * st); cw = w; ch = h; sg = s; fg_ = fg; sh_ = sh; bg_ = bg; vwf_pitch = 11; memset(cvp, 0, (unsigned long)rowof[h * 8]+st); memset(dirty, 0, sizeof dirty); px = 0; py = top; while (left) { u16 n = q->n < left ? q->n : left; vram_fill((u16)(q->base * 32), (u16)(bg * 0x1111), (u16)(n * 16)); left -= n; q++; } }
+static u32 dirty[CH][2]; static u8 cw, ch, fg_, sh_, bg_; static const Seg *sg; static u16 px, py; u8 vwf_pitch = 11; static u8 top; const u8 *vwf_ramp;
+void vwf_init(u8 w, u8 h, const Seg *s, u8 fg, u8 sh, u8 bg, u8 *mem) { const Seg *q = s; u16 left = (u16)(w * h), i; st = (u16)(w + 1); cvp = mem ? mem : small_cv; top = mem ? 0 : 2; for (i = 0; i <= h * 8u; i++) rowof[i] = (u16)(i * st); vwf_ramp = NULL; cw = w; ch = h; sg = s; fg_ = fg; sh_ = sh; bg_ = bg; vwf_pitch = 11; memset(cvp, 0, (unsigned long)rowof[h * 8]+st); memset(dirty, 0, sizeof dirty); px = 0; py = top; while (left) { u16 n = q->n < left ? q->n : left; vram_fill((u16)(q->base * 32), (u16)(bg * 0x1111), (u16)(n * 16)); left -= n; q++; } }
 u16 vwf_tile(u16 i) { const Seg *s = sg; while (i >= s->n) { i -= s->n; s++; } return (u16)(s->base + i); }
 static void mark(u16 x0, u16 x1, u16 y0, u16 y1) { u16 y, x; if (x1 >= cw) x1 = cw - 1; if (y1 >= ch) y1 = ch - 1; for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) dirty[y][x >> 5] |= 1ul << (x & 31); }
 void vwf_clear(void) { /* грязны тайлы, где были буквы или их тень (сдвинута на точку вправо-вниз) */ u16 y, x, r; for (y = 0; y < ch; y++) for (x = 0; x < cw; x++) for (r = 0; r < 9; r++) { const u8 *q = &CV(y * 8 + r, x); if (!r) { if (!y) continue; } q -= st; if (q[0] || (x && (q[-1] & 1))) { dirty[y][x >> 5] |= 1ul << (x & 31); break; } } memset(cvp, 0, (unsigned long)rowof[ch * 8]+st); px = 0; py = top; }
@@ -29,7 +29,7 @@ u16 vwf_x(void) { return px; } u16 vwf_wd(void) { return (u16)(cw * 8); }
 static void paint(u16 tx, u16 ty, u32 *o) {
     const u32 *ex = (const u32 *)(const void *)A16(EXPAND); u32 bg = 0x11111111ul * bg_, fg = 0x11111111ul * fg_, sc = 0x11111111ul * sh_; u16 r, y = (u16)(ty * 8);
     for (r = 0; r < 8; r++, y++) {
-        u8 m = CV(y, tx), s = 0; u32 v = bg;
+        u8 m = CV(y, tx), s = 0; u32 v = bg; if (vwf_ramp) fg = 0x11111111ul * vwf_ramp[y];
         if (y) { s = (u8)(CV(y - 1, tx) >> 1); if (tx) s |= (u8)(CV(y - 1, tx - 1) << 7); }
         if (s) { u32 e = ex[s]; v = (v & ~e) | (sc & e); }
         if (m) { u32 e = ex[m]; v = (v & ~e) | (fg & e); }
