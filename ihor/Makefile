@@ -44,7 +44,7 @@ build/obj/bfs.o: rom/bfs.s | build/obj
 build/obj/assets.o: rom/assets.s build/assets.bin | build/obj
 	@$(M68K)as -m68000 $< -o $@
 build/ihor.elf: $(OBJ) rom/link.ld
-	@$(M68K)ld -T rom/link.ld --orphan-handling=error --gc-sections --no-warn-execstack -o $@ $(OBJ) -Map build/ihor.map
+	@$(M68K)ld -T rom/link.ld --orphan-handling=error --gc-sections --no-warn-execstack -o $@ $(OBJ) -Map build/link.txt
 build/ihor.bin: build/ihor.elf tools/mkrom.py
 	@python3 tools/mkrom.py $< $@
 build/libmd.so: emu/md.c emu/md.h $(wildcard emu/*.inc) | build/obj
