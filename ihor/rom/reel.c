@@ -89,7 +89,7 @@ static void reel_setup(void) {
     }
     for (k = 0; k < 2; k++) { u8 h = k ? s->h2 : s->h1; Unit *u; if (h >= NHERO) continue; heroes[h].on = 1; heroes[h].level = 6; u = hero_place(h, s->front[0]); if (u) u->tag = 91; }
     side[SD_WILD].foe = 0x1E; if (s->worm) maggot_put(s->worm); if (rn == 0) { herd(UG_N_SHEEP, 30, 22, 3); herd(UG_N_PEASANT, 37, 21, 3); }
-    copy_words(base_pal, pal_dst, 64); for (i = 0; i < 64; i++) pal_dst[i] = grey(pal_dst[i]);      /* золотым светит один ихор: его краску пишет pulse_tick */
+    copy_words(base_pal, pal_dst, 64); for (i = 0; i < 64; i++) if (i != 14) pal_dst[i] = grey(pal_dst[i]);      /* краска 14 — ихор, её ведёт pulse_tick: золотым на плёнке светит он один */
     rt = pt = 0; pg = hold = eye = 0; best = 0; gx = cam_x; gy = cam_y; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL));
 }
 static void reel_script(void) { talk_cap = "КИНОХРОНИКА"; say_auto = 330; say(NARR, show[rn].text); say_auto = 0; talk_cap = NULL; if (!b_result) b_result = BR_QUIT; }
