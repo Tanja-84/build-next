@@ -66,7 +66,7 @@ static void spawn(u16 i, int first) {
 #define T_MIST 1374                                           /* 128: полоса 256x32 */
 static u8 mist_y[2]; static void mist_put(u16 on) { u16 q, x, y; for (q = 0; q < 2; q++) for (y = 0; y < 4; y++) for (x = 0; x < 64; x++) plane_put(VRAM_PLANE_A, x, (u16)(mist_y[q] + y), on ? (u16)(on + y * 32 + (q ? 31 - (x & 31) : x & 31)) | (q ? T_HF : 0) : 0); }
 static void mist_load(void) {
-    const u8 *s = (const u8 *)A16(MIST); u16 c, x, y, k; c = cur_sc == SC_CORPSE ? pic_near(6, 5, 6) : cur_sc == SC_FOREST ? pic_near(3, 5, 4) : pic_near(5, 6, 5); mist_y[0] = cur_sc == SC_SWAMP ? 9 : 12; mist_y[1] = cur_sc == SC_SWAMP ? 15 : 16;
+    const u8 *s = (const u8 *)A16(MIST); u16 c, x, y, k; c = cur_sc == SC_CORPSE ? pic_near(6, 5, 6) : cur_sc == SC_FOREST ? pic_near(3, 5, 4) : pic_near(5, 6, 5); mist_y[0] = pic_top < 160 ? 7 : cur_sc == SC_SWAMP ? 9 : 12; mist_y[1] = pic_top < 160 ? 7 : cur_sc == SC_SWAMP ? 15 : 16;
     for (y = 0; y < 4; y++) { u16 *b; while (dma_room() < 512) { spr_begin(); frame_end(); } b = dma_alloc(512); if (!b) return; for (x = 0; x < 32; x++) for (k = 0; k < 8; k++) { u8 m = s[(y * 8 + k) * 32 + x]; u32 v = 0; u16 i; for (i = 0; i < 8; i++) v = (v << 4) | (m & (0x80 >> i) ? (c & 15) : 0); b[x * 16 + k * 2] = (u16)(v >> 16); b[x * 16 + k * 2 + 1] = (u16)v; } dma_push(b, (u16)((T_MIST + y * 32) * 32), 512); spr_begin(); frame_end(); }
     mist_put(ATTR(c >> 4, 0, T_MIST));
 }

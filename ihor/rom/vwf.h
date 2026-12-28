@@ -11,6 +11,6 @@ void vwf_at(u16 x, u8 line); int vwf_nl(u8 max); void vwf_edit(u8 *keep); void v
 u16  vwf_x(void); u16 vwf_wd(void); u16 vwf_w(u8 c); u16 vwf_len(const char *s);
 void vwf_para(const char *s, u8 max);                         /* абзац с переносом по словам, без эффектов */
 void vwf_xy(u16 x, u16 y); void vwf_big(const char *s);       /* в точках; вдвое крупнее со сглаженными углами */
-extern u8 vwf_pitch;                                          /* шаг строк, точек */
+extern u8 vwf_pitch, vwf_tall;                                /* шаг строк, точек; заголовок: Й и Ё в полный рост, над строкой нужны две свободные */
 extern const u8 *vwf_ramp; extern u8 vwf_ramp_n;              /* цвет букв по строкам точек (0x80 — без тени) и на сколько рядов сверху; сбрасывает vwf_init */
 #endif

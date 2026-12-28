@@ -76,15 +76,10 @@ for f, t in src.items():
             if int(m.group(1)) + w(s) > 304: rep('лист ' + f, s, int(m.group(1)) + w(s), 304)
     for m in re.finditer(r'page_mid\([^,]*?, "([^"]*)", 0\)', t):
         if w(m.group(1)) > 304: rep('лист ' + f, m.group(1), w(m.group(1)), 304)
-# байки: абзац и ответы под ним делят 15 рядов листа
-t = src['quest.c']; t = t[:t.index('*const quests[4]')]
-for m in re.finditer(r'\{(?:SC_\w+), \d+, [\w| ]+, "((?:[^"\\]|\\.)*)", \{(\{.*?\})\}\}', t):
-    s, k = m.group(1), m.group(2).count('{'); n = 1; cx = 4
-    for q in s.split(' '):
-        if cx + w(q) > 300 and cx > 4: n += 1; cx = 4
-        cx += w(q) + w(' ')
-    top = min((2 + n * 11 + 9) >> 3, 15 - 2 * k) * 8
-    if n > 7 or 2 + (n - 1) * 11 + 9 > top: rep('байка', '%d строк, ответов %d: %s' % (n, k, s[:60]), 2 + (n - 1) * 11 + 9, top)
+# байки обходит свой проверяющий: каждый узел, каждый ответ, объявления в газете и страницы эпилога
+import subprocess
+_q = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'quest_walk.py')], capture_output=True, text=True).stdout
+if 'замечаний: 0' not in _q: rep('байки', (_q.strip().splitlines() or ['quest_walk.py не отработал'])[-1], 1, 0)
 # неизвестные шрифту знаки
 for f, t in src.items():
     for s in lit(t):

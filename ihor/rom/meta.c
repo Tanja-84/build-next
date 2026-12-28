@@ -34,7 +34,7 @@ void map_screen(u8 m) {
     talk_cap = t; say(NARR, q->line); talk_cap = NULL; talk_hush(); idle_draw = pic_draw; cine_skip = 0;
 }
 /* ---------- газета ---------- */
-static void news_head(const char *t, u8 row, u8 pal) { page_mid((u16)(row * 8), t, 0); page_pal(row, 2, pal); }
+static void news_head(const char *t, u8 row, u8 pal) { vwf_tall = 1; page_mid((u16)(row * 8), t, 0); vwf_tall = 0; page_pal(row, 2, pal); }
 void news_screen(u8 m) { /* разворот: на первой полосе — главное, на второй — то, что дочитывают до конца */
     const News *n = news_of(m); char t[60], *d; u16 y, x, i; static u16 cell[14];
     mus_play(MUS_BRIEF); page_open(NOPIC, 0, 0, 0, NULL);

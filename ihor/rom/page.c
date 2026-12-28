@@ -46,7 +46,7 @@ void page_open(u8 sc, u8 row0, u8 rows, u16 fx, const char *title) {
     if (rows) split_on((u8)(rows * 8 - 1));
     ptr_load(); pic_fx(rows ? fx : 0); spr_begin(); frame_end();
 }
-void page_title(const char *t) { page_mid(2, t, 0); page_pal(0, 2, PP_RED); }
+void page_title(const char *t) { vwf_tall = 1; page_mid(2, t, 0); vwf_tall = 0; page_pal(0, 2, PP_RED); }
 void page_head(const char *t, const char *sub) { /* под заголовком бледная строка: ряд клеток у них общий, поэтому краска меняется по строкам точек */
     static const u8 rw[24] = {[0 ... 11] = 1, [12 ... 23] = 0x88}; page_title(t); if (sub) page_mid(13, sub, 0); page_pal(2, 1, PP_RED); vwf_ramp = rw; vwf_ramp_n = 3;
 }

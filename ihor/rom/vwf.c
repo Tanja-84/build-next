@@ -26,15 +26,18 @@ void vwf_clear(void) { u16 y; for (y = 0; y < ch; y++) { dirty[y][0] |= inked[y]
 void vwf_reset(void) { wash(); memset(dirty, 0, sizeof dirty); }                       /* чистит только память: тайлы вычистит тот, кто звал */
 u16 vwf_w(u8 c) { return c < 0x20 ? 0 : A8(FONT_VW)[(c - 0x20) * 10]; }
 u16 vwf_len(const char *s) { const u8 *f = A8(FONT_VW); u16 n = 0; u8 c; while ((c = (u8)*s++)) if (c >= 0x20) n += f[(c - 0x20) * 10]; return n; }
+/* в заголовке у Й и Ё тело в полный рост, а знак — над строкой: в строке ему отведено места, как строчной букве */
+u8 vwf_tall; static u8 tg[12];
+static int tall(u8 c) { const u8 *g; u16 i; if (c != 0xC9 && c != 0xA8) return 0; g = A8(FONT_VW) + ((c == 0xC9 ? 0xC8 : 0xC5) - 0x20) * 10; tg[0] = g[0]; tg[1] = c == 0xC9 ? 0x28 : 0x6C; tg[2] = c == 0xC9 ? 0x10 : 0; for (i = 1; i < 10; i++) tg[2 + i] = g[i]; return 1; }
 void vwf_put(u8 c) {
-    const u8 *g; u8 *d; u16 w, r, sh = px & 7;
+    const u8 *g; u8 *d; u16 w, r, sh = px & 7, y = py, n = 9;
     if (c < 0x20) return;
-    g = A8(FONT_VW) + (c - 0x20) * 10; w = *g++;
+    g = A8(FONT_VW) + (c - 0x20) * 10; if (vwf_tall && py > 1 && tall(c)) { g = tg; y -= 2; n = 11; } w = *g++;
     if (px + w > cw * 8u + 1) return;
     if (c != ' ') {
-        r = (u16)(ch * 8u - py); if (r > 9) r = 9; d = &CV(py, px >> 3);
+        r = (u16)(ch * 8u - y); if (r > n) r = n; d = &CV(y, px >> 3);
         for (; r; r--, d += st) { u16 b = *g++; if (b) { b = (u16)(b << 8) >> sh; d[0] |= (u8)(b >> 8); d[1] |= (u8)b; } }
-        mark(px >> 3, (u16)((px + w) >> 3), py >> 3, (u16)((py + 9) >> 3));
+        mark(px >> 3, (u16)((px + w) >> 3), y >> 3, (u16)((py + 9) >> 3));
     }
     px += w;
 }
@@ -74,19 +77,20 @@ void vwf_big(const char *s) { /* заголовки: удвоение с дос�
     static const u8 sp[16] = {0x00, 0x01, 0x04, 0x05, 0x10, 0x11, 0x14, 0x15, 0x40, 0x41, 0x44, 0x45, 0x50, 0x51, 0x54, 0x55};
 #define SPREAD(v) (u16)((sp[(v) >> 4] << 8) | sp[(v) & 15])
     for (; *s; s++) {
-        const u8 *g = A8(FONT_VW) + ((u8)*s - 0x20) * 10; u16 w = g[0], r, k, y = py, sh = px & 7, h = 0; u8 *d;
+        const u8 *g = A8(FONT_VW) + ((u8)*s - 0x20) * 10; u16 w, r, k, y = py, y0, n = 9, sh = px & 7, h = 0; u8 *d;
         if ((u8)*s < 0x20) continue;
+        if (py > 3 && tall((u8)*s)) { g = tg; n = 11; y -= 4; } w = g[0]; y0 = y;
         if ((u16)(px + w * 2) > cw * 8u + 1) return;
-        d = &CV(py, px >> 3);
-        for (r = 0; r < 9; r++) {
-            u8 e = g[1 + r], up = r ? g[r] : 0, dn = r < 8 ? g[2 + r] : 0, L = e >> 1, R = (u8)(e << 1), c0 = (up ^ dn) & (L ^ R);
+        d = &CV(y, px >> 3);
+        for (r = 0; r < n; r++) {
+            u8 e = g[1 + r], up = r ? g[r] : 0, dn = r < n - 1 ? g[2 + r] : 0, L = e >> 1, R = (u8)(e << 1), c0 = (up ^ dn) & (L ^ R);
             for (k = 0; k < 2; k++, y++, d += st) {
                 u8 b = k ? dn : up, ca = c0 & (u8)~(b ^ L), cc = c0 & (u8)~(b ^ R), a = (u8)((e & ~ca) | (L & ca)), c = (u8)((e & ~cc) | (R & cc)); u32 q;
                 if (y >= ch * 8u || !(a | c)) continue;
                 q = (u32)(u16)((SPREAD(a) << 1) | SPREAD(c)) << (16 - sh); d[0] |= (u8)(q >> 24); d[1] |= (u8)(q >> 16); if (sh) d[2] |= (u8)(q >> 8); h = 1;
             }
         }
-        if (h) mark(px >> 3, (u16)((px + w * 2) >> 3), py >> 3, (u16)((py + 18) >> 3));
+        if (h) mark(px >> 3, (u16)((px + w * 2) >> 3), y0 >> 3, (u16)((py + 18) >> 3));
         px += (u16)(w * 2);
     }
 }
