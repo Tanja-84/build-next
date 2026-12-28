@@ -204,16 +204,16 @@ static void icon_tiles(u8 i) { /* плашка значка: палитра 2 �
 static void gauge(u16 x, u16 y, u16 n, s16 v, s16 mx, u16 t0) { u16 k = mx > 0 && v > 0 ? (u16)(((u32)(u16)v * (n * 8)) / (u16)mx) : 0, i; if (k > n * 8) k = n * 8; for (i = 0; i < n; i++) { u16 q = k > 8 ? 8 : k; wtile(x + i, y, t0 + q); k -= q; } }
 static void info_clear(void) { u16 y; for (y = 21; y < 27; y++) plane_rect(VRAM_WINDOW, 9, y, 19, 1, ATTR(0, 1, T_UI + UIT_FLAT)); }
 static u8 shown_port = 255;
-static void portrait(u8 id, u8 on) {
+static void portrait(u8 id, u8 fac, u8 on) {
     u16 x, y; if (!on) { shown_port = 255; return; }
-    if (shown_port != id) { port_load(id); shown_port = id; }
+    if (shown_port != id) { port_load(id, fac); shown_port = id; }
     for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 9 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x));
 }
 static void info(int full) {
     const Unit *u = first_sel(); char s[24], *d;
     if (sel_n == 1 && u) {
         const UType *t = UTYPE(u);
-        if (full) { info_clear(); portrait(u->type, 1); txt8n(VRAM_WINDOW, 16, 21, t->name, 0, 12); }
+        if (full) { info_clear(); portrait(u->type, side[u->side].fac, 1); txt8n(VRAM_WINDOW, 16, 21, t->name, 0, 12); }
         gauge(16, 22, 8, u->hp, u->maxhp, T_UI + UIT_HP0); d = fmt_u(s, (u32)(u->hp > 0 ? u->hp : 0)); txt8n(VRAM_WINDOW, 24, 22, s, 0, 4);
         if (u->hero || t->spell) { gauge(16, 23, 8, u->load, 100, T_UI + UIT_MP0); fmt_u(s, u->load); txt8n(VRAM_WINDOW, 24, 23, s, 0, 4); }
         else if (t->fl & UF_HARV) { gauge(16, 23, 8, u->load, 200, T_UI + UIT_PR0); fmt_u(s, u->load); txt8n(VRAM_WINDOW, 24, 23, s, 0, 4); }
@@ -226,18 +226,18 @@ static void info(int full) {
         if (u->hero) { d = fmt_s(s, "УРОН "); fmt_u(d, hero_dmg(u)); txt8n(VRAM_WINDOW, 16, 26, s, 0, 12); }
     } else if (sel_n > 1) {
         if (full) { /* состав отряда */
-            u16 i, row = 0; u8 seen[16]; info_clear(); portrait(0, 0);
+            u16 i, row = 0; u8 seen[16]; info_clear(); portrait(0, 0, 0);
             for (i = 1; i <= unit_hi && row < 6; i++) { u16 k, n = 0; if (!units[i].sel || !ALIVE(&units[i])) continue; for (k = 0; k < row; k++) if (seen[k] == units[i].type) break; if (k < row) continue; seen[row] = units[i].type; for (k = i; k <= unit_hi; k++) if (units[k].sel && ALIVE(&units[k]) && units[k].type == units[i].type) n++; d = fmt_u(s, n); d = fmt_s(d, n < 10 ? "  " : " "); fmt_s(d, UTYPE(&units[i])->name); txt8n(VRAM_WINDOW, 10, 21 + row, s, 0, 18); row++; }
         }
     } else if (sel_bld && blds[sel_bld].state != BS_FREE) {
         const Bld *b = &blds[sel_bld];
-        if (full) { info_clear(); portrait(0, 0); txt8n(VRAM_WINDOW, 10, 21, btype[b->type].name, 0, 17); if (b->type < BT_WALL) txt8n(VRAM_WINDOW, 10, 22, fac_name[side[b->side].fac], 0, 17); }
+        if (full) { info_clear(); portrait(0, 0, 0); txt8n(VRAM_WINDOW, 10, 21, btype[b->type].name, 0, 17); if (b->type < BT_WALL) txt8n(VRAM_WINDOW, 10, 22, fac_name[side[b->side].fac], 0, 17); }
         gauge(10, 23, 11, b->hp, b->maxhp, T_UI + UIT_HP0); fmt_u(s, (u32)(b->hp > 0 ? b->hp : 0)); txt8n(VRAM_WINDOW, 22, 23, s, 0, 5);
         if (b->state == BS_BUILD) { txt8n(VRAM_WINDOW, 10, 25, "СТРОИТСЯ", 0, 17); gauge(10, 26, 16, (s16)b->prog, (s16)b->need, T_UI + UIT_PR0); }
         else if (b->qn && b->side == SD_ME) { u8 q = b->queue[0]; d = fmt_s(s, q == UPG_ATK ? "КЛИНКИ" : q == UPG_ARM ? "БРОНЯ" : q == UPG_ECO ? "ДОБЫЧА" : utype[q].name); if (b->qn > 1) { d = fmt_s(d, " +"); fmt_u(d, b->qn - 1); } txt8n(VRAM_WINDOW, 10, 25, s, 0, 17); gauge(10, 26, 16, (s16)b->prog, (s16)b->need, T_UI + UIT_PR0); }
         else if (full && b->side == SD_ME) { txt8n(VRAM_WINDOW, 10, 25, "", 0, 17); plane_rect(VRAM_WINDOW, 10, 26, 16, 1, ATTR(0, 1, T_UI + UIT_FLAT)); }
     } else if (full) { /* ничего не выбрано: цели задания */
-        u16 i; info_clear(); portrait(0, 0);
+        u16 i; info_clear(); portrait(0, 0, 0);
         for (i = 0; i < 6 && goal_line[i]; i++) txt8n(VRAM_WINDOW, 10, 21 + i, goal_line[i], 0, 18);
     }
 }

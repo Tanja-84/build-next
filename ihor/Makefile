@@ -23,6 +23,8 @@ build/res/%.res: tools/gen_%.py tools/mdart.py | build/obj
 	cd tools && python3 gen_$*.py
 build/res/fx.res: build/res/units.res build/res/buildings.res art/icons.cpp
 build/res/units.res: art/units.cpp art/figures.h art/kiln.h
+build/res/uports.res: build/res/units.res
+build/res/portraits.res: art/portraits.cpp art/kiln.h tools/quant.py
 build/res/buildings.res: art/buildings.cpp art/figures.h art/kiln.h
 build/res/terrain.res: art/terrain.cpp art/kiln.h
 build/res/maps.res: tools/maplib.py build/res/terrain.res

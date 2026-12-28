@@ -2,6 +2,7 @@
 #include "script.h"
 #include "vwf.h"
 
+
 static const Seg seg_battle[4] = {{T_ICON, 72}, {T_MINI, 80}, {T_FREE2, 16}, {T_FREE3, 40}};
 static u8 talk_open;
 static void talk_frame(int px) { /* рамка и сетка холста */
@@ -18,12 +19,12 @@ static void idle(void) { spr_begin(); scene_draw(); frame_end(); }
 static int pressed(void) { int p = (pad_down & (K_A | K_C | K_START | K_B)) || (mouse_down & (MB_L | MB_R)); pad_down = pad_up = 0; mouse_down = 0; mouse_dx = mouse_dy = 0; return p; }
 static void talk_begin(u8 who) {
     u16 x, y;
-    if (!talk_open) { talk_open = 1; mus_duck(1); hide_cursor = 1; talk_frame(0); }
+    if (!talk_open) { talk_open = 1; mus_duck(1); hide_cursor = 1; talk_frame(0); port_forget(); pal_panel[48 + 4] = 0x0CE; }
     plane_rect(VRAM_WINDOW, 1, 21, 6, 6, ATTR(0, 1, T_UI + UIT_FILL)); port_char(who, 0); cur_who = who; idle();
     for (y = 0; y < 6; y++) for (x = 0; x < 6; x++) plane_put(VRAM_WINDOW, 1 + x, 21 + y, ATTR(1, 1, T_PORT + y * 6 + x));
     txt8n(VRAM_WINDOW, 10, 20, chars[who].name, 3, 29);
 }
-static void talk_end(void) { talk_open = 0; hide_cursor = 0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); mus_duck(0); panel_restore(); }
+static void talk_end(void) { talk_open = 0; hide_cursor = 0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); mus_duck(0); pal_panel[48 + 4] = 0xCCC; panel_restore(); }
 
 /* набор текста: перенос по словам, постранично; '|' — новая страница, '\n' — новая строка */
 static void type_text(u8 who, const char *s, u8 lines, int hold) {
