@@ -150,6 +150,7 @@ static void ym_sample(int *outl, int *outr) {
             o[k].phase = (o[k].phase + inc) & 0xFFFFF;
         }
         if (i == 5 && ym.dac_en) out = ym.dac;
+        if (md_mute & (1u << i)) out = 0;
         if (out > 8191) out = 8191; else if (out < -8192) out = -8192;
         out >>= 5; /* 9-битный ЦАП */
         if (ym.clean) { if (c->panl) L += out * 3; if (c->panr) R += out * 3; continue; }

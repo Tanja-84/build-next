@@ -148,3 +148,17 @@ chain_units:
     clr.w   (%a6)
 9:  movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
+
+| void z80_blast(const u8 *src, u8 *dst, u16 n) — команды в память Z80 побайтно
+        .globl z80_blast
+z80_blast:
+        move.l  4(%sp),%a0
+        move.l  8(%sp),%a1
+        move.w  14(%sp),%d0
+        subq.w  #1,%d0
+1:      move.b  (%a0)+,(%a1)+
+        move.b  (%a0)+,(%a1)+
+        move.b  (%a0)+,(%a1)+
+        move.b  (%a0)+,(%a1)+
+        dbra    %d0,1b
+        rts

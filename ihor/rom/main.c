@@ -19,7 +19,20 @@ static void sk_script(void) {
     END
 }
 static const Battle test = {NULL, MAP_SK1_W, MAP_SK1_H, MAP_SK1_B, MUS_CALM, SK1_A, {FC_NEUT, FC_DOGS, FC_HORDE, FC_EMP, FC_COLL, FC_EMP, FC_NEUT, FC_NEUT}, FC_NEUT, FC_DOGS, FC_HORDE, 0xFFFFFFFF, 2500, sk_setup, sk_script, "ПРОБА", NULL};
+#ifdef DEBUG
+extern volatile u16 dbg_boot, dbg_arg, dbg_cmd, dbg_a;
+/* стенд звука: играет, что просит бот */
+static void dbg_jukebox(void) {
+    for (;;) {
+        if (dbg_cmd == 15) { mus_restart(dbg_a); dbg_cmd = 0; } else if (dbg_cmd == 16) { sfx(dbg_a); dbg_cmd = 0; } else if (dbg_cmd == 17) { voice(dbg_a); dbg_cmd = 0; } else if (dbg_cmd == 18) { mus_fade(); dbg_cmd = 0; }
+        frame_end();
+    }
+}
+#endif
 int main(void) {
-    Battle b; hw_init(); z80_load(A8(Z80DRV), Z80DRV_SIZE); irq_enable(); snd_init(); kputs("boot ok\n");
+    Battle b; hw_init(); z80_load(A8(Z80DRV), Z80DRV_SIZE); irq_enable(); snd_init();
+#ifdef DEBUG
+    frames_wait(4); if (dbg_boot == 1) dbg_jukebox();
+#endif
     for (;;) { b = test; b.map_off = MAP_SK1; heroes[0].level = 1; heroes[0].on = 1; battle_run(&b); }
 }

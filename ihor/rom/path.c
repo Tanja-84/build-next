@@ -47,7 +47,7 @@ static void start(void) {
             for (k = 0; k < b->w; k++) { seed((u16)(CELL(b->x + k, b->y) - MW)); seed(CELL(b->x + k, b->y + b->h)); }
             for (k = 0; k < b->h; k++) { seed((u16)(CELL(b->x, b->y + k) - 1)); seed(CELL(b->x + b->w, b->y + k)); }
         }
-    } else { m_dist[cur.goal] = 0; seed(cur.goal); }
+    } else { m_dist[cur.goal & (MCELLS - 1)] = 0; seed(cur.goal); }
     run = 1; have = 0;
 }
 /* снять путь с поля: до 32 шагов вниз по волне */

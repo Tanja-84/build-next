@@ -223,24 +223,17 @@ void z80_load(const u8 *drv, u16 n) {
 }
 void z80_kit(const u8 *kit, u16 n) { u16 i, s = irq_save(); z80_take(); for (i = 0; i < n; i++) ZRAM[0x700 + i] = kit[i]; z80_give(); irq_restore(s); }
 static u8 z_wr;
-void z80_cmds(const u8 *c, u16 n) {
-    while (n) { /* пачками до 12 команд: Z80 стоит не дольше отсчёта-двух */
-        u16 k = n > 12 ? 12 : n, room, i, t = 400; volatile u8 *q;
-        for (;;) {
-            z80_take(); room = (u8)(ZRAM[0x601] - z_wr - 4); room >>= 2;
-            if (room >= k || !--t) break;
-            z80_give(); for (i = 0; i < 60; i++) io_wait();
-        }
-        q = &ZRAM[0x400];
-        for (i = 0; i < k; i++) { q[z_wr] = c[0]; q[z_wr + 1] = c[1]; q[z_wr + 2] = c[2]; q[z_wr + 3] = c[3]; z_wr += 4; c += 4; }
-        ZRAM[0x600] = z_wr;
-        z80_give(); n -= k;
-        if (n) for (i = 0; i < 30; i++) io_wait();
+u16 z80_room(void) { u16 r; z80_take(); r = (u8)(ZRAM[0x601] - z_wr - 4); z80_give(); return (u16)(r >> 2); }
+void z80_blast(const u8 *src, volatile u8 *dst, u16 n);        /* bfs.s: n команд по 4 байта */
+void z80_put(const u8 *c, u16 n) { /* порциями: Z80 стоит не дольше отсчёта */
+    while (n) {
+        u16 k = (u16)((256 - z_wr) >> 2); if (k > n) k = n; if (k > 8) k = 8;
+        z80_take(); z80_blast(c, &ZRAM[0x400 + z_wr], k); z_wr = (u8)(z_wr + k * 4); ZRAM[0x600] = z_wr; z80_give(); c += k * 4; n -= k;
     }
 }
 #else
-void host_z80_load(const u8 *d, u16 n); void host_z80_kit(const u8 *d, u16 n); void host_z80_cmds(const u8 *c, u16 n);
-void z80_load(const u8 *d, u16 n) { host_z80_load(d, n); } void z80_kit(const u8 *d, u16 n) { host_z80_kit(d, n); } void z80_cmds(const u8 *c, u16 n) { host_z80_cmds(c, n); }
+void host_z80_load(const u8 *d, u16 n); void host_z80_kit(const u8 *d, u16 n); void host_z80_cmds(const u8 *c, u16 n); u16 host_z80_room(void);
+void z80_load(const u8 *d, u16 n) { host_z80_load(d, n); } void z80_kit(const u8 *d, u16 n) { host_z80_kit(d, n); } void z80_put(const u8 *c, u16 n) { host_z80_cmds(c, n); } u16 z80_room(void) { return host_z80_room(); }
 #endif
 
 /* ---------- SRAM: 8 КБ на нечётных адресах, окно включается на время обращения ---------- */

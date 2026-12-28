@@ -1,6 +1,8 @@
 ; z80drv.asm — драйвер Z80: цифровой звук 10653 Гц (таймер A YM2612) и очередь команд от 68000.
-; Два потока сэмплов: ударные (лежат в памяти Z80) и голос (окно в ROM). 0 в данных — конец сэмпла.
-; Защёлка адреса YM2612 в точке опроса всегда стоит на 2Ah (ЦАП).
+; Два потока сэмплов: ударные (лежат в памяти Z80) и голос (окно в ROM), сумма с ограничением.
+; 0 в данных — конец сэмпла. Защёлка адреса YM2612 в точке опроса всегда стоит на 2Ah (ЦАП).
+; Флаг таймера гасится сразу после вывода отсчёта, а побочная работа (команды, долг) делается,
+; только если драйвер успел дождаться таймера, — поэтому ни один отсчёт не теряется.
 
 CMDPG   equ 04h             ; страница очереди: записи по 4 байта [тип, b1, b2, b3]
 BUFPG   equ 05h             ; кольцо готовых отсчётов
@@ -13,7 +15,7 @@ HOLD    equ VARS+4          ; сколько отсчётов не трогат�
 SILENT  equ VARS+5          ; байт 80h — тишина
 STACK   equ 0700h
 HOLDN   equ 27
-LAT     equ 72              ; запас кольца, отсчётов
+LAT     equ 112             ; запас кольца, отсчётов
 
         org 0
         di
@@ -58,9 +60,10 @@ clr:    ld (hl),80h
         exx
         ld h,BUFPG
         ld l,LAT            ; запись впереди чтения
-        ld de,SILENT        ; ударные молчат
+        ld de,SILENT
         ld bc,SILENT        ; голос молчит
         exx
+        call doff           ; ударные молчат
         ld h,BUFPG
         ld l,0
         ld c,0              ; индекс чтения очереди
@@ -71,40 +74,56 @@ clr:    ld (hl),80h
 
 loop:   ld a,(4000h)
         rrca
-        jr nc,loop
-        ld a,(hl)
+        jr c,late           ; таймер уже сработал — отстаём, побочную работу пропустить
+wait:   ld a,(4000h)
+        rrca
+        jr nc,wait
+        ld d,CMDPG
+go:     ld a,(hl)
         ld (4001h),a
         inc l
+        ld a,27h            ; погасить флаг таймера
+        ld (4000h),a
+        ld a,15h
+        ld (4001h),a
         ld a,(HOLD)
         or a
         jr z,domix
         dec a
         ld (HOLD),a
         inc e               ; пропустили — досмешаем потом
-        jr ack
+        jr after
+late:   ld d,0
+        jr go
+
 domix:  exx
         ld a,(bc)
         or a
         jr z,vend
 vinc:   nop                 ; inc bc (03h), когда голос играет
         ld (hl),a
-dget:   ld a,(de)
+dget1:  ld a,(de)           ; ударные молчат — здесь стоит jr nodr1
         or a
-        jr z,dend
-dinc:   nop                 ; inc de (13h), когда играют ударные
+        jr z,dend1
+        inc de
         add a,(hl)
+        jr c,over1
         sub 80h
-        ld (hl),a
-        inc l
+        jr nc,ok1
+        xor a
+ok1:    ld (hl),a
+nodr1:  inc l
         exx
-ack:    ld a,27h
-        ld (4000h),a
-        ld a,15h
-        ld (4001h),a
-        ld a,(CMDWR)
+after:  ld a,d
+        or a
+        jr z,relat
+        ld a,e
+        or a
+        jr nz,debt
+cmd:    ld a,(CMDWR)
         cp c
-        jr z,nocmd
-        ld b,CMDPG
+        jr z,idle
+        ld b,d
         ld a,(bc)           ; тип
         inc c
         cp 2
@@ -118,7 +137,7 @@ ack:    ld a,27h
         inc c
         inc c
         ld (4001h),a
-        jr done
+        jp done
 fm1:    ld a,(bc)
         inc c
         ld (4002h),a
@@ -132,12 +151,54 @@ done:   ld a,c
         nop
 relat:  ld a,2Ah
         ld (4000h),a
-        jr loop
+        jp loop
 
+over1:  add a,80h
+        jr nc,ok1
+        ld a,255
+        jr ok1
 vend:   call voff           ; голос кончился
         jp vinc
-dend:   call doff
-        jp dinc
+dend1:  call doff
+        jr nodr1
+
+debt:   bit 0,l             ; долг и команды — через отсчёт
+        jr z,cmd
+idle:   ld a,e
+        or a
+        jr z,relat
+        ld a,(HOLD)
+        or a
+        jr nz,relat
+        dec e
+        exx
+        ld a,(bc)
+        or a
+        jr z,vend2
+vinc2:  nop
+        ld (hl),a
+dget2:  ld a,(de)
+        or a
+        jr z,dend2
+        inc de
+        add a,(hl)
+        jr c,over2
+        sub 80h
+        jr nc,ok2
+        xor a
+ok2:    ld (hl),a
+nodr2:  inc l
+        exx
+        jp relat
+over2:  add a,80h
+        jr nc,ok2
+        ld a,255
+        jr ok2
+vend2:  call voff
+        jp vinc2
+dend2:  call doff
+        jr nodr2
+
 voff:   xor a
         ld (VACT),a
         ld (vinc),a
@@ -145,40 +206,14 @@ voff:   xor a
         ld bc,SILENT
         ld a,80h
         ret
-doff:   xor a
-        ld (dinc),a
-        ld (dinc2),a
-        ld de,SILENT
-        ld a,80h
+doff:   ld a,18h            ; jr мимо ударных
+        ld (dget1),a
+        ld (dget2),a
+        ld a,nodr1-dget1-2
+        ld (dget1+1),a
+        ld a,nodr2-dget2-2
+        ld (dget2+1),a
         ret
-
-nocmd:  ld a,e              ; команд нет — отдаём долг
-        or a
-        jp z,relat
-        ld a,(HOLD)
-        or a
-        jp nz,relat
-        dec e
-        exx
-        ld a,(bc)
-        or a
-        jr z,relx
-vinc2:  nop
-        ld (hl),a
-        ld a,(de)
-        or a
-        jr z,rely
-dinc2:  nop
-        add a,(hl)
-        sub 80h
-        ld (hl),a
-        inc l
-        exx
-        jp relat
-relx:   call voff
-        jp vinc2
-rely:   call doff
-        jp dinc2
 
 special:
         jr z,drum           ; 2
@@ -202,9 +237,12 @@ drum:   ld a,(bc)
         exx
         ld d,a
         exx
-        ld a,13h
-        ld (dinc),a
-        ld (dinc2),a
+        ld a,1Ah            ; ld a,(de)
+        ld (dget1),a
+        ld (dget2),a
+        ld a,0B7h           ; or a
+        ld (dget1+1),a
+        ld (dget2+1),a
         jp done
 voice:  ld a,(bc)
         inc c

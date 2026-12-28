@@ -27,21 +27,23 @@ build/res/uports.res: build/res/units.res
 build/res/portraits.res: art/portraits.cpp art/kiln.h tools/quant.py
 build/res/buildings.res: art/buildings.cpp art/figures.h art/kiln.h
 build/res/terrain.res: art/terrain.cpp art/kiln.h
+build/res/sound.res: tools/music.py tools/songs.py tools/instruments.py tools/pcm.py rom/snd.h
 build/res/maps.res: tools/maplib.py build/res/terrain.res
 build/assets.bin build/assets.h: $(GENS) build/res/z80.res tools/pack.py
 	cd tools && python3 pack.py
 build/obj/%.o: rom/%.c $(wildcard rom/*.h) build/assets.h | build/obj
-	$(M68K)gcc $(CFLAGS) -Ibuild -c $< -o $@
+	@echo "  cc $<"
+	@$(M68K)gcc $(CFLAGS) -Ibuild -c $< -o $@
 build/obj/boot.o: rom/boot.s | build/obj
-	$(M68K)as -m68000 --register-prefix-optional $< -o $@
+	@$(M68K)as -m68000 --register-prefix-optional $< -o $@
 build/obj/bfs.o: rom/bfs.s | build/obj
-	$(M68K)as -m68000 --register-prefix-optional $< -o $@
+	@$(M68K)as -m68000 --register-prefix-optional $< -o $@
 build/obj/assets.o: rom/assets.s build/assets.bin | build/obj
-	$(M68K)as -m68000 $< -o $@
+	@$(M68K)as -m68000 $< -o $@
 build/ihor.elf: $(OBJ) rom/link.ld
-	$(M68K)ld -T rom/link.ld --gc-sections -o $@ $(OBJ) -Map build/ihor.map
+	@$(M68K)ld -T rom/link.ld --gc-sections --no-warn-execstack -o $@ $(OBJ) -Map build/ihor.map
 build/ihor.bin: build/ihor.elf tools/mkrom.py
-	python3 tools/mkrom.py $< $@
+	@python3 tools/mkrom.py $< $@
 build/libmd.so: emu/md.c emu/md.h $(wildcard emu/*.inc) | build/obj
 	gcc -std=gnu11 -O3 -fPIC -shared -DMD_NATIVE -DMD_PROFILE -Wall -Wextra -Wno-misleading-indentation emu/md.c -o $@
 clean:

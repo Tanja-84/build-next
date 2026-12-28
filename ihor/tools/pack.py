@@ -1,16 +1,19 @@
 """pack.py — собирает группы ресурсов build/res/*.res в build/assets.bin и build/assets.h."""
-import glob, pickle, os, sys
+import glob, pickle, os, struct, sys
 from mdart import BUILD, RES
 
 def main():
     blob = bytearray()
     hdr = ['/* создано tools/pack.py */', '#ifndef ASSETS_H', '#define ASSETS_H']
-    total = {}
+    total = {}; where = {}; fix = []
     for p in sorted(glob.glob(os.path.join(RES, '*.res'))):
         d = pickle.load(open(p, 'rb'))
         grp = os.path.basename(p)[:-4]
         n0 = len(blob)
         for k, v in d.items():
+            if k == '_fix':                      # ссылки между ресурсами: (кто, смещение, на кого)
+                fix += v
+                continue
             if isinstance(v, int):
                 hdr.append('#define %s %d' % (k, v))
                 continue
@@ -25,10 +28,13 @@ def main():
                     blob += b'\0' * (0x8000 - off)
             while len(blob) % al:
                 blob.append(0)
+            where[k] = len(blob)
             hdr.append('#define %s 0x%X' % (k, len(blob)))
             hdr.append('#define %s_SIZE %d' % (k, len(v)))
             blob += v
         total[grp] = len(blob) - n0
+    for a, o, b in fix:
+        struct.pack_into('>I', blob, where[a] + o, where[b])
     while len(blob) % 4:
         blob.append(0)
     hdr.append('#define ASSETS_SIZE %d' % len(blob))

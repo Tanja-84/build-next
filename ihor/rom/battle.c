@@ -14,7 +14,9 @@ const u16 uni_pal[16] = {0x000, 0x002, 0x644, 0xA88, 0xCEE, 0x026, 0x24A, 0x6AE,
 static void side_pal(u16 line, u8 fac) { u16 c[16], i; copy_words(c, uni_pal, 16); for (i = 0; i < 3; i++) c[11 + i] = team_ramp[fac][i]; pal_set(line, c); }
 
 /* один кадр мира; ввод — по желанию */
+void dbg_tick(void);
 static void step(int input) {
+    dbg_tick();
     if (input) ctrl_tick();
     units_tick(); blds_tick(); fx_tick(); heroes_tick(); ai_tick();
     map_view();

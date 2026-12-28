@@ -20,6 +20,7 @@ static u8 zbus_r(u16 a); static void zbus_w(u16 a, u8 v);
 
 #include "m68k.inc"
 #include "z80.inc"
+static u32 md_mute;                                    /* биты каналов, заглушённых стендом: 0..5 FM, 6..9 PSG */
 #include "ym2612.inc"
 #include "psg.inc"
 #include "vdp.inc"
@@ -41,7 +42,7 @@ static void audio_sync(s64 t) {
         ym_sample(&l, &r); ym_time += 1008;
         while (psg_time < ym_time) { ps += psg_sample(); n++; psg_time += 240; }
         if (n) ps /= n;
-        l = l * 4 + ps * 2; r = r * 4 + ps * 2;            /* баланс FM:PSG как у Model 1 */
+        l = (l * 21 >> 1) + ps * 2; r = (r * 21 >> 1) + ps * 2;   /* баланс FM:PSG как у Model 1, сверен с Genesis Plus GX */
         /* RC-фильтр выхода (~3.4 кГц, первый порядок) в Q15 и срез постоянной составляющей */
         lp_l += (((l << 8) - lp_l) * 11) >> 5; lp_r += (((r << 8) - lp_r) * 11) >> 5;
         dc_l += (lp_l - dc_l) >> 11; dc_r += (lp_r - dc_r) >> 11;
@@ -294,6 +295,7 @@ u16 md_ram16(u32 a) { return ram[(a & 0xFFFF) >> 1]; }
 u8 md_ram8(u32 a) { return (u8)(ram[(a & 0xFFFF) >> 1] >> ((a & 1) ? 0 : 8)); }
 void md_ram_w16(u32 a, u16 v) { ram[(a & 0xFFFF) >> 1] = v; }
 void md_overclock(int p) { md_oc = p < 100 ? 100 : p > 400 ? 400 : p; }
+void md_set_mute(u32 m) { md_mute = m; }
 void md_ym_clean(int on) { ym.clean = (u8)(on != 0); }
 
 /* ---------- состояние целиком ---------- */

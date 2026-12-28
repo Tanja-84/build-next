@@ -111,7 +111,8 @@ void input_poll(void);
 /* Z80 */
 void z80_load(const u8 *drv, u16 n);
 void z80_kit(const u8 *kit, u16 n);
-void z80_cmds(const u8 *cmds, u16 n);          /* n команд по 4 байта; ждёт место */
+u16  z80_room(void);                           /* сколько команд влезет в очередь Z80 */
+void z80_put(const u8 *cmds, u16 n);           /* n команд по 4 байта; место проверено заранее */
 
 /* Прочее */
 extern u32 rnd_state; u16 rnd(void); INLINE u16 rnd_n(u16 n) { return (u16)(((u32)rnd() * n) >> 16); }

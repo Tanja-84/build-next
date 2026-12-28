@@ -23,5 +23,6 @@ u8   md_ram8(u32 addr);
 void md_ram_w16(u32 addr, u16 v);
 void md_overclock(int percent);            /* 100 — как на железе */
 void md_ym_clean(int on);                  /* 1 — YM3438 (Model 2) без «лесенки» */
+void md_set_mute(uint32_t mask);
 u32  md_state_size(void); void md_state_save(u8 *b); int md_state_load(const u8 *b);
 #endif

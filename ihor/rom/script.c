@@ -37,7 +37,7 @@ static void type_text(u8 who, const char *s, u8 lines, int hold) {
         { const char *e = s; u16 w = 0; while (*e && *e != ' ' && *e != '\n' && *e != '|') { w += vwf_w((u8)*e); e++; } if (vwf_x() + w > vwf_wd() && vwf_x()) if (!vwf_nl(lines)) goto page;
           while (s < e) {
               u8 c = (u8)*s++; vwf_put(c);
-              if (!fast) { vwf_flush(); if (!(blip++ & 1)) { blip_voice(chars[who].pitch, c); } talk_port(who, (blip >> 1) & 1); idle(); if (pressed()) fast = 1; if (c == '.' || c == '!' || c == '?' || c == 0x85) { u16 k; talk_port(who, 0); for (k = 0; k < 9 && !fast; k++) { idle(); if (pressed()) fast = 1; } } }
+              if (!fast) { vwf_flush(); if (!(blip++ & 1)) { blip_voice(who, c); } talk_port(who, (blip >> 1) & 1); idle(); if (pressed()) fast = 1; if (c == '.' || c == '!' || c == '?' || c == 0x85) { u16 k; talk_port(who, 0); for (k = 0; k < 9 && !fast; k++) { idle(); if (pressed()) fast = 1; } } }
           } }
         continue;
     page:
@@ -47,7 +47,7 @@ static void type_text(u8 who, const char *s, u8 lines, int hold) {
     vwf_flush(); talk_port(who, 0); idle();
     if (hold) { u16 t = 0; while (!pressed()) { if (!--blink) { blink = (u16)(90 + (rnd() & 127)); talk_port(who, 2); } else if (blink > 80 && !(blink & 7)) talk_port(who, 0); plane_put(VRAM_WINDOW, 38, 27, ATTR(0, 1, (t++ & 16) ? T_UI + UIT_FILL : T_UI + UIT_VRIVET)); idle(); } plane_put(VRAM_WINDOW, 38, 27, ATTR(0, 1, vwf_tile(6 * 29 + 28))); }
 }
-void say(u8 who, const char *t) { u8 k; talk_begin(who); if (chars[who].voice) voice(chars[who].voice); type_text(who, t, 5, 1); k = script_next(); if (!k) talk_end(); }
+void say(u8 who, const char *t) { u8 k; talk_begin(who); type_text(who, t, 5, 1); k = script_next(); if (!k) talk_end(); }
 u8 ask(u8 who, const char *t, const char *a, const char *b, const char *c) {
     const char *op[3]; u8 n = c ? 3 : 2, cur = 0, i, y0, dr = 1; op[0] = a; op[1] = b; op[2] = c; talk_begin(who); type_text(who, t, (u8)(5 - n), 0); y0 = (u8)(5 - n);
     for (;;) {

@@ -50,3 +50,8 @@ class Retro:
     def shot(self, path, scale=2): Image.fromarray(self.img).resize((self.img.shape[1] * scale, self.img.shape[0] * scale), Image.NEAREST).save(path)
     def wav(self, path):
         a = np.concatenate(self.audio); w = wave.open(path, 'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100); w.writeframes(a.tobytes()); w.close(); return a.reshape(-1, 2)
+    def ram(self):
+        """рабочая память консоли как слова (порядок байт в слове — машинный)"""
+        n = self.L.retro_get_memory_size(2); p = self.L.retro_get_memory_data(2); return np.ctypeslib.as_array(C.cast(p, C.POINTER(C.c_uint16)), (n // 2,))
+    def w16(self, addr, v): self.ram()[(addr & 0xFFFF) >> 1] = v & 0xFFFF
+    def r16(self, addr): return int(self.ram()[(addr & 0xFFFF) >> 1])

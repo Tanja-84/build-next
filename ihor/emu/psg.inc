@@ -21,6 +21,7 @@ static int psg_sample(void) {
     int i, s = 0;
     for (i = 0; i < 3; i++) {
         if (--psg.cnt[i] <= 0) { psg.cnt[i] = psg.tone[i] ? psg.tone[i] : 1; psg.out[i] ^= 1; }
+        if (md_mute & (64u << i)) continue;
         s += (psg.tone[i] <= 1 || psg.out[i]) ? psg_vol[psg.vol[i]] : -psg_vol[psg.vol[i]];
     }
     if (--psg.cnt[3] <= 0) {
@@ -28,6 +29,6 @@ static int psg_sample(void) {
         psg.out[3] ^= 1;
         if (psg.out[3]) { u16 l = psg.lfsr; int b = (psg.noise & 4) ? ((l ^ (l >> 3)) & 1) : (l & 1); psg.lfsr = (u16)((l >> 1) | (b << 15)); }
     }
-    s += (psg.lfsr & 1) ? psg_vol[psg.vol[3]] : -psg_vol[psg.vol[3]];
+    if (!(md_mute & 512u)) s += (psg.lfsr & 1) ? psg_vol[psg.vol[3]] : -psg_vol[psg.vol[3]];
     return s;
 }
