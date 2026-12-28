@@ -59,16 +59,16 @@ static void type_text(u8 who, const char *s, u8 lines, int hold) {
 void say(u8 who, const char *t) { if (cine_on && cine_skip) return; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who].name; sub_text = t; type_text(who, t, 5, 1); sub_text = NULL; }
 u8 ask(u8 who, const char *t, const char *a, const char *b, const char *c) {
     const char *op[3]; u8 n = c ? 3 : 2, cur = 0, i, y0, dr = 1; cine_skip = 0; op[0] = a; op[1] = b; op[2] = c; talk_begin(who); sub_name = who == NARR ? talk_cap : chars[who].name; sub_text = t; type_text(who, t, (u8)(5 - n), 0); y0 = (u8)(5 - n);
-    talk_ask = n; for (i = 0; i < 3; i++) sub_op[i] = i < n ? op[i] : NULL; if (cine_on) ptr_load(); else { hide_cursor = 0; cur_kind = 0; }
+    talk_ask = n; for (i = 0; i < 3; i++) sub_op[i] = i < n ? op[i] : NULL; if (cine_on) ptr_load();
     for (;;) {
         if (dr) { for (i = 0; i < n; i++) { const char *s = op[i]; vwf_at(0, (u8)(y0 + i)); vwf_line_clear(); vwf_put(i == cur ? 0xBB : ' '); vwf_at(9, (u8)(y0 + i)); while (*s) vwf_put((u8)*s++); } vwf_flush(); sub_cur = cur; dr = 0; }
-        vwf_flush(); spr_begin(); if (cine_on) ptr_draw(); idle_draw(); frame_end();
+        vwf_flush(); spr_begin(); if (cine_on) ptr_draw(); else menu_sprites(0); idle_draw(); frame_end();
         if (pad_down & K_UP) { cur = (u8)((cur + n - 1) % n); dr = 1; sfx(SFX_CLICK); } if (pad_down & K_DOWN) { cur = (u8)((cur + 1) % n); dr = 1; sfx(SFX_CLICK); }
         if (ptr_move() || (mouse_down & MB_L)) { s16 k = (s16)(cur_y - 169 - y0 * 11); if (k >= 0 && (k /= 11) < n) { if (k != cur) { cur = (u8)k; dr = 1; sfx(SFX_CLICK); } if (mouse_down & MB_L) { mouse_down = 0; break; } } }      /* указатель выбирает строку сам */
         if (pad_down & (K_A | K_C | K_START)) { pad_down = 0; mouse_down = 0; break; }
         pad_down = 0; mouse_down = 0;
     }
-    if (!cine_on) hide_cursor = 1; sub_text = NULL; for (i = 0; i < 3; i++) sub_op[i] = NULL;
+    sub_text = NULL; for (i = 0; i < 3; i++) sub_op[i] = NULL;
     talk_ask = 0; sfx(SFX_OK); return cur;
 }
 /* в бою панель возвращается, когда сценарий отработал кадр: подряд идущие реплики ею не хлопают */

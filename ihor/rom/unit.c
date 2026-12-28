@@ -359,7 +359,7 @@ static void harvest(Unit *u, const UType *t) {
         u->home = c;
         if (!go_to(u, t, c, 0)) { /* не дошёл: полупустой — домой, пустой — ищет дальше */
             if (dist_cells(u->cell, c) > 10) lost[u->side] |= (u16)(1 << (((c >> 10) << 2) | ((c & 63) >> 4)));
-            u->home = 0; u->stuck = 0; if (u->xp < 200) u->xp++; if (u->load >= 40) { u->order = O_RETURN; my_ref(u); } }
+            u->home = 0; u->stuck = 0; if (u->xp < 200) u->xp++; if (u->side == SD_ME && (u->xp & 15) == 8) msg_at("СБОРЩИКУ НЕ ПРОЙТИ", u->cell); if (u->load >= 40) { u->order = O_RETURN; my_ref(u); } }
         return;
     }
     /* домой, к перегонному кубу */

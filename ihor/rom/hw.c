@@ -203,6 +203,7 @@ void z80_load(const u8 *drv, u16 n) {
     Z_RESET = 0x100; Z_BUSREQ = 0;
     for (i = 0; i < 2000; i++) { u8 r; z80_take(); r = ZRAM[0x602]; z80_give(); if (r) break; }
 }
+void z80_stop(void) { Z_BUSREQ = 0x100; Z_RESET = 0; }         /* сброс Z80 глушит и YM2612: линия у них общая */
 void z80_kit(const u8 *kit, u16 n) { u16 i, s = irq_save(); z80_take(); for (i = 0; i < n; i++) ZRAM[0x700 + i] = kit[i]; z80_give(); irq_restore(s); }
 static u8 z_wr;
 u16 z80_room(void) { u16 r; z80_take(); r = (u8)(ZRAM[0x601] - z_wr - 4); z80_give(); return (u16)(r >> 2); }

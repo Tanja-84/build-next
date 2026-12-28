@@ -18,14 +18,17 @@ static void base(u8 sd, u16 c) {
 }
 static void sk_setup(void) {
     const SkMap *m = &maps[o_map]; u8 i; base(SD_ME, m->st[seat[0]]); if (o_hero < 6) hero_place(o_hero, (u16)(m->st[seat[0]] + 3 + 2 * MW));
-    for (i = 0; i < 3; i++) if (sb.fac[SD_E1 + i] != FC_NEUT) { u8 k; base((u8)(SD_E1 + i), m->st[seat[i + 1]]); side[SD_E1 + i].ichor = rich[o_rich] + 300; ai_side((u8)(SD_E1 + i), (u16)(200 + i * 70), (u16)(110 + i * 20), (u8)(5 + difficulty)); for (k = 0; k < 3; k++) if (k != i) side[SD_E1 + i].foe |= (u8)(1 << (SD_E1 + k)); }
+    for (i = 0; i < 3; i++) if (sb.fac[SD_E1 + i] != FC_NEUT) { u8 k; base((u8)(SD_E1 + i), m->st[seat[i + 1]]); side[SD_E1 + i].ichor = rich[o_rich] + 300; ai_side((u8)(SD_E1 + i), (u16)(200 + i * 70), (u16)(110 + i * 20), (u8)(5 + difficulty)); ai_free((u8)(SD_E1 + i), o_map == 4); for (k = 0; k < 3; k++) if (k != i) side[SD_E1 + i].foe |= (u8)(1 << (SD_E1 + k)); }
     for (i = 0; i < 10; i++) { u16 c = (u16)(CELL(4 + rnd_n((u16)(m->w - 8)), 4 + rnd_n((u16)(m->h - 8)))); u8 q; u16 far = 99; for (q = 0; q < m->np; q++) { u16 d = dist_cells(c, m->st[q]); if (d < far) far = d; } if (far < 11 || (m_pass[c] & PB_FOOT)) continue; if (i < 3) item_put(c, IT_FOOD, (u8)rnd_n(11)); else if (i < 5) item_put(c, IT_ICHOR, 30); else if (i == 5) item_put(c, IT_HEAL, 0); else if (i == 6) item_put(c, IT_RELIC, (u8)(2 + rnd_n(RL_COUNT - 2))); else { static const u8 an[6][2] = {{UG_N_WOLF, UG_N_SHEEP}, {UG_N_BOAR, UG_N_COW}, {UG_N_BEAR, UG_N_WOLF}, {UG_N_SPIDER, UG_N_CROW}, {UG_N_SPIDER, UG_N_ZOMBIE}, {UG_N_CROW, UG_N_CHICKEN}}; herd(an[m->biome][i & 1], (u8)CX(c), (u8)CY(c), 3); } }
     if (m->biome == 1) maggot_put(CELL(m->w / 2, m->h / 2));
     goal_set(0, "Остаться одному"); if (o_hero < 6) goal_set(1, "Сберечь лицо");
 }
 static void sk_script(void) {
     u8 i, left = 0; static const char *const bye[4] = {"ОДНИМ СОСЕДОМ МЕНЬШЕ", "СТАЛО ТИШЕ", "НАСЛЕДНИКОВ НЕТ", "ЗЕМЛЯ ОСВОБОДИЛАСЬ"}; if (b_frame & 31) return;
-    for (i = 0; i < 3; i++) { u8 s = (u8)(SD_E1 + i); if (sb.fac[s] == FC_NEUT) continue; if (side[s].nbld || side[s].nunit) left++; else if (!(ms_var[0] & (1 << i))) { ms_var[0] |= (s16)(1 << i); msg(bye[rnd_n(4)]); sfx(SFX_WIN); } }
+    for (i = 0; i < 3; i++) { u8 s = (u8)(SD_E1 + i); if (sb.fac[s] == FC_NEUT) continue;
+        if (!side[s].nbld && side[s].nunit) { /* нет дома — нет и войска: искать последнего беглеца по кустам не придётся */
+            u16 k; for (k = 1; k <= unit_hi; k++) { Unit *u = &units[k]; if (ALIVE(u) && u->side == s) { if (u->vis) fx_new(UG_FX_PUFF, u->x >> 4, u->y >> 4, 4, 1); unit_remove(u); } } }
+        if (side[s].nbld || side[s].nunit) left++; else if (!(ms_var[0] & (1 << i))) { ms_var[0] |= (s16)(1 << i); msg(bye[rnd_n(4)]); sfx(SFX_WIN); } }
     if (!left) victory(); if (!side[SD_ME].nbld && army_of(SD_ME) == 0) defeat("Здесь были вы.");
 }
 static void line(u8 row, const char *a, const char *b) { vwf_pitch = 16; vwf_xy(0, (u16)(row * 8 + 4)); vwf_line_clear(); page_str(10, (u16)(row * 8 + 4), a); page_right(294, (u16)(row * 8 + 4), b); }

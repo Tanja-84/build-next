@@ -238,11 +238,12 @@ void map_view(void) {
 /* ---------- мини-карта: строка карты за кадр ---------- */
 static const u8 mini_col[6][6] = { /* земля, грязь, ихор, вода, лес, скала — цвета палитры 0 панели */
     {8, 6, 10, 11, 9, 14}, {6, 5, 10, 11, 7, 3}, {14, 6, 10, 11, 9, 3}, {8, 5, 10, 9, 6, 14}, {5, 6, 10, 13, 7, 14}, {3, 6, 10, 11, 7, 14}};
-static u16 mini_buf[2][128]; static u8 mini_y, mini_pg;
-static void mini_row(void);
-extern u8 mini_fast;
-void mini_tick(void) { if (mini_fast) { u16 k; mini_fast--; for (k = 0; k < 3; k++) mini_row(); } mini_row(); }
-static void mini_row(void) {
+static u16 mini_px[1024]; static u8 mini_y;                   /* рисунок живёт в памяти: разговор занимает его тайлы, а потом карта возвращается сразу */
+void mini_show(void) {
+    const u16 *p = mini_px; u16 v = T_MINI * 32, n = 32; if (dma_room() >= 1024) { dma_push(mini_px, v, 1024); return; }
+    while (n--) { u16 k = 16, s = vdp_lock(); vdp_ctrl32(CMD_VRAM_W(v)); while (k--) { vdp_data32(*(const u32 *)p); p += 2; } irq_restore(s); v += 64; }     /* очередь занята: руками, порциями, мимо строки смены палитр */
+}
+void mini_tick(void) {
     /* карта меньше 64 клеток стоит по центру */
     u16 y = mini_y, x, *d, ox = (u16)(64 - map_w) >> 1, oy = (u16)(64 - map_h) >> 1; const u8 *mc = mini_col[map_biome]; u8 px[64]; s16 my = (s16)(y - oy);
     static const u8 scol[NSIDE] = {14, 9, 13, 13, 13, 12, 7, 13};
@@ -263,7 +264,7 @@ static void mini_row(void) {
         }
     }
     /* восемь точек в строку тайла */
-    d = &mini_buf[mini_pg][(y & 7) * 2];
+    d = &mini_px[(y >> 3) * 128 + (y & 7) * 2];
     for (x = 0; x < 64; x += 8) {
         const u8 *p = &px[x];
         d[0] = (u16)((p[0] << 12) | (p[1] << 8) | (p[2] << 4) | p[3]); d[1] = (u16)((p[4] << 12) | (p[5] << 8) | (p[6] << 4) | p[7]);
@@ -271,6 +272,6 @@ static void mini_row(void) {
         if (!d[1]) d[1] = 0x1111;
         d += 16;
     }
-    if ((y & 7) == 7) { dma_push(mini_buf[mini_pg], (u16)((T_MINI + (y >> 3) * 8) * 32), 128); mini_pg ^= 1; }
+    if ((y & 7) == 7) dma_push(&mini_px[(y >> 3) * 128], (u16)((T_MINI + (y >> 3) * 8) * 32), 128);
     mini_y = (u8)((y + 1) & 63);
 }

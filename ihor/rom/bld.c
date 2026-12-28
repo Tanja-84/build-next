@@ -30,6 +30,11 @@ int bld_can(u8 sd, u8 type, u16 x, u16 y) {
     for (i = 1; i <= bld_hi && !near; i++) { const Bld *b = &blds[i]; if (b->state != BS_FREE && b->side == sd && b->type < BT_WALL) { s16 dx = x + t->w <= b->x ? (s16)(b->x - x - t->w) : (s16)(x - b->x - b->w), dy = y + t->h <= b->y ? (s16)(b->y - y - t->h) : (s16)(y - b->y - b->h); if (dx < 0) dx = 0; if (dy < 0) dy = 0; if (dx <= 4 && dy <= 4) near = 1; } }
     return near;
 }
+int bld_airy(u8 type, u16 x, u16 y) { /* останется ли проход: снизу и с боков здание не прижато к соседям */
+    const BType *t = &btype[type]; u16 i; for (i = 0; i <= t->w + 1u; i++) if (m_pass[CELL(x - 1 + i, y + t->h)] & PB_BLD) return 0;
+    for (i = 0; i < t->h; i++) if ((m_pass[CELL(x - 1, y + i)] | m_pass[CELL(x + t->w, y + i)]) & PB_BLD) return 0;
+    return 1;
+}
 static void stamp(u8 id, int on) { /* отметить клетки основания и крыши */
     const Bld *b = &blds[id]; u16 i; s16 j, up = (s16)((b->ov + 1) >> 1);
     for (j = -up; j < b->h; j++) for (i = 0; i < b->w; i++) {

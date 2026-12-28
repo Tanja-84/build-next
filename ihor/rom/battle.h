@@ -55,7 +55,7 @@ void fog_reset(int seen); void fog_eye(u16 c, u8 r, s8 d); void fog_step(u16 fro
 void map_dirty(s16 x0, s16 x1, s16 y);         /* перерисовать слой A в строке */
 void map_view(void);                           /* подрисовать края прокрутки и грязные строки */
 void map_redraw(void);                         /* вся видимая часть заново */
-void mini_tick(void);
+void mini_tick(void); void mini_show(void);
 extern s16 cam_x, cam_y; extern u8 shake;
 void cam_center(u16 c); void cam_clamp(void);
 
@@ -156,7 +156,7 @@ typedef struct {
 } Bld;
 extern Bld blds[MAXB + 1]; extern u16 bld_hi;
 extern const char *const fac_name[7]; extern const char *const bname_fac[6][11];
-int  bld_can(u8 sd, u8 type, u16 x, u16 y);
+int  bld_can(u8 sd, u8 type, u16 x, u16 y); int bld_airy(u8 type, u16 x, u16 y);
 Bld *bld_new(u8 type, u8 sd, u16 x, u16 y, int ready);
 int  bld_avail(u8 sd, u8 type);                               /* открыто ли по технологиям */
 void bld_hurt(u8 b, s16 dmg, u8 from);
@@ -227,6 +227,7 @@ void ai_init(void); void ai_tick(void); void ai_alarm(u16 cell);
 void ai_side(u8 sd, u16 first_wave, u16 period, u8 size);     /* отдать сторону ИИ: первая волна и период в секундах, размер волны */
 void ai_cap(u8 sd, u8 n);                                    /* потолок войска стороны */
 void ai_target(u8 sd, u16 cell);                              /* куда ходят волны, 0 — сам выбирает */
+void ai_free(u8 sd, u8 sea);                                 /* схватка: разорённый покупает сборщика в долг; sea — воюет флотом и авиацией */
 extern u8 difficulty;                                         /* 0 турист, 1 наёмник, 2 мясо */
 extern const u16 team_ramp[7][3];
 

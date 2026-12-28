@@ -105,19 +105,20 @@ void tavern(void) {
     talk_hush();
 }
 /* ---------- поход ---------- */
+int has_camp(u8 m) { return m && m != 4 && m != 12; }      /* перед первой, пятой и последней главами костра нет: события идут без передышки */
 void campaign(void) {
     go_title = 0;
     for (;;) {
         u8 m = g.mission, r; const Mission *q;
         if (m >= NMIS) { ending(); credits(); g.mission = NMIS; save_put(g_slot); return; }
         q = &missions[m];
-        if (m && m != 4 && m != 12) { camp(); if (go_title) { mus_fade(); return; } }
+        if (has_camp(m)) { camp(); if (go_title) { mus_fade(); return; } }
         mus_play(MUS_WORLD); map_screen(m); cine_skip = 0; if (q->brief) q->brief(); talk_hush(); cine_close(); mus_fade();
         for (;;) {
             fed = 1; r = battle_run(q->b); fed = 0;
             if (r == BR_WIN) break;
-            if (r == BR_QUIT) { u8 k = defeat_screen(); if (k == 2) return; if (k == 1 && m && m != 4 && m != 12) { camp(); if (go_title) { mus_fade(); return; } } continue; }
-            { u8 k = defeat_screen(); if (k == 2) return; if (k == 1 && m && m != 4 && m != 12) { camp(); if (go_title) { mus_fade(); return; } } }
+            if (r == BR_QUIT) { u8 k = defeat_screen(); if (k == 2) return; if (k == 1 && has_camp(m)) { camp(); if (go_title) { mus_fade(); return; } } continue; }
+            { u8 k = defeat_screen(); if (k == 2) return; if (k == 1 && has_camp(m)) { camp(); if (go_title) { mus_fade(); return; } } }
         }
         g.dish[0] = 0; g.bonus = 0; result_screen(m); cine_skip = 0; if (q->after) q->after(); talk_hush(); cine_close();
         g.mission++; if (m < 12) news_screen(m); save_put(g_slot);

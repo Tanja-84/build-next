@@ -24,7 +24,7 @@ void map_screen(u8 mission); void news_screen(u8 mission); void camp(void); void
 void council(void); void tavern(void); extern u8 go_title;
 typedef struct { const char *name, *text; u8 kind; u16 n, pay; } Contract; extern const Contract contracts[NMIS]; int contract_ok(u8 mission); extern u16 now_pay;
 u8   cauldron(void); void market(void); void quest_run(u8 id); void codex_open(u8 id);
-void campaign(void);
+void campaign(void); int has_camp(u8 mission);
 /* ---------- кампания ---------- */
 typedef struct { const char *place, *title, *line; u8 pt; const Battle *b; void (*brief)(void); void (*after)(void); } Mission;
 extern const Mission missions[NMIS];

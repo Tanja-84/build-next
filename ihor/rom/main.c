@@ -1,9 +1,16 @@
 /* main.c — запуск, титульный круг и стенд: проверяющий может попросить любой экран, картину или миссию. */
 #include "game.h"
-void crash_c(u32 *f) { /* упали: красный экран и адреса — лучше, чем тишина */
-    char s[12]; u16 i, k; static const char hx[] = "0123456789ABCDEF"; kputs("\nCRASH "); kputn((s32)f[0]);
-    vdp_ctrl(0x8174); vdp_ctrl32(CMD_CRAM_W(0)); vdp_data(0x004); vdp_ctrl32(CMD_CRAM_W(4)); vdp_data(0xEEE);
-    for (i = 0; i < 4; i++) { u32 v = f[i]; for (k = 0; k < 8; k++) { s[7 - k] = hx[v & 15]; v >>= 4; } s[8] = 0; txt8(VRAM_PLANE_A, 4, (u16)(4 + i), s, 0); txt8(VRAM_WINDOW, 4, (u16)(4 + i), s, 0); }
+static void crash_line(u16 y, const char *s, u16 pal) { txt8(VRAM_PLANE_A, (u16)(20 - (slen(s) >> 1)), y, s, pal); }
+void crash_c(u32 *f) { /* упали: всё остановить, честно сказать и предложить начать с титула */
+    static const char hx[] = "0123456789ABCDEF"; const u16 *w = (const u16 *)(const void *)(f + 1); char s[40], *d; u16 k, n = (u16)f[0]; u32 pc;
+    kputs("\nCRASH "); kputn(n); if (n == 2 || n == 3) w += 4;                 /* у сбоя адреса кадр длиннее: сперва шина, адрес и команда */
+    pc = ((u32)w[1] << 16) | w[2]; (void)vdp_stat(); split_off(); pal_split = 0; txt_blank = 0; txt_font = T_FONT; z80_stop(); hw_init(); font_load(0);
+    vdp_ctrl32(CMD_CRAM_W(0)); vdp_data(0x004); vdp_ctrl32(CMD_CRAM_W(4)); vdp_data(0xEEE); vdp_ctrl32(CMD_CRAM_W(36)); vdp_data(0x68A); vdp_ctrl32(CMD_CRAM_W(52)); vdp_data(0x0CE);
+    crash_line(8, "МИР СЛОМАЛСЯ", 3); crash_line(11, "ЭТО НЕ СЮЖЕТ. ЭТО ОШИБКА В ПРОГРАММЕ.", 0); crash_line(13, "СОХРАНЕНИЯ ЦЕЛЫ.", 0); crash_line(16, "START — НАЧАТЬ С ТИТУЛА", 3);
+    d = fmt_s(s, "СБОЙ "); d = fmt_u(d, n); d = fmt_s(d, "  АДРЕС "); for (k = 8; k--;) *d++ = hx[(pc >> (k * 4)) & 15]; *d = 0; crash_line(20, s, 2);
+    vdp_ctrl(0x8174); pad_down = 0; mouse_down = 0;
+    do { while (vdp_stat() & 8) {} while (!(vdp_stat() & 8)) {} input_poll(); } while (!(pad_down & (K_START | K_A)) && !(mouse_down & MB_L));
+    __asm__ volatile("move.w #0x2700,%sr\n\tmovea.l 0.w,%sp\n\tjmp _start");
 }
 #ifdef DEBUG
 extern volatile u16 dbg_boot, dbg_arg, dbg_cmd, dbg_a;

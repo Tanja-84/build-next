@@ -5,6 +5,8 @@
 #include "ui.h"
 #include "script.h"
 #include "pic.h"
+#include "page.h"
+#include "game.h"
 
 u8 b_result, b_pause; u32 b_frame; u16 b_time; u8 difficulty = 1, hide_cursor; const Battle *cur_battle;
 const char *goal_line[7]; static char goal_txt[6][20];
@@ -131,22 +133,23 @@ int hero_near(u8 h, u8 x, u8 y, u8 r) { const Unit *u = hero_unit(h); return u &
 
 /* ---------- пауза: меню в нижней панели ---------- */
 static void pause_menu(void) {
-    static const char *const it[5] = {"ПРОДОЛЖИТЬ", "МУЗЫКА", "ЗВУКИ", "НАЧАТЬ ЗАНОВО", "ОТСТУПИТЬ"}; u8 cur = 0, i, redraw = 1; char s[24], *d;
+    static const char *const it[5] = {"ПРОДОЛЖИТЬ", "МУЗЫКА", "ЗВУКИ", "НАЧАТЬ ЗАНОВО", "ОТСТУПИТЬ"}; u8 cur = 0, i, redraw = 1, sure = 0, was = (u8)(opt_music * 2 + opt_sfx); char s[40], *d; s16 k; int go;
     mus_duck(1); sfx(SFX_PAGE); pad_down = pad_up = 0; mouse_down = 0;
     for (;;) {
         if (redraw) {
             plane_rect(VRAM_WINDOW, 9, 21, 31, 7, ATTR(0, 1, T_UI + UIT_FLAT)); txt8n(VRAM_WINDOW, 10, 21, "ПАУЗА", 0, 9); txt8n(VRAM_WINDOW, 17, 21, cur_battle->title, 0, 22);
-            for (i = 0; i < 5; i++) { d = fmt_s(s, i == cur ? "> " : "  "); d = fmt_s(d, it[i]); if (i == 1) fmt_s(d, opt_music ? ": ДА" : ": НЕТ"); if (i == 2) fmt_s(d, opt_sfx ? ": ДА" : ": НЕТ"); txt8n(VRAM_WINDOW, 10, 22 + i, s, i == cur ? 0 : 3, 20); }
+            for (i = 0; i < 5; i++) { d = fmt_s(s, i == cur ? "> " : "  "); d = fmt_s(d, it[i]); if (i == 1) fmt_s(d, opt_music ? ": ДА" : ": НЕТ"); if (i == 2) fmt_s(d, opt_sfx ? ": ДА" : ": НЕТ"); if (i == cur && sure) fmt_s(d, "? ЕЩЁ РАЗ — ДА"); txt8n(VRAM_WINDOW, 10, 22 + i, s, i == cur ? 0 : 3, 30); }
             redraw = 0;
         }
-        spr_begin(); scene_draw(); frame_end();
-        if (pad_down & K_UP) { cur = (u8)((cur + 4) % 5); redraw = 1; sfx(SFX_CLICK); }
-        if (pad_down & K_DOWN) { cur = (u8)((cur + 1) % 5); redraw = 1; sfx(SFX_CLICK); }
-        if (mouse_dx || mouse_dy) { cur_x += mouse_dx; cur_y += mouse_dy; mouse_dx = mouse_dy = 0; cur_x = cur_x < 0 ? 0 : cur_x > 319 ? 319 : cur_x; cur_y = cur_y < 0 ? 0 : cur_y > 223 ? 223 : cur_y; if (cur_y >= 176 && cur_y < 216) { i = (u8)((cur_y - 176) >> 3); if (i != cur) { cur = i; redraw = 1; } } }
-        if (pad_down & K_B) { pad_down = 0; break; }
-        if ((pad_down & (K_A | K_START | K_C)) || (mouse_down & MB_L)) { u16 st = pad_down & K_START; pad_down = 0; mouse_down = 0; if (cur == 0 || st) break; if (cur == 1) { opt_music ^= 1; if (!opt_music) mus_stop(); else mus_play(cur_battle->music); } else if (cur == 2) opt_sfx ^= 1; else { b_result = cur == 3 ? BR_RESTART : BR_QUIT; break; } redraw = 1; sfx(SFX_CLICK); }
+        spr_begin(); menu_sprites(1); scene_draw(); frame_end();
+        if (pad_down & (K_UP | K_DOWN)) { cur = (u8)((cur + (pad_down & K_UP ? 4 : 1)) % 5); sure = 0; redraw = 1; sfx(SFX_CLICK); }
+        k = -1; if (ptr_move() || mouse_down) { if (cur_x >= 72 && cur_y >= 176 && cur_y < 216) { k = (s16)((cur_y - 176) >> 3); if (k != cur) { cur = (u8)k; sure = 0; redraw = 1; } } }
+        go = (pad_down & (K_A | K_C)) || ((mouse_down & MB_L) && k >= 0);          /* щелчок мимо строк ничего не решает */
+        if ((pad_down & (K_B | K_START)) || (mouse_down & (MB_R | MB_S)) || (go && !cur)) break;
+        if (go) { redraw = 1; sfx(SFX_CLICK); if (cur == 1) { opt_music ^= 1; if (!opt_music) mus_stop(); else mus_play(cur_battle->music); } else if (cur == 2) opt_sfx ^= 1; else if (sure) { b_result = cur == 3 ? BR_RESTART : BR_QUIT; break; } else sure = 1; }
         pad_down = pad_up = 0; mouse_down = 0;
     }
+    if (was != opt_music * 2 + opt_sfx) opts_save();
     b_pause = 0; sfx(SFX_BACK); mus_duck(0); panel_restore(); pad_down = pad_up = 0; mouse_down = 0;
 }
 
@@ -192,7 +195,7 @@ again:
     ai_init(); cam_center(b->start); ctrl_init(); panel_init();
     dish_pre(); b->setup(); dish_apply(); units_spots();
     vdp_ctrl(0x9294); sh_mode(1); split_on(159); map_redraw(); pal_now(); { u16 k; for (k = 0; k < 64; k++) pal_cur[k] = 0; } pal_fade(21);
-    for (i = 0; i < 40; i++) { mini_tick(); }
+    for (i = 0; i < 64; i++) mini_tick();
     for (i = 0; i < 12; i++) { map_view(); spr_begin(); scene_draw(); panel_tick(); mini_tick(); frame_end(); if (i == 3) display_on(); }
     mus_play(b->music);
     while (!b_result) { step(!cine); if (b->script && !b_result && !(b_frame & 3)) { b->script(); talk_sweep(); } if (b_pause) pause_menu(); }

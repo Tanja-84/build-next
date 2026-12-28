@@ -2,11 +2,13 @@
 #include "battle.h"
 #include "hero.h"
 #include "ui.h"
+#include "page.h"
 
 s16 cur_x = 160, cur_y = 80; u8 cur_kind, place_bt = 255, cmd_wait, sel_bld; u16 sel_n, event_cell;
 enum { PA_NONE, PA_MOVE, PA_AMOVE, PA_STOP, PA_HOLD, PA_PATROL, PA_SKILL, PA_SPELL, PA_BUILD, PA_TRAIN, PA_CANCEL, PA_REPAIR, PA_SELL, PA_RALLY, PA_PAGE, PA_HARVEST, PA_RETURN };
 typedef struct { u8 act, arg, icon, ok; } Btn;
-static Btn btn[8]; static u16 icon_cur[8]; static u8 page, dirty, hot = 255, last_hot, in_panel, pslot, tick8, use_mouse, smart_a;
+static Btn btn[8]; static u16 icon_cur[8]; static u8 page, dirty, hot = 255, last_hot, in_panel, pslot, tick8, smart_a;
+#define use_mouse ptr_on                                      /* один признак на всю игру: в меню водили мышью — и в бой она войдёт живой */
 static char mbuf[34]; static u16 mtime; static u8 mdirty;
 static s16 dx0, dy0; static u8 dragging, held_a; static u16 last_tap, tap_unit; static u16 speed_t;
 static struct { u16 cell; u8 t, kind; } mark;
@@ -256,7 +258,7 @@ static void hint_line(void) {
     if (cost) { d = fmt_s(d, "  ИХОР "); d = fmt_u(d, cost); }
     txt8n(VRAM_WINDOW, 9, 27, s, 0, 31);
 }
-u8 mini_fast; static s32 ichor_shown; static u16 meat_shown;
+static s32 ichor_shown; static u16 meat_shown;
 void panel_pal(u8 fac) {
     static const u16 ui_pal[16] = {0x000, 0x000, 0x422, 0x644, 0xCEE, 0x024, 0x046, 0x28C, 0x062, 0x0A2, 0x0CE, 0x620, 0xE84, 0x22C, 0x866, 0x000};
     static const u16 uni[16] = {0x000, 0x002, 0x644, 0xA88, 0xCEE, 0x026, 0x24A, 0x6AE, 0x060, 0x4C6, 0x2CE, 0, 0, 0, 0x48E, 0xEC4};
@@ -270,7 +272,7 @@ void panel_init(void) {
     dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2);
     frame_static(); page = 0; dirty = 1; place_bt = 255; cmd_wait = 0; sel_bld = 0; sel_n = 0; hot = last_hot = 255; in_panel = 0; mtime = 0; mark.t = 0; shown_port = 255; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; cur_x = 160; cur_y = 80; dragging = held_a = 0; event_cell = 0;
 }
-void panel_restore(void) { memset(icon_cur, 255, sizeof icon_cur); frame_static(); vram_fill(T_MINI * 32, 0x1111, 64 * 16); mini_fast = 16; shown_port = 255; dirty = 1; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; }
+void panel_restore(void) { memset(icon_cur, 255, sizeof icon_cur); frame_static(); mini_show(); shown_port = 255; dirty = 1; ichor_shown = -1; meat_shown = 0xFFFF; mdirty = 1; }
 static u8 gdirty;
 void panel_goals(void) { gdirty = 1; }
 void panel_tick(void) {
@@ -291,13 +293,18 @@ void panel_tick(void) {
 
 /* ---------- спрайты панели и курсора: зовётся первой, они выше всех ---------- */
 static void corners(s16 x0, s16 y0, s16 x1, s16 y1, u16 t) { u16 a = ATTR(2, 1, T_FX + t); spr_put(x0, y0, SPR_SIZE(1, 1), a); spr_put((s16)(x1 - 8), y0, SPR_SIZE(1, 1), a | T_HF); spr_put(x0, (s16)(y1 - 8), SPR_SIZE(1, 1), a | T_VF); spr_put((s16)(x1 - 8), (s16)(y1 - 8), SPR_SIZE(1, 1), a | T_HF | T_VF); }
+static void panel_marks(void) { /* капля, окорок и рамка обзора на мини-карте */
+    s16 x = (s16)((cam_x >> 4) + (64 - map_w) / 2), y = (s16)(160 + (cam_y >> 4) + (64 - map_h) / 2);
+    spr_put(80, 160, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_DROP)); spr_put(152, 160, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_MEAT));
+    corners((s16)(x - 1), (s16)(y - 1), (s16)(x + 22), (s16)(y + 12), FXT_CORNER);
+}
+/* меню или вопрос поверх боя: указатель виден, только если играют мышью */
+void menu_sprites(int marks) { if (ptr_on) spr_put(cur_x, cur_y, SPR_SIZE(2, 2), ATTR(2, 1, T_FX)); if (marks) panel_marks(); }
 void panel_sprites(void) {
     s16 x, y; u8 k = cur_kind;
     if (!hide_cursor) { u16 o = (k == 0) ? 0 : 8; spr_put((s16)(cur_x - o), (s16)(cur_y - o), SPR_SIZE(2, 2), ATTR(2, 1, T_FX + k * 4)); }
-    spr_put(80, 160, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_DROP)); spr_put(152, 160, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_MEAT));
+    panel_marks();
     if (in_panel || (hot < 8 && btn[hot].act)) { u8 i = in_panel ? pslot : hot; x = (s16)(224 + (i & 3) * 24); y = (s16)(168 + (i >> 2) * 24); corners(x, y, (s16)(x + 24), (s16)(y + 24), FXT_CORNER); }
-    /* рамка обзора на мини-карте */
-    x = (s16)((cam_x >> 4) + (64 - map_w) / 2); y = (s16)(160 + (cam_y >> 4) + (64 - map_h) / 2); corners((s16)(x - 1), (s16)(y - 1), (s16)(x + 22), (s16)(y + 12), FXT_CORNER);
     if (event_cell && mtime > 160 && (mtime & 8)) spr_put((s16)(CX(event_cell) + (64 - map_w) / 2 - 4), (s16)(156 + CY(event_cell) + (64 - map_h) / 2), SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_CORNER_E));
 }
 void field_sprites(void) { /* поверх поля: разметка стройки, рамка выделения, метка приказа */

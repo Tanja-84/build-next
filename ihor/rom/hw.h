@@ -95,7 +95,7 @@ extern s16 mouse_dx, mouse_dy; extern u8 mouse_held, mouse_down, mouse_up, mouse
 void input_poll(void);
 
 /* Z80 */
-void z80_load(const u8 *drv, u16 n);
+void z80_load(const u8 *drv, u16 n); void z80_stop(void);
 void z80_kit(const u8 *kit, u16 n);
 u16  z80_room(void);                           /* сколько команд влезет в очередь Z80 */
 void z80_put(const u8 *cmds, u16 n);           /* n команд по 4 байта; место проверено заранее */
