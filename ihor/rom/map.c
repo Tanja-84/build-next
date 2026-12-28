@@ -108,7 +108,6 @@ void fog_shift(u16 from, u16 to, u8 r) {
     if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) { u8 d = dt[(dy + 1) * 3 + dx + 1]; if (d < 8) fog_step(from, to, r, d); } else { fog_eye(to, r, 1); fog_eye(from, r, -1); }
 }
 void fog_reveal(u16 c, u8 r) { fog_eye(c, r, 1); fog_eye(c, r, -1); }
-void fog_reset(int seen) { u16 i; for (i = 0; i < MCELLS; i++) m_fog[i] = seen ? FOG_SEEN : 0; view_ok = 0; }
 
 /* ---------- сборка слоёв ---------- */
 static void build_ground(u16 cx, u16 cy, u16 n, u16 *b0, u16 *b1) {

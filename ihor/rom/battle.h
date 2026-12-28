@@ -54,7 +54,7 @@ void map_gfx_load(u8 biome);                   /* тайлы и палитра �
 void map_pass(u16 c);                          /* пересчитать проходимость клетки */
 void ter_set(u16 c, u8 id);
 void ichor_fix(u16 c);                         /* автотайл жилы вокруг клетки */
-void fog_reset(int seen); void fog_eye(u16 c, u8 r, s8 d); void fog_step(u16 from, u16 to, u8 r, u8 dir); void fog_shift(u16 from, u16 to, u8 r); void fog_reveal(u16 c, u8 r);
+void fog_eye(u16 c, u8 r, s8 d); void fog_step(u16 from, u16 to, u8 r, u8 dir); void fog_shift(u16 from, u16 to, u8 r); void fog_reveal(u16 c, u8 r);
 void map_dirty(s16 x0, s16 x1, s16 y);         /* перерисовать слой A в строке */
 void map_view(void);                           /* подрисовать края прокрутки и грязные строки */
 void map_redraw(void);                         /* вся видимая часть заново */

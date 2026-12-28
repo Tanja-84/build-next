@@ -30,7 +30,7 @@ const Relic relics[RL_COUNT] = {
     {"Печать комиссии", "Скрепит что угодно. Урон +10%, дальность +1", 10, 0, 0, 1, 0, 0},
     {"Жёлудь судьи", "Голосует за вас. Жизнь +15%, лечит", 0, 15, 0, 0, 0, 1},
     {"Пуговица Яна", "Начищена до утра. Жизнь +12%, бег +8%", 0, 12, 8, 0, 0, 0},
-    {"Ключ от дома", "Дома нет. Ключ есть. Мана вдвое быстрее, лечит", 0, 0, 0, 0, 1, 1}};
+    {"Ключ от дома", "Дома нет. Ключ есть. Быстрая мана, лечит", 0, 0, 0, 0, 1, 1}};
 
 static s16 relic_sum(const HeroSt *h, u8 what) { s16 v = 0; u8 i; for (i = 0; i < 2; i++) { const Relic *r = &relics[h->relic[i]]; v += what == 0 ? r->dmg : what == 1 ? r->hp : what == 2 ? r->speed : what == 3 ? r->range : what == 4 ? r->mana : r->regen; } return v; }
 s16 hero_maxhp(const Unit *u) { const HeroSt *h = &heroes[u->hero - 1]; s16 b = (s16)UTYPE(u)->hp; b += (s16)((b * (h->level - 1)) / 12); return (s16)(b + (s16)((b >> 2) * relic_sum(h, 1) / 25)); }

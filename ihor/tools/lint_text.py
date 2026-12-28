@@ -76,6 +76,10 @@ for f, t in src.items():
             if int(m.group(1)) + w(s) > 304: rep('лист ' + f, s, int(m.group(1)) + w(s), 304)
     for m in re.finditer(r'page_mid\([^,]*?, "([^"]*)", 0\)', t):
         if w(m.group(1)) > 304: rep('лист ' + f, m.group(1), w(m.group(1)), 304)
+_r = src['hero.c'][src['hero.c'].index('const Relic relics['):]; _r = _r[:_r.index('};')]      # находка: имя после «В мешке: » и подсказка строкой ниже
+for m in re.finditer(r'\{"([^"]*)", "([^"]*)", -?\d', _r):
+    if 10 + w('В мешке: ' + m.group(1)) > 304: rep('реликвия', m.group(1), 10 + w('В мешке: ' + m.group(1)), 304)
+    if 10 + w(m.group(2)) > 304: rep('реликвия', m.group(2), 10 + w(m.group(2)), 304)
 # байки обходит свой проверяющий: каждый узел, каждый ответ, объявления в газете и страницы эпилога
 import subprocess
 _q = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'quest_walk.py')], capture_output=True, text=True).stdout

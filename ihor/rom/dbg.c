@@ -16,7 +16,7 @@ void dbg_tick(void) {
     case 3: r = NO_TECH; for (i = 1; i <= bld_hi; i++) { Bld *q = &blds[i]; u8 l[8], n, k; if (q->state != BS_WORK || q->side != SD_ME || q->qn > 1) continue; n = bld_units(q, l); for (k = 0; k < n; k++) if (l[k] == a) { r = (s16)bld_train(q, (u8)a); break; } if (r == NO_OK) break; } break;
     case 4: victory(); r = 0; break;
     case 5: defeat("Проверка."); r = 0; break;
-    case 6: fog_reset(1); map_redraw(); r = 0; break;
+    case 6: for (i = 0; i < MCELLS; i++) m_fog[i] |= FOG_SEEN; map_redraw(); r = 0; break;
     case 7: side[SD_ME].ichor += a; r = 0; break;
     case 8: for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == a) unit_kill(&units[i], 0); for (i = 1; i <= bld_hi; i++) if (blds[i].state != BS_FREE && blds[i].side == a) bld_destroy((u8)i); r = 0; break;
     case 9: order(&units[a], (u8)(c >> 8), b, (u8)c); r = 0; break;
