@@ -3,16 +3,17 @@ import ctypes as C, os, subprocess, wave
 import numpy as np
 from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUILD = os.environ.get('IHOR_BUILD') or os.path.join(ROOT, 'build')      # снимок сборки: длинный прогон не мешает собирать новую
 UP, DOWN, LEFT, RIGHT, B, CC, A, START, Z, Y, X, MODE = [1 << i for i in range(12)]
 
 class MD:
     def __init__(self, rom=None, lib='libmd.so', elf='ihor.elf'):
         # отдельная копия библиотеки на экземпляр — состояние эмулятора глобальное
-        self.L = L = C.CDLL(os.path.join(ROOT, 'build', lib))
+        self.L = L = C.CDLL(os.path.join(BUILD, lib))
         L.md_fb.restype = C.POINTER(C.c_uint32)
         L.md_ram16.restype = C.c_uint16; L.md_ram8.restype = C.c_uint8
         L.md_sram.restype = C.POINTER(C.c_uint8)
-        rom = rom or os.path.join(ROOT, 'build', 'ihor.bin')
+        rom = rom or os.path.join(BUILD, 'ihor.bin')
         d = open(rom, 'rb').read()
         self.rom = d
         assert L.md_load(d, len(d))
@@ -20,7 +21,7 @@ class MD:
         self.audio = None
         self.sym = {}
         self.symsz = {}
-        e = os.path.join(ROOT, 'build', elf)
+        e = os.path.join(BUILD, elf)
         if os.path.exists(e):
             for l in subprocess.check_output(['m68k-linux-gnu-nm', '-S', e]).decode().splitlines():
                 p = l.split()

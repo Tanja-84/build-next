@@ -315,7 +315,9 @@ void field_sprites(void) { /* поверх поля: разметка строй
 
 /* ---------- ввод ---------- */
 void ctrl_init(void) { pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = mouse_up = 0; }
+volatile u16 ctrl_vbl;                                        /* страница смотрит сюда: управление боем живо, жесты — боевые */
 void ctrl_tick(void) {
+    ctrl_vbl = vbl_count;
     u16 k = pad_held, d = pad_down, up = pad_up; u8 md = mouse_down, mu = mouse_up; s16 mx = mouse_dx, my = mouse_dy, sx = 0, sy = 0; u8 pressed = 0, released = 0;
     pad_down = pad_up = 0; mouse_down = mouse_up = 0; mouse_dx = mouse_dy = 0;
     if (mx || my || md) { use_mouse = 1; in_panel = 0; }

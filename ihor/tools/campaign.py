@@ -3,7 +3,7 @@
 import re, struct, sys, time, os
 from multiprocessing import Pool
 from mdpy import *
-H = open(os.path.join(ROOT, 'build', 'assets.h')).read()
+H = open(os.path.join(BUILD, 'assets.h')).read()
 PT = {k: int(v) for k, v in re.findall(r'(\w+) = (\d+)', re.search(r'enum MapPoint \{(.*?)\}', H, re.S).group(1))}
 BT = ['HQ', 'MEAT', 'BARR', 'REF', 'STAB', 'WORK', 'TOWER', 'DOCK', 'MAST', 'ALTAR', 'WALL']
 MW = 64
@@ -225,7 +225,7 @@ def m6(b):
         if near: tg = near[0].cell
         elif len(sh) >= (4 if snake else big):
             if snake: tg = snake[0].cell
-            else: q = [x for x in bs if x.side in f and x.side in (2, 3) and x.type in (0, 7)] or [x for x in bs if x.side in f and x.side in (2, 3)]; tg = min(q, key=lambda x: dist(x.cell, sh[0].cell)).cell if q else None
+            else: q = [x for x in bs if x.side == 2 and x.type in (0, 7)] or [x for x in bs if x.side == 3 and x.side in f and x.type in (0, 7)] or [x for x in bs if x.side in f and x.side in (2, 3)]; tg = min(q, key=lambda x: dist(x.cell, sh[0].cell)).cell if q else None
             big = 4
         else: big = 7
         if tg is not None and b.t - last > 180:
@@ -240,7 +240,7 @@ def m9(b):
         us, bs, me = b.tick(60); c = [u for u in us if u.tag in (60, 61)]
         if b.t - last > 120: b.cmd(1, 2, c[0].cell if c else P['M9_R2'] - 6, 0 if c else 1); last = b.t
     b.raze(2, 16)
-def m10(b): P = PT; b.grow(18); b.go(P['M10_ICE'], 4); b.go(P['M10_DRAG'], 3); b.grow(22); b.go(P['M10_G1'], 4, clear=8); b.go(P['M10_MID'], 5); b.grow(18); b.go(P['M10_G2'], 5, clear=8); b.raze(2, 16)
+def m10(b): P = PT; b.grow(11); b.raze(3, 9); b.grow(18); b.go(P['M10_ICE'], 4); b.go(P['M10_DRAG'], 3); b.grow(22); b.go(P['M10_G1'], 4, clear=8); b.go(P['M10_MID'], 5); b.grow(18); b.go(P['M10_G2'], 5, clear=8); b.raze(2, 16)
 def m11(b): P = PT; b.grow(18); b.go(P['M11_PRESS'], 4); b.until(lambda *a: b.var(1), 'типография', 30); b.grow(24); b.go(P['M11_BR'] - 6 * MW, 5, clear=8); b.raze(2, 18, stop=lambda us, bs, me: any(u.tag == 80 for u in us)); b.at = 'Агата'; guard(b, P['M11_PAL'] + 2 * MW, lambda: 0, 'Агата')
 def m12(b): P = PT; b.go(cell(13, 52), 3); b.go(P['M12_P1'], 4); b.go(P['M12_P2'], 4); b.go(P['M12_P3'], 4); b.go(cell(15, 20), 4); b.go(P['M12_DUEL'], 3, who=[0]); guard(b, P['M12_DUEL'], lambda: 0, 'дуэль')
 def m13(b): P = PT; b.grow(20); b.go(P['M13_HEART'] + 5 * MW, 4); b.until(lambda *a: b.var(2) > 0, 'песня', 30); guard(b, P['M13_HEART'] + 5 * MW, lambda: 0, 'песня')

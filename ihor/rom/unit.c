@@ -347,7 +347,7 @@ static void harvest(Unit *u, const UType *t) {
             u->frame = (u8)(0x80 | ((u->tick >> 3) & 1));                 /* работает хоботом */
             if (++u->timer >= 14) {
                 u->timer = 0; u->load += 10; u->xp = 0; maggot_noise(u->cell);
-                if (rnd_n(7) == 0) { c = u->cell; if (m_ter[c] == CELL_ICHOR_P) ter_set(c, (rnd() & 1) ? CELL_SOFT_B : CELL_SOFT_C); else ter_set(c, CELL_ICHOR_P); ichor_fix(c); }
+                if (rnd_n(9) == 0) { c = u->cell; if (m_ter[c] == CELL_ICHOR_P) ter_set(c, (rnd() & 1) ? CELL_SOFT_B : CELL_SOFT_C); else ter_set(c, CELL_ICHOR_P); ichor_fix(c); }
                 if (u->vis && !(rnd() & 3)) sfx_at(SFX_SLURP, u->x >> 4, u->y >> 4);
             }
             return;
