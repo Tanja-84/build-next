@@ -208,7 +208,7 @@ void panel_key(u8 i) {
     }
     dirty = 1;
 }
-static u8 slot_at(s16 x, s16 y) { if (x < 224 || y < 168 || y >= 216) return 255; return (u8)((x - 224) / 24 + (y >= 192 ? 4 : 0)); }
+static u8 slot_at(s16 x, s16 y) { if (x < 224 || y < 168 || y >= 216) return 255; return (u8)(udiv((u16)(x - 224), 24) + (y >= 192 ? 4 : 0)); }
 int panel_click(s16 x, s16 y, int right) {
     u8 s;
     if (x < 64) { /* мини-карта */
@@ -246,7 +246,11 @@ static void icons_show(void) { /* собрать команды заново и 
     for (i = 0; i < 8; i++) if (icon_all || old[i].act != btn[i].act || old[i].icon != btn[i].icon || old[i].ok != btn[i].ok) icon_tiles(i);
     icon_all = 0;
 }
-static void gauge(u16 x, u16 y, u16 n, s16 v, s16 mx, u16 t0) { u16 k = mx > 0 && v > 0 ? (u16)(((u32)(u16)v * (n * 8)) / (u16)mx) : 0, i; if (k > n * 8) k = n * 8; for (i = 0; i < n; i++) { u16 q = k > 8 ? 8 : k; wtile(x + i, y, t0 + q); k -= q; } }
+static void gauge(u16 x, u16 y, u16 n, s16 v, s16 mx, u16 t0) {
+    u16 row[16], k = (u16)(n * 8), i, a = ATTR(0, 1, t0); k = v <= 0 || mx <= 0 ? 0 : v >= mx ? k : udiv((u32)(u16)v * k, (u16)mx);
+    for (i = 0; i < n; i++) { u16 q = k > 8 ? 8 : k; row[i] = (u16)(a + q); k -= q; }
+    win_row(x, y, n, row, 0);
+}
 static void info_clear(void) { u16 y; for (y = 21; y < 27; y++) plane_rect(VRAM_WINDOW, 9, y, 19, 1, ATTR(0, 1, T_UI + UIT_FLAT)); }
 static u8 shown_port = 255, port_want = 255, port_fac;
 static void port_try(void) { /* лицо и рамка под него приходят вместе; нет места — в следующий кадр */

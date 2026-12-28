@@ -54,7 +54,7 @@ static u8 roll_n, roll_fac; static const u8 *roll_list; static u16 roll_t, roll_
 static Fx *flag[2]; static u8 bearer[2];
 
 static Unit *doll(u16 i, u8 type, u8 sd, s16 px, s16 py, u8 dir, u8 act) {
-    Unit *u = &units[i]; memset(u, 0, sizeof *u); u->type = type; u->side = sd; u->act = act; u->dir = dir; u->slot = 255; u->vis = 1; u->hp = u->maxhp = 1; u->tick = (u8)(i * 7);
+    Unit *u = &units[i]; memset(u, 0, sizeof *u); near_due = 0; u->type = type; u->side = sd; u->act = act; u->dir = dir; u->slot = 255; u->vis = 1; u->hp = u->maxhp = 1; u->tick = (u8)(i * 7);
     u->goal = (u16)px; u->home = (u16)py; u->x = (s16)((X0 + px) << 4); u->y = (s16)((Y0 + py) << 4); u->cell = u->next = CELL(X0 >> 4, (Y0 + py) >> 4); if (i > unit_hi) unit_hi = i; return u;
 }
 static void place(Unit *u, s16 px16, s16 py) { /* px16 — место в кадре, в шестнадцатых точки */

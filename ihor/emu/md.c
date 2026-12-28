@@ -106,6 +106,16 @@ static void trap(void) {
     md_trap_log[md_trap_n++ & 65535] = h;
 }
 #endif
+#ifdef MD_PROFILE
+/* кто зовёт: время внутри подпрограммы md_watch вместе со всем, что она вызывает, — по адресам возврата; md_watch2 — то же на уровень выше */
+u32 md_watch = 1, md_watch_by[ROM_MAX / 2], md_watch2[ROM_MAX / 2], md_watch_deep = 8;
+static void watch(s64 now) {
+    static u32 ret, ret2, sp0; static s64 t0; static int in;
+#define RL(a) (((u32)ram[((a) & 0xFFFF) >> 1] << 16) | ram[(((a) + 2) & 0xFFFF) >> 1])
+    if (!in) { if (cpu.pc == md_watch) { in = 1; sp0 = cpu.a[7]; ret = RL(sp0); ret2 = RL(sp0 + md_watch_deep); t0 = now; } }
+    else if (cpu.pc == ret && cpu.a[7] == sp0 + 4) { in = 0; if (ret < ROM_MAX) md_watch_by[ret >> 1] += (u32)(now - t0); if (ret2 < ROM_MAX) md_watch2[ret2 >> 1] += (u32)(now - t0); }
+}
+#endif
 static struct { int on, port, dx, dy, btn, cnt; u8 state; int wait; s16 ldx, ldy; u8 lbtn; } ms;
 
 static u8 pad_read(int p) {
@@ -269,6 +279,7 @@ static void run68k(s64 t) {
 #ifdef MD_PROFILE
         s64 c0 = cpu.cyc; cpu_step(); if (cpu.ppc < ROM_MAX) md_prof[cpu.ppc >> 1] += (u32)(cpu.cyc - c0);
         if (cpu.ppc == md_trap) trap();
+        if (md_watch != 1) watch(cpu.cyc);
         if ((cpu.a[7] & 0xFFFFFF) < md_sp_min && (cpu.a[7] & 0xFFFFFF) > 0xFF0000) md_sp_min = cpu.a[7] & 0xFFFFFF;
 #else
         cpu_step();

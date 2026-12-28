@@ -25,6 +25,9 @@ void copy_words(u16 *d, const u16 *s, u16 n); void fill_words(u16 *d, u16 v, u16
 #define VRAM_HSCROLL 0xF000  /* 896 байт */
 #define VRAM_SAT     0xF400  /* 640 байт */
 
+/* Деления процессора: 150 тактов против 420 у длинных из libgcc. Частное обязано помещаться в слово */
+INLINE u16 udiv(u32 a, u16 b) { __asm__("divu.w %1,%0" : "+d"(a) : "dmi"(b) : "cc"); return (u16)a; }
+INLINE s16 sdiv(s32 a, s16 b) { __asm__("divs.w %1,%0" : "+d"(a) : "dmi"(b) : "cc"); return (s16)a; }
 #define CMD_VRAM_W(a) (0x40000000u | (((u32)(a) & 0x3FFF) << 16) | ((u32)(a) >> 14))
 #define CMD_VRAM_R(a) ((((u32)(a) & 0x3FFF) << 16) | ((u32)(a) >> 14))
 #define CMD_CRAM_W(i) (0xC0000000u | ((u32)(i) * 2 << 16))

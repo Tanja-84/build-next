@@ -33,7 +33,7 @@ const Relic relics[RL_COUNT] = {
     {"Ключ от дома", "Дома нет. Ключ есть. Быстрая мана, лечит", 0, 0, 0, 0, 1, 1}};
 
 static s16 relic_sum(const HeroSt *h, u8 what) { s16 v = 0; u8 i; for (i = 0; i < 2; i++) { const Relic *r = &relics[h->relic[i]]; v += what == 0 ? r->dmg : what == 1 ? r->hp : what == 2 ? r->speed : what == 3 ? r->range : what == 4 ? r->mana : r->regen; } return v; }
-s16 hero_maxhp(const Unit *u) { const HeroSt *h = &heroes[u->hero - 1]; s16 b = (s16)UTYPE(u)->hp; b += (s16)((b * (h->level - 1)) / 12); return (s16)(b + (s16)((b >> 2) * relic_sum(h, 1) / 25)); }
+s16 hero_maxhp(const Unit *u) { const HeroSt *h = &heroes[u->hero - 1]; s16 b = (s16)UTYPE(u)->hp; b += sdiv(b * (h->level - 1), 12); return (s16)(b + sdiv((b >> 2) * relic_sum(h, 1), 25)); }
 u8 hero_dmg(const Unit *u) { const HeroSt *h = &heroes[u->hero - 1]; u16 d = UTYPE(u)->dmg; d += (u16)(d * (h->level - 1)) / 12; d += (u16)(d * (u16)relic_sum(h, 0)) / 100; return (u8)(d > 250 ? 250 : d); }
 u16 hero_speed(const Unit *u) { u16 s = UTYPE(u)->speed; return (u16)(s + (s16)(s * relic_sum(&heroes[u->hero - 1], 2)) / 100); }
 u8 hero_range(const Unit *u, u8 r) { return r > 1 ? (u8)(r + relic_sum(&heroes[u->hero - 1], 3)) : r; }
@@ -174,7 +174,7 @@ void pickup(Unit *u) {
 /* ---------- Опарыш ---------- */
 u8 maggot_on; static u16 mg_noise, mg_cell; static u8 mg_unit;
 void maggot_put(u16 c) { Unit *u = unit_new(UG_N_MAGGOT, SD_WILD, c); maggot_on = u != NULL; if (u) { u->frame = 0; u->sight = 0; mg_unit = (u8)unit_id(u); } mg_noise = 0; }
-static void rise(Unit *u, u16 c) { u->order = 1; u->timer = 0; u->cell = u->next = c; u->x = (s16)(CX(c) * 256 + 128); u->y = (s16)(CY(c) * 256 + 128); sfx_at(SFX_MAGGOT, u->x >> 4, u->y >> 4); if (VISIBLE(c)) shake = 20; }
+static void rise(Unit *u, u16 c) { near_due = 0; u->order = 1; u->timer = 0; u->cell = u->next = c; u->x = (s16)(CX(c) * 256 + 128); u->y = (s16)(CY(c) * 256 + 128); sfx_at(SFX_MAGGOT, u->x >> 4, u->y >> 4); if (VISIBLE(c)) shake = 20; }
 void maggot_rise(u16 c) { if (maggot_on && c && !units[mg_unit].order) { units[mg_unit].vis = 1; rise(&units[mg_unit], c); } }      /* вылезти здесь и сейчас: по знаку диктора */
 void maggot_noise(u16 c) { if (maggot_on) { mg_noise += 6; if (mg_noise > 1200) mg_noise = 1200; if (!(rnd() & 3)) mg_cell = c; } }
 void maggot_tick(Unit *u) {

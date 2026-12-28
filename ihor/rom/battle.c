@@ -57,11 +57,11 @@ static void step(int input) {
     due++;
     if (LATE && !skipped) { skipped = 1; if (!reel_tick) panel_tick(); }
     else {
-        int late; skipped = 0; frame_sync(); map_view();
+        int late; skipped = 0; frame_sync(); rush = LATE; map_view(); rush = 0;
         spr_begin(); if (!reel_tick) panel_sprites(); scene_draw();
         if (!reel_tick) { panel_tick(); if (++mini_t & 1) mini_tick(); }          /* в хронике панель занята словами диктора */
         late = LATE; path_idle(late); if (late) frame_post(); else frame_end();
-        if ((s16)(vbl_count - due) > 2 || (s16)(vbl_count - due) < 0) due = vbl_count;     /* больше двух кадров не навёрстываем */
+        { s16 debt = (s16)(vbl_count - due); if (debt > 2) due = (u16)(vbl_count - 2); else if (debt < 0) due = vbl_count; }     /* больше двух кадров не навёрстываем, но и не прощаем: лёгкий шаг после тяжёлого луча не ждёт */
     }
     b_frame++; if (++sec_t == 60) { sec_t = 0; b_time++; }
 }

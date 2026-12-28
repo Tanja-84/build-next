@@ -63,13 +63,15 @@ void ichor_fix(u16 c) { ichor_one(c); ichor_one(c - MW); ichor_one(c + MW); icho
 
 /* ---------- туман ---------- */
 #define SPAN(r) (A8(FOG_SPAN) + (r) * 11)             /* полуширина круга радиуса r по строкам */
-void map_dirty(s16 x0, s16 x1, s16 y) {
+u8 rush; static u8 rd_hard;                      /* мир опаздывает; строк, где изменилось не только зрение: их перерисовываем без очереди */
+static void eye_dirty(s16 x0, s16 x1, s16 y) {
     if (y < 0 || y >= MW) return;
     if (x0 < 0) x0 = 0;
     if (x1 > MW - 1) x1 = MW - 1;
     if (x0 < rd_lo[y]) rd_lo[y] = (u8)x0;
     if (x1 > rd_hi[y]) rd_hi[y] = (u8)x1;
 }
+void map_dirty(s16 x0, s16 x1, s16 y) { rd_hard = 11; eye_dirty(x0, x1, y); }
 void fog_eye(u16 c, u8 r, s8 d) {
     s16 cx = (s16)CX(c), cy = (s16)CY(c), dy;
     if (r > 10) r = 10;
@@ -82,25 +84,30 @@ void fog_eye(u16 c, u8 r, s8 d) {
         f = &m_fog[CELL(x0, y)];
         if (d > 0) { for (; x0 <= x1; x0++, f++) { u8 v = *f; *f = (u8)((v | FOG_SEEN) + 1); if (!(v & 0x7F)) { if (lo > x0) lo = x0; hi = x0; } } }
         else for (; x0 <= x1; x0++, f++) { u8 v = (u8)(*f - 1); *f = v; if (!(v & 0x7F)) { if (lo > x0) lo = x0; hi = x0; } }
-        if (hi >= 0) { map_dirty(lo - 1, hi + 1, y - 1); map_dirty(lo - 1, hi + 1, y); map_dirty(lo - 1, hi + 1, y + 1); }
+        if (hi >= 0) { eye_dirty(lo - 1, hi + 1, y - 1); eye_dirty(lo - 1, hi + 1, y); eye_dirty(lo - 1, hi + 1, y + 1); }
     }
 }
 /* шаг на соседнюю клетку: у круга обзора меняются только края. Таблица: для радиуса и стороны — клетки круга, за которыми круга уже нет */
+static NOINLINE void rim_dirty(u16 c) { /* клетка открылась или погасла: перерисовать её и соседей, если она на экране — при прокрутке нарисуется заново */
+    s16 x = (s16)CX(c), y = (s16)CY(c); u8 lo = (u8)(x ? x - 1 : 0), hi = (u8)(x < MW - 1 ? x + 1 : x), *l = &rd_lo[y], *h = &rd_hi[y];
+    if ((u16)(x - view_x + 1) > 22 || (u16)(y - view_y + 1) > 12) return;
+    if (lo < l[0]) l[0] = lo;
+    if (hi > h[0]) h[0] = hi;
+    if (y) { if (lo < l[-1]) l[-1] = lo; if (hi > h[-1]) h[-1] = hi; }
+    if (y < MW - 1) { if (lo < l[1]) l[1] = lo; if (hi > h[1]) h[1] = hi; }
+}
 static void fog_rim(u16 c, u8 r, u8 d, int on) {
-    const u16 *ix = A16(FOG_RIMX) + r * 8 + d; const s8 *p = (const s8 *)A8(FOG_RIM) + ix[0] * 2; u16 n = (u16)(ix[1] - ix[0]); s16 cx = (s16)CX(c), cy = (s16)CY(c);
-    while (n--) {
-        s16 x = (s16)(cx + p[0]), y = (s16)(cy + p[1]); u8 *f, v; p += 2;
-        if ((u16)x >= map_w || (u16)y >= map_h) continue;
-        f = &m_fog[CELL(x, y)];
-        if (on) { v = *f; *f = (u8)((v | FOG_SEEN) + 1); } else { v = (u8)(*f - 1); *f = v; }
-        if (v & 0x7F) continue;
-        if ((u16)(x - view_x + 1) > 22 || (u16)(y - view_y + 1) > 12) continue;         /* не на экране: при прокрутке нарисуется заново */
-        { u8 lo = (u8)(x ? x - 1 : 0), hi = (u8)(x < MW - 1 ? x + 1 : x), *l = &rd_lo[y], *h = &rd_hi[y];
-          if (lo < l[0]) l[0] = lo;
-          if (hi > h[0]) h[0] = hi;
-          if (y) { if (lo < l[-1]) l[-1] = lo; if (hi > h[-1]) h[-1] = hi; }
-          if (y < MW - 1) { if (lo < l[1]) l[1] = lo; if (hi > h[1]) h[1] = hi; } }
-    }
+    const u16 *ix = A16(FOG_RIMX) + r * 8 + d, *p = A16(FOG_RIM) + ix[0]; u16 n = (u16)(ix[1] - ix[0]), cx = CX(c), cy = CY(c); u8 *f = &m_fog[c];
+    if (cx < r || cy < r || cx + r >= map_w || cy + r >= map_h) { /* у края карты часть круга висит в пустоте */
+        while (n--) {
+            u16 o = *p++, x = (u16)(((o + 32) & 63) - 32), y = (u16)(cy + ((s16)(o - x) >> 6)), k; u8 v; x += cx;
+            if (x >= map_w || y >= map_h) continue;
+            k = CELL(x, y);
+            if (on) { v = m_fog[k]; m_fog[k] = (u8)((v | FOG_SEEN) + 1); } else m_fog[k] = v = (u8)(m_fog[k] - 1);
+            if (!(v & 0x7F)) rim_dirty(k);
+        }
+    } else if (on) while (n--) { s16 o = (s16)*p++; u8 v = f[o]; f[o] = (u8)((v | FOG_SEEN) + 1); if (!(v & 0x7F)) rim_dirty((u16)(c + o)); }
+    else while (n--) { s16 o = (s16)*p++; u8 v = (u8)(f[o] - 1); f[o] = v; if (!(v & 0x7F)) rim_dirty((u16)(c + o)); }
 }
 void fog_step(u16 from, u16 to, u8 r, u8 d) { if (r > 10) r = 10; fog_rim(to, r, d, 1); fog_rim(from, r, (u8)((d + 4) & 7), 0); }
 void fog_shift(u16 from, u16 to, u8 r) {
@@ -116,21 +123,20 @@ static void build_ground(u16 cx, u16 cy, u16 n, u16 *b0, u16 *b1) {
 }
 static u8 wall_shape(u16 c) { return (u8)((m_bld[c - MW] >> 7) | (m_bld[c + 1] >> 7 << 1) | (m_bld[c + MW] >> 7 << 2) | (m_bld[c - 1] >> 7 << 3)); }
 static void wall_words(u16 c, u16 row, u16 rows, u16 *t) {
-    u8 sd = m_bld[c] & 7, g = (u8)(BG_DOGS_WALL + (side[sd].fac < 6 ? side[sd].fac : 0)); u16 base = bld_tiles(g), at = (u16)(side[sd].pal << 13);
+    u8 sd = m_bld[c] & 7, g = (u8)(BG_DOGS_WALL + (side[sd].fac < 6 ? side[sd].fac : 0)); u16 base = bld_tiles(g), at = sd_at[sd];
     if (!base) map_dirty((s16)CX(c), (s16)CX(c), (s16)(CY(c) - (row == 0)));
     const u16 *m = A16(BLD_MAPS) + bgfx[g].map + wall_shape(c) * 6 + row * 2;
     rows *= 2; while (rows--) { u16 w = *m++; *t++ = (w && base) ? (u16)((((w & 0x7FF) - 1 + base) | (w & 0x1800)) | at) : 0; }
 }
 static void bld_words(u16 cx, u16 cy, u8 id, u16 *t) {
-    const Bld *b = &blds[id]; s16 r = (s16)((s16)(cy - b->y) * 2 + b->ov), c = (s16)((cx - b->x) * 2); u16 q, st = (u16)(b->w * 2), base, at, hid;
+    const Bld *b = &blds[id]; s16 r = (s16)((s16)(cy - b->y) * 2 + b->ov); u16 c = (u16)((cx - b->x) * 2), st = (u16)(b->w * 2), base, hid; const u16 *m;
     if (b->state == BS_FREE) return;
-    base = bld_tiles(b->gfx); at = (u16)(side[b->side].pal << 13); hid = (u16)(b->h * 2 + b->ov - b->rows);
+    base = bld_tiles(b->gfx);
     if (!base) { map_dirty((s16)cx, (s16)cx, (s16)cy); return; }                /* тайлы ещё не загружены — дорисуем позже */
-    for (q = 0; q < 2; q++, r++) if (r >= 0 && (u16)r >= hid) {
-        const u16 *m = b->map + (u16)r * st + c; u16 w = m[0];
-        if (w) t[q * 2] = (u16)(((w & 0x7FF) - 1 + base) | (w & 0x1800) | at);
-        w = m[1]; if (w) t[q * 2 + 1] = (u16)(((w & 0x7FF) - 1 + base) | (w & 0x1800) | at);
-    }
+    base = (u16)(base - 1 + sd_at[b->side]); hid = (u16)(b->h * 2 + b->ov - b->rows);      /* слово карты: номер плитки с единицы и отражения */
+    m = b->map + c; if (r > 0) m += (u16)((u16)r * (u32)st);
+    if (r >= 0) { if ((u16)r >= hid) { u16 w = m[0]; if (w) t[0] = (u16)(w + base); w = m[1]; if (w) t[1] = (u16)(w + base); } m += st; }
+    if ((u16)++r >= hid) { u16 w = m[0]; if (w) t[2] = (u16)(w + base); w = m[1]; if (w) t[3] = (u16)(w + base); }
 }
 #define BLACKT ATTR(0, 1, T_SHROUD)
 /* завеса четверти: бит 0 — сверху темно, 1 — сбоку, 2 — по диагонали */
@@ -228,9 +234,9 @@ static void draw_all(void) {
     }
 }
 void map_view(void) {
-    s16 cx = cam_x >> 4, cy = cam_y >> 4, i; u16 left = 3;
+    s16 cx = cam_x >> 4, cy = cam_y >> 4, i; u16 left = rush && !rd_hard ? 1 : 3;
     if (!view_ok || ABS(cx - view_x) > 2 || ABS(cy - view_y) > 2) {
-        view_x = cx; view_y = cy; view_ok = 1;
+        view_x = cx; view_y = cy; view_ok = 1; sides_look();
         for (i = 0; i < MW; i++) { rd_lo[i] = 255; rd_hi[i] = 0; }
         draw_all();
     } else {
@@ -241,6 +247,7 @@ void map_view(void) {
         for (i = 0; i < 11 && left; i++) { /* грязные строки по кругу */
             u16 y; s16 lo, hi;
             if (++dirty_at >= 11) dirty_at = 0;
+            if (rd_hard) rd_hard--;
             y = (u16)(view_y + dirty_at); lo = rd_lo[y]; hi = rd_hi[y];
             if (lo > hi) continue;
             rd_lo[y] = 255; rd_hi[y] = 0;
@@ -263,36 +270,19 @@ void mini_show(void) { /* рисунок и клетки уходят одним
     u16 i; while (dma_room() < 1024 + 8 * 36) { spr_begin(); scene_draw(); frame_end(); }
     dma_push(mini_px, T_MINI * 32, 1024); for (i = 0; i < 64; i++) plane_put(VRAM_WINDOW, i & 7, 20 + (i >> 3), ATTR(0, 1, T_MINI + i));
 }
+_Static_assert(sizeof(Bld) == 36 && sizeof(Unit) == 64 && BC_OVER == 0x40 && BC_WALL == 0x80, "mini_row в bfs.s сам считает адреса домов и бойцов");
+void mini_row(const u8 *f, const u8 *lut, const u8 *scol, u16 n, u8 *o); void mini_pack(const u8 *px, u16 *d);     /* bfs.s */
 void mini_tick(void) {
     /* карта меньше 64 клеток стоит по центру */
-    u16 y = mini_y, x, *d, ox = (u16)(64 - map_w) >> 1, oy = (u16)(64 - map_h) >> 1; u8 px[64]; s16 my = (s16)(y - oy);
+    u16 y = mini_y, x, *d, ox = (u16)(64 - map_w) >> 1, oy = (u16)(64 - map_h) >> 1; u8 px[64] __attribute__((aligned(2))); s16 my = (s16)(y - oy);
     static const u8 scol[NSIDE] = {14, 9, 13, 13, 13, 12, 7, 13};
     if (mini_bio != map_biome) { const u8 *cm = A8(CELL_MINI), *mc = mini_col[map_biome]; mini_bio = map_biome; for (x = 0; x < 256; x++) mini_lut[x] = cm[x] < 6 ? mc[cm[x]] : 0; }
     memset(px, 0, 64);
     if (my > 0 && my < map_h - 1) {
-        u16 c = CELL(0, my); const u8 *lut = mini_lut, *f = &m_fog[c], *b = &m_bld[c], *q = &m_unit[c], *t = &m_ter[c]; u8 *o = &px[ox];
-        for (x = map_w; x; x--) {
-            u8 v = *f++, w = *b++, u = *q++, k = *t++;
-            if (v & 0x80) {
-                if (!(w | u)) k = lut[k];
-                else if (w & BC_WALL) k = scol[w & 7];
-                else if (w && !(w & BC_OVER)) k = scol[blds[w].side];
-                else if (u && (v & 0x7F)) k = scol[units[u].side];
-                else k = lut[k];
-                *o = k;
-            }
-            o++;
-        }
+        mini_row(&m_fog[CELL(0, my)], mini_lut, scol, map_w, &px[ox]);
     }
     /* восемь точек в строку тайла */
-    d = &mini_px[(y >> 3) * 128 + (y & 7) * 2];
-    for (x = 0; x < 64; x += 8) {
-        const u8 *p = &px[x];
-        d[0] = (u16)((p[0] << 12) | (p[1] << 8) | (p[2] << 4) | p[3]); d[1] = (u16)((p[4] << 12) | (p[5] << 8) | (p[6] << 4) | p[7]);
-        if (!d[0]) d[0] = 0x1111;
-        if (!d[1]) d[1] = 0x1111;
-        d += 16;
-    }
+    d = &mini_px[(y >> 3) * 128 + (y & 7) * 2]; mini_pack(px, d);
     if ((y & 7) == 7) dma_push(&mini_px[(y >> 3) * 128], (u16)((T_MINI + (y >> 3) * 8) * 32), 128);
     mini_y = (u8)((y + 1) & 63);
 }

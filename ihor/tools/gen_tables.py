@@ -15,6 +15,6 @@ for r in range(11):
     D = {(x, y) for y in range(-r, r + 1) for x in range(-SPAN[r][abs(y)], SPAN[r][abs(y)] + 1)}
     for dx, dy in DIRS: rimx.append(len(rim)); rim += sorted((c for c in D if (c[0] + dx, c[1] + dy) not in D), key=lambda c: (c[1], c[0]))
 rimx.append(len(rim))
-save_res('tables', {'FOG_SPAN': bytes(v for q in SPAN for v in (q + [0] * 11)[:11]) + b'\0', 'FOG_RIM': bytes(v & 255 for c in rim for v in c), 'FOG_RIMX': words(rimx), 'RING_OFF': words([v & 0xFFFF for _, v in ring]), '_c': 'static const u16 ring_cnt[11] __attribute__((unused)) = {%s};' % ', '.join(map(str, cnt)),
+save_res('tables', {'FOG_SPAN': bytes(v for q in SPAN for v in (q + [0] * 11)[:11]) + b'\0', 'FOG_RIM': words([(y * 64 + x) & 0xFFFF for x, y in rim]), 'FOG_RIMX': words(rimx), 'RING_OFF': words([v & 0xFFFF for _, v in ring]), '_c': 'static const u16 ring_cnt[11] __attribute__((unused)) = {%s};' % ', '.join(map(str, cnt)),
                     'SIN256': words([round(256 * math.sin(i * 2 * math.pi / 256)) & 0xFFFF for i in range(256)])})
 print('tables:', cnt)

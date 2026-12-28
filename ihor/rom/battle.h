@@ -56,6 +56,7 @@ void ter_set(u16 c, u8 id);
 void ichor_fix(u16 c);                         /* автотайл жилы вокруг клетки */
 void fog_eye(u16 c, u8 r, s8 d); void fog_step(u16 from, u16 to, u8 r, u8 dir); void fog_shift(u16 from, u16 to, u8 r); void fog_reveal(u16 c, u8 r);
 void map_dirty(s16 x0, s16 x1, s16 y);         /* перерисовать слой A в строке */
+extern u8 rush;                                /* мир опаздывает: картине велено беречь время */
 void map_view(void);                           /* подрисовать края прокрутки и грязные строки */
 void map_redraw(void);                         /* вся видимая часть заново */
 void mini_tick(void); void mini_show(void);
@@ -188,6 +189,8 @@ extern const UGfx ugfx[UG_COUNT];
 typedef struct { u32 off; u16 map, nt; u8 w, h, ov; } BGfx;
 extern const BGfx bgfx[BG_COUNT];
 void gfx_reset(void); void look_reset(void); extern u8 look_dirty;
+extern u8 near_due;                                           /* 0 — список «кто рядом с экраном» собрать заново: кто-то появился или прыгнул */
+extern u16 sd_at[NSIDE]; void sides_look(void);               /* палитра стороны на своём месте в слове плитки */
 u16  gfx_frame(u16 gfx, u16 frame, u8 *slot);                 /* тайл в VRAM или 0 */
 u16  bld_tiles(u8 gfx);                                       /* база тайлов здания (грузит по требованию) */
 void bld_tiles_reset(void);

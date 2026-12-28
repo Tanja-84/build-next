@@ -165,28 +165,29 @@ static void produce(Bld *b) {
 void blds_tick(void) {
     u16 i;
     for (i = (u16)(1 + (b_frame & 7)); i <= bld_hi; i += 8) {
-        Bld *b = &blds[i]; const BType *t = &btype[b->type]; u16 mid;
+        Bld *b = &blds[i]; const Side *sd;
+#define MID CELL(b->x + (b->w >> 1), b->y + (b->h >> 1))
         if (b->state == BS_FREE) continue;
-        mid = CELL(b->x + (b->w >> 1), b->y + (b->h >> 1));
         if (b->flash) b->flash--;
         if (b->state == BS_BUILD) {
-            u8 rows; s16 add = (s16)(((b->maxhp - (b->maxhp >> 3)) * 8u) / (t->time ? t->time : 1)); 
+            const BType *t = &btype[b->type]; u8 rows; s16 add = (s16)(((b->maxhp - (b->maxhp >> 3)) * 8u) / (t->time ? t->time : 1)); 
             b->prog += side[b->side].ai ? 8 + difficulty * 2 : 8; b->hp += add ? add : 1; if (b->hp > b->maxhp) b->hp = b->maxhp;
-            rows = (u8)(1 + (u32)b->prog * (u16)(b->h * 2 + b->ov) / (b->need ? b->need : 1)); if (rows > b->h * 2 + b->ov) rows = (u8)(b->h * 2 + b->ov);
-            if (rows != b->rows) { s16 j; b->rows = rows; for (j = -2; j < b->h; j++) map_dirty(b->x, (s16)(b->x + b->w - 1), (s16)(b->y + j)); if (VISIBLE(mid)) fx_new(UG_FX_DUST, (s16)(b->x * 16 + rnd_n((u16)(b->w * 16))), (s16)(b->y * 16 + b->h * 16 - rows * 8), 6, 1); if (b->side == SD_ME) sfx_at(SFX_BUILD, (s16)(b->x * 16), (s16)(b->y * 16)); }
+            rows = (u8)(1 + (b->prog >= b->need ? (u16)(b->h * 2 + b->ov) : udiv((u32)b->prog * (u16)(b->h * 2 + b->ov), b->need))); if (rows > b->h * 2 + b->ov) rows = (u8)(b->h * 2 + b->ov);
+            if (rows != b->rows) { s16 j; b->rows = rows; for (j = -2; j < b->h; j++) map_dirty(b->x, (s16)(b->x + b->w - 1), (s16)(b->y + j)); if (VISIBLE(MID)) fx_new(UG_FX_DUST, (s16)(b->x * 16 + rnd_n((u16)(b->w * 16))), (s16)(b->y * 16 + b->h * 16 - rows * 8), 6, 1); if (b->side == SD_ME) sfx_at(SFX_BUILD, (s16)(b->x * 16), (s16)(b->y * 16)); }
             if (b->prog >= b->need) finish_build(b);
             continue;
         }
-        if (b->qn) { b->prog += side[b->side].ai && difficulty == 2 ? 10 : 8; if (b->prog >= b->need) produce(b); }
-        if (b->repair) { if (b->hp >= b->maxhp || side[b->side].ichor < 2) b->repair = 0; else { b->hp += 12; if (b->hp > b->maxhp) b->hp = b->maxhp; side[b->side].ichor -= 2; if (!(rnd() & 7) && VISIBLE(mid)) fx_new(UG_FX_SPARK, (s16)(b->x * 16 + rnd_n((u16)(b->w * 16))), (s16)(b->y * 16 + 8), 4, 1); } }
-        else if (side[b->side].ai && b->hp < b->maxhp - (b->maxhp >> 2) && !(rnd() & 63)) b->repair = 1;
+        sd = &side[b->side];
+        if (b->qn) { b->prog += sd->ai && difficulty == 2 ? 10 : 8; if (b->prog >= b->need) produce(b); }
+        if (b->repair) { if (b->hp >= b->maxhp || sd->ichor < 2) b->repair = 0; else { b->hp += 12; if (b->hp > b->maxhp) b->hp = b->maxhp; side[b->side].ichor -= 2; if (!(rnd() & 7) && VISIBLE(MID)) fx_new(UG_FX_SPARK, (s16)(b->x * 16 + rnd_n((u16)(b->w * 16))), (s16)(b->y * 16 + 8), 4, 1); } }
+        else if (b->hp != b->maxhp && sd->ai && b->hp < b->maxhp - (b->maxhp >> 2) && !(rnd() & 63)) b->repair = 1;
         /* огонь и дым на раненом здании */
-        if (b->hp < (b->maxhp >> 1) && !(rnd() & 7) && VISIBLE(mid) && b->type < BT_WALL) fx_new(b->hp < (b->maxhp >> 2) ? UG_FX_FIRE : UG_FX_PUFF, (s16)(b->x * 16 + 4 + rnd_n((u16)(b->w * 16 - 8))), (s16)(b->y * 16 + rnd_n(12)), 6, b->hp < (b->maxhp >> 2) ? 3 : 1);
+        if (b->hp != b->maxhp && b->hp < (b->maxhp >> 1) && !(rnd() & 7) && VISIBLE(MID) && b->type < BT_WALL) fx_new(b->hp < (b->maxhp >> 2) ? UG_FX_FIRE : UG_FX_PUFF, (s16)(b->x * 16 + 4 + rnd_n((u16)(b->w * 16 - 8))), (s16)(b->y * 16 + rnd_n(12)), 6, b->hp < (b->maxhp >> 2) ? 3 : 1);
         if (b->type == BT_TOWER) {
             if (b->reload) { b->reload = (u8)(b->reload > 8 ? b->reload - 8 : 0); }
             if (b->tag == 77 && (b->hp -= 2) <= 0) { bld_destroy((u8)i); continue; }        /* полевая турель тает */
             if (!b->reload) {
-                u8 f = side[b->side].fac; static const u8 pj[7] = {PJ_SHOT, PJ_ARROW, PJ_ROCK, PJ_ARROW, PJ_ZAP, PJ_SPORE, PJ_ARROW}, wp[7] = {W_SHELL, W_ARROW, W_SHELL, W_ARROW, W_MAGIC, W_SPORE, W_ARROW}, dm[7] = {20, 15, 24, 14, 17, 15, 14}, rl[7] = {60, 40, 80, 36, 52, 40, 48};
+                u16 mid = MID; u8 f = sd->fac; static const u8 pj[7] = {PJ_SHOT, PJ_ARROW, PJ_ROCK, PJ_ARROW, PJ_ZAP, PJ_SPORE, PJ_ARROW}, wp[7] = {W_SHELL, W_ARROW, W_SHELL, W_ARROW, W_MAGIC, W_SPORE, W_ARROW}, dm[7] = {20, 15, 24, 14, 17, 15, 14}, rl[7] = {60, 40, 80, 36, 52, 40, 48};
                 u8 tg = b->target; u16 c = target_cell(tg, mid); if (tg && (c == 0xFFFF || dist_cells(c, mid) > 7)) tg = 0;
                 if (!tg) tg = scan_from(mid, b->side, 7, f != FC_HORDE);
                 b->target = tg;

@@ -16,13 +16,11 @@ void gfx_reset(void) {
     memset(khash, 0, sizeof khash); now = 10; for (i = 0; i < 3; i++) hand[i] = s_lo[i];
 }
 static u8 miss, crowd, march;                                      /* промахи кеша за кадр; толпа: все одного рода шагают в ногу, иначе видеопамяти не хватает */
-u16 gfx_frame(u16 g, u16 fr, u8 *hint) {
-    const UFrm *q; u16 key = (u16)((g << 8) | fr), s = *hint, i, lo, hi, words; u8 h, *kh, c;
-    if (s < NSLOT && slots[s].key == key) goto hit;
-    h = (u8)(key ^ (key >> 7)); kh = &khash[h];
-    s = *kh; if (slots[s].key == key) { *hint = (u8)s; goto hit; }
-    s = khash[h ^ 0x80]; if (slots[s].key == key) { *hint = (u8)s; goto hit; }
-    q = &FRM[ugfx[g].fi + fr]; words = (u16)(q->nt * 16); c = q->nt <= 6 ? 0 : q->nt <= 9 ? 1 : 2;
+static NOINLINE u16 frame_in(u16 key, u8 *hint) { /* не там, где в прошлый раз: ищем по ключу, не нашли — грузим */
+    const UFrm *q; u16 s, i, lo, hi, words; u8 h = (u8)(key ^ (key >> 7)), *kh = &khash[h], c;
+    s = *kh; if (slots[s].key == key) goto hit;
+    s = khash[h ^ 0x80]; if (slots[s].key == key) goto hit;
+    q = &FRM[ugfx[key >> 8].fi + (key & 255)]; words = (u16)(q->nt * 16); c = q->nt <= 6 ? 0 : q->nt <= 9 ? 1 : 2;
     miss++; if (dma_room() < words) return 0;
     for (;; c++) { /* тесно в своих — берём ячейку крупнее */
         lo = s_lo[c]; hi = s_lo[c + 1]; s = hand[c];
@@ -30,10 +28,14 @@ u16 gfx_frame(u16 g, u16 fr, u8 *hint) {
         if (c == 2) return 0;
     }
 got: hand[c] = (u8)s;
-    slots[s].key = key; slots[s].used = now; khash[h ^ 0x80] = *kh; *kh = (u8)s; *hint = (u8)s;
+    slots[s].key = key; khash[h ^ 0x80] = *kh; *kh = (u8)s;
     dma_push(A16(UNIT_GFX + (u32)q->at * 32), (u16)(slot_t[s] * 32), words);
-    return slot_t[s];
-hit: slots[s].used = now; return slot_t[s];
+hit: *hint = (u8)s; slots[s].used = now; return slot_t[s];
+}
+u16 gfx_frame(u16 g, u16 fr, u8 *hint) {
+    u16 key = (u16)((g << 8) | fr), s = *hint;
+    if (s < NSLOT && slots[s].key == key) { slots[s].used = now; return slot_t[s]; }
+    return frame_in(key, hint);
 }
 
 /* ---------- тайлы зданий ---------- */
@@ -84,8 +86,8 @@ void shot_new(u8 kind, s16 px, s16 py, u8 tg, u16 c, s16 dmg, u8 wpn, u8 sd, u8 
     for (i = 0; i < MAXSHOT; i++) if (!shots[i].kind) break;
     if (i == MAXSHOT) { if (tg && !spl) hit_target(tg, dmg, from); return; }
     s = &shots[i]; shot_live = 1; dx = tx - px; dy = ty - py; n = (u16)(ABS(dx) > ABS(dy) ? ABS(dx) : ABS(dy));
-    if (speed[kind]) { n = (u16)(n / speed[kind]); if (n < 2) n = 2; if (n > 90) n = 90; } else n = kind == PJ_ZAP ? 8 : 3;
-    s->kind = kind; s->ttl = s->total = (u8)n; s->wpn = wpn; s->x = (s16)(px << 3); s->y = (s16)(py << 3); s->vx = (s16)((dx * 8) / (s16)n); s->vy = (s16)((dy * 8) / (s16)n);
+    if (speed[kind]) { n = udiv(n, speed[kind]); if (n < 2) n = 2; if (n > 90) n = 90; } else n = kind == PJ_ZAP ? 8 : 3;
+    s->kind = kind; s->ttl = s->total = (u8)n; s->wpn = wpn; s->x = (s16)(px << 3); s->y = (s16)(py << 3); s->vx = sdiv(dx * 8, (s16)n); s->vy = sdiv(dy * 8, (s16)n);
     s->cell = c; s->dmg = dmg; s->target = tg; s->from = from; s->side = sd; s->splash = spl;
     if (kind == PJ_SHOT && vis) fx_new(UG_FX_PUFF, px, (s16)(py + 2), 3, 1);
     if (kind == PJ_SHOT || kind == PJ_ZAP) { s->x = (s16)(tx << 3); s->y = (s16)(ty << 3); s->vx = (s16)(px - tx); s->vy = (s16)(py - ty); }
@@ -106,7 +108,7 @@ static void shot_hit(Shot *s) {
 u8 shot_live;
 void fx_tick(void) {
     u16 i, ns = 0;
-    { Fx *f = fxs, *top = fxs; u8 n = fx_top; for (; n; n--, f++) if (f->loops) { top = f + 1; if (!--f->timer) { f->timer = f->rate; if (++f->frame >= ugfx[f->gfx].nw) { f->frame = 0; if (f->loops < 200) f->loops--; } } } fx_top = (u8)(top - fxs); }
+    { Fx *f = fxs; u8 n = fx_top, k = 0, top = 0; for (; n; n--, f++) if (k++, f->loops) { top = k; if (!--f->timer) { f->timer = f->rate; if (++f->frame >= ugfx[f->gfx].nw) { f->frame = 0; if (f->loops < 200) f->loops--; } } } fx_top = top; }
     if (shot_live) for (i = 0; i < MAXSHOT; i++) {
         Shot *s = &shots[i]; if (!s->kind) continue;
         ns++;
@@ -122,7 +124,7 @@ void fx_tick(void) {
 /* ---------- сцена ---------- */
 /* Вид бойца готовится раз в 2 кадра (когда он думает), а место на экране — каждый кадр. */
 typedef struct { u16 attr, ox, oy, size; u8 dy, bar, big, fr; } Look;       /* attr == 0 — не рисовать; ox, oy — уже с +128 */
-static Look look[MAXU + 1]; u8 look_dirty;
+static Look look[MAXU + 1] __attribute__((section(".bss.zhi"), aligned(4))); u8 look_dirty;
 static void bar(s16 x, s16 y, s16 hp, s16 mx) { u16 k = hp <= 0 ? 0 : (u16)((u16)((u16)hp * 8 + (u16)mx - 1) / (u16)mx); if (k > 8) k = 8; spr_put(x, y, SPR_SIZE(2, 1), ATTR(2, 1, T_FX + FXT_BAR + k * 2)); }
 static const u8 rng_dir[8] = {0, 1, 2, 3, 4, 3, 2, 1};
 
@@ -136,8 +138,9 @@ static void draw_shots(void) {
         x = (s16)((s->x >> 3) - cam_x); y = (s16)((s->y >> 3) - cam_y);
         if (!VISIBLE(CELL((s->x >> 7) & 63, (s->y >> 7) & 63))) continue;
         if (s->kind == PJ_ZAP) { /* молния: ломаная из восьмёрок */
-            u16 q; for (q = 0; q < 6; q++) { s16 jx, jy; zz = (u16)(zz * 5 + 0x3619); jx = (s16)(zz >> 14); zz = (u16)(zz * 5 + 0x3619); jy = (s16)(zz >> 14);
-                spr_put((s16)(x - 5 + (s->vx * (s16)q) / 6 + jx), (s16)(y - 5 + (s->vy * (s16)q) / 6 + jy), sz, ATTR(2, 1, T_FX + FXT_ZAP0 + ((q + s->ttl) & 1))); }
+            u16 q; const s16 dx = (s16)((s16)(s->vx * 16) / (s16)6), dy = (s16)((s16)(s->vy * 16) / (s16)6); s16 px = 0, py = 0;
+            for (q = 0; q < 6; q++, px += dx, py += dy) { s16 jx, jy; zz = (u16)(zz * 5 + 0x3619); jx = (s16)(zz >> 14); zz = (u16)(zz * 5 + 0x3619); jy = (s16)(zz >> 14);
+                spr_put((s16)(x - 5 + (px >> 4) + jx), (s16)(y - 5 + (py >> 4) + jy), sz, ATTR(2, 1, T_FX + FXT_ZAP0 + ((q + s->ttl) & 1))); }
             continue; }
         if (s->kind == PJ_SHOT) { spr_put((s16)(x - 4), (s16)(y - 4), sz, ATTR(2, 1, T_FX + FXT_BOLT0 + (s->ttl & 1))); continue; }
         if (s->kind == PJ_ROCK || s->kind == PJ_BOMB || s->kind == PJ_BALL) { /* навесом */
@@ -177,7 +180,8 @@ u16 band_y, band_h;                             /* полоса поля, зак
 static void mask_band(void) { SprEnt *e; u16 y = band_y, left = band_h; while (left && sat_n < 78) { u16 h = left > 32 ? 32 : left, k; for (k = 0; k < 2; k++) { e = &sat[sat_n++]; e->y = (u16)(128 + y); e->size = (u16)(SPR_SIZE(1, h >> 3) | sat_n); e->attr = 0; e->x = k ? 0 : 1; } y += h; left -= h; } }
 static void mask_panel(void) { SprEnt *e; u16 n, k; if (band_h) mask_band(); n = sat_n; if (n > 76) return; e = &sat[n]; n |= SPR_SIZE(1, 4); for (k = 4; k; k--, e++) { e->y = k & 1 ? 128 + 192 : 128 + 160; e->size = ++n; e->attr = 0; e->x = k > 2; } sat_n += 4; }
 
-static u16 sd_at[NSIDE]; static u8 sd_see[NSIDE];           /* палитра стороны; видим ли её бойцов всегда */
+u16 sd_at[NSIDE]; static u8 sd_see[NSIDE];                  /* палитра стороны; видим ли её бойцов всегда */
+void sides_look(void) { u16 i; const Side *s = side; for (i = 0; i < NSIDE; i++, s++) { sd_at[i] = (u16)(s->pal << 13); sd_see[i] = s->share; } }
 static void prep(Unit *u, Look *q, u16 i) {
     const UGfx *g; u16 fr, tl, at, fl; u8 d, dm, act = u->act, h, ph, sz; s16 oy = 0;
     /* фаза: сторона и кадр. Не сменилась — вид прежний, осталось продлить место в кеше */
@@ -222,8 +226,20 @@ static void prep(Unit *u, Look *q, u16 i) {
     q->attr = at | tl;
     { const UFrm *f = &FRM[g->fi + fr]; q->size = f->size; q->ox = (u16)(128 + (d ? f->oxf : f->ox)); q->oy = (u16)(128 + f->oy + oy); }
 }
-u8 b_head[28], b_tail[28]; u16 spec_list[9], bar_list[17];  /* для bfs.s: корзины, «особые» бойцы и бойцы с полоской */
-void chain_units(const Unit *u, const Look *q, u16 n);
+u8 b_head[56]; u16 spec_list[9], bar_list[17];              /* для bfs.s: корзины (голова, потом хвост), «особые» бойцы и бойцы с полоской */
+#define b_tail (b_head + 28)
+/* Кто рядом с экраном. Всех бойцов обходим раз в десять картин — или когда камера ушла, или кто-то появился, — а картина берёт только этих.
+ * Сперва чётные номера, потом нечётные: вид готовится через картину, и черёд не сбивается от пересборки. Адреса — младшими словами: units и look лежат выше FF8000 */
+typedef struct { u16 u, q; } Near;
+static Near near_[MAXU + 1]; static u16 near_even, near_n; static s16 near_x, near_y; u8 near_due;
+#define HI(T, w) ((T *)(s32)(s16)(w))
+Near *near_scan(Unit *u, Look *q, u16 n, Near *e, s16 x0, s16 y0);                 /* bfs.s: через одного; прямоугольник — экран и по 60 точек запаса сверх отсева в scene_draw */
+static NOINLINE void near_build(void) {
+    s16 x0 = (s16)((cam_x - 100) << 4), y0 = (s16)((cam_y - 92) << 4); u16 n = unit_hi; Near *e = near_scan(&units[2], &look[2], n >> 1, near_, x0, y0);
+    near_even = (u16)(e - near_); near_n = (u16)(near_scan(&units[1], &look[1], (u16)(n + 1) >> 1, e, x0, y0) - near_);
+    near_x = cam_x; near_y = cam_y; near_due = 10; sides_look();
+}
+void chain_units(const Near *e, u16 n);
 INLINE void chain(s16 x, s16 y, u16 size, u16 attr, u8 b) { /* спрайт в корзину по высоте: порядок задают ссылки SAT */
     u16 n = sat_n; SprEnt *e; if (n >= 78) return; e = &sat[n]; e->y = (u16)(y + 128); e->attr = attr; e->x = (u16)(x + 128);
     if (b_head[b] == 255) b_tail[b] = (u8)n;
@@ -253,22 +269,24 @@ static NOINLINE void draw_special(u16 id) { /* 64x64 из четырёх спр�
     if (q->dy > 32 && sat_n < 72) chain((s16)(x - 12), (s16)(y - 4), SPR_SIZE(3, 2), ATTR(3, 1, T_FX + FXT_SHADOW), 0);
 }
 void scene_draw(void) {
-    u16 i, n0; Unit *u; Look *q; const Unit *end = &units[unit_hi];
+    u16 i, n0;
     now++; if (miss > 6) crowd = 90; else if (crowd) crowd--; miss = 0; march = (u8)(b_frame >> 3);
     mask_panel(); field_sprites();
-    for (i = 0; i < NSIDE; i++) { sd_at[i] = (u16)(side[i].pal << 13); sd_see[i] = side[i].share; }
-    { s16 x0 = (s16)((cam_x - 40) << 4), y0 = (s16)((cam_y - 32) << 4);      /* сперва отсев: в большой войне две трети бойцов за краем экрана */
-      for (i = (u16)(1 + (now & 1)), u = &units[i], q = &look[i]; u <= end; u += 2, q += 2, i += 2) {
-          if ((u16)(u->x - x0) < 401 * 16 && (u16)(u->y - y0) < 243 * 16 && u->act != ACT_FREE) { prep(u, q, i); continue; }
-          q->attr = 0; if (!u->vis && u->act != ACT_FREE) u->vis = VISIBLE(u->cell) != 0; } }
+    if (!near_due || (u16)(cam_x - near_x + 24) > 48 || (u16)(cam_y - near_y + 24) > 48) near_build(); else near_due--;
+    { const s16 x0 = (s16)((cam_x - 40) << 4), y0 = (s16)((cam_y - 32) << 4); const Near *e = near_; u16 n = near_even;
+      if (now & 1) { e += n; n = near_n - n; }
+      for (; n; n--, e++) {
+          Unit *u = HI(Unit, e->u); Look *q = HI(Look, e->q);
+          if ((u16)(u->x - x0) < 401 * 16 && (u16)(u->y - y0) < 243 * 16 && u->act != ACT_FREE) prep(u, q, (u16)(e->u >> 6));
+          else q->attr = 0; } }
     if (look_dirty) look_dirty--;
-    memset(b_head, 255, sizeof b_head);
+    memset(b_head, 255, 28);
     if (bar_list[0]) draw_bars();
     draw_shots(); draw_fx();
     n0 = sat_n;
-    chain_units(&units[1], &look[1], unit_hi);
+    chain_units(near_, near_n);
     for (i = 0; i < 8 && spec_list[i]; i++) draw_special((u16)((u16)(spec_list[i] - (u16)(u32)units) >> 6));
     order_chain(n0);
     draw_items();
 }
-void look_reset(void) { memset(look, 0, sizeof look); bar_list[0] = 0; fx_top = 0; look_dirty = 2; }
+void look_reset(void) { memset(look, 0, sizeof look); bar_list[0] = 0; fx_top = 0; look_dirty = 2; near_due = 0; near_n = near_even = 0; }

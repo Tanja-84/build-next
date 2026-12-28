@@ -73,7 +73,7 @@ Unit *unit_new(u8 type, u8 sd, u16 c) {
     for (i = 1; i <= MAXU; i++) if (units[i].act == ACT_FREE) break;
     if (i > MAXU) return NULL;
     if (m && ((m_pass[c] & m) || m_unit[c]) && type != UG_N_MAGGOT) { c = free_near(c, m, 10); if (c == 0xFFFF) return NULL; }
-    u = &units[i]; memset(u, 0, sizeof *u); nap[i] = 0;
+    u = &units[i]; memset(u, 0, sizeof *u); nap[i] = 0; near_due = 0;
     if (i > unit_hi) unit_hi = i;
     u->type = type; u->side = sd; u->act = ACT_STAND; u->cell = u->next = u->goal = u->home = c;
     u->x = (s16)(CX(c) * 256 + 128); u->y = (s16)(CY(c) * 256 + 128); u->dir = 4; u->slot = 255; u->tick = (u8)(i * 7);
@@ -205,8 +205,8 @@ static u16 speed_of(const Unit *u, const UType *t) {
 }
 static void step_go(Unit *u, const UType *t, u16 n, u8 d) { /* пошёл: такты шага и скорость по осям */
     u16 cnt = speed_of(u, t); nap[unit_id(u)] = 0; u->next = n; u->dir = d; u->act = ACT_STEP; if (d & 1) cnt = (u16)((cnt * 181u) >> 8);
-    cnt = (u16)((256 + cnt - 1) / cnt); if (cnt < 3) cnt = 3; if (cnt > 200) cnt = 200;
-    u->timer = (u8)cnt; { s8 v = (s8)(256 / cnt); u->vx = (s8)(dir_x[d] * v); u->vy = (s8)(dir_y[d] * v); }
+    cnt = udiv(255u + cnt, cnt); if (cnt < 3) cnt = 3; if (cnt > 200) cnt = 200;
+    u->timer = (u8)cnt; { s8 v = (s8)udiv(256, cnt); u->vx = (s8)(dir_x[d] * v); u->vy = (s8)(dir_y[d] * v); }
     if (sees(u->side)) fog_step(u->cell, n, u->sight, d);
     else u->vis = VISIBLE(n) != 0;
 }
@@ -384,7 +384,7 @@ static NOINLINE void inside(Unit *u) {
 out:
     c = free_near(CELL(f->x + 1, f->y + f->h), PB_FOOT, 6);
     if (c == 0xFFFF) { u->timer = 0; return; }
-    u->act = ACT_STAND; u->cell = u->next = u->goal = c; u->x = (s16)(CX(c) * 256 + 128); u->y = (s16)(CY(c) * 256 + 128); m_unit[c] = (u8)unit_id(u); if (sees(u->side)) fog_eye(c, u->sight, 1);
+    near_due = 0; u->act = ACT_STAND; u->cell = u->next = u->goal = c; u->x = (s16)(CX(c) * 256 + 128); u->y = (s16)(CY(c) * 256 + 128); m_unit[c] = (u8)unit_id(u); if (sees(u->side)) fog_eye(c, u->sight, 1);
     u->order = O_HARVEST; u->pn = u->pi = 0; u->stuck = 0; u->timer = 0;
 }
 
@@ -574,7 +574,10 @@ void units_walk(Unit *u, u8 *z, u16 n);
 void units_tick(void) {
     u16 f = (u16)b_frame;
     census(); if (!(f & 3)) booms_tick(); bleed();
-    { u16 k, w = sweep; for (k = 0; k < 8; k++) { if (m_pass[w] & PB_ICHOR) spots[((w >> 10) << 2) | ((w & 63) >> 4)] = w; if (!(w & 15)) { u16 s = (u16)(((w >> 10) << 2) | ((w & 63) >> 4)); if (spots[s] && !(m_pass[spots[s]] & PB_ICHOR)) spots[s] = 0; } w = (w + 1) & 4095; } sweep = w; }
+    { u16 k, w = sweep, *sp = &spots[((w >> 10) << 2) | ((w & 63) >> 4)]; const u8 *p = &m_pass[w];         /* дозор по жилам: восемь клеток за такт, все в одном квадрате */
+      for (k = 8; k; k--) { if (*p++ & PB_ICHOR) *sp = w; w++; }
+      if (!(sweep & 15) && *sp && !(m_pass[*sp] & PB_ICHOR)) *sp = 0;
+      sweep = w & 4095; }
     f = (u16)(1 + (f & 1)); if (f <= unit_hi) units_walk(&units[f], &nap[f], (u16)(((unit_hi - f) >> 1) + 1));
 }
 void units_reset(void) { { u16 i; for (i = 0; i < UG_COUNT; i++) pmask[i] = pass_mask(&utype[i]); } blds_moved = 1; memset(nap, 0, sizeof nap); memset(units, 0, sizeof units); unit_hi = 0; fly_n = 0; boom_n = 0; memset(spots, 0, sizeof spots); memset(cen_a, 0, sizeof cen_a); memset(cen_h, 0, sizeof cen_h); cen_b = 1; cen_i = 0; sect = cen_a[0]; s_head = cen_h[0]; s_next = cen_n[0]; flyers = cen_f[0]; sweep = 0; }

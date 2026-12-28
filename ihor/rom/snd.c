@@ -18,7 +18,7 @@ typedef struct {
     const u8 *p, *loop;
     u8 on, ch, wait, len, gate, inst, vol, pan;
     u8 porta, vib_d, vib_s, vib_w, vib_c, vib_p, arp, arp_i;
-    u8 env, env_i, env_v, key; s8 bend, det, tr; u8 sfx, dirty, cut;
+    u8 env, env_i, env_v, key; s8 bend, det, tr; u8 sfx, dirty, cut, calm;      /* calm — нота ровная: до следующего события каналу ничего не нужно */
     s16 pit, tgt; u16 last;
     const u8 *ev;
 } Trk;
@@ -90,11 +90,11 @@ static void note_on(Trk *t, u8 n, u8 legato) {
     } else { if (!legato) { t->env_i = 0; t->ev = SND + RD16(SND + 4 + t->env * 2); } t->last = 0xFFFF; freq(t, (s16)(t->pit + t->det)); }
     t->key = 1;
 }
-static void trk_end(Trk *t) { key_off(t); t->on = 0; if (t->sfx) { own[t->ch] = 0; mt[t->ch].dirty = 1; mt[t->ch].last = 0xFFFF; } }
+static void trk_end(Trk *t) { key_off(t); t->on = 0; if (t->sfx) { own[t->ch] = 0; mt[t->ch].dirty = 1; mt[t->ch].last = 0xFFFF; mt[t->ch].calm = 0; } }
 static void trk_tick(Trk *t) {
     const u8 *p;
     if (--t->wait) { if (t->wait == t->gate && t->key) key_off(t); return; }
-    p = t->p;
+    p = t->p; t->calm = 0;
     for (;;) {
         u8 c = *p++;
         if (c < 0x60) { note_on(t, c, 0); break; }
@@ -149,6 +149,8 @@ static void trk_frame(Trk *t) {
     { u8 v = t->ev[t->env_i]; if (v == 0xFF) { t->env_i = t->ev[t->env_i + 1]; v = t->ev[t->env_i]; } if (v != 0xFE) { t->env_i++; t->env_v = v; } t->dirty = 0; psg_vol(t, t->env_v); if (t->env_v >= 15 && v == 0xFE) key_off(t); }
 }
 
+INLINE void trk_run(Trk *t) { if (t->ch == C_DAC) return; if (!idle(t)) trk_frame(t); else if (!t->vib_d) t->calm = 1; }
+
 /* ---------- запуск ---------- */
 static void all_off(void) { u16 i; for (i = 0; i < 5; i++) if (!own[i]) cmd(0, 0x28, kc[i], 0); for (i = 0; i < 4; i++) if (!own[C_P1 + i]) psg_out((u8)(0x9F | (i << 5))); }
 static void start_mus(u8 id) {
@@ -187,13 +189,13 @@ void snd_tick(void) {
     if (pcm_left && !--pcm_left) { pcm_prio = 0; if (voice_on) { voice_on = 0; } }
     if (fade_on) { if ((fade += 2) >= 60) { start_mus(0); } }
     { u8 want = (u8)((duck ? 9 : 0) + (voice_on ? 9 : 0)); if (duck_v < want) duck_v++; else if (duck_v > want) duck_v--; }
-    a = (u8)(fade + duck_v); att_new = a != att_now; if (att_new) { att_now = a; for (i = 0; i < 5; i++) if (mt[i].on && !mt[i].dirty) fm_vol(&mt[i]); }
+    a = (u8)(fade + duck_v); att_new = a != att_now; if (att_new) { att_now = a; for (i = 0; i < 5; i++) if (mt[i].on && !mt[i].dirty) fm_vol(&mt[i]); for (i = C_P1; i < NCH; i++) mt[i].calm = 0; for (i = 0; i < NSFXT; i++) st[i].calm = 0; }
     beat30++;
     if (mus_now) {
         tacc += mus_rush == 1 ? tempo : (u16)(tempo * mus_rush); mus_pos += mus_rush; while (tacc >= 256) { tacc -= 256; if (++mticks >= 24) { mticks = 0; mus_beat++; } for (i = 0; i < NCH; i++) if (mt[i].on) trk_tick(&mt[i]); }
-        { Trk *t = mt; for (i = NCH; i; i--, t++) if (t->on && t->key && t->ch != C_DAC && !idle(t)) trk_frame(t); }
+        { Trk *t = mt; for (i = NCH; i; i--, t++) if (t->on && t->key && !t->calm) trk_run(t); }
     }
-    for (i = 0; i < NSFXT; i++) if (st[i].on) { Trk *t = &st[i]; trk_tick(t); if (t->on && t->key && t->ch != C_DAC && !idle(t)) trk_frame(t); }
+    for (i = 0; i < NSFXT; i++) if (st[i].on) { Trk *t = &st[i]; trk_tick(t); if (t->on && t->key && !t->calm) trk_run(t); }
     cq_send();
 }
 

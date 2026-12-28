@@ -69,6 +69,8 @@ grid_init:
     move.l  #0x80808080,%d3
     move.w  26(%sp),%d1
     subq.w  #1,%d1
+    tst.w   %d2
+    beq.s   2f
 1:  .rept 4
     move.l  (%a1)+,%d0
     lsl.l   %d2,%d0
@@ -78,17 +80,69 @@ grid_init:
     dbra    %d1,1b
     movem.l (%sp)+,%d2-%d3
     rts
+2:  movem.l %d4-%d7,-(%sp)          | пехота: сдвиг не нужен, а таких волн — почти все
+3:  movem.l (%a1)+,%d4-%d7
+    and.l   %d3,%d4
+    and.l   %d3,%d5
+    and.l   %d3,%d6
+    and.l   %d3,%d7
+    movem.l %d4-%d7,(%a0)
+    lea     16(%a0),%a0
+    dbra    %d1,3b
+    movem.l (%sp)+,%d4-%d7
+    movem.l (%sp)+,%d2-%d3
+    rts
 
-| void chain_units(const Unit *u, const Look *q, u16 n) — бойцы на экране: запись в SAT и сцепка по высоте.
+| Near *near_scan(Unit *u, Look *q, u16 n, Near *e, s16 x0, s16 y0) — из n бойцов (через одного) выписать тех, кто рядом с экраном; прочих не рисовать.
+| Unit: 2 act, 4 x, 6 y, 8 cell, 51 vis. Кого игрок ещё не видел, тех проверяем и вдали: вдруг вышли на свет
+    .globl near_scan
+near_scan:
+    movem.l %d2-%d3/%d5/%a2-%a3,-(%sp)
+    move.l  24(%sp),%a0
+    move.l  28(%sp),%a1
+    move.w  34(%sp),%d5
+    move.l  36(%sp),%a2
+    move.w  42(%sp),%d2
+    move.w  46(%sp),%d3
+    lea     big_buf+12288,%a3       | туман
+    bra.s   8f
+1:  tst.b   2(%a0)
+    beq.s   5f
+    move.w  4(%a0),%d0
+    sub.w   %d2,%d0
+    cmpi.w  #521*16,%d0
+    bcc.s   4f
+    move.w  6(%a0),%d0
+    sub.w   %d3,%d0
+    cmpi.w  #363*16,%d0
+    bcc.s   4f
+    move.w  %a0,(%a2)+
+    move.w  %a1,(%a2)+
+    bra.s   7f
+4:  tst.b   51(%a0)
+    beq.s   6f
+5:  clr.w   (%a1)
+7:  lea     128(%a0),%a0
+    lea     24(%a1),%a1
+8:  dbra    %d5,1b
+    move.l  %a2,%d0
+    move.l  %a2,%a0
+    movem.l (%sp)+,%d2-%d3/%d5/%a2-%a3
+    rts
+6:  move.w  8(%a0),%d0
+    moveq   #0x7F,%d1
+    and.b   (%a3,%d0.w),%d1
+    beq.s   5b
+    move.b  #1,51(%a0)
+    bra.s   5b
+
+| void chain_units(const Near *e, u16 n) — бойцы рядом с экраном: запись в SAT и сцепка по высоте. Near — младшие слова адресов Unit и Look.
 | Look (12 байт): attr, ox+128, oy+128, size<<8, dy, bar, big, 0. Особые (big != 0) — в список spec_list.
     .globl chain_units
 chain_units:
     movem.l %d2-%d7/%a2-%a6,-(%sp)
-    move.l  48(%sp),%a5
-    move.l  52(%sp),%a4
-    move.w  58(%sp),%d7
-    subq.w  #1,%d7
-    bmi     9f
+    move.l  48(%sp),%a1
+    move.w  54(%sp),%d7
     move.w  cam_x,%d5
     move.w  cam_y,%d6
     move.w  sat_n,%d4
@@ -96,11 +150,13 @@ chain_units:
     lsl.w   #3,%d0
     lea     sat,%a3
     adda.w  %d0,%a3
-    lea     b_head,%a2
-    lea     b_tail,%a1
+    lea     b_head,%a2              | за головами корзин — 28 хвостов
     lea     spec_list,%a6
     lea     bar_list,%a0
-1:  move.w  (%a4),%d3
+    bra     8f
+1:  move.w  (%a1)+,%a5
+    move.w  (%a1)+,%a4
+    move.w  (%a4),%d3
     beq.s   8f
     move.w  4(%a5),%d0
     asr.w   #4,%d0
@@ -133,20 +189,18 @@ chain_units:
     move.b  (%a2,%d2.w),%d1
     cmpi.b  #255,%d1
     bne.s   3f
-    move.b  %d4,(%a1,%d2.w)
+    move.b  %d4,28(%a2,%d2.w)
 3:  move.w  %d1,(%a3)+
     move.w  %d3,(%a3)+
     add.w   2(%a4),%d0
     move.w  %d0,(%a3)+
     move.b  %d4,(%a2,%d2.w)
     addq.w  #1,%d4
-8:  lea     64(%a5),%a5
-    lea     12(%a4),%a4
-    dbra    %d7,1b
+8:  dbra    %d7,1b
     move.w  %d4,sat_n
     clr.w   (%a6)
     clr.w   (%a0)
-9:  movem.l (%sp)+,%d2-%d7/%a2-%a6
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
 6:  cmpa.l  #bar_list+32,%a0
     bcc.s   0b
@@ -519,4 +573,87 @@ z80_blast:
         move.b  (%a0)+,(%a1)+
         move.b  (%a0)+,(%a1)+
         dbra    %d0,1b
+        rts
+
+| void mini_row(const u8 *f, const u8 *lut, const u8 *scol, u16 n, u8 *o) — строка карты красками: земля, а поверх неё стена, дом или боец на виду.
+| Земля, бойцы и дома лежат перед туманом по 4096 клеток. Unit — 64 байта, Bld — 36, сторона у обоих вторым байтом
+        .globl mini_row
+mini_row:
+        movem.l %d2-%d4/%a2-%a6,-(%sp)
+        move.l  36(%sp),%a0
+        lea     -12288(%a0),%a1
+        lea     -8192(%a0),%a2
+        lea     -4096(%a0),%a3
+        move.l  40(%sp),%a5
+        move.w  50(%sp),%d4
+        move.l  52(%sp),%a4
+        moveq   #0,%d0
+        subq.w  #1,%d4
+1:      move.b  (%a1)+,%d0
+        move.b  (%a2)+,%d1
+        or.b    (%a3)+,%d1
+        jbne    4f
+        tst.b   (%a0)+
+        jbpl    3f                      | тут ещё не были
+2:      move.b  (%a5,%d0.w),(%a4)+
+        dbra    %d4,1b
+        jbra    9f
+3:      addq.l  #1,%a4
+        dbra    %d4,1b
+9:      movem.l (%sp)+,%d2-%d4/%a2-%a6
+        rts
+4:      move.b  (%a0)+,%d2
+        jbpl    3b
+        moveq   #0,%d1
+        move.b  -1(%a3),%d1
+        jbeq    6f
+        jbmi    5f                      | стена: сторона в младших битах
+        btst    #6,%d1                  | навес крыши — не дом
+        jbne    6f
+        add.w   %d1,%d1
+        add.w   %d1,%d1
+        move.w  %d1,%d3
+        lsl.w   #3,%d3
+        add.w   %d3,%d1
+        lea     blds+1,%a6
+        move.b  (%a6,%d1.w),%d1
+5:      andi.w  #7,%d1
+        move.l  44(%sp),%a6
+        move.b  (%a6,%d1.w),(%a4)+
+        dbra    %d4,1b
+        jbra    9b
+6:      andi.b  #0x7F,%d2
+        jbeq    2b
+        moveq   #0,%d1
+        move.b  -1(%a2),%d1
+        jbeq    2b
+        lsl.w   #6,%d1
+        lea     units+1,%a6
+        move.b  (%a6,%d1.w),%d1
+        jbra    5b
+
+| void mini_pack(const u8 *px, u16 *d) — 64 точки по полубайту в строку восьми плиток; пустое место карты — краска 1
+        .globl mini_pack
+mini_pack:
+        move.l  4(%sp),%a0
+        move.l  8(%sp),%a1
+        move.l  %d2,-(%sp)
+        moveq   #7,%d2
+1:      .rept   2
+        move.l  (%a0)+,%d0              | 0a0b0c0d → abcd
+        move.l  %d0,%d1
+        lsr.l   #4,%d1
+        or.l    %d1,%d0
+        move.b  %d0,%d1
+        swap    %d0
+        lsl.w   #8,%d0
+        move.b  %d1,%d0
+        tst.w   %d0
+        bne.s   2f
+        move.w  #0x1111,%d0
+2:      move.w  %d0,(%a1)+
+        .endr
+        lea     28(%a1),%a1
+        dbra    %d2,1b
+        move.l  (%sp)+,%d2
         rts

@@ -70,11 +70,11 @@ static int extract(Unit *u) {
     return 1;
 }
 /* раздать пути: по одному бойцу за вызов; 0 — всем роздано */
-static u8 give_at;
+static u8 give_at, far_at;                       /* far_at — кого волна в прошлый раз ещё не достала */
 static int give_one(void) {
-    while (give_at <= unit_hi) {
-        Unit *u = &units[give_at++];
-        if (!u->pwait || u->act == ACT_FREE) continue;
+    Unit *u = &units[give_at];
+    for (; give_at <= unit_hi; u++) {
+        give_at++; if (!u->pwait || u->act == ACT_FREE) continue;
         if (u->goal == cur.goal && cls_of(u) == cur.cls) { u->pwait = 0; if (!extract(u)) { u->pn = 0; u->pi = 0; u->stuck += 4; fail_n++; } return 1; }
     }
     return 0;
@@ -92,9 +92,12 @@ void path_ask(Unit *u, u16 goal, u8 bld) {
     if (pq_n >= PQ) { u->pwait = 0; u->stuck++; return; }
     pq[pq_n].goal = goal; pq[pq_n].cls = c; pq[pq_n].bld = bld; pq_n++;
 }
-/* волна дошла до всех, кто ждёт? */
+/* волна дошла до всех, кто ждёт? Спрашивают часто, поэтому сперва — тот, до кого не дошла в прошлый раз */
+static int unmet(const Unit *u) { return u->pwait && u->act != ACT_FREE && u->goal == cur.goal && cls_of(u) == cur.cls && !m_dist[from_cell(u)]; }
 static int reached(void) {
-    u16 i; for (i = 1; i <= unit_hi; i++) { const Unit *u = &units[i]; if (u->pwait && u->act != ACT_FREE && u->goal == cur.goal && cls_of(u) == cur.cls && !m_dist[from_cell(u)]) return 0; }
+    u16 i; const Unit *u;
+    if (far_at && far_at <= unit_hi && unmet(&units[far_at])) return 0;
+    for (i = 1, u = &units[1]; i <= unit_hi; i++, u++) if (u->pwait && unmet(u)) { far_at = (u8)i; return 0; }
     return 1;
 }
 void path_idle(int late) { /* всё время кадра, что осталось до 190-й строки; если мир опаздывает — не больше восьмидесяти строк */
