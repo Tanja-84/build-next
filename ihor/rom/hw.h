@@ -71,6 +71,7 @@ void win_row(u16 x, u16 y, u16 w, const u16 *src, u16 base); void win_reset(void
 typedef struct { u16 y, size, attr, x; } SprEnt;
 extern SprEnt sat[80]; extern u16 sat_n;
 void spr_begin(void);
+extern u8 cur_next;                                          /* поставить вместе с нулевым спрайтом-курсором: дальше его водит обратный ход */
 #define SPR_SIZE(w, h) ((u16)((((w) - 1) << 10) | (((h) - 1) << 8)))
 INLINE void spr_put(s16 x, s16 y, u16 size, u16 attr) {
     if (sat_n < 80) { SprEnt *e = &sat[sat_n++]; e->y = (u16)(y + 128); e->size = (u16)(size | sat_n); e->attr = attr; e->x = (u16)(x + 128); }

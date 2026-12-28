@@ -5,6 +5,7 @@
 volatile u16 vbl_count, frame_no;
 void (*vbl_hook)(void);
 SprEnt sat[80]; u16 sat_n;
+extern s16 cur_x, cur_y; u8 cur_next; static u8 cur_live;     /* курсор — нулевой спрайт: сдвиг его рисунка + 1; 0 — на этой картине его нет */
 s16 scr_ax, scr_ay, scr_bx, scr_by;
 u8 hs_mode; u16 hs_lines[224 * 2];
 u16 pal_cur[64], pal_dst[64]; u8 pal_dirty;
@@ -27,7 +28,7 @@ static u16 pal_live[64];                                      /* её копия
 /* Кадр отдан, но гашение его ещё не забрало: всё, что пишет в списки кадра (спрайты, очередь DMA, копия панели), сперва ждёт здесь.
  * Поэтому опоздавший кадр можно оставить лучу (frame_post) и сразу считать следующий шаг мира. */
 void frame_sync(void) { extern void idle_wait(volatile u8 *f); if (frame_ready) idle_wait(&frame_ready); }
-void spr_begin(void) { frame_sync(); sat_n = 0; }
+void spr_begin(void) { frame_sync(); sat_n = 0; cur_next = 0; }
 
 /* ---------- DMA ---------- */
 void dma_flush(const DmaJob *j, u16 n);                    /* boot.s */
@@ -124,6 +125,12 @@ void split_on(u8 line) {
 }
 void split_off(void) { u16 s = irq_save(); pal_split = 0; hint_go = 0; vdp_ctrl(0x8004); vdp_ctrl(0x8AFF); irq_restore(s); }
 void sh_mode(int on) { u16 s = irq_save(); vdp_ctrl(on ? 0x8C89 : 0x8C81); irq_restore(s); }
+/* Место курсору пишет каждый обратный ход, даже когда картина опаздывает: рука не должна чувствовать, что миру тяжело */
+static void cursor_put(void) {
+    s16 x = cur_x, y = cur_y; u16 o = (u16)(129 - cur_live);
+    if (!(mouse_held & MB_M)) { x += mouse_dx; y += mouse_dy; if (x < 0) x = 0; if (x > 319) x = 319; if (y < 0) y = 0; if (y > 223) y = 223; }
+    vdp_ctrl32(CMD_VRAM_W(VRAM_SAT)); vdp_data((u16)(y + o)); vdp_ctrl32(CMD_VRAM_W(VRAM_SAT + 6)); vdp_data((u16)(x + o));
+}
 void vint_c(void) {
     u8 fresh = frame_ready;
     vbl_count++;
@@ -134,8 +141,9 @@ void vint_c(void) {
         if (pal_dirty) { dma_flush(&jfix[2], 1); pal_dirty = 0; }
         vdp_ctrl32(CMD_VSRAM_W(0)); vdp_data((u16)scr_ay); vdp_data((u16)scr_by);
         if (!hs_mode) { vdp_ctrl32(CMD_VRAM_W(VRAM_HSCROLL)); vdp_data((u16)-scr_ax); vdp_data((u16)-scr_bx); }
-        frame_ready = 0; frame_no++;
+        frame_ready = 0; frame_no++; cur_live = cur_next;
     }
+    if (cur_live) cursor_put();
     if (pal_split) {
         dma_flush(&jfix[2], 1);                          /* верх кадра снова в своей палитре, даже если кадр опоздал */
         if (fresh) copy_words(pal_live, pal_panel, 64);  /* панель сменит краски вместе со своими плитками; после DMA — гашение дорого */

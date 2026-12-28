@@ -99,6 +99,7 @@ chain_units:
     lea     b_head,%a2
     lea     b_tail,%a1
     lea     spec_list,%a6
+    lea     bar_list,%a0
 1:  move.w  (%a4),%d3
     beq.s   8f
     move.w  4(%a5),%d0
@@ -115,7 +116,9 @@ chain_units:
     addi.w  #20,%d2
     cmpi.w  #216,%d2
     bhi.s   8f
-    tst.b   10(%a4)
+    tst.b   9(%a4)              | с полоской: в список, её нарисует следующая картина
+    bne.s   6f
+0:  tst.b   10(%a4)
     bne.s   7f
     cmpi.w  #78,%d4
     bcc.s   8f
@@ -142,8 +145,13 @@ chain_units:
     dbra    %d7,1b
     move.w  %d4,sat_n
     clr.w   (%a6)
+    clr.w   (%a0)
 9:  movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
+6:  cmpa.l  #bar_list+32,%a0
+    bcc.s   0b
+    move.w  %a5,(%a0)+
+    bra.s   0b
 7:  btst    #2,10(%a4)
     bne.s   5f
     cmpa.l  #spec_list+16,%a6   | особый: четыре спрайта или летун с тенью

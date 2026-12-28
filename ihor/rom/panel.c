@@ -25,7 +25,7 @@ void msg_at(const char *s, u16 c) { msg(s); event_cell = c; }
 void panel_refresh(void) { dirty = 1; look_dirty = 2; }
 void sel_clear(void) { u16 i; for (i = 1; i <= unit_hi; i++) units[i].sel = 0; sel_n = 0; sel_bld = 0; page = 0; dirty = 1; look_dirty = 2; }
 void sel_add(Unit *u) { if (!u->sel && ALIVE(u) && u->act != ACT_INSIDE) { u->sel = 1; sel_n++; sel_bld = 0; focus = (u8)unit_id(u); page = 0; dirty = 1; look_dirty = 2; } }
-static Unit *first_sel(void) { u16 i; if (focus && units[focus].sel && ALIVE(&units[focus])) return &units[focus]; for (i = 1; i <= unit_hi; i++) if (units[i].sel && ALIVE(&units[i])) { focus = (u8)i; return &units[i]; } return NULL; }
+static Unit *first_sel(void) { u16 i; if (!sel_n) return NULL; if (focus && units[focus].sel && ALIVE(&units[focus])) return &units[focus]; for (i = 1; i <= unit_hi; i++) if (units[i].sel && ALIVE(&units[i])) { focus = (u8)i; return &units[i]; } return NULL; }
 u8 cursor_over(void) {
     s16 mx = cur_x + cam_x, my = cur_y + cam_y, m4 = (s16)((mx - 13) << 4); u16 best = 0; s16 bd = 200; u16 c; u8 b; const Unit *u = &units[1], *e = &units[unit_hi];
     if (cur_y >= 160) return 0;
@@ -308,7 +308,7 @@ static void panel_marks(void) { /* капля, окорок и рамка обз
 void menu_sprites(int marks) { if (ptr_on) spr_put(cur_x, cur_y, SPR_SIZE(2, 2), ATTR(2, 1, T_FX)); if (marks) panel_marks(); }
 void panel_sprites(void) {
     s16 x, y; u8 k = cur_kind;
-    if (!hide_cursor) { u16 o = (k == 0) ? 0 : 8; spr_put((s16)(cur_x - o), (s16)(cur_y - o), SPR_SIZE(2, 2), ATTR(2, 1, T_FX + k * 4)); }
+    if (!hide_cursor) { u16 o = (k == 0) ? 0 : 8; cur_next = (u8)(o + 1); spr_put((s16)(cur_x - o), (s16)(cur_y - o), SPR_SIZE(2, 2), ATTR(2, 1, T_FX + k * 4)); }
     panel_marks();
     if (in_panel || (hot < 8 && btn[hot].act)) { u8 i = in_panel ? pslot : hot; x = (s16)(224 + (i & 3) * 24); y = (s16)(168 + (i >> 2) * 24); corners(x, y, (s16)(x + 24), (s16)(y + 24), FXT_CORNER); }
     if (event_cell && mtime > 160 && (mtime & 8)) spr_put((s16)(CX(event_cell) + (64 - map_w) / 2 - 4), (s16)(156 + CY(event_cell) + (64 - map_h) / 2), SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_CORNER_E));
@@ -332,9 +332,11 @@ volatile u16 ctrl_vbl;                                        /* страниц�
 void ctrl_tick(void) {
     ctrl_vbl = vbl_count;
     u16 k = pad_held, d = pad_down, up = pad_up; u8 md = mouse_down, mu = mouse_up; s16 mx = mouse_dx, my = mouse_dy, sx = 0, sy = 0; u8 pressed = 0, released = 0;
-    pad_down = pad_up = 0; mouse_down = mouse_up = 0; mouse_dx = mouse_dy = 0;
+    pad_down = pad_up = 0; mouse_down = mouse_up = 0;
     if (mx || my || md) { use_mouse = 1; in_panel = 0; }
-    if (mouse_held & MB_M) { if (mx || my) { cam_x -= mx; cam_y -= my; cam_clamp(); mx = my = 0; } held_a = 0; dragging = 0; }     /* средняя кнопка (или палец): карта едет за рукой */
+    if (!(mouse_held & MB_M)) { if (mx || my) { cur_x = (s16)(cur_x + mx); cur_y = (s16)(cur_y + my); } }
+    else { if (mx || my) { cam_x -= mx; cam_y -= my; cam_clamp(); } held_a = 0; dragging = 0; }     /* средняя кнопка (или палец): карта едет за рукой */
+    mouse_dx -= mx; mouse_dy -= my;                               /* вычесть, а не обнулить: обратный ход мог добавить */
     if (d & K_A) smart_a = 1; if (md & MB_L) smart_a = 0;                                                                          /* А после движения указателя — всё равно приказ, как с пада */
     if (k & 15) use_mouse = 0;
     if (in_panel) { /* пад ходит по кнопкам */
@@ -354,7 +356,6 @@ void ctrl_tick(void) {
         if (cur_y < 6) { sy = cur_y - 6; cur_y = 6; } if (cur_y > 153) { sy = cur_y - 153; cur_y = 153; }
         if (sx || sy) { if (speed_t > 20) { sx = (s16)(sx + (sx > 0) - (sx < 0)); sy = (s16)(sy + (sy > 0) - (sy < 0)); } }
     } else {
-        cur_x += mx; cur_y += my;
         if (cur_x < 0) cur_x = 0;
         if (cur_x > 319) cur_x = 319;
         if (cur_y < 0) cur_y = 0;

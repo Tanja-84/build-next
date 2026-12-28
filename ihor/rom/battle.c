@@ -42,7 +42,7 @@ static void credit_tick(void) {
 }
 /* Мир идёт 60 шагов в секунду. Не успели к лучу — следующий шаг не рисуем: картинка пожертвует кадром, время — нет.
  * Опоздавший кадр луча не ждёт: его заберёт ближайшее гашение, а мир тем временем считает дальше. */
-static u16 due; static u8 skipped, mini_t;
+static u16 due; static u8 skipped, mini_t, sec_t;
 #ifdef DEBUG
 extern volatile u16 dbg_sync;                                  /* стенд: каждый шаг мира рисуется, и ничто не зависит от скорости (tools/xcheck/frames.py) */
 #define LATE (!dbg_sync && (s16)(vbl_count - due) >= 0)
@@ -63,7 +63,7 @@ static void step(int input) {
         late = LATE; path_idle(late); if (late) frame_post(); else frame_end();
         if ((s16)(vbl_count - due) > 2 || (s16)(vbl_count - due) < 0) due = vbl_count;     /* больше двух кадров не навёрстываем */
     }
-    b_frame++; if (!(b_frame % 60)) b_time++;
+    b_frame++; if (++sec_t == 60) { sec_t = 0; b_time++; }
 }
 void run_frames(u16 n) { u8 h = hide_cursor; hide_cursor = 1; while (n-- && !b_result) step(0); hide_cursor = h; if (reel_tick) return; pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = 0; }     /* хронике нажатия нужны: они её обрывают */
 void cam_pan(u16 c, u8 sp) {
@@ -109,7 +109,7 @@ INLINE int near_cell(u16 a, u16 b, u8 r) { s16 dx = (s16)((a & 63) - (b & 63)); 
 u16 count_near(u8 sd, u8 x, u8 y, u8 r);
 u16 mine_near(u16 c, u8 r) { return count_near(SD_ME, XY(c), r); }
 u16 foes_near(u16 c, u8 r) { u16 n = 0; u8 foe = side[SD_ME].foe; const Unit *u = &units[1], *e = &units[unit_hi]; for (; u <= e; u++) if ((foe >> u->side & 1) && ALIVE(u) && near_cell(u->cell, c, r) && !(UTYPE(u)->fl & UF_NOATK)) n++; return n; }
-Unit *tag_unit(u8 t) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) return &units[i]; return NULL; }
+Unit *tag_unit(u8 t) { Unit *u = &units[1], *e = &units[unit_hi]; for (; u <= e; u++) if (u->tag == t && ALIVE(u)) return u; return NULL; }
 void tag_side(u8 t, u8 sd) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t && units[i].side != sd) { unit_convert(&units[i], sd); units[i].tag = t; } }
 void tag_rm(u8 t) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) unit_remove(&units[i]); }
 u16 tag_near(u8 t, u16 c, u8 r) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t && dist_cells(units[i].cell, c) <= r) n++; return n; }
@@ -131,7 +131,7 @@ void base_put(u8 sd, u16 c, const char *b, const char *army) { /* ставит �
     if (army) squad(sd, army, (u8)(x + 1), (u8)(y + 3), 0);
 }
 u16 count_near(u8 sd, u8 x, u8 y, u8 r) { u16 n = 0, c = CELL(x, y); const Unit *u = &units[1], *e = &units[unit_hi]; for (; u <= e; u++) if (u->side == sd && ALIVE(u) && near_cell(u->cell, c, r)) n++; return n; }
-u16 count_tag(u8 t) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].tag == t) n++; return n; }
+u16 count_tag(u8 t) { const Unit *u = &units[1], *e = &units[unit_hi]; u16 n = 0; for (; u <= e; u++) if (u->tag == t && ALIVE(u)) n++; return n; }
 u16 count_type(u8 sd, u8 t) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == sd && units[i].type == t) n++; return n; }
 u16 army_of(u8 sd) { u16 i, n = 0; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == sd && !(UTYPE(&units[i])->fl & UF_NOATK)) n++; return n; }
 void convert_all(u8 a, u8 b) { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == a) unit_convert(&units[i], b); for (i = 1; i <= bld_hi; i++) if (blds[i].state != BS_FREE && blds[i].side == a) { Bld *q = &blds[i]; side[a].nbld--; side[b].nbld++; q->side = b; if (side[b].share) fog_eye(CELL(q->x + 1, q->y + 1), btype[q->type].sight, 1); { s16 j; for (j = -2; j <= q->h; j++) map_dirty(q->x, (s16)(q->x + q->w), (s16)(q->y + j)); } if (q->type == BT_HQ) { side[a].cap -= 12; side[b].cap += 12; } else if (q->type == BT_MEAT) { side[a].cap -= 10; side[b].cap += 10; } } blds_have(); }
@@ -190,7 +190,7 @@ again:
     cur_battle = b; idle_draw = scene_draw; cine_on = 0; cine_skip = 0; display_off(); split_off(); hs_mode = 0; vdp_ctrl(0x9200); spr_begin();
     vram_fill(VRAM_PLANE_A, 0, 0x800); vram_fill(VRAM_PLANE_B, 0, 0x800); win_reset();
     font_load(2); txt_blank = T_UI + UIT_FLAT; dma_now(A16(FX_TILES), T_FX * 32, FX_TILES_SIZE / 2); dma_now(A16(SHROUD_TILES), T_SHROUD * 32, SHROUD_TILES_SIZE / 2);
-    b_result = BR_RUN; b_frame = 0; b_time = 0; b_pause = 0; alarm_at = 0; shake = 0; maggot_on = 0;
+    b_result = BR_RUN; b_frame = 0; b_time = 0; sec_t = 0; b_pause = 0; alarm_at = 0; shake = 0; maggot_on = 0;
     script_reset(); goals_clear(); tech_mask = b->tech; memset(side, 0, sizeof side);
     for (i = 0; i < NSIDE; i++) { side[i].fac = b->fac[i]; side[i].pal = i == SD_ME ? 2 : i >= SD_E1 && i <= SD_E3 ? 3 : 1; side[i].cap = i == SD_ME ? 4 : 60; side[i].handicap = 8; }
     side[SD_WILD].pal = side[SD_NEUT].pal = side[SD_ALLY].pal = 1; side[SD_X].pal = 3; side[SD_ME].share = side[SD_ALLY].share = 1;

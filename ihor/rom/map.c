@@ -258,26 +258,27 @@ void map_view(void) {
 /* ---------- мини-карта: строка карты за кадр ---------- */
 static const u8 mini_col[6][6] = { /* земля, грязь, ихор, вода, лес, скала — цвета палитры 0 панели */
     {8, 6, 10, 11, 9, 14}, {6, 5, 10, 11, 7, 3}, {14, 6, 10, 11, 9, 3}, {8, 5, 10, 9, 6, 14}, {5, 6, 10, 13, 7, 14}, {3, 6, 10, 11, 7, 14}};
-static u16 mini_px[1024]; static u8 mini_y;                   /* рисунок живёт в памяти: разговор занимает его тайлы, а потом карта возвращается сразу */
+static u16 mini_px[1024]; static u8 mini_y, mini_lut[256], mini_bio = 255; /* клетка → краска на мини-карте этого края */                  /* рисунок живёт в памяти: разговор занимает его тайлы, а потом карта возвращается сразу */
 void mini_show(void) { /* рисунок и клетки уходят одним гашением: обрывков слов под картой не видно */
     u16 i; while (dma_room() < 1024 + 8 * 36) { spr_begin(); scene_draw(); frame_end(); }
     dma_push(mini_px, T_MINI * 32, 1024); for (i = 0; i < 64; i++) plane_put(VRAM_WINDOW, i & 7, 20 + (i >> 3), ATTR(0, 1, T_MINI + i));
 }
 void mini_tick(void) {
     /* карта меньше 64 клеток стоит по центру */
-    u16 y = mini_y, x, *d, ox = (u16)(64 - map_w) >> 1, oy = (u16)(64 - map_h) >> 1; const u8 *mc = mini_col[map_biome]; u8 px[64]; s16 my = (s16)(y - oy);
+    u16 y = mini_y, x, *d, ox = (u16)(64 - map_w) >> 1, oy = (u16)(64 - map_h) >> 1; u8 px[64]; s16 my = (s16)(y - oy);
     static const u8 scol[NSIDE] = {14, 9, 13, 13, 13, 12, 7, 13};
+    if (mini_bio != map_biome) { const u8 *cm = A8(CELL_MINI), *mc = mini_col[map_biome]; mini_bio = map_biome; for (x = 0; x < 256; x++) mini_lut[x] = cm[x] < 6 ? mc[cm[x]] : 0; }
     memset(px, 0, 64);
     if (my > 0 && my < map_h - 1) {
-        u16 c = CELL(0, my); const u8 *cm = A8(CELL_MINI), *f = &m_fog[c], *b = &m_bld[c], *q = &m_unit[c], *t = &m_ter[c]; u8 *o = &px[ox];
+        u16 c = CELL(0, my); const u8 *lut = mini_lut, *f = &m_fog[c], *b = &m_bld[c], *q = &m_unit[c], *t = &m_ter[c]; u8 *o = &px[ox];
         for (x = map_w; x; x--) {
             u8 v = *f++, w = *b++, u = *q++, k = *t++;
             if (v & 0x80) {
-                if (!(w | u)) k = mc[cm[k]];
+                if (!(w | u)) k = lut[k];
                 else if (w & BC_WALL) k = scol[w & 7];
                 else if (w && !(w & BC_OVER)) k = scol[blds[w].side];
                 else if (u && (v & 0x7F)) k = scol[units[u].side];
-                else k = mc[cm[k]];
+                else k = lut[k];
                 *o = k;
             }
             o++;
