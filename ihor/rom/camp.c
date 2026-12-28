@@ -148,10 +148,11 @@ void credits(void) {
     page_open(SC_LOSE, 4, 6, PF_EMBER, "ИТОГ ВСЕЙ ВОЙНЫ"); vwf_pitch = 11; for (i = 0; i < ndish; i++) if (g.recipes & (1ul << i)) n++;
     { static const char *const nm[6] = {"Убито чужих", "Убито своих", "Часов потрачено", "Рецептов открыто", "Супов сварено", "Грошей осталось"}; u32 v[6]; v[0] = g.kills; v[1] = g.lost; v[2] = g.time / 3600; v[3] = n; v[4] = g.brews; v[5] = g.gold; for (i = 0; i < 6; i++) { page_str(30, (u16)(22 + i * 14), nm[i]); fmt_u(t, v[i]); page_right(274, (u16)(22 + i * 14), t); } }
     page_rule(14); page_mid(122, "Цена вопроса прежняя. Вопрос тоже.", 0); page_pal(15, 2, PP_DIM); (void)d; page_show(); page_wait(); page_close();
-    { static const char *const who[3][8] = {
-        {"ИХОР", "Передел мира", "", "Студия «Котёл»", "", "Мир, буквы и печенье —", "автор, который сам прочёл", "все контракты до конца"},
-        {"В РОЛЯХ", "Motorola 68000 — терпел", "Zilog Z80 — разговаривал", "YM2612 — пел", "SN76489 — шипел", "64 килобайта памяти —", "помнили всех", ""},
-        {"БЛАГОДАРНОСТИ", "Всем, кто строил империи", "из шестнадцати цветов", "", "Страны, лица и боги вымышлены.", "Совпадения — на совести", "тех, с кого совпало", ""}};
-      for (n = 0; n < 3; n++) { page_open(NOPIC, 0, 0, 0, NULL); page_mid(24, who[n][0], 1); page_pal(3, 3, PP_RED); page_rule(7); for (i = 1; i < 8; i++) page_mid((u16)(60 + i * 16), who[n][i], 0); page_show(); page_wait(); page_close(); } }
+    parade(); mus_play(MUS_END);
+    { static const struct { u8 pic, row0; u16 fx; const char *s[6]; } cr[3] = {
+        {SC_KITCHEN, 1, PF_FIRE | PF_FLAME, {"ИХОР", "Передел мира", "Студия «Котёл»", "", "Мир, буквы и печенье — автор,", "который сам прочёл все контракты до конца"}},
+        {SC_PUMPS, 7, PF_FIRE | PF_FLAME, {"В РОЛЯХ", "Motorola 68000 — терпел", "Zilog Z80 — разговаривал", "YM2612 — пел", "SN76489 — шипел", "64 килобайта памяти — помнили всех"}},
+        {SC_LIFT, 0, PF_FIRE | PF_EMBER, {"БЛАГОДАРНОСТИ", "Всем, кто строил империи", "из шестнадцати цветов", "", "Страны, лица и боги вымышлены.", "Совпадения — на совести тех, с кого совпало"}}};
+      for (n = 0; n < 3; n++) { page_open(cr[n].pic, cr[n].row0, 10, cr[n].fx, NULL); page_mid(4, cr[n].s[0], 1); page_pal(0, 4, PP_RED); page_rule(4); for (i = 1; i < 6; i++) page_mid((u16)(28 + i * 16), cr[n].s[i], 0); page_show(); page_wait(); page_close(); } }
     pic_show(SC_CAMPZ, PF_FLAME); cine_skip = 0; say(CH_ZHMYH, "Всё съели? Молодцы.|Добавка — в меню «Новая игра»."); talk_hush(); mus_fade(); cine_close();
 }

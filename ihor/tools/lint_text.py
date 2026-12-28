@@ -78,9 +78,11 @@ for f, t in src.items():
     for m in re.finditer(r'\{"([^"]*)", "([^"]*)", 0\}', t):
         if len(m.group(2)) > 37: rep('подсказка ' + f, m.group(2), len(m.group(2)), 37)
 # разговоры: страница реплики — пять строк по 232 точки, иначе последняя уедет на отдельный лист
+def said(f, t):
+    for m in re.finditer(r'\bsay\((\w+), ((?:"(?:[^"\\]|\\.)*"|[^;"]|\n)*?)\);', t): yield from lit(m.group(2))
+    if f in ('reel.c', 'parade.c'): yield from (q for q in lit(t) if len(q) > 24)                   # кинохроника и парад держат реплики в таблицах
 for f, t in src.items():
-    for m in re.finditer(r'\bsay\((\w+), ((?:"(?:[^"\\]|\\.)*"|[^;"]|\n)*?)\);', t):
-        for s in lit(m.group(2)):
+        for s in said(f, t):
             for p in s.split('|'):
                 cx = 0; n = 1 + p.count('\n')
                 for wd, wk in words(p.replace('\n', ' ')):
@@ -92,6 +94,10 @@ for f, t in src.items():
     for m in re.finditer(r'page_str\((\d+), [^,]*?(?:\([^)]*\)[^,]*)*, ((?:\w+ \? )?"[^;]*?)\);', t):
         for s in lit(m.group(2)):
             if int(m.group(1)) + w(s) > 304: rep('лист ' + f, s, int(m.group(1)) + w(s), 304)
+    m = re.search(r'} cr\[3\] = \{(.*?)\n?\}\};', t, re.S)                      # титры: строки по середине листа
+    if m:
+        for q in lit(m.group(1)):
+            if w(q) > 304: rep('титры', q, w(q), 304)
     for m in re.finditer(r'page_mid\([^,]*?, "([^"]*)", 0\)', t):
         if w(m.group(1)) > 304: rep('лист ' + f, m.group(1), w(m.group(1)), 304)
 _r = src['hero.c'][src['hero.c'].index('const Relic relics['):]; _r = _r[:_r.index('};')]      # находка: имя после «В мешке: » и подсказка строкой ниже

@@ -33,5 +33,5 @@ void item_put(u16 cell, u8 kind, u8 arg); void pickup(Unit *u);
 extern u8 item_story;                         /* номер сюжетной находки, которую только что подняли */
 extern const char *const ingr_caps[12]; extern u8 ingr[12];                           /* запас ингредиентов */
 
-void maggot_put(u16 cell); void maggot_rise(u16 cell); void maggot_tick(Unit *u); void maggot_noise(u16 cell); extern u8 maggot_on;
+void bark_of(u8 g, u8 k); void maggot_put(u16 cell); void maggot_rise(u16 cell); void maggot_tick(Unit *u); void maggot_noise(u16 cell); extern u8 maggot_on;
 #endif

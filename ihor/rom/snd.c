@@ -24,7 +24,7 @@ typedef struct {
 } Trk;
 #define NSFXT 4
 static Trk mt[NCH], st[NSFXT]; static u8 own[NCH];             /* канал занят эффектом: номер+1 */
-static u16 tempo, tacc; static u8 fade, fade_on, duck, duck_v, att_now; static u8 mticks;
+volatile u16 mus_pos; volatile u8 mus_rush = 1; static u16 tempo, tacc; static u8 fade, fade_on, duck, duck_v, att_now; static u8 mticks;
 static u16 pcm_left; static u8 pcm_prio, voice_on;
 static volatile u8 req_mus = 0xFF, req_stop, req_fade; static volatile u16 rq[8]; static volatile s8 rqp[8], rqv[8]; static volatile u8 rq_w, rq_r;
 static u8 recent[4]; static u8 recent_t[4], recent_i;
@@ -148,7 +148,7 @@ static void all_off(void) { u16 i; for (i = 0; i < 5; i++) if (!own[i]) cmd(0, 0
 static void start_mus(u8 id) {
     const u8 *s; u16 i, n; const u8 *b = A8(SND_SONGS);
     for (i = 0; i < NCH; i++) mt[i].on = 0;
-    all_off(); mus_now = id; fade_on = 0; fade = 0; mus_beat = 0; mticks = 0; if (!id || !opt_music) return;
+    all_off(); mus_now = id; fade_on = 0; fade = 0; mus_beat = 0; mticks = 0; mus_pos = 0; if (!id || !opt_music) return;
     s = b + RD32(b + id * 4u); if (s == b) return;
     tempo = RD16(s); n = s[2]; s += 4;
     for (i = 0; i < n; i++, s += 4) { Trk *t = &mt[s[0]]; memset(t, 0, sizeof *t); t->on = 1; t->ch = s[0]; t->p = b + ((u32)s[1] << 16 | RD16(s + 2)); t->wait = 1; t->len = 24; t->vol = 100; t->pan = 0xC0; t->dirty = 1; t->last = 0xFFFF; t->ev = SND + RD16(SND + 4); }
@@ -184,7 +184,7 @@ void snd_tick(void) {
     a = (u8)(fade + duck_v); if (a != att_now) { att_now = a; for (i = 0; i < 5; i++) if (mt[i].on && !mt[i].dirty) fm_vol(&mt[i]); }
     beat30++;
     if (mus_now) {
-        tacc += tempo; while (tacc >= 256) { tacc -= 256; if (++mticks >= 24) { mticks = 0; mus_beat++; } for (i = 0; i < NCH; i++) if (mt[i].on) trk_tick(&mt[i]); }
+        tacc += mus_rush == 1 ? tempo : (u16)(tempo * mus_rush); mus_pos += mus_rush; while (tacc >= 256) { tacc -= 256; if (++mticks >= 24) { mticks = 0; mus_beat++; } for (i = 0; i < NCH; i++) if (mt[i].on) trk_tick(&mt[i]); }
         for (i = 0; i < NCH; i++) if (mt[i].on) trk_frame(&mt[i]);
     }
     for (i = 0; i < NSFXT; i++) if (st[i].on) { trk_tick(&st[i]); if (st[i].on) trk_frame(&st[i]); }

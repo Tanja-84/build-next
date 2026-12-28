@@ -181,7 +181,7 @@ static void prep(Unit *u, Look *q, u16 i) {
     const UGfx *g; u16 fr, tl, at, fl; u8 d, dm, act = u->act, h, ph, sz; s16 oy = 0;
     /* фаза: сторона и кадр. Не сменилась — вид прежний, осталось продлить место в кеше */
     switch (act) {
-    case ACT_STEP: ph = crowd ? (u8)(8 | ((march + u->type) & 7)) : (u8)(8 | (((u->tick >> 2) + i) & 7)); break;
+    case ACT_STEP: ph = puppets ? (u8)(8 | (((u8)(pup_t + (u->type & 3)) >> 2) & 7)) : crowd ? (u8)(8 | ((march + u->type) & 7)) : (u8)(8 | (((u->tick >> 2) + i) & 7)); break;
     case ACT_STAND: ph = (u8)((u->frame & 0x80) ? 3 + (u->frame & 1) : u->frame & 0x40 ? 7 : 0); break;
     case ACT_SWING: ph = u->timer >= 6 ? 2 : 1; break;
     case ACT_CORPSE: ph = u->timer > 90 ? 6 + ((u->timer >> 1) & 1) : 5; break;

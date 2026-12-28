@@ -11,9 +11,10 @@ enum { SFX_NONE, SFX_CLICK, SFX_OK, SFX_DENY, SFX_BACK, SFX_TYPE, SFX_PAGE, SFX_
        SFX_TALK0, SFX_TALK1, SFX_TALK2, SFX_TALK3, SFX_COUNT };      /* TALK: лепет персонажей — четыре тембра */
 void snd_init(void);
 void snd_tick(void);                 /* раз в VBlank */
-enum { MUS_NONE, MUS_TITLE, MUS_BRIEF, MUS_WORLD, MUS_CAMP, MUS_CALM, MUS_CALM2, MUS_WAR, MUS_TRIBAL, MUS_ALIEN, MUS_LAMENT, MUS_BOSS, MUS_END, MUS_WIN, MUS_LOSE, MUS_QUEST, MUS_COUNT };
+enum { MUS_NONE, MUS_TITLE, MUS_BRIEF, MUS_WORLD, MUS_CAMP, MUS_CALM, MUS_CALM2, MUS_WAR, MUS_TRIBAL, MUS_ALIEN, MUS_LAMENT, MUS_BOSS, MUS_END, MUS_WIN, MUS_LOSE, MUS_QUEST, MUS_PARADE, MUS_COUNT };
 #include "voices.h"                   /* enum VoiceId — из tools/gen_sound.py */
 void mus_play(u16 id); void mus_restart(u16 id); extern u16 mus_now, mus_beat; int voice_busy(void);
+extern volatile u16 mus_pos; extern volatile u8 mus_rush;      /* сколько кадров музыки сыграно; во сколько раз она спешит (парад на перемотке) */
 void mus_duck(int on); void mus_stop(void); void mus_fade(void);
 void sfx(u16 id); void sfx_tr(u16 id, s8 semis); void sfx_at(u16 id, s16 px, s16 py);      /* координаты карты в точках: за экраном тише или молча */
 void voice(u16 id);

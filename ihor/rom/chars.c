@@ -30,5 +30,6 @@ void bark(u8 k) {
     e = A8(BARKS) + g * 8 + k * 2; n = e[1]; v = (u8)rnd_n(n); if (n > 1 && v == last[k]) v = (u8)((v + 1) % n);
     last[k] = v; voice((u16)(e[0] + v)); next = b_frame + 150;
 }
+void bark_of(u8 g, u8 k) { const u8 *e = A8(BARKS) + g * 8 + k * 2; if (e[1]) voice((u16)(e[0] + rnd_n(e[1]))); }      /* g: армия 0..5, герой 6.. */
 /* лепет под текст: высота гуляет вместе с буквами, у каждого лица свой тембр */
 void blip_voice(u8 who, u8 c) { static const s8 hop[8] = {0, 2, -1, 3, 0, -2, 1, 4}; if (c <= ' ') return; sfx_tr((u16)(SFX_TALK0 + chars[who].timbre), (s8)(chars[who].pitch + hop[c & 7])); }

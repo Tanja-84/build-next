@@ -16,7 +16,7 @@ base = 4 + 2 * len(E)
 for v in E.values(): tab.append(base + len(body)); body += bytes(v + ([] if v[-1] in (0xFE, 0) and 0xFF not in v else []))
 res['SND_DATA'] = b'\0\0\0\0' + W(*tab) + body
 # музыка
-order = ['NONE', 'TITLE', 'BRIEF', 'WORLD', 'CAMP', 'CALM', 'CALM2', 'WAR', 'TRIBAL', 'ALIEN', 'LAMENT', 'BOSS', 'END', 'WIN', 'LOSE', 'QUEST']
+order = ['NONE', 'TITLE', 'BRIEF', 'WORLD', 'CAMP', 'CALM', 'CALM2', 'WAR', 'TRIBAL', 'ALIEN', 'LAMENT', 'BOSS', 'END', 'WIN', 'LOSE', 'QUEST', 'PARADE']
 blob = bytearray(4 * len(order)); info = []
 for i, n in enumerate(order):
     if n == 'NONE': continue

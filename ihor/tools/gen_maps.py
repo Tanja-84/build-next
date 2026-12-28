@@ -168,9 +168,12 @@ def m13():  # Сердцевина: сердце посредине, вокру�
     for n, x, y in (('START', 32, 54), ('HEART', 30, 28), ('N1', 9, 12), ('N2', 54, 12), ('N3', 54, 46), ('P1', 24, 24), ('P2', 41, 24), ('P3', 41, 35), ('CELL', 8, 44)): m.pt(n, x, y)
     return m
 
+def parade():  # главная площадь: парад участников в финале
+    m = Map('PAR', 34, 18, 'city', 777); m.rect(0, 0, 34, 1, TREE); m.rect(0, 0, 5, 5, TREE); m.rect(29, 0, 34, 5, TREE); m.rect(0, 14, 34, 18, TREE)
+    m.pt('START', 17, 8); m.pt('GATE', 17, 7); return m
 def main():
     from concurrent.futures import ProcessPoolExecutor
-    fs = [skirmish1, skirmish2, skirmish3, skirmish4, skirmish5, skirmish6, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13]; res = {}; pts = []
+    fs = [skirmish1, skirmish2, skirmish3, skirmish4, skirmish5, skirmish6, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, parade]; res = {}; pts = []
     with ProcessPoolExecutor(4) as ex: ms = list(ex.map(make, fs))
     for m, z in ms:
         res['MAP_' + m.name] = z; res['MAP_%s_W' % m.name] = m.w; res['MAP_%s_H' % m.name] = m.h; res['MAP_%s_B' % m.name] = BIOME[m.biome]

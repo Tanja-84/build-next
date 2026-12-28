@@ -229,6 +229,7 @@ struct Battle {
 };
 u8   battle_run(const Battle *b);
 extern const Battle *cur_battle;
+extern u8 puppets, pup_t;                                            /* парад: бойцы — куклы, мир за них не думает, шагают все в ногу */
 extern void (*reel_tick)(void);                               /* не NULL — идёт кинохроника (reel.c): мир живёт под слова диктора, панель занята ими, нажатие обрывает */
 void ai_init(void); void ai_tick(void); void ai_alarm(u16 cell);
 void ai_side(u8 sd, u16 first_wave, u16 period, u8 size);     /* отдать сторону ИИ: первая волна и период в секундах, размер волны */
