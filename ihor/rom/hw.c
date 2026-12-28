@@ -3,7 +3,6 @@
 #include "snd.h"
 
 volatile u16 vbl_count, frame_no;
-void (*vbl_hook)(void);
 SprEnt sat[80]; u16 sat_n;
 extern s16 cur_x, cur_y; u8 cur_next; static u8 cur_live;     /* курсор — нулевой спрайт: сдвиг его рисунка + 1; 0 — на этой картине его нет */
 s16 scr_ax, scr_ay, scr_bx, scr_by;
@@ -143,16 +142,15 @@ void vint_c(void) {
         if (!hs_mode) { vdp_ctrl32(CMD_VRAM_W(VRAM_HSCROLL)); vdp_data((u16)-scr_ax); vdp_data((u16)-scr_bx); }
         frame_ready = 0; frame_no++; cur_live = cur_next;
     }
+    if (pal_split) dma_flush(&jfix[2], 1);               /* верх кадра снова в своей палитре, даже если кадр опоздал */
+    input_poll();                                        /* до курсора: рука видна в этом же кадре, а не в следующем */
     if (cur_live) cursor_put();
     if (pal_split) {
-        dma_flush(&jfix[2], 1);                          /* верх кадра снова в своей палитре, даже если кадр опоздал */
         if (fresh) copy_words(pal_live, pal_panel, 64);  /* панель сменит краски вместе со своими плитками; после DMA — гашение дорого */
         hint_go = 0; __asm__ volatile("move.w #0x2300,%sr\n\tnop\n\tnop\n\tmove.w #0x2600,%sr");      /* повторы ниже по кадру уходят вхолостую */
         hint_go = 1;                                     /* взведено на один раз */
     }
-    if (vbl_hook) vbl_hook();
     snd_tick();
-    input_poll();
 }
 
 /* Затухание: за семь шагов каждый канал проходит свою долю пути. Цвет темнеет, а не сереет: у шага на единицу всё сперва одинаково серое */

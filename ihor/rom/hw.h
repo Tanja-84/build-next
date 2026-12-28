@@ -10,8 +10,8 @@ INLINE void vdp_data(u16 v)   { *(volatile u16 *)0xC00000 = v; }
 INLINE void vdp_data32(u32 v) { *(volatile u32 *)0xC00000 = v; }
 INLINE u16  vdp_stat(void)    { return *(volatile u16 *)0xC00004; }
 INLINE void psg_out(u8 v)     { *(volatile u8 *)0xC00011 = v; }
-INLINE u16  irq_save(void)    { u16 s; __asm__ volatile("move.w %%sr,%0\n\tmove.w #0x2700,%%sr" : "=d"(s)); return s; }
-INLINE void irq_restore(u16 s) { __asm__ volatile("move.w %0,%%sr" : : "d"(s)); }
+INLINE u16  irq_save(void)    { u16 s; __asm__ volatile("move.w %%sr,%0\n\tmove.w #0x2700,%%sr" : "=d"(s) : : "memory"); return s; }
+INLINE void irq_restore(u16 s) { __asm__ volatile("move.w %0,%%sr" : : "d"(s) : "memory"); }
 INLINE void irq_enable(void)  { __asm__ volatile("move.w #0x2000,%sr"); }
 #define A8(off)  (assets_data + (off))
 #define A16(off) ((const u16 *)(const void *)(assets_data + (off)))
@@ -44,7 +44,6 @@ void frame_sync(void);                /* дождаться, пока забер
 void frames_wait(u16 n);              /* подождать n кадров, анимации палитры идут */
 extern volatile u16 vbl_count;        /* счётчик VBlank */
 extern volatile u16 frame_no;         /* счётчик готовых кадров: по нему сверяются эмуляторы */
-extern void (*vbl_hook)(void);        /* вызов из VBlank после DMA */
 void display_on(void); void display_off(void);
 extern u8 pal_split; extern u16 pal_panel[64];             /* палитра нижней панели */
 void split_on(u8 line);     /* line — последняя строка картины: она гаснет под смену палитры */
