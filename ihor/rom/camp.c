@@ -89,16 +89,13 @@ const Contract contracts[NMIS] = {
     {"ДЕФИЦИТ", "Скупщик ждёт быстро: управиться за шестнадцать минут, пока цены не упали.", CK_FAST, 16 * 60, 200}, {"ГОРНЫЙ ВОЗДУХ", "Скульптор ставит памятник павшим на перевале. Мрамора мало: потерять не больше двадцати.", CK_KEEP, 20, 220}, {"РЕКОНСТРУКЦИЯ", "Архитектор мечтает о новом центре столицы. Для начала снести дюжину построек.", CK_RAZE, 12, 260}, {"", "", CK_NONE, 0, 0}, {"", "", CK_NONE, 0, 0}};
 int contract_ok(u8 m) { const Contract *c = &contracts[m]; if (g.contracts != m + 1) return 0; switch (c->kind) { case CK_KILL: return bstat.kills >= c->n; case CK_KEEP: return bstat.lost <= c->n; case CK_FAST: return bstat.time <= c->n; case CK_RAZE: return bstat.razed >= c->n; case CK_MINE: return bstat.mined >= c->n; } return 0; }
 static void job(void) { const Contract *c = &contracts[g.mission]; if (!c->kind) { say(CH_SOLDIER, "Работы нет. Есть война, но за неё уже заплачено."); return; } if (g.contracts == g.mission + 1) { say(CH_SOLDIER, c->text); say(CH_SOLDIER, "Договор уже у вас. Кровью подписывать не надо: она и так будет."); return; } say(CH_SOLDIER, c->text); { char t[60], *d = fmt_s(t, "Плата — "); d = fmt_u(d, c->pay); fmt_s(d, " грошей сверху. Берёте?"); if (!ask(CH_SOLDIER, t, "Берём", "Не сегодня", NULL)) { g.contracts = (u8)(g.mission + 1); sfx(SFX_STAMP); } } }
-static u8 tale_now(void) { /* какая байка доступна: Яма после рудников, казино после Устья, экзамен после Коллегиума, справка в санкции */
-    if (g.mission >= 5 && !(g.quests & 1)) return 0; if (g.mission >= 6 && !(g.quests & 2)) return 1; if (g.mission >= 7 && !(g.quests & 4)) return 2; if (g.mission >= 9 && !(g.quests & 8)) return 3; return 255;
-}
 void tavern(void) {
-    static const char *const nm[4] = {"ЯМА: БОИ БЕЗ ПРАВИЛ", "КАЗИНО МЁРТВЫХ МУЖЕЙ", "ЭКЗАМЕН ПО МАГИИ", "СПРАВКА ДЛЯ ВОЙНЫ"}; u8 cur = 0; mus_play(MUS_QUEST); pic_show(SC_TAVERN, PF_FIRE | PF_FLAME); cine_skip = 0;
+    u8 cur = 0; mus_play(MUS_QUEST); pic_show(SC_TAVERN, PF_FIRE | PF_FLAME); cine_skip = 0;
     if (!g.heard) { static const char *const hi[4] = {"В «Последнем глотке» наливают всем. Ограничений по возрасту, расе и наличию пульса нет.", "Таверна полна. Все, кто мог уйти на войну, уже вернулись. Не все целиком.", "Здесь спорят о политике до первой крови, а потом — о крови.", "За стойкой висит табличка: «В долг не даём. Мёртвым — тоже»."}; g.heard = 1; say(NARR, hi[rnd_n(4)]); }
     for (;;) {
         MenuIt it[5]; u8 n = 0, a[5], q = tale_now(), c; char gd[40]; fmt_u(fmt_s(gd, "В КОШЕЛЕ ГРОШЕЙ: "), g.gold);
         it[n].name = "СЛУХИ"; it[n].hint = "БЕСПЛАТНО. ТОГО И СТОЯТ"; a[n++] = 0; it[n].name = "КОСТИ"; it[n].hint = gd; a[n++] = 1; it[n].name = "РАБОТА"; it[n].hint = contracts[g.mission].kind ? contracts[g.mission].name : "ДОСКА ПУСТА"; a[n++] = 2;
-        if (q != 255) { it[n].name = "БАЙКА"; it[n].hint = nm[q]; a[n++] = 3; } it[n].name = "НАРУЖУ"; it[n].hint = "ТАМ ХОЛОДНЕЕ, НО ЧЕСТНЕЕ"; a[n++] = 4;
+        if (q != 255) { it[n].name = "БАЙКА"; it[n].hint = tale_name[q]; a[n++] = 3; } it[n].name = "НАРУЖУ"; it[n].hint = "ТАМ ХОЛОДНЕЕ, НО ЧЕСТНЕЕ"; a[n++] = 4;
         c = cine_menu("ТАВЕРНА «ПОСЛЕДНИЙ ГЛОТОК»", it, n, cur); if (c == 255 || a[c] == 4) break; cur = c;
         cine_skip = 0; if (a[c] == 0) rumor(); else if (a[c] == 1) dice(); else if (a[c] == 2) job(); else { cine_close(); quest_run(q); mus_play(MUS_QUEST); pic_show(SC_TAVERN, PF_FIRE | PF_FLAME); }
     }
@@ -130,11 +127,12 @@ static void epilogue(void) {
     say(NARR, "Жмых открыл харчевню «У Отбивной». Свинина в меню есть. Напротив неё написано: «Нет»."); say(NARR, "Сэлие нашла первый седой волос и три дня показывала его всем подряд.");
     say(NARR, "Озрик Нуль выучил один фокус: достаёт монету из-за уха. Настоящая магия, говорит он, — когда ребёнок смеётся."); if (F(GF_URGA)) say(NARR, "Урга купила коня. Продавать его отказалась за любые деньги. Конь не понимает, как ему повезло.");
     say(NARR, "Счетовод спросил, можно ли теперь считать вперёд. Ему разрешили."); if (F(GF_LORENZ)) say(NARR, "Лоренц чистит картошку на заднем дворе. Велена с ним не разговаривает. Кроме вторников."); else say(NARR, "На краю кратера стоит шахматная доска. Белые сдались. Раз в год кто-то стирает с неё пыль.");
+    talk_hush(); if (!cine_skip) tale_ends();
 }
 void ending(void) {
     cine_skip = 0; mus_play(MUS_END);
     if (g.end == 2) {
-        pic_show(SC_END2, PF_PETAL); say(NARR, "Сердце бьётся.|Его зовут Велена."); say(NARR, "Гниль отступила к утру. В Мизинце взошла трава, и корова-долгожительница первой её попробовала.|Ихор ушёл в землю и стал просто рекой. Пить можно. Жить вечно — нет.");
+        pic_show(SC_END2, PF_PETAL); say(NARR, "Сердце бьётся.|Его зовут Велена."); say(NARR, tale_of(TL_VOTE) == 3 ? "Гниль отступила к утру. В Мизинце взошла трава, и наместница Зорька взяла отпуск, чтобы попробовать её первой.|Ихор ушёл в землю и стал просто рекой. Пить можно. Жить вечно — нет." : "Гниль отступила к утру. В Мизинце взошла трава, и корова-долгожительница первой её попробовала.|Ихор ушёл в землю и стал просто рекой. Пить можно. Жить вечно — нет.");
         epilogue(); pic_show(SC_PALM, PF_EMBER); say(CH_MIRA, "Когда гаснет свет, я кладу ладонь на землю."); talk_hush(); pic_fx(PF_EMBER | PF_BEAT); pic_frames(150); say(CH_MIRA, "Она отвечает."); say(NARR, "НОВАЯ КРОВЬ");
     } else if (g.end == 3) {
         pic_show(SC_END3, PF_FIRE); say(NARR, "Ихора хватит ещё на сорок лет, если пить по норме.|Норму установила канцлер Грош."); say(V, "Мы никого не завоёвываем. Мы наводим порядок."); say(NARR, "Жмых повесил фартук на крючок и ушёл, не хлопнув дверью. Это было громче, чем если бы хлопнул.");

@@ -59,7 +59,7 @@ static void m9_inn(void) {
     { u8 a = ask(V, "Контрабандист улыбается всеми тремя зубами.", "Сколько? — Двести", "Зятя зовут Грыжа?", "Не интересно"); if (a == 0 && side[SD_ME].ichor >= 200) { side[SD_ME].ichor -= 200; ms_var[3] = 1; say(CH_PIRATE, "Приятно иметь дело с честным человеком. Я уже забыл, как это."); } else if (a == 1) { ms_var[3] = 2; say(CH_PIRATE, "...Откуда вы знаете Грыжу?"); say(V, "Он служил у меня. Недолго. Он и там всё время смотрел не туда."); } else say(CH_PIRATE, "Все так говорят. Потом возвращаются, а обоз уже ушёл."); }
     if (!ms_var[3]) { ptp->at = 0xFFFF; return; }
     { Unit *u = put(UG_EMP_HARV, SD_NEUT, XYD(M9_SE, -1, 0)); if (u) { u->tag = 61; order(u, O_MOVE, M9_ROADW, 0); } } msg_at("ТАЙНЫЙ ОБОЗ", M9_SE);
-    SLEEP(600); if (ms_var[3] == 1 && !relic_give(RL_COIN)) g.bag[RL_COIN]++;
+    SLEEP(600); if (ms_var[3] == 1 && !relic_give(RL_COIN)) bag_add(RL_COIN);
     if (ms_var[3] == 1) { msg("В СДАЧЕ НАШЁЛСЯ ГРОШ"); sfx(SFX_PICK); }
     END
 }
@@ -108,7 +108,7 @@ static void m10_dragon(void) {
     END
 }
 static void m10_fly(void) { if (ms_var[1] != 1 || (b_frame & 127)) return; { Unit *u = tag_unit(51); static const u16 to[4] = {M10_G1, M10_MID, M10_G2, M10_HQ}; if (u && !u->atgt && !u->target) { if (dist_cells(u->cell, to[ms_var[2] & 3]) < 4 && ms_var[2] < 3) ms_var[2]++; order(u, O_AMOVE, to[ms_var[2]], 0); } } }
-static void m10_ice(void) { BEGIN(2) WAIT(come(1, M10_ICE, 5)); say(NARR, "Во льду — корабль. Похож на раковину. Внутри, рядами, спят Пришлые."); say(C, "Вторая лодка. Сто сорок четыре. Мы думали, они передумали лететь."); say(S, "Они живы?"); say(C, "Им снится, что долетели."); say(O, "Можно растопить. Я взял спички."); say(V, "Не надо. Пусть хоть кто-то долетел."); if (!relic_give(RL_CLOCK)) g.bag[RL_CLOCK]++; msg("ЧАСЫ СЧЕТОВОДА"); sfx(SFX_LEVEL); END }
+static void m10_ice(void) { BEGIN(2) WAIT(come(1, M10_ICE, 5)); say(NARR, "Во льду — корабль. Похож на раковину. Внутри, рядами, спят Пришлые."); say(C, "Вторая лодка. Сто сорок четыре. Мы думали, они передумали лететь."); say(S, "Они живы?"); say(C, "Им снится, что долетели."); say(O, "Можно растопить. Я взял спички."); say(V, "Не надо. Пусть хоть кто-то долетел."); if (!relic_give(RL_CLOCK)) bag_add(RL_CLOCK); msg("ЧАСЫ СЧЕТОВОДА"); sfx(SFX_LEVEL); END }
 static void m10_rival(void) { BEGIN(3) WAIT(b_time > 10 && !has_hq(SD_E2) && !side[SD_E2].nbld); goal_done(3); SLEEP(40); if (F(GF_URGA)) { say(CH_AELVIN, "Мы отступаем. Мы помним это место. Мы будем помнить его дольше, чем оно простоит."); } else say(U, "Хорошо дерёшься. Ухожу. Долг удвою: за моральный ущерб. Моральный — это когда больно, а продать нечего."); { u16 i, k = 2 << 8; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == SD_E2) { units[i].tag = 99; order_slot(&units[i], O_MOVE, F(GF_URGA) ? CELL(53, 50) : CELL(3, 50), &k); } } SLEEP(900); { u16 i; for (i = 1; i <= unit_hi; i++) if (ALIVE(&units[i]) && units[i].side == SD_E2) unit_remove(&units[i]); } END }
 static void m10_script(void) { m10_main(); if (!b_result) m10_dragon(); m10_fly(); if (!b_result) m10_ice(); if (!b_result) m10_rival(); if (!(b_frame & 127) && b_time > 5 && !side[SD_ME].nbld) defeat("Перевал неприступен."); }
 const Battle b_m10 = {NULL, MAP_M10_W, MAP_M10_H, MAP_M10_B, MUS_WAR, M10_START, FACS(FC_DOGS, FC_EMP, FC_COURT, FC_NEUT, FC_HORDE), FC_HORDE, FC_DOGS, FC_EMP, K5, 1900, m10_setup, m10_script, "ПЕРЕВАЛ", NULL, MAP_M10};
@@ -150,7 +150,11 @@ static void m11_press(void) {
 /* кого вы пощадили и с кем подружились — приходят сами */
 static void m11_help(void) {
     BEGIN(2)
-    SLEEP(5400); mission_wave(SD_ALLY, F(GF_URGA) ? "IIIIRRMM" : "RRRRRIIC", 4, 47, XY(M11_W)); msg_at(F(GF_URGA) ? "ОРДА ПРИШЛА" : "ДВОР ПРИШЁЛ", CELL(4, 47)); if (F(GF_URGA)) say(U, "Мои у западных ворот. Говорят, город красивый. Я сказала — не облизывать."); else say(CH_AELVIN, "Мы пришли. Не благодарите. Мы запомним сами.");
+    SLEEP(2600); { u8 q = tale_of(TL_TRUCE), f = side[SD_ALLY].fac;             /* рота с перевала помнит ту ночь */
+        if (q == 4) { side[SD_ALLY].fac = FC_EMP; mission_wave(SD_ALLY, "IIRRRRIH", 4, 48, XY(M11_BR)); side[SD_ALLY].fac = f; msg("РОТА С ПЕРЕВАЛА С НАМИ"); say(CH_OFFICER, "Капитан! Мы те, с перевала. Лейтенант Ян... просто Ян. Песню помните? Тогда мы с вами. Припев всё равно никто не знает."); }
+        else if (q == 2) { side[SD_ALLY].fac = FC_EMP; mission_wave(SD_ALLY, "IRRI", 4, 48, XY(M11_BR)); side[SD_ALLY].fac = f; msg("РОТА С ПЕРЕВАЛА С НАМИ"); say(CH_SOLDIER, "Мы с перевала. Те, кто в небо. Остальные теперь стесняются. Лейтенанта нет, так что мы — за него."); }
+        else if (q == 3) { mission_wave(SD_E1, "IIRRRH", 4, 48, XY(M11_START)); msg("РОТА С ПЕРЕВАЛА ПРОТИВ НАС"); say(CH_SOLDIER, "Капитан, с запада рота. Ведёт мальчишка, застёгнут на все пуговицы. Рука у него... в вашей рукавице."); say(V, "Знаю."); } }
+    SLEEP(2800); mission_wave(SD_ALLY, F(GF_URGA) ? "IIIIRRMM" : "RRRRRIIC", 4, 47, XY(M11_W)); msg_at(F(GF_URGA) ? "ОРДА ПРИШЛА" : "ДВОР ПРИШЁЛ", CELL(4, 47)); if (F(GF_URGA)) say(U, "Мои у западных ворот. Говорят, город красивый. Я сказала — не облизывать."); else say(CH_AELVIN, "Мы пришли. Не благодарите. Мы запомним сами.");
     SLEEP(4200); if (F(GF_VILLAGE)) { mission_wave(SD_ALLY, "PPPPPPP", 4, 48, XY(M11_BR)); say(CH_OLDMAN, "Мы из Мизинца. Подумали: сидим, ждём, пока опять придут. А давайте сами придём. Вилы взяли. И корову."); { Unit *u = put(UG_N_COW, SD_ALLY, 4, 49); if (u) order(u, O_MOVE, M11_START + 5, 0); } }
     SLEEP(4200); if (F(GF_GROB)) { mission_wave(SD_ALLY, "FFF", 2, 42, XY(M11_E)); say(CH_GROB, "Дочка! Мы без моря, зато по воздуху! Мальчики в первый раз летят. Третьего тошнит, а нечем!"); }
     SLEEP(4200); if (!F(GF_LIBRARY)) { squad(SD_ME, "CCRR", 6, 52, 0); say(CH_MAGE, "Дядя архимаг! Мы выучили огонь! Сами! По памяти! ...Почти."); say(O, "Я вас просил выучить уроки, а не...|Ладно. Встаньте за мной. Дальше. Ещё дальше."); } else { side[SD_ME].up_atk++; say(O, "Я нашёл в книгах чертёж их стен. Автор просил никому не показывать. Триста лет просил."); msg("УРОН ПО СТЕНАМ ВЫРОС"); }
@@ -187,7 +191,7 @@ static void m12_main(void) {
     say(L, "Мат. Нет, погоди. Дай посмотреть на доску.|...Красиво."); say(V, "Ты ни разу не ударил слева. У меня там плечо не поднимается."); say(L, "Я помню.");
     if (ask(V, "Сабля у его горла. Рука не дрожит. Жаль.", "Убить", "Не прощать. Но не убить", NULL)) { g.flags |= GF_LORENZ; say(V, "Вставай."); say(L, "Я не прошу прощения."); say(V, "А я и не прощаю. Я тебя нанимаю. На кухню."); say(Z, "Картошку чистить умеешь?"); say(L, "...Научусь."); }
     else { g.flags &= (u16)~GF_LORENZ; say(L, "Спасибо."); say(V, "За что?"); say(L, "Так честнее."); sfx(SFX_SWORD); { Unit *u = tag_unit(82); if (u) unit_kill(u, 0); } run_frames(110); say(S, "Он упал лицом к спуску. Наверное, случайно."); say(V, "Он ничего не делал случайно. Идём."); }
-    if (!relic_give(RL_RING)) g.bag[RL_RING]++; victory();
+    if (!relic_give(RL_RING)) bag_add(RL_RING); victory();
     END
 }
 static void m12_script(void) { m12_main(); }

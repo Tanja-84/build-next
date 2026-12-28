@@ -9,7 +9,7 @@ typedef struct { u8 unit, dead; u16 revive; u16 cd[3]; u8 cry, falls; s16 down; 
 extern HeroBt herob[NHERO];
 typedef struct { const char *name, *hint; u8 mana, icon; u16 cd; } Skill;
 extern const Skill skills[NHERO][3];
-enum { RL_NONE, RL_RING, RL_BOOTS, RL_HEART, RL_LENS, RL_FLASK, RL_CROWN, RL_TOOTH, RL_CLOAK, RL_COIN, RL_SPOON, RL_CLOCK, RL_COUNT };
+enum { RL_NONE, RL_RING, RL_BOOTS, RL_HEART, RL_LENS, RL_FLASK, RL_CROWN, RL_TOOTH, RL_CLOAK, RL_COIN, RL_SPOON, RL_CLOCK, RL_BAG, RL_SEAL = RL_BAG, RL_ACORN, RL_BUTTON, RL_KEY, RL_COUNT };      /* с RL_BAG — единственные: их не купить, только заслужить в байке */
 typedef struct { const char *name, *hint; s8 dmg, hp, speed, range, mana, regen; } Relic;
 extern const Relic relics[RL_COUNT];
 Unit *hero_place(u8 h, u16 cell);

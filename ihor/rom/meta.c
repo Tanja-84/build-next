@@ -48,7 +48,7 @@ void news_screen(u8 m) { /* разворот: на первой полосе —
     /* вторая полоса */
     news_head("ВЕСТНИК ИСТИНЫ · СТРАНИЦА ВТОРАЯ", 0, PP_DIM); page_rule(2); news_head(n->side_h, 3, PP_RED); page_para(6, 40, n->side, 4); page_rule(11); news_head("КУРС ДНЯ", 12, PP_RED);
     { static const char *const nm[4] = {"Ихор, глоток", "Мясо, голова", "Хлеб, если найдёте", NULL}; u8 up; for (i = 0; i < 4; i++) { const Rate *r = &rate_of[m < 12 ? m : 11]; page_str(40, (u16)(112 + i * 11), i < 3 ? nm[i] : r->what); if (i < 3) { fmt_u(t, i == 0 ? r->ichor : i == 1 ? r->meat : r->bread); page_right(264, (u16)(112 + i * 11), t); (void)up; } else page_right(264, (u16)(112 + i * 11), r->price); } }
-    page_rule(20); news_head("ОБЪЯВЛЕНИЯ", 21, PP_RED); page_mid(185, n->ad ? n->ad : ads[(m * 2 + 1) % 24], 0); page_mid(196, ads[m * 2 % 24], 0); page_ready(); page_wait(); page_close();
+    page_rule(20); news_head("ОБЪЯВЛЕНИЯ", 21, PP_RED); page_mid(185, n->ad ? n->ad : ads[(m * 2 + 1) % 24], 0); { const char *q = tale_news(); page_mid(196, q ? q : ads[m * 2 % 24], 0); } page_ready(); page_wait(); page_close();
 }
 /* ---------- итоги ---------- */
 static void stat(u16 y, const char *a, u32 v, const char *u) { char t[24], *d = fmt_u(t, v); fmt_s(d, u); page_str(24, y, a); page_right(280, y, t); }
@@ -79,28 +79,31 @@ u16 camp_fx(void) { return g.mission == 9 || g.mission == 10 ? PF_FLAME | PF_SNO
 static const u8 h_face[NHERO] = {CH_VELENA, CH_ZHMYH, CH_SELIE, CH_OZRIK, CH_URGA, CH_COUNT};
 static const char *const h_bio[NHERO] = {"Капитан. Стреляет, командует, не прощает.", "Повар. Лечит, рубит, путает эти занятия.", "Лучница. Триста лет, а всё ещё подросток.", "Архимаг. Магии не знает. Это тайна.", "Каган. Кулаки, цепи и право первого удара.", "Пришлый. Считает. Иногда — вслух."};
 static void team_line(u8 row, u8 h, u8 cur) { char t[40], *d; (void)cur; page_str(10, (u16)(row * 8 + 4), chars[h_face[h]].name); d = fmt_s(t, "уровень "); d = fmt_u(d, heroes[h].level); page_str(120, (u16)(row * 8 + 4), t); d = fmt_s(t, heroes[h].relic[0] ? relics[heroes[h].relic[0]].name : "—"); page_right(296, (u16)(row * 8 + 4), t); }
-static void bag_count(void) {}
+u8 bag_n(u8 r) { return r < RL_BAG ? g.bag[r] : (u8)(g.rare >> (r - RL_BAG) & 1); }
+void bag_add(u8 r) { if (r >= RL_BAG) g.rare |= (u8)(1 << (r - RL_BAG)); else if (g.bag[r] < 9) g.bag[r]++; }
+void bag_del(u8 r) { if (r >= RL_BAG) g.rare &= (u8)~(1 << (r - RL_BAG)); else if (g.bag[r]) g.bag[r]--; }
 static void team_screen(void) {
     u8 on[NHERO], n = 0, i, c = 0;
     for (i = 0; i < NHERO; i++) if (heroes[i].on) on[n++] = i;
     for (;;) {
         page_open(camp_pic(), 9, 8, camp_fx(), "ОТРЯД"); for (i = 0; i < n; i++) team_line((u8)(2 + i * 2), on[i], 0); page_str(10, 118, "Выберите героя, чтобы сменить ему реликвии."); page_pal(14, 2, PP_DIM); page_rect(0, (u8)(2 + c * 2), 38, 2, PP_SEL); page_show(); c = page_menu(n, 2, c, 2); page_close(); if (c == 255) return;
-        { u8 h = on[c], s = 0, first = 1; for (;;) { const char *it[RL_COUNT + 3]; u8 id[RL_COUNT + 3], k = 0, r; char t[48], *d; static char nm[RL_COUNT][28]; const char *ht[RL_COUNT + 3];
+        { u8 h = on[c], s = 0, first = 1, from = 1; for (;;) { const char *it[14]; u8 id[14], k = 0, r, all = 0, end; char t[48], *d; static char nm[12][28]; const char *ht[14];
             if (first) page_open(NOPIC, 0, 0, 0, NULL); else page_turn(); page_head(chars[h_face[h]].name, h_bio[h]); d = fmt_s(t, "Уровень "); d = fmt_u(d, heroes[h].level); if (heroes[h].level < 10) { d = fmt_s(d, ", до следующего "); d = fmt_u(d, (u32)(hero_need(heroes[h].level) - heroes[h].xp)); } page_mid(28, t, 0); page_rule(5);
             for (i = 0; i < 2; i++) { d = fmt_s(t, i ? "Вторая: " : "Первая: "); fmt_s(d, heroes[h].relic[i] ? relics[heroes[h].relic[i]].name : "пусто"); page_str(10, (u16)(50 + i * 12), t); if (heroes[h].relic[i]) page_str(20, (u16)(50 + i * 12), ""); }
-            page_rule(9); for (i = 1; i < RL_COUNT; i++) if (g.bag[i]) { it[k] = relics[i].name; if (g.bag[i] > 1) { d = fmt_s(nm[k], relics[i].name); d = fmt_s(d, " ("); d = fmt_u(d, g.bag[i]); fmt_s(d, ")"); it[k] = nm[k]; } ht[k] = relics[i].hint; id[k++] = i; }
-            it[k] = "Снять всё"; ht[k] = "Всё в мешок. Герой останется честным"; id[k++] = 0; it[k] = "Назад"; ht[k] = k > 1 ? "К остальным" : "Мешок пуст. Загляните на рынок"; id[k++] = 255; if (s >= k) s = 0;
-            pg_cols = 2; pg_hint = ht; pg_hint_y = 196; page_pal(24, 2, PP_DIM);                /* до 13 пунктов в две колонки, внизу — слово о выбранном */
+            page_rule(9); for (i = 1; i < RL_COUNT; i++) all += bag_n(i) != 0; if (all <= 12) from = 1; end = all > 12 ? 11 : 12;        /* больше дюжины — мешок листается */
+            for (i = from; i < RL_COUNT && k < end; i++) if (bag_n(i)) { it[k] = relics[i].name; if (bag_n(i) > 1) { d = fmt_s(nm[k], relics[i].name); d = fmt_s(d, " ("); d = fmt_u(d, bag_n(i)); fmt_s(d, ")"); it[k] = nm[k]; } ht[k] = relics[i].hint; id[k++] = i; } end = i;
+            if (all > 12) { it[k] = "Копнуть глубже"; ht[k] = "Мешок у роты бездонный. Проверено"; id[k++] = 254; } it[k] = "Снять всё"; ht[k] = "Всё в мешок. Герой останется честным"; id[k++] = 0; it[k] = "Назад"; ht[k] = k > 1 ? "К остальным" : "Мешок пуст. Загляните на рынок"; id[k++] = 255; if (s >= k) s = 0;
+            pg_cols = 2; pg_hint = ht; pg_hint_y = 196; page_pal(24, 2, PP_DIM);                /* до 14 пунктов в две колонки, внизу — слово о выбранном */
             page_list(it, k, 10, s, 2); if (first) page_show(); else page_ready(); first = 0; r = page_menu(k, 10, s, 2); if (r == 255 || id[r] == 255) { page_close(); break; } s = r;
-            if (!id[r]) { for (i = 0; i < 2; i++) if (heroes[h].relic[i]) { g.bag[heroes[h].relic[i]]++; heroes[h].relic[i] = 0; } }
-            else { u8 slot = heroes[h].relic[0] ? heroes[h].relic[1] ? 0 : 1 : 0; if (heroes[h].relic[slot]) g.bag[heroes[h].relic[slot]]++; heroes[h].relic[slot] = id[r]; g.bag[id[r]]--; sfx(SFX_PICK); } } }
+            if (id[r] == 254) { from = from > 1 ? 1 : end; s = 0; sfx(SFX_PAGE); }
+            else if (!id[r]) { for (i = 0; i < 2; i++) if (heroes[h].relic[i]) { bag_add(heroes[h].relic[i]); heroes[h].relic[i] = 0; } }
+            else { u8 slot = heroes[h].relic[0] ? heroes[h].relic[1] ? 0 : 1 : 0; if (heroes[h].relic[slot]) bag_add(heroes[h].relic[slot]); heroes[h].relic[slot] = id[r]; bag_del(id[r]); sfx(SFX_PICK); } } }
     }
-    bag_count();
 }
 /* ---------- рынок ---------- */
-static const u16 rl_cost[RL_COUNT] = {0, 0, 220, 320, 260, 240, 300, 340, 280, 260, 380, 420};
+static const u16 rl_cost[RL_BAG] = {0, 0, 220, 320, 260, 240, 300, 340, 280, 260, 380, 420};
 static void restock(void) { u8 i, j; for (i = 0; i < 3; i++) do { g.stock[i] = (u8)rnd_n(11); for (j = 0; j < i && g.stock[j] != g.stock[i]; j++) {} } while (j < i); if (!rnd_n(4)) g.stock[2] = 11;      /* бабушкино печенье завозят редко */
-    for (i = 4; i < 6; i++) g.stock[i] = (u8)(2 + rnd_n(RL_COUNT - 2)); if (g.stock[4] == g.stock[5]) g.stock[5] = (u8)(g.stock[5] == RL_COUNT - 1 ? 2 : g.stock[5] + 1); }
+    for (i = 4; i < 6; i++) g.stock[i] = (u8)(2 + rnd_n(RL_BAG - 2)); if (g.stock[4] == g.stock[5]) g.stock[5] = (u8)(g.stock[5] == RL_BAG - 1 ? 2 : g.stock[5] + 1); }
 static void coins(char *t) { char *d = fmt_s(t, "РЫНОК. В кошеле "); d = fmt_u(d, g.gold); fmt_s(d, " грошей"); }
 void market(void) { /* вторая строка — голос торговца: о том, на что смотрит курсор */
     static const char *const jokes[6] = {"«Всё честное. Кроме цены.»", "«Возврата нет. Покупатели тоже не вернулись.»", "«Берите два — вдруг первый вас переживёт.»", "«Это не краденое. Это освобождённое.»", "«Торговаться можно. Помогает ли? Нет.»", "«Война войной, а обед — пять грошей.»"};
@@ -110,13 +113,13 @@ void market(void) { /* вторая строка — голос торговца
         static char nm[3][24]; const char *it[10], *ht[10]; u16 cost[10]; u8 i, k = 0, act[10], c; char t[48];
         coins(t); if (first) page_open(SC_TAVERN, 7, 5, PF_FIRE | PF_FLAME, NULL); else page_turn(); page_head(t, NULL);
         for (i = 0; i < 3; i++) if (g.stock[i] < 12) { fmt_s(nm[i], ingr_name[g.stock[i]]); if ((u8)nm[i][0] >= 0xE0) nm[i][0] = (char)(nm[i][0] - 0x20); it[k] = nm[i]; ht[k] = ingr_hint[g.stock[i]]; cost[k] = (u16)(g.stock[i] == 11 ? 70 : g.stock[i] == 2 || g.stock[i] == 9 || g.stock[i] == 10 ? 55 : 30); act[k++] = i; }
-        for (i = 4; i < 6; i++) if (g.stock[i] && g.stock[i] < RL_COUNT) { it[k] = relics[g.stock[i]].name; ht[k] = relics[g.stock[i]].hint; cost[k] = rl_cost[g.stock[i]]; act[k++] = i; }
+        for (i = 4; i < 6; i++) if (g.stock[i] && g.stock[i] < RL_BAG) { it[k] = relics[g.stock[i]].name; ht[k] = relics[g.stock[i]].hint; cost[k] = rl_cost[g.stock[i]]; act[k++] = i; }
         for (i = 0; i < 3; i++) if (!(g.bonus & db[i])) { it[k] = dn[i]; ht[k] = deal[i]; cost[k] = dc[i]; act[k++] = (u8)(10 + i); }
         it[k] = "Уйти"; ht[k] = jokes[rnd_n(6)]; cost[k] = 0; act[k++] = 99;
         for (i = 0; i < k; i++) if (cost[i]) { fmt_u(t, cost[i]); page_right(294, (u16)((3 + i * 2) * 8 + 4), t); }
         if (cur >= k) cur = 0; pg_hint = ht; pg_hint_y = 13; page_list(it, k, 3, cur, 2); if (first) page_show(); else page_ready(); first = 0;
         for (;;) { c = page_menu(k, 3, cur, 2); if (c == 255 || act[c] == 99) { page_close(); return; } cur = c; if (g.gold >= cost[c]) break; sfx(SFX_DENY); }
-        g.gold -= cost[c]; sfx(SFX_COIN); i = act[c]; if (i < 4) { if (ingr[g.stock[i]] < 9) ingr[g.stock[i]]++; g.stock[i] = 99; } else if (i < 6) { g.bag[g.stock[i]]++; g.stock[i] = 99; } else g.bonus |= db[i - 10];
+        g.gold -= cost[c]; sfx(SFX_COIN); i = act[c]; if (i < 4) { if (ingr[g.stock[i]] < 9) ingr[g.stock[i]]++; g.stock[i] = 99; } else if (i < 6) { bag_add(g.stock[i]); g.stock[i] = 99; } else g.bonus |= db[i - 10];
     }
 }
 /* ---------- лагерь ---------- */

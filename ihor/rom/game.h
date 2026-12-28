@@ -14,7 +14,7 @@ enum { GF_VILLAGE = 1,        /* М1: деревню пощадили */
        GF_LETTER = 32,        /* нашли письмо Лоренца */
        GF_CAGE = 64, GF_COUNT = 128, GF_PIT = 256, GF_CASINO = 512, GF_EXAM = 1024, GF_PAPER = 2048, GF_WARNED = 4096, GF_COOKIE = 8192, GF_CHEAT = 16384 };
 typedef struct {
-    u16 magic; u8 ver, diff; u8 mission, talk; u16 flags; u16 gold; HeroSt hero[NHERO]; u8 ingr[12]; u8 dish[3], end; u32 recipes; u32 codex[2]; u8 bag[RL_COUNT]; u8 quests, bonus; u16 kills, lost; u32 time; u8 contracts, heard; u8 brews, met; u8 stock[6]; u8 pad[4]; u16 sum;
+    u16 magic; u8 ver, diff; u8 mission, talk; u16 flags; u16 gold; HeroSt hero[NHERO]; u8 ingr[12]; u8 dish[3], end; u32 recipes; u32 codex[2]; u8 bag[RL_BAG]; u8 quests, bonus; u16 kills, lost; u32 time; u8 contracts, heard; u8 brews, met; u8 stock[6]; u8 tale[2], fresh, rare; u16 sum;      /* tale — исходы баек, по два бита; fresh — о какой ещё не писала газета (номер + 1); rare — единственные реликвии в мешке */
 } Save;
 extern Save g; extern u8 g_slot;
 int  save_ok(u8 slot, Save *out); void save_put(u8 slot); void save_get(u8 slot); void game_new(void); void opts_load(void); void opts_save(void);
@@ -25,6 +25,10 @@ void council(void); void tavern(void); extern u8 go_title;
 u8 camp_pic(void); u16 camp_fx(void);                         /* костёр роты: своё место и свои люди в каждой главе */
 typedef struct { const char *name, *text; u8 kind; u16 n, pay; } Contract; extern const Contract contracts[NMIS]; int contract_ok(u8 mission); extern u16 now_pay;
 u8   cauldron(void); void market(void); void quest_run(u8 id);
+u8   bag_n(u8 r); void bag_add(u8 r); void bag_del(u8 r);     /* мешок с реликвиями */
+enum { TL_PIT, TL_CASINO, TL_EXAM, TL_PAPER, TL_VOTE, TL_COURT, TL_TRUCE, TL_TUESDAY, NTALE };
+u8   tale_of(u8 id); u8 tale_now(void); void tale_ends(void); const char *tale_news(void);    /* исход байки 1..4 или 0 — ещё не было; какая ждёт в таверне; что с ними стало; строка в газету */
+extern const char *const tale_name[NTALE];
 void campaign(void); int has_camp(u8 mission);
 /* ---------- кампания ---------- */
 typedef struct { const char *place, *title, *line; u8 pt; const Battle *b; void (*brief)(void); void (*after)(void); } Mission;

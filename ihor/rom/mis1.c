@@ -59,7 +59,7 @@ static void m1_main(void) {
 static void m1_cow(void) {
     BEGIN(1)
     WAIT(come(0, M1_COW, 4)); say(V, "Корова. Одна. В лесу. С колокольчиком."); say(L, "Империя сказала бы — разведчик."); say(V, "Берём. Допросим за завтраком."); tag_side(60, SD_ME);
-    WAIT(tag_near(60, M1_VIL, 7) && ms_var[1] != 2); say(CH_PEASANT, "Зорька! Живая! Капитан, возьмите. Это мужнины. Он из них один раз убежал, а второй — не успел."); if (!relic_give(RL_BOOTS)) g.bag[RL_BOOTS]++; sfx(SFX_LEVEL); msg("САПОГИ ДЕЗЕРТИРА"); tag_side(60, SD_NEUT);
+    WAIT(tag_near(60, M1_VIL, 7) && ms_var[1] != 2); say(CH_PEASANT, "Зорька! Живая! Капитан, возьмите. Это мужнины. Он из них один раз убежал, а второй — не успел."); if (!relic_give(RL_BOOTS)) bag_add(RL_BOOTS); sfx(SFX_LEVEL); msg("САПОГИ ДЕЗЕРТИРА"); tag_side(60, SD_NEUT);
     END
 }
 static void m1_vein(void) { BEGIN(2) WAIT(side[SD_ME].mined > 60);
@@ -164,7 +164,7 @@ static void m3_main(void) {
 static void m3_side(void) {
     BEGIN(1)
     WAIT(come(4, M3_OAK, 4)); say(CH_GOD, "ЧТО ВЫ БЕРЁТЕ НЕ СПРОСИВ, ОТДАЁТЕ НЕ СРАЗУ И НАЗЫВАЕТЕ СВОИМ?"); say(Z, "Дуб разговаривает. Я трезвый. Мне страшно.");
-    { u8 a = ask(V, "Дуб ждёт. Он умеет.", "Жизнь", "Ихор", "Дрова"); if (a == 0) { say(CH_GOD, "ДА.|ВОЗЬМИТЕ. НОЧЬЮ ХОЛОДНО."); if (!relic_give(RL_CLOAK)) g.bag[RL_CLOAK]++; msg("ПЛАЩ ИЗ ТЕНИ"); sfx(SFX_LEVEL); } else if (a == 1) say(CH_GOD, "ПОЧТИ. ОДНО ДЕРЖИТ ДРУГОЕ."); else { say(CH_GOD, "...ГРУБО."); mission_wave(SD_E1, "RRI", XYD(M3_OAK, -4, 1), XY(M3_OAK)); } }
+    { u8 a = ask(V, "Дуб ждёт. Он умеет.", "Жизнь", "Ихор", "Дрова"); if (a == 0) { say(CH_GOD, "ДА.|ВОЗЬМИТЕ. НОЧЬЮ ХОЛОДНО."); if (!relic_give(RL_CLOAK)) bag_add(RL_CLOAK); msg("ПЛАЩ ИЗ ТЕНИ"); sfx(SFX_LEVEL); } else if (a == 1) say(CH_GOD, "ПОЧТИ. ОДНО ДЕРЖИТ ДРУГОЕ."); else { say(CH_GOD, "...ГРУБО."); mission_wave(SD_E1, "RRI", XYD(M3_OAK, -4, 1), XY(M3_OAK)); } }
     END
 }
 static void m3_grave(void) { BEGIN(2) WAIT(come(5, M3_GRAVE, 5));
