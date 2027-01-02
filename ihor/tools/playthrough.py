@@ -132,7 +132,7 @@ class Game:
             if 'parade' in w: s.parade(w)
             elif 'battle_run' in w:
                 if m.r8('b_result') or m.r32('b_frame') < 3: m.tap(A, 2, 10) if m.r8('b_result') and m.r32('b_frame') > 3 and s.fought else m.frame(4)
-                else: s.fight(); s.fought = 1
+                else: s.fight(); s.fought = 1; t0 = m.frames                          # бой — не простой на месте
             elif m.r8('talk_open'): s.talk()
             elif how == 'page_wait':
                 if not s.m.r8('pg_calm'):
