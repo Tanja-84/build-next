@@ -70,7 +70,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:22px;height:30px;m
 .subs[hidden]{display:none}.subs b{display:block;color:var(--gold);font-size:16px}.subs div{display:grid;gap:8px;margin-top:8px}.subs div:empty{display:none}
 .subs button{min-height:46px;padding:8px 14px;border:0;border-radius:10px;text-align:left;color:#2a1c16;background:var(--key);font-size:18px;font-weight:500;line-height:1.2}
 .unfull{display:none}.still{overflow:hidden}.big .unfull{display:block;position:fixed;right:10px;top:10px;z-index:3;min-height:44px;padding:0 16px;border:0;border-radius:10px;color:#ffe9c4;background:#160d0cb0;opacity:.55}.big .unfull:hover,.big .unfull:focus-visible{opacity:1}
-.big{position:fixed;inset:0;z-index:20;min-height:0;padding:0;background:#000}
+.big{position:fixed;inset:0;z-index:20;min-height:0;background:#000}.room.big,.playing .room.big{padding:0}.room.big .tv{margin:0}      /* поля комнаты сдвинули бы кадр вниз, под край экрана */
 .big header,.big .board,.big .horns,.big .tv .strip,.big .cartr,.big .pot,.big::before,.big::after,.big .tv::before,.big .tv::after{display:none}
 .big .tv{display:grid;place-items:center;grid-template-columns:1fr;width:100%;max-width:none;height:100%;margin:0;padding:0;border-radius:0;background:#000;box-shadow:none}
 .big .tube{padding:0;background:none;box-shadow:none;width:min(100vw,calc(100dvh*10/7))}.big canvas{border-radius:0}
@@ -144,14 +144,14 @@ footer{background:var(--wall2);color:var(--onwall2);padding-block:34px}footer p+
 /* телефон боком: экран посередине, половинки пульта по краям */
 @media(orientation:landscape) and (max-height:520px) and (pointer:coarse){
   .room{min-height:100dvh;padding:4px;justify-content:center}.room header,.room .horns,.room::before,.room::after{display:none}
-  .tv{width:min(calc((100dvh - 8px)*10/7),calc(100vw - 290px));margin:auto;padding:0;background:none;box-shadow:none}.tv::before,.tv::after{display:none}.tube{padding:4px;border-radius:12px;box-shadow:none}.board{display:none}
+  .tv{width:min(calc((100dvh - 8px)*10/7),calc(100vw - 290px));grid-template-columns:1fr;margin:auto;padding:0;background:none;box-shadow:none}.tv::before,.tv::after{display:none}.tube{padding:4px;border-radius:12px;box-shadow:none}.board{display:none}
   .playing .table{position:static}.playing .pad{position:absolute;inset:0 0 auto;width:100%;height:100dvh;aspect-ratio:auto;pointer-events:none;container-type:size}.playing .pad>svg{display:none}.playing .pad>*{pointer-events:auto}
   .playing .dpad{left:8px;top:auto;bottom:18px;width:128px}
   .playing .pad .abc{width:54px}.playing .pad .xyz{width:46px}
   .playing .pad .abc[data-b="64"]{left:auto!important;right:74px;top:auto!important;bottom:22px}.playing .pad .abc[data-b="16"]{left:auto!important;right:12px;top:auto!important;bottom:58px}.playing .pad .abc[data-b="32"]{left:auto!important;right:78px;top:auto!important;bottom:104px}
   .playing .pad .xyz[data-b="1024"]{left:auto!important;right:82px;top:18px!important}.playing .pad .xyz[data-b="512"]{left:auto!important;right:18px;top:18px!important}.playing .pad .xyz[data-b="256"]{left:auto!important;right:18px;top:86px!important}
   .playing .pad .s{width:72px;height:34px}.playing .pad .s[data-b="128"]{left:14px!important;top:18px!important}.playing .pad .s[data-b="2048"]{left:14px!important;top:78px!important}
-  .room .subs{display:none}.big .tube{width:min(calc(100vw - 290px),calc(100dvh*10/7))}.playing .pad{z-index:30}.still .pad{position:fixed}.big .unfull{right:auto;left:14px;top:128px;padding:0 10px}
+  .room .subs{display:none}.big .tube{width:min(calc(100vw - 290px),calc((100dvh - 4px)*10/7))}.playing .pad{z-index:30}.still .pad{position:fixed}.big .unfull{right:auto;left:14px;top:128px;padding:0 10px}
   .playing .pad button small{color:#fff;text-shadow:0 1px 3px #000}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
