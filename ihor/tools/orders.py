@@ -165,9 +165,9 @@ def play(how):
         for _ in range(9):
             if m.r8('sel_bld') == hq.i: break
             s.key(Z)
-        s.ok('круг замкнулся на цитадели', m.r8('sel_bld') == hq.i, m.r8('sel_bld')); s.key(LEFT); s.ok('влево от значков — карта', m.r8('in_panel') == 2, m.r8('in_panel'))
+        s.ok('круг замкнулся на цитадели', m.r8('sel_bld') == hq.i, m.r8('sel_bld')); s.key(LEFT); s.ok('влево от значков — карта', m.r8('in_panel') == 2 and s.said().startswith('A — СМОТРЕТЬ'), (m.r8('in_panel'), s.said())); s.key(RIGHT); s.ok('короткое «вправо» — обратно к значкам', m.r8('in_panel') == 1, m.r8('in_panel')); s.key(LEFT)
         s.fr(60, RIGHT); s.fr(40, DOWN); s.fr(3); s.key(A); d = s.cam(); s.ok('A на карте везёт туда', m.r8('in_panel') == 0 and d[0] > c[0] + 200, (c, d)); s.key(CC); s.key(CC); x, y = s.at(hq); s.ok('C дважды — домой', m.r8('in_panel') == 0 and 0 < x < 320 and 0 < y < 160, (x, y, s.cam()))
-        s.key(X); s.key(CC); s.key(LEFT); s.fr(30, UP); s.fr(3); s.key(Z); s.all('Z на карте — идти с боем', O_AMOVE); s.key(CC); s.key(LEFT); s.fr(90, RIGHT); s.fr(3); s.key(RIGHT); s.ok('вправо за край — обратно к значкам', m.r8('in_panel') == 1, m.r8('in_panel')); s.key(B)
+        s.key(X); s.key(CC); s.key(LEFT); s.fr(30, UP); s.fr(3); s.key(Z); s.all('Z на карте — идти с боем', O_AMOVE); s.key(CC); s.key(LEFT); s.fr(90, RIGHT); s.fr(3); n = m.r8('in_panel'); s.key(RIGHT); s.ok('вправо до края — курсор едет, за край — обратно к значкам', n == 2 and m.r8('in_panel') == 1, (n, m.r8('in_panel'))); s.key(B)
     s.ok('железо не жаловалось', not m.info()['faults'] and not m.info()['unmapped'], m.info())
     return how, s.log, s.bad, s.pics
 

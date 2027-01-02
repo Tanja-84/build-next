@@ -182,10 +182,14 @@ class ByPad(ByHand):
             s.key(LEFT if s.m.r8('in_panel') else CC)
         if s.m.r8('in_panel') != 2: return s.busy() or s.fail('карта не открылась')
         w, h = s.m.r8('map_w'), s.m.r8('map_h'); x, y = s.on_mini(cell(max(1, min(w - 2, c & 63)), max(1, min(h - 2, c >> 6))))
-        for _ in range(90):
+        if 0 < x - s.m.s16('cur_x') < 12 and y == s.m.s16('cur_y'): s.hold(1, pad=LEFT); s.hold(1)      # короткое «вправо» первым нажатием — это «назад к значкам»
+        for _ in range(200):
             dx, dy = x - s.m.s16('cur_x'), y - s.m.s16('cur_y'); q = (LEFT if dx < 0 else RIGHT if dx > 0 else 0) | (UP if dy < 0 else DOWN if dy > 0 else 0)
-            if not q or s.busy(): break
-            s.hold(4 if min(abs(v) for v in (dx, dy) if v) > 5 else 1, pad=q); s.hold(1)
+            if not q or s.busy() or s.m.r8('in_panel') != 2: break
+            s.hold(1, pad=q)
+            if max(abs(dx), abs(dy)) < 6: s.hold(1)
+        s.hold(2)
+        if s.m.r8('in_panel') != 2: return s.busy() or s.fail('ушли с мини-карты')
         s.key(k)
     def icon(s, i):
         if s.m.r8('in_panel') != 1: s.key(CC)

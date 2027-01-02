@@ -372,8 +372,14 @@ void panel_tick(void) {
 
 /* ---------- спрайты панели и курсора: зовётся первой, они выше всех ---------- */
 static void corners(s16 x0, s16 y0, s16 x1, s16 y1, u16 t) { u16 a = ATTR(2, 1, T_FX + t); spr_put(x0, y0, SPR_SIZE(1, 1), a); spr_put((s16)(x1 - 8), y0, SPR_SIZE(1, 1), a | T_HF); spr_put(x0, (s16)(y1 - 8), SPR_SIZE(1, 1), a | T_VF); spr_put((s16)(x1 - 8), (s16)(y1 - 8), SPR_SIZE(1, 1), a | T_HF | T_VF); }
+#define MINI_X0 (u16)((64 - map_w) >> 1)
+#define MINI_Y0 (u16)(160 + ((64 - map_h) >> 1))
 static void panel_marks(void) { /* капля, окорок и рамка обзора на мини-карте */
-    s16 x = (s16)((cam_x >> 4) + (64 - map_w) / 2), y = (s16)(160 + (cam_y >> 4) + (64 - map_h) / 2);
+    s16 x = (s16)(cam_x >> 4), y = (s16)(cam_y >> 4);
+    if (in_panel == 2) { /* пад на мини-карте: рамка — не где вы, а что откроется */
+        x = (s16)(cur_x - MINI_X0 - 10); y = (s16)(cur_y - MINI_Y0 - 5); if (x > (s16)(map_w - 20)) x = (s16)(map_w - 20); if (y > (s16)(map_h - 10)) y = (s16)(map_h - 10); if (x < 0) x = 0; if (y < 0) y = 0;
+    }
+    x += (s16)MINI_X0; y += (s16)MINI_Y0;
     spr_put(80, 160, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_DROP)); spr_put(152, 160, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_MEAT));
     corners((s16)(x - 1), (s16)(y - 1), (s16)(x + 22), (s16)(y + 12), FXT_CORNER);
 }
@@ -406,9 +412,8 @@ void field_sprites(void) { /* поверх поля: разметка строй
 void ctrl_init(void) { if (reel_tick) return; pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = mouse_up = 0; }
 volatile s16 tv_pad[3];                                       /* геймпад на странице: [0] — курсор ведёт стик, а не мышь; [1], [2] — сдвиг карты правым стиком. На приставке здесь нули */
 volatile u16 ctrl_vbl;                                        /* страница смотрит сюда: управление боем живо, жесты — боевые */
-#define MINI_X0 (u16)((64 - map_w) >> 1)
-#define MINI_Y0 (u16)(160 + ((64 - map_h) >> 1))
-static void mini_in(void) { in_panel = 2; hot = 255; speed_t = 0; cur_kind = 0; cur_x = (s16)(MINI_X0 + ((cam_x + 160) >> 4)); cur_y = (s16)(MINI_Y0 + ((cam_y + 80) >> 4)); sfx(SFX_CLICK); }
+static u8 mini_new;                                          /* только что пришли на мини-карту: 2 — крестовину ещё не отпустили, 1 — отпустили, 3 — первым нажали вправо */
+static void mini_in(void) { in_panel = mini_new = 2; hot = 255; speed_t = 0; msg(sel_n ? "^A — СМОТРЕТЬ, ^Z — В БОЙ" : "^A — СМОТРЕТЬ ТУДА"); cur_kind = FXT_CUR_MARK1 / 4; cur_x = (s16)(MINI_X0 + ((cam_x + 160) >> 4)); cur_y = (s16)(MINI_Y0 + ((cam_y + 80) >> 4)); sfx(SFX_CLICK); }
 static void show_sel(void) { /* C ещё раз: выбранный за краем экрана — карта едет к нему */
     const Bld *b = &blds[sel_bld]; const Unit *u = first_sel(); u16 c; s16 x, y; if (!sel_bld && !u) return;
     c = sel_bld ? CELL(b->x + (b->w >> 1), b->y + (b->h >> 1)) : u->cell; x = (s16)(CX(c) * 16 - cam_x); y = (s16)(CY(c) * 16 - cam_y);
@@ -427,7 +432,12 @@ void ctrl_tick(void) {
     if (in_panel && (d & (K_X | K_Y | K_MODE) || (in_panel == 1 && !(sel_n | sel_bld)))) icons_out();      /* рота, герой и место боя — прямо из значков; а если выбранного не стало, значкам взяться неоткуда */
     if (in_panel) { /* пад ходит по кнопкам */
         if (in_panel == 2) { /* левее значков — карта: A смотреть туда, Z идти туда с боем, вправо за край — обратно к значкам */
-            const u16 mx0 = MINI_X0, my0 = MINI_Y0; s16 v = 1; if (k & 15) { if (speed_t < 30) speed_t++; v = (s16)(1 + (speed_t >> 4)); } else speed_t = 0;
+            const u16 mx0 = MINI_X0, my0 = MINI_Y0; s16 v = 1;
+            /* зашли нечаянно — короткое «вправо» тут же выводит обратно к значкам; подержали — повело курсор */
+            if (mini_new == 2) { if (!(k & 15)) mini_new = 1; else if (++speed_t < 14) k &= ~15; else mini_new = speed_t = 0; }
+            else if (mini_new == 1) { if (d & 15) mini_new = (k & 15) == K_RIGHT ? 3 : 0; }
+            else if (mini_new) { if (!(k & 15)) { in_panel = 1; sfx(SFX_CLICK); return; } if ((k & 15) != K_RIGHT || speed_t > 10) mini_new = 0; }
+            if (k & 15) { if (speed_t < 30) speed_t++; v = (s16)(1 + (speed_t >> 4)); } else speed_t = 0;
             if (d & K_RIGHT && cur_x >= (s16)(mx0 + map_w - 2)) { in_panel = 1; sfx(SFX_CLICK); return; }
             if (k & K_LEFT) cur_x -= v; if (k & K_RIGHT) cur_x += v; if (k & K_UP) cur_y -= v; if (k & K_DOWN) cur_y += v;
             if (cur_x < (s16)mx0 + 1) cur_x = (s16)(mx0 + 1); if (cur_x > (s16)(mx0 + map_w - 2)) cur_x = (s16)(mx0 + map_w - 2);
