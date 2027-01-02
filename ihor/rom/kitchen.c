@@ -67,7 +67,8 @@ static void kit_draw(u8 cur, const u8 *pot, u8 np) {
     u8 i; char s[4];
     for (i = 0; i < 12; i++) { put_icon(i, (u16)(2 + i * 3), 21, ingr[i] ? 2 : 3); s[0] = (char)('0' + (ingr[i] > 9 ? 9 : ingr[i])); s[1] = 0; txt8n(VRAM_WINDOW, (u16)(2 + i * 3), 24, i == cur ? ">" : "", 3, 1); txt8n(VRAM_WINDOW, (u16)(3 + i * 3), 24, s, i == cur ? 3 : 0, 2); }
     { char t[64], *d = t; for (i = 0; i < np; i++) { if (i) d = fmt_s(d, " + "); d = fmt_s(d, ingr_caps[pot[i]]); } *d = 0; txt8n(VRAM_WINDOW, 2, 20, np > 2 ? "В ОГОНЬ!" : np ? t : "КОТЁЛ ЖМЫХА. ТРИ КУСКА — И В ОГОНЬ", np ? 0 : 3, 37); }
-    txt8n(VRAM_WINDOW, 2, 26, ingr[cur] ? ingr_caps[cur] : "ПУСТО", 3, 37); txt8n(VRAM_WINDOW, 2, 27, ingr[cur] ? ingr_hint[cur] : "", 0, 37);
+    txt8n(VRAM_WINDOW, 2, 26, ingr[cur] ? ingr_caps[cur] : "ПУСТО", 3, 19); txt8n(VRAM_WINDOW, 2, 27, ingr[cur] ? ingr_hint[cur] : "", 0, 37);
+    { char t[24]; u16 k; keyed(t, np ? "^B — ВЫНУТЬ" : "^B — УЙТИ", 18); k = slen(t); txt8n(VRAM_WINDOW, 21, 26, "", 0, (u16)(17 - k)); txt8n(VRAM_WINDOW, (u16)(38 - k), 26, t, 0, k); }      /* единственный экран без строки «Уйти» */
 }
 /* ---------- что творится в котле: куски летят дугой, варево булькает ---------- */
 #define T_FLY 140                                             /* 9: кусок в полёте, в красках кухни */
@@ -104,6 +105,7 @@ again:
     talk_hush(); cine_skip = 0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FLAT)); pal_panel[48 + 4] = 0x0CE;
     copy_words(&pal_panel[32], uni, 14);
     for (i = 0; i < 12; i++) { while (dma_room() < 144) { spr_begin(); idle_draw(); frame_end(); } dma_push(A16(ICONS + (u32)(IC_IN_EYE + i) * 288), (u16)(ic_tile(i) * 32), 144); } spr_begin(); idle_draw(); frame_end(); ptr_load(); n = 0; dr = 1; pad_down = 0; mouse_down = 0; pg_calm = HASTE;
+    if (!ingr[cur]) { for (i = 0; i < 11 && !ingr[i]; i++) ; cur = i; }      /* рука ложится на то, что есть */
     for (;;) {
         if (dr) { kit_draw(cur, pot, n); dr = 0; }
         spr_begin(); ptr_draw(); idle_draw(); frame_end(); calm();

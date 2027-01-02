@@ -57,10 +57,10 @@ void codex_screen(void) {
     for (;;) {
         const char *it[12]; u8 n = 0, i, c; char t[32], *d; u8 kn = 0; for (i = 0; i < NE; i++) kn += known(i) != 0;
         d = fmt_s(t, "КОДЕКС: "); d = fmt_u(d, kn); d = fmt_s(d, " из "); fmt_u(d, NE); if (first) page_open(NOPIC, 0, 0, 0, t); else page_title(t); page_rule(2); vwf_pitch = 11;
-        for (i = top; i < NE && n < 10; i++) it[n++] = known(i) ? en[i].name : "· · ·"; it[n] = top + 10 < (u8)NE ? "Дальше" : "К началу"; n++;
+        for (i = top; i < NE && n < 9; i++) it[n++] = known(i) ? en[i].name : "· · ·"; it[n++] = top + 9 < (u8)NE ? "Дальше" : "К началу"; it[n++] = "Закрыть";
         page_list(it, n, 3, cur, 2); if (first) page_show(); else page_ready(); first = 0;
-        for (;;) { c = page_menu(n, 3, cur, 2); if (c == 255 || c == n - 1 || known((u8)(top + c))) break; cur = c; sfx(SFX_DENY); }
-        if (c == 255) break; page_turn(); if (c == n - 1) { top = top + 10 < (u8)NE ? (u8)(top + 10) : 0; cur = 0; continue; }
+        for (;;) { c = page_menu(n, 3, cur, 2); if (c == 255 || c >= n - 2 || known((u8)(top + c))) break; cur = c; sfx(SFX_DENY); }
+        if (c == 255 || c == n - 1) break; page_turn(); if (c == n - 2) { top = top + 9 < (u8)NE ? (u8)(top + 9) : 0; cur = 0; continue; }
         cur = c; entry((u8)(top + c)); sfx(SFX_PAGE); page_ready(); page_wait(); page_turn();
     }
     page_close(); mus_fade();

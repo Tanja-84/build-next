@@ -86,7 +86,7 @@ static void team_screen(void) {
     u8 on[NHERO], n = 0, i, c = 0;
     for (i = 0; i < NHERO; i++) if (heroes[i].on) on[n++] = i;
     for (;;) {
-        page_open(camp_pic(), 9, 8, camp_fx(), "ОТРЯД"); for (i = 0; i < n; i++) team_line((u8)(2 + i * 2), on[i], 0); page_str(10, 118, "Выберите героя, чтобы сменить ему реликвии."); page_pal(14, 2, PP_DIM); page_rect(0, (u8)(2 + c * 2), 38, 2, PP_SEL); page_show(); c = page_menu(n, 2, c, 2); page_close(); if (c == 255) return;
+        page_open(camp_pic(), 9, 8, camp_fx(), "ОТРЯД"); for (i = 0; i < n; i++) team_line((u8)(2 + i * 2), on[i], 0); { char t[80]; page_str(10, 118, keyed(t, "Кому сменить реликвии? ^B — назад.", sizeof t)); } page_pal(14, 2, PP_DIM); page_rect(0, (u8)(2 + c * 2), 38, 2, PP_SEL); page_show(); c = page_menu(n, 2, c, 2); page_close(); if (c == 255) return;
         { u8 h = on[c], s = 0, first = 1, from = 1; for (;;) { const char *it[14]; u8 id[14], k = 0, r, all = 0, end; char t[48], *d; static char nm[12][28]; const char *ht[14];
             if (first) page_open(NOPIC, 0, 0, 0, NULL); else page_turn(); page_head(chars[h_face[h]].name, h_bio[h]); d = fmt_s(t, "Уровень "); d = fmt_u(d, heroes[h].level); if (heroes[h].level < 10) { d = fmt_s(d, ", до следующего "); d = fmt_u(d, (u32)(hero_need(heroes[h].level) - heroes[h].xp)); } page_mid(28, t, 0); page_rule(5);
             for (i = 0; i < 2; i++) { d = fmt_s(t, i ? "Вторая: " : "Первая: "); fmt_s(d, heroes[h].relic[i] ? relics[heroes[h].relic[i]].name : "пусто"); page_str(10, (u16)(50 + i * 12), t); if (heroes[h].relic[i]) page_str(20, (u16)(50 + i * 12), ""); }
