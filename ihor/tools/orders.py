@@ -159,6 +159,15 @@ def play(how):
     s.drop(); s.base(hq); s.icon(k[0]); n = s.walls(); s.drag(60, 30, 130, 30); s.ok('стена тянется за курсором', s.walls() - n >= 3, s.walls() - n); s.key(B); s.ok('B выходит из стройки', m.r8('place_bt') == NOPLACE)
     s.drop(); s.click(*s.at(b)); g = s.gold(); s.icon(7); one = b.i in s.blds() and me().type == BT_BARR; s.icon(7); s.fr(20); s.ok('продажа со второго раза', one and not s.mine(BT_BARR) and s.gold() > g and s.said().startswith('ПРОДАНО'), (one, len(s.mine(BT_BARR)), s.gold() - g, s.said()))
     f = m.r32('b_frame'); s.key(START); s.fr(40); a = m.r32('b_frame'); s.fr(30); still = m.r32('b_frame') == a; s.key(START); s.fr(60); s.ok('START ставит паузу и снимает её', still and m.r32('b_frame') > a, (f, a, m.r32('b_frame')))
+    if not s.mouse: # дома, карта и второе C: рука не покидает панели
+        s.drop(); m.w16('cam_x', 0); s.fr(4); c = s.cam(); s.key(CC); s.ok('C без отряда открывает цитадель', m.r8('in_panel') == 1 and m.r8('sel_bld') == hq.i and s.cam() == c, (m.r8('in_panel'), m.r8('sel_bld'), c, s.cam()))
+        a = m.r8('sel_bld'); s.key(Z); q = m.r8('sel_bld'); s.ok('Z листает дома, карта стоит', q != a and s.cam() == c, (a, q, c, s.cam()))
+        for _ in range(9):
+            if m.r8('sel_bld') == hq.i: break
+            s.key(Z)
+        s.ok('круг замкнулся на цитадели', m.r8('sel_bld') == hq.i, m.r8('sel_bld')); s.key(LEFT); s.ok('влево от значков — карта', m.r8('in_panel') == 2, m.r8('in_panel'))
+        s.fr(60, RIGHT); s.fr(40, DOWN); s.fr(3); s.key(A); d = s.cam(); s.ok('A на карте везёт туда', m.r8('in_panel') == 0 and d[0] > c[0] + 200, (c, d)); s.key(CC); s.key(CC); x, y = s.at(hq); s.ok('C дважды — домой', m.r8('in_panel') == 0 and 0 < x < 320 and 0 < y < 160, (x, y, s.cam()))
+        s.key(X); s.key(CC); s.key(LEFT); s.fr(30, UP); s.fr(3); s.key(Z); s.all('Z на карте — идти с боем', O_AMOVE); s.key(CC); s.key(LEFT); s.fr(90, RIGHT); s.fr(3); s.key(RIGHT); s.ok('вправо за край — обратно к значкам', m.r8('in_panel') == 1, m.r8('in_panel')); s.key(B)
     s.ok('железо не жаловалось', not m.info()['faults'] and not m.info()['unmapped'], m.info())
     return how, s.log, s.bad, s.pics
 

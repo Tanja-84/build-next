@@ -81,17 +81,17 @@ static u8 m1_need(void) {
     }
     if (ms_var[2] == 1) {
         for (i = bld_hi; i; i--, b++) if (b->side == SD_ME && b->type == BT_BARR && b->state != BS_FREE && b->qn) return 0;
-        return s->ichor < 60 ? 0 : q && q->type == BT_BARR ? (pad ? 11 : 5) : pad ? 13 : 4;
+        return s->ichor < 60 ? 0 : q && q->type == BT_BARR ? (pad ? 11 : 5) : pad ? (q ? 15 : 13) : ptr_on || sel_n ? 4 : 16;
     }
     if (ms_var[2] == 2) { const Unit *u = &units[1]; for (i = unit_hi; i; i--, u++) if (u->side == SD_ME && u->act == ACT_STEP && !(UTYPE(u)->fl & UF_HARV)) return 0; return sel_n ? 7 : 6; }
     return 0;
 }
 static void m1_hint(void) {
-    static const char *const say_[15][2] = { {NULL, NULL},
+    static const char *const say_[17][2] = { {NULL, NULL},
         {"^C — СТРОЙКА В ЦИТАДЕЛИ", "ЩЁЛКНИТЕ ПО ЦИТАДЕЛИ"}, {"НАЙДИТЕ БОЙНЮ, ПОТОМ ^A", "ВНИЗУ ЗНАЧКИ ПОСТРОЕК: БОЙНЯ"}, {"УКАЖИТЕ МЕСТО НА ЗЕЛЁНОМ", "УКАЖИТЕ МЕСТО НА ЗЕЛЁНОМ"},
         {"КУРСОР НА КАЗАРМУ И ^A", "ЩЁЛКНИТЕ ПО КАЗАРМЕ: ТАМ НАЁМ"}, {"^C — ЗНАЧКИ НАЙМА", "ЗНАЧКИ ВНИЗУ: КОГО НАНЯТЬ"}, {"^X — ВСЯ РОТА РАЗОМ", "ОБВЕДИТЕ РОТУ РАМКОЙ"}, {"БРОД НА СЕВЕРО-ВОСТОКЕ, ВЕДИТЕ", "БРОД НА СЕВЕРО-ВОСТОКЕ, ВЕДИТЕ"},
         {"^Y: ВЕЛЕНА, ^C: УМЕНИЯ", "ВЫБЕРИТЕ ВЕЛЕНУ: ТРИ УМЕНИЯ"}, {"^C — ТРИ УМЕНИЯ ВЕЛЕНЫ", "ТРИ УМЕНИЯ ВЕЛЕНЫ — ВНИЗУ"}, {"НАЙДИТЕ КАЗАРМУ, ПОТОМ ^A", "ВНИЗУ ЗНАЧКИ ПОСТРОЕК: КАЗАРМА"},
-        {"ВЫБЕРИТЕ БОЙЦА, ПОТОМ ^A", ""}, {"^B — ОТМЕНА, ^C — СТРОЙКА", ""}, {"^B — ОБРАТНО В ПОЛЕ", ""}, {"ВЫБЕРИТЕ УМЕНИЕ, ПОТОМ ^A", ""} };     /* четыре последних — только для пада */
+        {"ВЫБЕРИТЕ БОЙЦА, ПОТОМ ^A", ""}, {"^B — ОТМЕНА, ^C — СТРОЙКА", ""}, {"^B — ОБРАТНО В ПОЛЕ", ""}, {"ВЫБЕРИТЕ УМЕНИЕ, ПОТОМ ^A", ""}, {"^Z — СЛЕДУЮЩИЙ ДОМ", ""}, {"^C, ПОТОМ ^Z — В КАЗАРМУ", ""} };     /* шесть последних — только для пада */
     u8 n;
     BEGIN(3)
     for (;;) {
@@ -99,7 +99,7 @@ static void m1_hint(void) {
         if (n != ms_var[4]) { ms_var[4] = n; ms_var[5] = 0; ms_var[6] = 0; tip_off(); continue; }
         if (!n || ++ms_var[5] < (n == 8 || n == 9 || n == 14 ? 9 : ms_var[6] ? 75 : 35) || ms_var[6] > 3) continue;      /* 9 секунд покоя, потом раз в 20; в бою — через две */
         ms_var[5] = 0; ms_var[6]++;
-        tip(say_[n][ptr_on != 0], n == 1 || n == 12 ? (u8)bld_near(M1_START, SD_ME, BT_HQ) : n == 4 || n == 13 ? (u8)bld_near(M1_START, SD_ME, BT_BARR) : 0, n == 2 || n == 10 ? PA_BUILD : n == 9 || n == 14 ? PA_SKILL : 0, n == 2 ? BT_MEAT : n == 10 ? BT_BARR : 0);
+        tip(say_[n][ptr_on != 0], n == 1 || n == 12 ? (u8)bld_near(M1_START, SD_ME, BT_HQ) : n == 4 || n == 13 || n > 14 ? (u8)bld_near(M1_START, SD_ME, BT_BARR) : 0, n == 2 || n == 10 ? PA_BUILD : n == 9 || n == 14 ? PA_SKILL : 0, n == 2 ? BT_MEAT : n == 10 ? BT_BARR : 0);
         if (n == 7) event_cell = M1_FORD;
     }
     END

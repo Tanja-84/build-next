@@ -82,7 +82,7 @@ for f, t in src.items():
         if len(m.group(2)) > 37: rep('подсказка ' + f, m.group(2), len(m.group(2)), 37)
 # подсказки новичку: строка вестей держит 31 знак
 t = src['mis1.c']
-for s in lit(t[t.index('say_[15][2] = {'):t.index('u8 n;', t.index('say_[15][2] = {'))]):
+for s in lit(t[t.index('say_[17][2] = {'):t.index('u8 n;', t.index('say_[17][2] = {'))]):
     if len(s) > 31: rep('совет', s, len(s), 31)
 # разговоры: страница реплики — пять строк по 232 точки, иначе последняя уедет на отдельный лист
 def said(f, t):

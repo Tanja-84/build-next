@@ -1,6 +1,6 @@
 """byhand.py — кампания руками: тот же полководец, что в campaign.py, но каждый приказ он отдаёт мышью через панель, со скоростью
-   человеческой руки, и пока рука занята, бой не ждёт.
-   python3 tools/byhand.py [-dСЛОЖНОСТЬ] [-mМИНУТ] [-v] 1a 2 ...   — без имён все 24 пути. «Промах» — нажал, а вышло не то, что хотел."""
+   человеческой руки, и пока рука занята, бой не ждёт. С -p — геймпадом: курсор левым стиком, карта правым, значки через C.
+   python3 tools/byhand.py [-p] [-dСЛОЖНОСТЬ] [-mМИНУТ] [-v] 1a 2 ...   — без имён все 24 пути. «Промах» — нажал, а вышло не то, что хотел."""
 import sys
 import campaign as K
 from campaign import *
@@ -65,6 +65,8 @@ class ByHand(Bot):
             s.key(Y)
         return 0
     def at_mini(s, c, b=1): s.click(*s.on_mini(c), b)
+    def strike(s, c): s.icon(0); s.at_mini(c)               # идти с боем
+    def twice(s): s.hold(2, b=1); s.hold(3); s.hold(2, b=1); s.hold(4)
     # ---- те же команды, что принимает почтовый ящик, но руками
     def cmd(s, c, a=0, b=0, d=0):
         s.talk()
@@ -79,7 +81,7 @@ class ByHand(Bot):
         n = len(s.army(us)); s.key(X)
         if s.m.r16('sel_n') < min(60, n): s.key(X)
         if s.m.r16('sel_n') < min(60, n) - 2 and not s.busy(): s.fail('X взял не всех')
-        s.icon(0); s.at_mini(c); return 0
+        s.strike(c); return 0
     def c_build(s, t, near, d):
         w, h, ov = s.size[t]; m = s.m; me = s.side(1); cost = int.from_bytes(m.rom[m.sym['btype'] + 20 * t + 2:m.sym['btype'] + 20 * t + 4], 'big')
         hq = [b for b in s.blds() if b.side == ME and b.type == 0 and b.state == 2]
@@ -124,10 +126,10 @@ class ByHand(Bot):
         if s.sent.get(i, (0, 0))[0] == c and s.m.frames - s.sent[i][1] < 170: return 0      # этот корабль уже ушёл вместе с товарищами
         if not (s.pick_hero(i) if q[50] else s.pick_unit(i)): return -1
         if ship and o == 2:
-            x, y = s.m.s16('cur_x'), s.m.s16('cur_y'); s.hold(2, b=1); s.hold(3); s.hold(2, b=1); s.hold(4)      # двойной щелчок: все такие же
+            x, y = s.m.s16('cur_x'), s.m.s16('cur_y'); s.twice()      # двойной щелчок: все такие же
         for k in range(1, s.m.r16('unit_hi') + 1):
             if s.m.mem('units', 64 * k, 64)[58]: s.sent[k] = (c, s.m.frames)
-        if o == 2: s.icon(0); s.at_mini(c)
+        if o == 2: s.strike(c)
         else: s.at_mini(c, 2)
         return 0
     def c_skill(s, i, k, d):
@@ -148,17 +150,83 @@ class ByHand(Bot):
             if s.pick_bld(b) and (q := s.slot(PA_REPAIR)): s.icon(q[0])
         return 0
 
+class ByPad(ByHand):
+    """то же геймпадом: левый стик водит курсор, правый — карту; C открывает значки, Z листает в них дома, влево от значков — мини-карта"""
+    def __init__(s, *a, **k): super().__init__(*a, **k); s.m.w16('tv_pad', 1)
+    def goto(s, x, y):
+        x = max(6, min(313, int(x))); y = max(6, min(153, int(y)))
+        if s.m.r8('in_panel'): s.key(B)
+        for _ in range(8):
+            dx, dy = x - s.m.s16('cur_x'), y - s.m.s16('cur_y'); n = (max(abs(dx), abs(dy)) + 6) // 7
+            if not n or s.busy(): return
+            for i in range(n): s.hold(1, dx * (i + 1) // n - dx * i // n, dy * (i + 1) // n - dy * i // n)
+            s.hold(2)
+    def click(s, x, y, b=1): s.goto(x, y); s.key(A)
+    def seen(s, c, far): x, y = s.on_scr(c); return far <= x < 320 - far and far <= y < 154 - far
+    def look(s, c, far=16):
+        if s.seen(c, far): return
+        if s.m.r8('place_bt') == NOPLACE and max(abs(v) for v in s.off(c)) > 300: return s.mini(c, A)
+        for _ in range(200):                               # правый стик, пока не встанет посередине
+            dx, dy = s.off(c); cam = s.cam()
+            if s.busy() or abs(dx) < 24 and abs(dy) < 16: break
+            for i, v in enumerate((dx, dy)): s.m.w16('tv_pad', max(-12, min(12, v)), 2 + 2 * i)
+            s.hold(1)
+            if s.cam() == cam: s.hold(2)
+            if s.cam() == cam: break                       # край карты
+        s.hold(3)
+    def off(s, c): x, y = s.on_scr(c); return x - 160, y - 80
+    def mini(s, c, k):
+        """мини-карта с пада: в значки, влево за край, курсор на место, кнопка"""
+        for _ in range(8):
+            if s.m.r8('in_panel') == 2 or s.busy(): break
+            s.key(LEFT if s.m.r8('in_panel') else CC)
+        if s.m.r8('in_panel') != 2: return s.busy() or s.fail('карта не открылась')
+        w, h = s.m.r8('map_w'), s.m.r8('map_h'); x, y = s.on_mini(cell(max(1, min(w - 2, c & 63)), max(1, min(h - 2, c >> 6))))
+        for _ in range(90):
+            dx, dy = x - s.m.s16('cur_x'), y - s.m.s16('cur_y'); q = (LEFT if dx < 0 else RIGHT if dx > 0 else 0) | (UP if dy < 0 else DOWN if dy > 0 else 0)
+            if not q or s.busy(): break
+            s.hold(4 if min(abs(v) for v in (dx, dy) if v) > 5 else 1, pad=q); s.hold(1)
+        s.key(k)
+    def icon(s, i):
+        if s.m.r8('in_panel') != 1: s.key(CC)
+        if s.m.r8('in_panel') != 1: return s.busy() or s.fail('значки не открылись')
+        for _ in range(8):
+            p = s.m.r8('pslot')
+            if p == i or s.busy(): break
+            s.key(DOWN if (p ^ i) & 4 else RIGHT if p < i else LEFT)
+        s.key(A)
+    def pick_bld(s, b):
+        if s.m.r8('sel_bld') == b.i: return 1
+        if b.type in (0, 2, 3, 4, 5, 7, 8, 9) and b.state == 2:      # дом с делом: в значках его находит Z, карта стоит на месте
+            for _ in range(4):
+                if s.m.r8('sel_bld') or s.busy() or not s.m.r16('sel_n'): break
+                s.key(B)
+            if s.m.r8('in_panel') != 1: s.key(CC)
+            for _ in range(12):
+                if s.m.r8('sel_bld') == b.i: return 1
+                if s.busy() or s.m.r8('in_panel') != 1: break
+                s.key(Z)
+        return super().pick_bld(b)
+    def at_mini(s, c, b=1): s.look(c, 24); s.click(*s.on_scr(c))
+    def strike(s, c):
+        if s.seen(c, 8): s.goto(*s.on_scr(c)); s.key(Z)
+        else: s.mini(c, Z)
+    def twice(s): s.hold(2, pad=A); s.hold(3); s.hold(2, pad=A); s.hold(4)
+
 def run(a):
     key, head, log, S = K.run(a); b = LAST[0]; f = max(1, b.m.frames)
     return key, head, log + ['  рука: %d нажатий, %.0f в минуту; промахи: %s' % (b.acts, b.acts * 3600 / f, ', '.join('%s %d' % q for q in b.miss.items()) or 'нет')], S
 LAST = [None]
-class Kept(ByHand):
-    def __init__(s, *a, **k): LAST[0] = s; super().__init__(*a, **k)
-K.Bot = Kept
+def kept(kind):
+    class Kept(kind):
+        def __init__(s, *a, **k): LAST[0] = s; super().__init__(*a, **k)
+    return Kept
+Kept = K.Bot = kept(ByHand)
 if __name__ == '__main__':
     diff = 1; ks = []
     for a in sys.argv[1:]:
-        if a.startswith('-m'): Bot.limit = int(a[2:]) * 3600
+        if a == '-p': K.Bot = kept(ByPad)
+        elif a.startswith('-m'): Bot.limit = int(a[2:]) * 3600
         elif a.startswith('-d'): diff = int(a[2:])
         elif a != '-v': ks += [k for k in RUNS if k == a or re.match(a + r'[a-z]$', k)]
     won = 0; ks = ks or list(RUNS)
