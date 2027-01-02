@@ -206,14 +206,23 @@ const autosave = () => { if (live && played > 1800) keep('auto'); };
 /* ---------- питание ---------- */
 function cold() { mem8.set(rom, M.stage()); M.load(rom.length); named = ''; names();          // снимки состояния ходят через тот же буфер: прошивку кладём заново
   const s = store.get('sram'); if (s) try { const a = unpack(s); if (a.length === 16384) mem8.set(a, M.sram()); } catch { /* испорчено — начнём с чистой */ } M.overclock($('oc').checked ? 200 : 100); M.ym_clean($('ym').checked ? 1 : 0); played = 0; idle(); subP = -1; snd.clear(); }
+/* Геймпад для браузера не движение: без этой просьбы экран погаснет посреди боя. Окно вправе отказать, тогда играем как есть. */
+let awake = null, asking = false;
+async function keepAwake() {
+  const need = () => live && !hidden && !offstage, pol = document.permissionsPolicy || document.featurePolicy;
+  if (!need()) { const w = awake; awake = null; if (w) w.release().catch(() => {}); return; }
+  if (awake || asking || !navigator.wakeLock || (pol && !pol.allowsFeature('screen-wake-lock'))) return;
+  asking = true; try { const w = awake = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (awake === w) awake = null; }); } catch { /* нельзя так нельзя */ } asking = false;
+  if (awake && !need()) keepAwake();
+}
 function power(v, fresh) {
   on = v; $('power').setAttribute('aria-pressed', v); document.body.classList.toggle('on', v);
-  if (!v) { resumeText = live && played > 600 ? freeze() : null; if (resumeText) store.set('auto', C.hash + '|' + resumeText); live = false; waiting = false; document.body.classList.remove('playing'); fbuf.fill(0); scr.draw(fbuf, mode); doc.style.setProperty('--glow', '0 0 0'); snd.clear(); plate(!!resumeText); return; }
+  if (!v) { resumeText = live && played > 600 ? freeze() : null; if (resumeText) store.set('auto', C.hash + '|' + resumeText); live = false; waiting = false; document.body.classList.remove('playing'); fbuf.fill(0); scr.draw(fbuf, mode); doc.style.setProperty('--glow', '0 0 0'); snd.clear(); plate(!!resumeText); keepAwake(); return; }
   if (fresh) cold();
 }
 async function play(fresh) {
   waiting = false; if (fresh) { cold(); store.del('auto'); } else if (!on) power(true, true);
-  live = true; on = true; document.body.classList.add('playing', 'on'); $('power').setAttribute('aria-pressed', true); subP = -1; cv.focus({ preventScroll: true }); await soundOn(); if (snd.ctx) M.rate(Math.round(snd.rate));
+  live = true; on = true; document.body.classList.add('playing', 'on'); $('power').setAttribute('aria-pressed', true); subP = -1; cv.focus({ preventScroll: true }); keepAwake(); await soundOn(); if (snd.ctx) M.rate(Math.round(snd.rate));
   setTimeout(() => { if (live && snd.ctx && snd.ctx.state !== 'running') { osd('ЗВУК ВКЛЮЧИТСЯ ОТ ЩЕЛЧКА ИЛИ КЛАВИШИ', true); snd.ctx.onstatechange = () => { if (snd.ctx.state === 'running') { snd.ctx.onstatechange = null; osd('ЗВУК ЕСТЬ'); } }; } }, 700);
 }
 function plate(resume) {
@@ -279,10 +288,16 @@ function gpMeet(g) {
   gpHand = true; gpOwn = null; try { gpOwn = JSON.parse(store.get('gp.' + g.id)); } catch { /* назначим заново */ }
   $('learn').hidden = false; gpTell(); keysTable(); names(); osd(gpOwn || g.mapping === 'standard' ? 'ГЕЙМПАД НАШЁЛСЯ' : 'ГЕЙМПАД НЕЗНАКОМЫЙ: ОТКРОЙТЕ НАСТРОЙКУ');
 }
+/* Геймпадом система зовёт и клавиатуру с макросами, и приёмник мыши, и стоять такой призрак может первым. Слушаем того, на ком нажали последним. */
+let gpHeld = new Map();
+function gpPick(all) {
+  let hot = null; const held = new Map(); for (const p of all) { const n = p.buttons.filter(b => b.pressed).length; if (n > (gpHeld.get(p.index) || 0)) hot = p; held.set(p.index, n); }
+  gpHeld = held; return hot || all.find(p => gp && p.index === gp.index) || all[0] || null;
+}
 function gpPoll() {                                         // каждый показ экрана: и до включения, и пока страница пролистнута к описанию кнопок
-  if (gpBan) return; let g = null; try { g = [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length > 5) || null; } catch { gpBan = true; $('gonote').textContent = 'Геймпад в это окно браузер не пускает. Мышь и клавиши работают.'; }
+  if (gpBan) return; let g = null; try { g = gpPick([...navigator.getGamepads()].filter(p => p && p.connected && p.buttons.length > 5)); } catch { gpBan = true; $('gonote').textContent = 'Геймпад в это окно браузер не пускает. Мышь и клавиши работают.'; }
   if (!g) { if (gp) { gp = lesson = null; gpHand = gpStick = false; names(); gpRaw = 0; gpSt = [0, 0, 0, 0]; light(); $('learn').hidden = true; osd('ГЕЙМПАД ОТКЛЮЧИЛСЯ'); if (live && inBattle()) tap(PAD.START); } return; }      // села батарейка — пауза, а не разгром
-  if (!gp || gp.id !== g.id) gpMeet(g); gp = g;
+  if (!gp || gp.id !== g.id || gp.index !== g.index) gpMeet(g); gp = g;
   const dn = g.buttons.map(b => b.pressed || b.value > .5), was = gpRaw; let bits = 0;
   if (lesson) { study(dn, g.axes); return; }
   if (gpOwn) { for (const [bit, k, v] of gpOwn) if (k < 100 ? dn[k] : Math.abs((g.axes[k - 100] || 0) - v) < .25) bits |= bit; } else dn.forEach((v, i) => { if (v) bits |= GPB[gpKind][i] || 0; });
@@ -432,9 +447,9 @@ $('bars').innerHTML = C.bars.map(b => `<div><span>${b[0]}</span><strong>${b[1]}<
 /* ---------- включение ---------- */
 function size() { const r = cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 3), w = Math.max(320, Math.round(r.width * d)), h = Math.max(224, Math.round(r.width * d * .7)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; if (M && scr) scr.draw(fbuf, mode); } }
 const ro = new ResizeObserver(size); ro.observe(cv0);
-const io = new IntersectionObserver(es => { const v = es[es.length - 1].intersectionRatio; offstage = v < .3; if (offstage) { keyBits = 0; held.clear(); snd.clear(); } }, { threshold: [0, .3, .6] }); io.observe(cv0);
+const io = new IntersectionObserver(es => { const v = es[es.length - 1].intersectionRatio; offstage = v < .3; if (offstage) { keyBits = 0; held.clear(); snd.clear(); } keepAwake(); }, { threshold: [0, .3, .6] }); io.observe(cv0);
 for (const n of ['pointerdown', 'touchend', 'keydown']) document.addEventListener(n, () => { if (live && snd.ctx && snd.ctx.state !== 'running') snd.ctx.resume(); }, true);      // пад включил без звука — звук придёт с первым щелчком
-document.addEventListener('visibilitychange', () => { hidden = document.hidden; if (hidden) { autosave(); keyBits = 0; held.clear(); if (snd.ctx) snd.ctx.suspend(); } else if (snd.ctx && live) snd.ctx.resume(); });
+document.addEventListener('visibilitychange', () => { hidden = document.hidden; if (hidden) { autosave(); keyBits = 0; held.clear(); if (snd.ctx) snd.ctx.suspend(); } else if (snd.ctx && live) snd.ctx.resume(); keepAwake(); });
 addEventListener('pagehide', autosave);
 $('vol').value = store.get('vol') ?? 80; $('oc').checked = store.get('oc') === '1'; $('ym').checked = store.get('ym') === '1'; { const s = store.get('sub'); if (s !== null) wantSubs = s === '1'; $('sub').checked = wantSubs; $('subs').hidden = !wantSubs; }
 setMode(+(store.get('mode') ?? 0) % 3);
