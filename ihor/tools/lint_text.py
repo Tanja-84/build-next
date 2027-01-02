@@ -57,7 +57,7 @@ for n, h in re.findall(r'\{"([^"]+)", "([^"]+)", -?\d+, -?\d+, -?\d+,', src['her
     if w(h) > 300: rep('реликвия', h, w(h), 300)
 t = src['kitchen.c']
 for s in lit(t[t.index('ingr_hint[12] = {'):t.index('};', t.index('ingr_hint[12] = {'))]):
-    if w(s) > 300 or len(s) > 38: rep('припас', s, w(s), 300)
+    if w(s) > 300 or len(s) > 36: rep('припас', s, w(s), 300)
 # бой: цели, сообщения; меню; подсказки тайловым шрифтом
 for f, t in src.items():
     for m in re.finditer(r'goal_set\(\d, (?:F\(\w+\) \? )?"([^"]*)"(?: : "([^"]*)")?', t):
@@ -67,7 +67,7 @@ for f, t in src.items():
         if len(m.group(1)) > 10: rep('цель ' + f, m.group(1), len(m.group(1)), 10)
     for m in re.finditer(r'\bmsg(?:_at)?\((?:[^"();]*\? )?"([^"]*)"(?: : "([^"]*)")?', t):
         for s in m.groups():
-            if s and len(s) > 27: rep('весть ' + f, s, len(s), 27)
+            if s and len(s) > 30: rep('весть ' + f, s, len(s), 30)
     for m in re.finditer(r'\bask\((?:[^"]*?), "((?:[^"\\]|\\.)*)",\s*((?:"(?:[^"\\]|\\.)*"|NULL)),\s*((?:"(?:[^"\\]|\\.)*"|NULL)),\s*((?:"(?:[^"\\]|\\.)*"|NULL))', t):
         q = m.group(1); op = [lit(x)[0] for x in m.groups()[1:] if x != 'NULL']; cx = 0; n = 1
         for wd, wk in words(q):
@@ -80,10 +80,33 @@ for f, t in src.items():
         if len(m.group(1)) > 37: rep('подсказка ' + f, m.group(1), len(m.group(1)), 37)
     for m in re.finditer(r'\{"([^"]*)", "([^"]*)", 0\}', t):
         if len(m.group(2)) > 37: rep('подсказка ' + f, m.group(2), len(m.group(2)), 37)
-# подсказки новичку: строка вестей держит 31 знак
+# подсказки новичку: строка вестей держит 30 знаков
 t = src['mis1.c']
 for s in lit(t[t.index('say_[17][2] = {'):t.index('u8 n;', t.index('say_[17][2] = {'))]):
-    if len(s) > 31: rep('совет', s, len(s), 31)
+    if len(s) > 30: rep('совет', s, len(s), 30)
+# панель: слова стоят внутри золотой рамки (rom/panel.c), буквы тут по 8 точек, поэтому считаем знаки
+def fit(k, s, m):
+    if len(s) > m: rep(k, s, len(s), m)
+def table(f, name): t = src[f]; i = t.index(name); return t[i:t.index('};\n', i)]      # до конца таблицы
+def brief(s, n): return s if len(s) <= n else re.split('[ -]', s, maxsplit=1)[-1]      # как brief() в прошивке: от длинного имени остаётся главное слово
+for q in table('udata.c', 'const UType utype[').split('\n'):
+    m = re.search(r', (\d+), (\d+), "([^"]+)"\}', q)
+    if not m: continue
+    n = m.group(3); fit('боец', brief(n, 12), 12); fit('боец в отряде', brief(n, 13), 13)
+    if int(m.group(2)) and 'UF_CIV' not in q: fit('наём', '%s  МЯСО 9  ИХОР %s' % (brief(n, 12), m.group(1)), 30); fit('очередь', n + ' +4', 18)
+for cost, n, h in re.findall(r'\{\d+, (\d+),[^"]*"([^"]+)", "([^"]*)"\}', table('udata.c', 'const BType btype[')): fit('здание', n, 18); fit('здание', '%s  ИХОР %s' % (n, cost), 30); fit('здание', h, 30)
+for s in lit(re.search(r'fac_name\[7\] = \{(.*?)\}', src['udata.c']).group(1)): fit('сторона', s, 18)
+for n, h, mana in re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), IC_SK_', src['hero.c']): fit('умение', '%s  МАНА %s' % (n, mana), 30)
+# надписи, врезанные в рейку: обрываются двумя кольцами и до угла не доходят
+for pl, n in re.findall(r'MIS\(\d+, "([^"]+)", "([^"]+)"', src['mis3.c']): fit('пауза', 'ПАУЗА. ' + n, 28); fit('карта', 'МИССИЯ 13. ' + n, 33); fit('карта', pl, 33)
+for s in lit(re.search(r'const Char chars\[CH_N\] = \{(.*?)\};', src['chars.c'], re.S).group(1)): fit('говорит', s, 28)
+for f, t in src.items():
+    for s in re.findall(r'cine_menu\("([^"]*)"', t): fit('меню ' + f, s, 36)
+    for s in re.findall(r'talk_cap = "([^"]*)"', t): fit('диктор ' + f, s, 33)
+q = lit(re.search(r'ingr_caps\[12\] = \{(.*?)\};', src['hero.c'], re.S).group(1)); assert len(q) == 12
+for i, a in enumerate(q):
+    fit('припас', a, 19); fit('котёл', a + ' — ДВАЖДЫ', 36)
+    for b in q[i + 1:]: fit('котёл', a + ' + ' + b, 36)
 # разговоры: страница реплики — пять строк по 232 точки, иначе последняя уедет на отдельный лист
 def said(f, t):
     for m in re.finditer(r'\bsay\((\w+), ((?:"(?:[^"\\]|\\.)*"|[^;"]|\n)*?)\);', t): yield from lit(m.group(2))

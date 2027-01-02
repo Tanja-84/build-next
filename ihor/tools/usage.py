@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""usage.py — сколько железа занимает игра на самом деле. Проигрывает четыре тяжёлых боя ботом и пишет пики в web/usage.txt (их показывает страница)."""
+"""usage.py [глава …] — сколько железа занимает игра на самом деле. Бот проигрывает все двадцать четыре пути кампании (или названные главы),
+пики пишутся в web/usage.txt: их показывает страница. Полторы минуты на четырёх ядрах."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from campaign import *
@@ -33,11 +34,11 @@ def one(key):
             if not done % 20: b.look(not done % 60)
     b.m.frame = frame; getattr(CMP, 'm%d' % k)(b); b.look(); return key, b.peak, b.m.info()['sp_min'], b.m.info()['dma_over']
 if __name__ == '__main__':
-    with Pool(4) as p: R = p.map(one, sys.argv[1:] or ['7a', '10a', '11c', '13a'], chunksize=1)
+    with Pool(4) as p: R = p.map(one, sys.argv[1:] or list(CMP.RUNS), chunksize=1)
     for r in R: print(r)
     P = {k: max(r[1][k] for r in R) for k in R[0][1]}
     m = MD(); ram = m.sym['__bss_end'] & 0xFFFF; stack = max(0x10000 - (r[2] & 0xFFFF) for r in R)
     out = dict(P, ram=ram + stack, stack=stack)
     with open(os.path.join(ROOT, 'web', 'usage.txt'), 'w') as f:
-        f.write('# пики по четырём тяжёлым боям, tools/usage.py\n' + ''.join('%s = %.1f\n' % kv for kv in sorted(out.items())))
+        f.write('# пики по боям кампании (%s), tools/usage.py\n' % ' '.join(r[0] for r in R) + ''.join('%s = %.1f\n' % kv for kv in sorted(out.items())))
     print(out)

@@ -65,10 +65,10 @@ static u16 ic_tile(u8 i) { return i < 8 ? (u16)(T_ICON + i * 9) : (u16)(T_MINI +
 static void put_icon(u8 slot, u16 x, u16 y, u8 pal) { u16 k; for (k = 0; k < 9; k++) plane_put(VRAM_WINDOW, (u16)(x + k % 3), (u16)(y + k / 3), ATTR(pal, 1, ic_tile(slot) + k)); }
 static void kit_draw(u8 cur, const u8 *pot, u8 np) {
     u8 i; char s[4];
-    for (i = 0; i < 12; i++) { put_icon(i, (u16)(2 + i * 3), 21, ingr[i] ? 2 : 3); s[0] = (char)('0' + (ingr[i] > 9 ? 9 : ingr[i])); s[1] = 0; txt8n(VRAM_WINDOW, (u16)(2 + i * 3), 24, i == cur ? ">" : "", 3, 1); txt8n(VRAM_WINDOW, (u16)(3 + i * 3), 24, s, i == cur ? 3 : 0, 2); }
-    { char t[64], *d = t; for (i = 0; i < np; i++) { if (i) d = fmt_s(d, " + "); d = fmt_s(d, ingr_caps[pot[i]]); } *d = 0; txt8n(VRAM_WINDOW, 2, 20, np > 2 ? "В ОГОНЬ!" : np ? t : "КОТЁЛ ЖМЫХА. ТРИ КУСКА — И В ОГОНЬ", np ? 0 : 3, 37); }
-    txt8n(VRAM_WINDOW, 2, 26, ingr[cur] ? ingr_caps[cur] : "ПУСТО", 3, 19); txt8n(VRAM_WINDOW, 2, 27, ingr[cur] ? ingr_hint[cur] : "", 0, 37);
-    { char t[24]; u16 k; keyed(t, np ? "^B — ВЫНУТЬ" : "^B — УЙТИ", 18); k = slen(t); txt8n(VRAM_WINDOW, 21, 26, "", 0, (u16)(17 - k)); txt8n(VRAM_WINDOW, (u16)(38 - k), 26, t, 0, k); }      /* единственный экран без строки «Уйти» */
+    for (i = 0; i < 12; i++) { put_icon(i, (u16)(2 + i * 3), 20, ingr[i] ? 2 : 3); s[0] = (char)('0' + (ingr[i] > 9 ? 9 : ingr[i])); s[1] = 0; txt8n(VRAM_WINDOW, (u16)(2 + i * 3), 23, i == cur ? ">" : "", 3, 1); txt8n(VRAM_WINDOW, (u16)(3 + i * 3), 23, s, i == cur ? 3 : 0, 2); }
+    { char t[64], *d = t; for (i = 0; i < np; i++) { if (i && pot[i] == pot[0]) { d = fmt_s(d, " — ДВАЖДЫ"); break; } if (i) d = fmt_s(d, " + "); d = fmt_s(d, ingr_caps[pot[i]]); } *d = 0; rail_top(0); rail_tag(0, 2, np > 2 ? "В ОГОНЬ!" : np ? t : "КОТЁЛ ЖМЫХА. ТРИ КУСКА — И В ОГОНЬ", np ? 0 : 3); }
+    txt8n(VRAM_WINDOW, 2, 25, ingr[cur] ? ingr_caps[cur] : "ПУСТО", 3, 19); txt8n(VRAM_WINDOW, 2, 26, ingr[cur] ? ingr_hint[cur] : "", 0, 36);
+    { char t[24]; u16 k; keyed(t, np ? "^B — ВЫНУТЬ" : "^B — УЙТИ", 18); k = slen(t); txt8n(VRAM_WINDOW, 21, 25, "", 0, (u16)(17 - k)); txt8n(VRAM_WINDOW, (u16)(38 - k), 25, t, 0, k); }      /* единственный экран без строки «Уйти» */
 }
 /* ---------- что творится в котле: куски летят дугой, варево булькает ---------- */
 #define T_FLY 140                                             /* 9: кусок в полёте, в красках кухни */
@@ -82,7 +82,7 @@ static void plop(void) { u16 i; fly.on = 0; if (fly.back) return; for (i = 0; i 
 static void fly_go(u8 i, u8 back) { if (fly.on) plop(); dma_push(A16(FLY_GFX + (u32)i * 288), T_FLY * 32, 144); fly.pal = ATTR(A16(FLY_LINE)[i], 0, T_FLY); fly.on = 1; fly.back = back; fly.t = 0; fly.x = (s16)(16 + i * 24); }
 static void kit_idle(void) {
     u16 i;
-    if (fly.on) { s16 t = (s16)(fly.back ? 32 - fly.t : fly.t), x = (s16)(fly.x + (s16)((s16)(POT_X - 12 - fly.x) * t >> 5)), y = (s16)(158 - ((s16)(92 * t) >> 5) - ((s16)(88 * t) * (s16)(32 - t) >> 8)), h = (s16)(t > 20 ? (POT_Y + 7 - y) >> 3 : 3); if (h > 3) h = 3;
+    if (fly.on) { s16 t = (s16)(fly.back ? 32 - fly.t : fly.t), x = (s16)(fly.x + (s16)((s16)(POT_X - 12 - fly.x) * t >> 5)), y = (s16)(FIELD_H - 2 - ((s16)((FIELD_H - 68) * t) >> 5) - ((s16)(88 * t) * (s16)(32 - t) >> 8)), h = (s16)(t > 20 ? (POT_Y + 7 - y) >> 3 : 3); if (h > 3) h = 3;
         if (h > 0) for (i = 0; i < 3; i++) spr_put((s16)(x + i * 8), y, SPR_SIZE(1, h), (u16)(fly.pal + i * 3)); if (++fly.t > 32) plop(); }
     if (boil) boil--; if (!rnd_n(boil ? 3 : 14)) bub_new((s16)(108 + rnd_n(84)), (s16)(POT_Y - 9 + rnd_n(4)), 0, (s8)(-2 - rnd_n(4)));
     for (i = 0; i < 12; i++) if (bub[i].t) {
@@ -102,7 +102,7 @@ u8 cauldron(void) {
     pic_show(SC_KITCHEN, PF_FIRE | PF_FLAME); kit_load();
     if (!g.brews) { say(CH_ZHMYH, "Правило одно: в котёл идут трое. Двое — это закуска, четверо — это политика."); say(CH_ZHMYH, "Мешай что хочешь. Рота съест. Рота уже ела прошлый суп."); }
 again:
-    talk_hush(); cine_skip = 0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FLAT)); pal_panel[48 + 4] = 0x0CE;
+    talk_hush(); cine_skip = 0; rail_box(0); pal_panel[48 + 4] = 0x0CE;
     copy_words(&pal_panel[32], uni, 14);
     for (i = 0; i < 12; i++) { while (dma_room() < 144) { spr_begin(); idle_draw(); frame_end(); } dma_push(A16(ICONS + (u32)(IC_IN_EYE + i) * 288), (u16)(ic_tile(i) * 32), 144); } spr_begin(); idle_draw(); frame_end(); ptr_load(); n = 0; dr = 1; pad_down = 0; mouse_down = 0; pg_calm = HASTE;
     if (!ingr[cur]) { for (i = 0; i < 11 && !ingr[i]; i++) ; cur = i; }      /* рука ложится на то, что есть */
@@ -110,7 +110,7 @@ again:
         if (dr) { kit_draw(cur, pot, n); dr = 0; }
         spr_begin(); ptr_draw(); idle_draw(); frame_end(); calm();
         if (pad_down & K_LEFT) { cur = (u8)((cur + 11) % 12); dr = 1; sfx(SFX_CLICK); } if (pad_down & K_RIGHT) { cur = (u8)((cur + 1) % 12); dr = 1; sfx(SFX_CLICK); }
-        { int go = (pad_down & (K_A | K_C | K_START)) != 0; if (ptr_move() || mouse_down) { if (cur_y >= 168 && cur_y < 200 && cur_x >= 16 && cur_x < 304) { u8 q = (u8)((cur_x - 16) / 24); if (q != cur) { cur = q; dr = 1; } if (mouse_down & MB_L) go = 1; } }
+        { int go = (pad_down & (K_A | K_C | K_START)) != 0; if (ptr_move() || mouse_down) { if (cur_y >= 160 && cur_y < 192 && cur_x >= 16 && cur_x < 304) { u8 q = (u8)((cur_x - 16) / 24); if (q != cur) { cur = q; dr = 1; } if (mouse_down & MB_L) go = 1; } }
           if (go) { if (!ingr[cur]) sfx(SFX_DENY); else { pot[n++] = cur; ingr[cur]--; sfx(SFX_PICK); fly_go(cur, 0); dr = 1; } } }
         if ((pad_down & K_B) || (mouse_down & MB_R)) { sfx(SFX_BACK); if (!n) { pad_down = 0; mouse_down = 0; idle_draw = pic_draw; break; } ingr[pot[--n]]++; fly_go(pot[n], 1); dr = 1; }
         pad_down = 0; mouse_down = 0;

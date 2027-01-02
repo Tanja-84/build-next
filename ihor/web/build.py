@@ -66,7 +66,7 @@ def fonts():
 
 
 def usage(rom):
-    """Честные цифры: сколько из железа занято. Измеренное берётся из build/usage.txt (tools/usage.py)."""
+    """Честные цифры: сколько из железа занято. Измеренное берётся из web/usage.txt (tools/usage.py)."""
     m = {}
     try:
         for ln in read(os.path.join(HERE, 'usage.txt')).splitlines():

@@ -206,13 +206,13 @@ static int draw_col(u16 cx, u16 cy, u16 n) {
     return 1;
 }
 void cam_clamp(void) {
-    s16 mx = (s16)(map_w * 16 - 16 - 320), my = (s16)(map_h * 16 - 16 - 160);
+    s16 mx = (s16)(map_w * 16 - 16 - 320), my = (s16)(map_h * 16 - 16 - FIELD_H);
     if (cam_x > mx) cam_x = mx;
     if (cam_x < 16) cam_x = 16;
     if (cam_y > my) cam_y = my;
     if (cam_y < 16) cam_y = 16;
 }
-void cam_center(u16 c) { cam_x = (s16)(CX(c) * 16 + 8 - 160); cam_y = (s16)(CY(c) * 16 + 8 - 80); cam_clamp(); }
+void cam_center(u16 c) { cam_x = (s16)(CX(c) * 16 + 8 - 160); cam_y = (s16)(CY(c) * 16 + 8 - FIELD_H / 2); cam_clamp(); }
 void map_redraw(void) { view_ok = 0; }
 /* Камера прыгнула: оба слоя собираем в памяти и меняем одним гашением — до него на экране стоит прежнее место, полос не видно.
  * Строки таблицы имён идут целиком, по 64 слова: четыре задания DMA вместо сорока четырёх, иначе в одно гашение не влезть. */

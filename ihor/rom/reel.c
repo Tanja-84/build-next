@@ -41,7 +41,7 @@ static u16 crowd(u8 bit, u8 want) { /* самое тесное место сва
     return at;
 }
 static u8 near_bld(void) { /* чужое здание, ближайшее к середине кадра */
-    u16 i, bd = 999; u8 r = 0; s16 x = (s16)((cam_x + 160) >> 4), y = (s16)((cam_y + 80) >> 4);
+    u16 i, bd = 999; u8 r = 0; s16 x = (s16)((cam_x + 160) >> 4), y = (s16)((cam_y + FIELD_H / 2) >> 4);
     for (i = 1; i <= bld_hi; i++) { const Bld *b = &blds[i]; u16 d; if (b->state == BS_FREE || b->side == SD_ME || b->side == SD_NEUT) continue; d = (u16)(ABS((s16)b->x + (b->w >> 1) - x) + ABS((s16)b->y + (b->h >> 1) - y)); if (d < bd) { bd = d; r = (u8)i; } }
     return bd < 24 ? r : 0;
 }
@@ -72,7 +72,7 @@ static void roll(void) { /* один кадр хроники */
     const Show *s = &show[rn]; u8 i;
     if ((pad_down & (K_A | K_B | K_C | K_START)) || (mouse_down & (MB_L | MB_R | MB_S))) b_result = BR_QUIT;
     if (b_result) { spr_begin(); scene_draw(); frame_end(); return; }
-    if (!(rt & 31)) { char b[24]; txt8n(VRAM_WINDOW, 22, 20, keyed(b, (rt & 32) && !tv_off ? "НАЖМИТЕ ^S" : "", sizeof b), 3, 16); }
+    if (!(rt & 31)) { char b[24]; rail_top(0); rail_tag(0, 5, talk_cap, 3); if ((rt & 32) && !tv_off) { keyed(b, "НАЖМИТЕ ^S", sizeof b); rail_tag(0, (u16)(36 - slen(b)), b, 3); } }
     if (rt == 250) { copy_words(pal_dst, base_pal, 64); pal_fade(60); }                  /* плёнка кончилась: дальше в красках */
     if (rt % 50 == 49) { lead(s->h1); lead(s->h2); }
     if (rt % 160 == 159) for (i = 0; i < 4; i++) { u8 sd = (u8)(i ? SD_E1 + i - 1 : SD_ME); if (s->more[i] && army_of(sd) < 12) { u16 c = backstage(s->front[i], s->at[i]); squad(sd, s->more[i], XY(c), 91); } }
@@ -90,7 +90,7 @@ static void reel_setup(void) {
     for (k = 0; k < 2; k++) { u8 h = k ? s->h2 : s->h1; Unit *u; if (h >= NHERO) continue; heroes[h].on = 1; heroes[h].level = 6; u = hero_place(h, s->front[0]); if (u) u->tag = 91; }
     side[SD_WILD].foe = 0x1E; if (s->worm) maggot_put(s->worm); if (rn == 0) { herd(UG_N_SHEEP, 30, 22, 3); herd(UG_N_PEASANT, 37, 21, 3); }
     copy_words(base_pal, pal_dst, 64); for (i = 0; i < 64; i++) if (i != 14) pal_dst[i] = grey(pal_dst[i]);      /* краска 14 — ихор, её ведёт pulse_tick: золотым на плёнке светит он один */
-    rt = pt = 0; pg = hold = eye = 0; best = 0; gx = cam_x; gy = cam_y; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL));
+    rt = pt = 0; pg = hold = eye = 0; best = 0; gx = cam_x; gy = cam_y; rail_box(0);
 }
 static void reel_script(void) { talk_cap = "КИНОХРОНИКА"; say_auto = 330; say(NARR, show[rn].text); say_auto = 0; talk_cap = NULL; if (!b_result) b_result = BR_QUIT; }
 #define RB(k, mus, c, e1, e2, e3, p3) {NULL, MAP_##k##_W, MAP_##k##_H, MAP_##k##_B, mus, c, FACS(FC_RL, e1, e2, e3, FC_NEUT), FC_NEUT, FC_RL, p3, 0xFFFFFFFF, 900, reel_setup, reel_script, "КИНОХРОНИКА", NULL, MAP_##k}

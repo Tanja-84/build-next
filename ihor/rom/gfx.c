@@ -161,7 +161,7 @@ static void draw_fx(void) {
         s16 x, y; u16 t; const UFrm *q;
         if (!f->loops) continue;
         q = &FRM[ugfx[f->gfx].fi + f->frame]; x = (s16)(f->x - cam_x + q->ox); y = (s16)(f->y - cam_y + q->oy + 1);
-        if (!q->nt || x < -32 || x > 320 || y < -32 || y > 160) continue;
+        if (!q->nt || x < -32 || x > 320 || y < -32 || y > FIELD_H) continue;
         t = gfx_frame(f->gfx, f->frame, &f->slot); if (t) spr_put(x, y, q->size, ATTR(f->pal, 1, t));
     }
 }
@@ -171,14 +171,14 @@ static void draw_items(void) {
         static const u8 face[8] = {0, UG_FX_FLASK, UG_FX_POT, UG_FX_RELIC, UG_FX_CRATE, UG_FX_SACK, UG_FX_FLAG, UG_FX_POT}; u8 f = face[items[i].kind & 7];
         u8 fr = (u8)(f == UG_FX_CRATE || f == UG_FX_SACK ? a == 0 : (a >> (f != UG_FX_RELIC)) & 3); const UFrm *q = &FRM[ugfx[f].fi + fr]; u16 t;
         s16 x = (s16)(CX(items[i].cell) * 16 + 8 - cam_x + q->ox), y = (s16)(CY(items[i].cell) * 16 + 9 - cam_y + q->oy);
-        if (x < -24 || x > 320 || y < -24 || y > 160) continue;
+        if (x < -24 || x > 320 || y < -24 || y > FIELD_H) continue;
         t = gfx_frame(f, fr, &is[i]); if (t) spr_put(x, y, q->size, ATTR(2, 1, t));
     }
 }
-/* тело панели прикрыто: спрайты поля не должны вылезать ниже 160-й строки */
+/* тело панели прикрыто: спрайты поля не должны вылезать ниже рамки */
 u16 band_y, band_h;                             /* полоса поля, закрытая от спрайтов: под надписью */
 static void mask_band(void) { SprEnt *e; u16 y = band_y, left = band_h; while (left && sat_n < 78) { u16 h = left > 32 ? 32 : left, k; for (k = 0; k < 2; k++) { e = &sat[sat_n++]; e->y = (u16)(128 + y); e->size = (u16)(SPR_SIZE(1, h >> 3) | sat_n); e->attr = 0; e->x = k ? 0 : 1; } y += h; left -= h; } }
-static void mask_panel(void) { SprEnt *e; u16 n, k; if (band_h) mask_band(); n = sat_n; if (n > 76) return; e = &sat[n]; n |= SPR_SIZE(1, 4); for (k = 4; k; k--, e++) { e->y = k & 1 ? 128 + 192 : 128 + 160; e->size = ++n; e->attr = 0; e->x = k > 2; } sat_n += 4; }
+static void mask_panel(void) { SprEnt *e; u16 n, k; if (band_h) mask_band(); n = sat_n; if (n > 76) return; e = &sat[n]; n |= SPR_SIZE(1, 4); for (k = 4; k; k--, e++) { e->y = k & 1 ? 128 + FIELD_H + 32 : 128 + FIELD_H; e->size = ++n; e->attr = 0; e->x = k > 2; } sat_n += 4; }
 
 u16 sd_at[NSIDE]; static u8 sd_see[NSIDE];                  /* палитра стороны; видим ли её бойцов всегда */
 void sides_look(void) { u16 i; const Side *s = side; for (i = 0; i < NSIDE; i++, s++) { sd_at[i] = (u16)(s->pal << 13); sd_see[i] = s->share; } }
@@ -256,7 +256,7 @@ static NOINLINE void draw_bars(void) { /* полоски и звания — п�
     u16 n = 0, id; const u16 *p; const Unit *u; const Look *q;
     for (p = bar_list; *p; p++) { id = (u16)((u16)(*p - (u16)(u32)units) >> 6); u = &units[id]; q = &look[id]; if (!q->attr || !q->bar) continue;
         s16 x = (s16)((u->x >> 4) - cam_x - 8), y = (s16)((u->y >> 4) - cam_y - q->bar - (q->dy > 32 ? 18 : 0));
-        if (n < 14 && x > -16 && x < 320 && y > -8 && y < 160) { bar(x, y, u->hp, u->maxhp); n++; if (u->sel && u->rank && sat_n < 76) spr_put((s16)(x + 16), y, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_RANK1 + u->rank - 1)); }
+        if (n < 14 && x > -16 && x < 320 && y > -8 && y < FIELD_H) { bar(x, y, u->hp, u->maxhp); n++; if (u->sel && u->rank && sat_n < 76) spr_put((s16)(x + 16), y, SPR_SIZE(1, 1), ATTR(2, 1, T_FX + FXT_RANK1 + u->rank - 1)); }
     }
 }
 static NOINLINE void draw_special(u16 id) { /* 64x64 из четырёх спрайтов; летун с тенью */

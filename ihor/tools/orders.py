@@ -78,7 +78,7 @@ class Hand:
         if not s.mouse: return s.click(x, y)
         s.goto(x, y); s.fr(3, 0, 0, 0, 2); s.fr(8)
     def icon(s, i):
-        if s.mouse: return s.click(236 + (i & 3) * 24, 180 + (i >> 2) * 24)
+        if s.mouse: return s.click(228 + (i & 3) * 24, 172 + (i >> 2) * 24)
         if not s.m.r8('in_panel'): s.key(CC)
         for _ in range(12):
             c = s.m.r8('pslot')
@@ -131,7 +131,7 @@ def play(how):
     s.until(s.carts); cart = s.carts()[0].i
     for _ in range(60):
         c = s.units().get(cart)
-        if not c or c.order != O_HARVEST or not 8 < s.at(c)[1] < 150: s.wait(20); continue      # в воротах куба телега исчезает из отряда — ловим её в поле
+        if not c or c.order != O_HARVEST or not 8 < s.at(c)[1] < 142: s.wait(20); continue      # в воротах куба телега исчезает из отряда — ловим её в поле
         s.goto(*s.at(c)); s.click(m.s16('cur_x'), m.s16('cur_y'))
         if [u.i for u in s.units().values() if u.sel] == [cart]: break
         s.drop()

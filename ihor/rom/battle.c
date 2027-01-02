@@ -67,7 +67,7 @@ static void step(int input) {
 }
 void run_frames(u16 n) { u8 h = hide_cursor; hide_cursor = 1; while (n-- && !b_result) step(0); hide_cursor = h; if (reel_tick) return; pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = 0; }     /* хронике нажатия нужны: они её обрывают */
 void cam_pan(u16 c, u8 sp) {
-    s16 tx = (s16)(CX(c) * 16 + 8 - 160), ty = (s16)(CY(c) * 16 + 8 - 80); u16 guard = 600; u8 h = hide_cursor; hide_cursor = 1;
+    s16 tx = (s16)(CX(c) * 16 + 8 - 160), ty = (s16)(CY(c) * 16 + 8 - FIELD_H / 2); u16 guard = 600; u8 h = hide_cursor; hide_cursor = 1;
     while (guard-- && !b_result) {
         s16 ox = cam_x, oy = cam_y, dx = tx - cam_x, dy = ty - cam_y, sx = dx >> 4, sy = dy >> 4; if (dx > 0 && !sx) sx = 1; if (dy > 0 && !sy) sy = 1;
         if (sx > sp) sx = sp; if (sx < -(s16)sp) sx = -(s16)sp; if (sy > sp) sy = sp; if (sy < -(s16)sp) sy = -(s16)sp;
@@ -144,8 +144,8 @@ static void pause_menu(void) {
     mus_duck(1); sfx(SFX_PAGE); pad_down = pad_up = 0; mouse_down = 0;
     for (;;) {
         if (redraw) {
-            plane_rect(VRAM_WINDOW, 9, 21, 31, 7, ATTR(0, 1, T_UI + UIT_FLAT)); txt8n(VRAM_WINDOW, 10, 21, "ПАУЗА", 0, 9); txt8n(VRAM_WINDOW, 17, 21, cur_battle->title, 0, 22);
-            for (i = 0; i < 5; i++) { d = fmt_s(s, i == cur ? "> " : "  "); d = fmt_s(d, it[i]); if (i == 1) fmt_s(d, opt_music ? ": ДА" : ": НЕТ"); if (i == 2) fmt_s(d, opt_sfx ? ": ДА" : ": НЕТ"); if (i == cur && sure) fmt_s(d, "? ЕЩЁ РАЗ — ДА"); txt8n(VRAM_WINDOW, 10, 22 + i, s, i == cur ? 0 : 3, 30); }
+            plane_rect(VRAM_WINDOW, 21, 20, 18, 1, ATTR(0, 1, T_UI + UIT_FLAT)); plane_rect(VRAM_WINDOW, 9, 21, 30, 6, ATTR(0, 1, T_UI + UIT_FLAT)); d = fmt_s(s, "ПАУЗА. "); fmt_s(d, cur_battle->title); rail_tag(8, 10, s, 0);
+            for (i = 0; i < 5; i++) { d = fmt_s(s, i == cur ? "> " : "  "); d = fmt_s(d, it[i]); if (i == 1) fmt_s(d, opt_music ? ": ДА" : ": НЕТ"); if (i == 2) fmt_s(d, opt_sfx ? ": ДА" : ": НЕТ"); if (i == cur && sure) fmt_s(d, "? ЕЩЁ РАЗ — ДА"); txt8n(VRAM_WINDOW, 10, 22 + i, s, i == cur ? 0 : 3, 29); }
             redraw = 0;
         }
         spr_begin(); menu_sprites(1); scene_draw(); frame_end();
@@ -166,19 +166,19 @@ void ai_alarm(u16 c) { if (b_frame - alarm_at < 700 && alarm_at) return; alarm_a
 
 /* ---------- бой ---------- */
 static void banner(int win) { /* кинолента поперёк поля: крупное слово и приговор под ним */
-    static const Seg sg[4] = {{T_ICON, 72}, {T_MINI, 80}, {T_FREE2, 16}, {T_FREE3, 38}};
+    static const Seg sg[4] = {{T_ICON, 72}, {T_MINI, 76}, {T_FREE2, 16}, {T_FREE3, 16}}; const u16 bar = T_FREE3 + 16, line = T_FREE3 + 17;
     static const u8 rw[40] = {4, 4, 4, 4, 4, 4, 4, 10, 10, 10, 10, 10, 14, 14, 14, 7, 7, 6, 6, 6, 6, 6, 6, 6, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4}, rl[40] = {14, 14, 14, 14, 14, 14, 14, 14, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3};
     const char *s = win ? "ПОБЕДА" : "ПОРАЖЕНИЕ", *q = win ? "Выжившие получат ещё одну войну." : lose_why ? lose_why : "Зато какие были планы."; u16 i, j, x = (u16)((cam_x >> 3) & 63), y = (u16)((cam_y >> 3) + 6);
-    port_forget(); plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); spr_begin(); scene_draw(); frame_end();      /* панель пуста — её тайлы берёт надпись */
+    port_forget(); rail_box(0); spr_begin(); scene_draw(); frame_end();      /* панель пуста — её тайлы берёт надпись */
     vwf_init(36, 5, sg, 4, 5, 1, NULL); vwf_ramp = win ? rw : rl; vwf_ramp_n = 5;
-    vram_fill((T_FREE3 + 38) * 32, 0x1111, 32); vram_fill((T_FREE3 + 39) * 32 + 24, win ? 0xAAAA : 0x5555, 2);
+    vram_fill((u16)(bar * 32), 0x1111, 32); vram_fill((u16)(line * 32 + 24), win ? 0xAAAA : 0x5555, 2);
     band_y = (u16)(48 - (cam_y & 7)); band_h = 56;
-    for (i = 0; i < 41; i++) { plane_put(VRAM_PLANE_A, x + i, y, ATTR(1, 1, T_FREE3 + 39)); plane_put(VRAM_PLANE_A, x + i, y + 6, ATTR(1, 1, T_FREE3 + 39) | T_VF); }
-    for (j = 0; j < 5; j++) for (i = 0; i < 41; i++) plane_put(VRAM_PLANE_A, x + i, y + 1 + j, ATTR(1, 1, i >= 2 && i < 38 ? vwf_tile((u16)(j * 36 + i - 2)) : T_FREE3 + 38));
+    for (i = 0; i < 41; i++) { plane_put(VRAM_PLANE_A, x + i, y, ATTR(1, 1, line)); plane_put(VRAM_PLANE_A, x + i, y + 6, ATTR(1, 1, line) | T_VF); }
+    for (j = 0; j < 5; j++) for (i = 0; i < 41; i++) plane_put(VRAM_PLANE_A, x + i, y + 1 + j, ATTR(1, 1, i >= 2 && i < 38 ? vwf_tile((u16)(j * 36 + i - 2)) : bar));
     vwf_xy((u16)(144 - vwf_len(s)), 2); vwf_big(s); vwf_xy((u16)(144 - (vwf_len(q) >> 1)), 26); vwf_puts(q); vwf_flush_all();
-    { char t[44], *d = t; const Side *me = &side[SD_ME]; txt8(VRAM_WINDOW, (u16)(20 - (slen(cur_battle->title) >> 1)), 22, cur_battle->title, 3);
+    { char t[44], *d = t; const Side *me = &side[SD_ME]; pal_panel[48 + 4] = 0x0CE; rail_tag(0, (u16)(20 - (slen(cur_battle->title) >> 1)), cur_battle->title, 3);
       d = fmt_s(d, "УБИТО "); d = fmt_u(d, me->kills); d = fmt_s(d, "   ПОТЕРЯНО "); d = fmt_u(d, me->lost); d = fmt_s(d, "   ВРЕМЯ "); d = fmt_u(d, b_time / 60); *d++ = ':'; *d++ = (char)('0' + b_time % 60 / 10); *d++ = (char)('0' + b_time % 10); *d = 0;
-      txt8(VRAM_WINDOW, (u16)(20 - (slen(t) >> 1)), 25, t, 0); }
+      txt8(VRAM_WINDOW, (u16)(20 - (slen(t) >> 1)), 23, t, 0); }
 }
 BStat bstat;
 /* Занавес: поле и панель гаснут вместе */
@@ -203,7 +203,7 @@ again:
     map_load(A8(b->map_off), b->w, b->h, b->biome);
     ai_init(); cam_center(b->start); ctrl_init(); panel_init();
     dish_pre(); b->setup(); dish_apply(); units_spots();
-    vdp_ctrl(0x9294); sh_mode(1); split_on(159); map_redraw(); pal_now(); { u16 k; for (k = 0; k < 64; k++) pal_cur[k] = 0; } pal_fade(21);
+    vdp_ctrl(0x9280 | PAN_Y); sh_mode(1); split_on(FIELD_H - 1); map_redraw(); pal_now(); { u16 k; for (k = 0; k < 64; k++) pal_cur[k] = 0; } pal_fade(21);
     for (i = 0; i < 64 && !reel_tick; i++) mini_tick();
     { u16 keep[64]; copy_words(keep, pal_panel, 64);            /* и вместе проявляются: семь шагов по четыре кадра, мир пока стоит */
       for (i = 0; i < 25; i++) { if (!(i & 3)) pal_dim(pal_panel, keep, (u16)((i >> 2) + 1)); map_view(); spr_begin(); scene_draw(); if (!reel_tick) { panel_tick(); mini_tick(); } frame_end(); if (i == 3) display_on(); } }

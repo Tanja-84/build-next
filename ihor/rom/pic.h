@@ -26,7 +26,6 @@ void screen_off(void);                                        /* всё в чё�
 u16  full_load(u8 sc);                                         /* только загрузить; → тайлов */
 void full_show(u8 sc, u16 fx, u16 frames);                    /* картина во весь экран 320x224 */
 int  hit(void);                                               /* нажали «да» — и съели нажатие */
-extern s16 pic_dy;                                            /* сдвиг картины по вертикали */
 extern u16 pic_top;                                           /* ниже этой строки частицы не летают */
 #define NARR 255                                              /* рассказчик без лица */
 #endif

@@ -8,7 +8,7 @@
 /* ---------- раскладка тайлов боя ---------- */
 #define T_FONT   0            /* 88 */
 #define T_FX     88           /* 95: курсоры, снаряды, полоски, тень, сетка */
-#define T_UI     183          /* 36 */
+#define T_UI     183          /* 36: плитки панели, начало */
 #define T_SHROUD 219          /* 5 */
 #define T_ICON   224          /* 8 значков по 9 */
 #define T_TERR   296          /* 272 */
@@ -17,10 +17,12 @@
 #define T_S6     888          /* 29 ячеек по 6: кадры бойцов обрезаны по контуру */
 #define T_S9     1062         /* 22 по 9 */
 #define T_S16    1260         /* 17 по 16 */
-#define T_MINI   1664         /* 64 + 16 запас: под неиспользуемыми рядами окна */
+#define T_MINI   1664         /* 64 + 12 запас: под неиспользуемыми рядами окна, 0..18 */
 #define T_FREE2  1776         /* 16 */
+#define T_FREE4  1948         /* 4: за таблицей строчной прокрутки */
 #define T_PORT   1972         /* 36 */
-#define T_FREE3  2008         /* 40 */
+#define T_FREE3  2008         /* 35 */
+#define T_RAIL   2043         /* 4: плитки панели, хвост */
 #define NS6  29
 #define NS9  22
 #define NS16 17
@@ -208,6 +210,10 @@ void scene_draw(void);                                        /* спрайты 
 
 /* ---------- панель и управление ---------- */
 void panel_init(void); void panel_tick(void); void panel_refresh(void); void panel_lost(void); void panel_restore(int lost); void panel_goals(void);
+void ui_load(void);                                           /* плитки панели — в видеопамять */
+void rail_box(u16 x0); void rail_top(u16 x0);                 /* золотая рамка вокруг слов: столбцы x0..39, ряды 19..27; одна верхняя рейка */
+void rail_tag(u16 x0, u16 x, const char *t, u16 pal);         /* врезать в верхнюю рейку надпись */
+void panel_side(u16 tile);                                    /* место мини-карты: одна плитка на всё, ряд над ним чёрный */
 void msg(const char *s);                                      /* строка событий */
 enum { PA_NONE, PA_MOVE, PA_AMOVE, PA_STOP, PA_HOLD, PA_PATROL, PA_SKILL, PA_SPELL, PA_BUILD, PA_TRAIN, PA_CANCEL, PA_REPAIR, PA_SELL, PA_RALLY, PA_PAGE, PA_HARVEST, PA_RETURN };
 void tip(const char *s, u8 bld, u8 act, u8 arg);               /* подсказка новичку: здание и значок с этим действием мигают */

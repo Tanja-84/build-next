@@ -5,7 +5,7 @@
 #define X(n) SCN_##n,
 static const u32 sc_off[SC_COUNT] = {SCENE_LIST};
 #undef X
-void (*idle_draw)(void) = scene_draw; u8 cine_on; s16 pic_dy; u16 pic_top = 160; static u16 pfx, pt; static u8 fire_ix[24], fire_n; static u16 lines_n; u16 base_pal[64]; static u8 cur_sc, cur_row;
+void (*idle_draw)(void) = scene_draw; u8 cine_on; u16 pic_top = FIELD_H; static u16 pfx, pt; static u8 fire_ix[24], fire_n; static u16 lines_n; u16 base_pal[64]; static u8 cur_sc, cur_row;
 
 static void send(const u16 *src, u16 vram, u16 n) { while (n) { u16 k = dma_room(); if (k > n) k = n; if (k > 2600) k = 2600; if (k < 16) { spr_begin(); frame_end(); continue; } dma_push(src, vram, k); src += k; vram += (u16)(k * 2); n -= k; spr_begin(); frame_end(); } }
 /* накладка: люди и стены, что ближе живого огня. Клетки слоя A со старшим приоритетом, пламя проходит под ними */
@@ -66,7 +66,7 @@ static void spawn(u16 i, int first) {
 #define T_MIST 1374                                           /* 128: полоса 256x32 */
 static u8 mist_y[2]; static void mist_put(u16 on) { u16 q, x, y; for (q = 0; q < 2; q++) for (y = 0; y < 4; y++) for (x = 0; x < 64; x++) plane_put(VRAM_PLANE_A, x, (u16)(mist_y[q] + y), on ? (u16)(on + y * 32 + (q ? 31 - (x & 31) : x & 31)) | (q ? T_HF : 0) : 0); }
 static void mist_load(void) {
-    const u8 *s = (const u8 *)A16(MIST); u16 c, x, y, k; c = cur_sc == SC_CORPSE ? pic_near(6, 5, 6) : cur_sc == SC_FOREST ? pic_near(3, 5, 4) : pic_near(5, 6, 5); mist_y[0] = pic_top < 160 ? 7 : cur_sc == SC_SWAMP ? 9 : 12; mist_y[1] = pic_top < 160 ? 7 : cur_sc == SC_SWAMP ? 15 : 16;
+    const u8 *s = (const u8 *)A16(MIST); u16 c, x, y, k; c = cur_sc == SC_CORPSE ? pic_near(6, 5, 6) : cur_sc == SC_FOREST ? pic_near(3, 5, 4) : pic_near(5, 6, 5); mist_y[0] = pic_top < FIELD_H ? 7 : cur_sc == SC_SWAMP ? 9 : 12; mist_y[1] = pic_top < FIELD_H ? 7 : cur_sc == SC_SWAMP ? 15 : 16;
     for (y = 0; y < 4; y++) { u16 *b; while (dma_room() < 512) { spr_begin(); frame_end(); } b = dma_alloc(512); if (!b) return; for (x = 0; x < 32; x++) for (k = 0; k < 8; k++) { u8 m = s[(y * 8 + k) * 32 + x]; u32 v = 0; u16 i; for (i = 0; i < 8; i++) v = (v << 4) | (m & (0x80 >> i) ? (c & 15) : 0); b[x * 16 + k * 2] = (u16)(v >> 16); b[x * 16 + k * 2 + 1] = (u16)v; } dma_push(b, (u16)((T_MIST + y * 32) * 32), 512); spr_begin(); frame_end(); }
     mist_put(ATTR(c >> 4, 0, T_MIST));
 }
@@ -109,16 +109,16 @@ int hit(void) { int p = (pad_down & (K_A | K_C | K_START | K_B)) || (mouse_down 
 void pic_frames(u16 n) { while (n--) { spr_begin(); idle_draw(); frame_end(); if (hit()) return; } }
 void screen_off(void) {
     pal_black(); pal_fade(16); while (pal_busy()) { spr_begin(); if (idle_draw != scene_draw) idle_draw(); frame_end(); }
-    display_off(); split_off(); sh_mode(0); hs_mode = 0; vdp_ctrl(0x9200); spr_begin(); scr_ax = scr_ay = scr_bx = scr_by = 0; pfx = 0; cine_on = 0; txt_blank = 0; pic_top = 160;
+    display_off(); split_off(); sh_mode(0); hs_mode = 0; vdp_ctrl(0x9200); spr_begin(); scr_ax = scr_ay = scr_bx = scr_by = 0; pfx = 0; cine_on = 0; txt_blank = 0; pic_top = FIELD_H;
     vram_fill(VRAM_PLANE_A, 0, 0x800); vram_fill(VRAM_PLANE_B, 0, 0x800); win_reset(); vram_fill(VRAM_HSCROLL, 0, 448); pad_down = pad_up = 0; mouse_down = 0;
 }
 void panel_pal(u8 fac);
 void cine_open(void) {
     u16 keep[64]; u8 i;
     if (cine_on) return;
-    screen_off(); font_load(2); txt_blank = T_UI + UIT_FLAT; dma_now(A16(UI_TILES), T_UI * 32, UI_TILES_SIZE / 2); dma_now(A16(SHROUD_TILES), T_SHROUD * 32, SHROUD_TILES_SIZE / 2); vram_fill(0xBFE0, 0, 16);
+    screen_off(); font_load(2); txt_blank = T_UI + UIT_FLAT; ui_load(); dma_now(A16(SHROUD_TILES), T_SHROUD * 32, SHROUD_TILES_SIZE / 2); vram_fill(0xBFE0, 0, 16);
     panel_pal(FC_DOGS); copy_words(keep, pal_panel, 64); memset(pal_panel, 0, sizeof pal_panel);
-    plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL)); vdp_ctrl(0x9294); split_on(159); idle_draw = pic_draw; cine_on = 1; port_forget(); frame_end(); display_on();
+    rail_box(0); vdp_ctrl(0x9280 | PAN_Y); split_on(FIELD_H - 1); idle_draw = pic_draw; cine_on = 1; port_forget(); frame_end(); display_on();
     for (i = 0; i < 16; i++) { pal_dim(pal_panel, keep, i >> 1); spr_begin(); frame_end(); }
 }
 void cine_close(void) { if (!cine_on) return; pic_out_all(); screen_off(); }
@@ -132,7 +132,7 @@ static void dim(int all) { /* all — вместе с картиной гасн�
 void pic_out(void) { dim(0); }
 void pic_out_all(void) { dim(1); }
 void pic_show(u8 sc, u16 fx) {
-    u16 j, *a; cine_open(); pic_out(); pic_top = 160; pic_load(sc, 0, 20, VRAM_PLANE_B, 0, 0, T_PIC, 0);
+    u16 j, *a; cine_open(); pic_out(); pic_top = FIELD_H; pic_load(sc, 0, 20, VRAM_PLANE_B, 0, 0, T_PIC, 0);
     if (fx & PF_SWAY) { const u16 *h = A16(sc_off[sc]); lz_unpack((const u16 *)(const void *)((const u8 *)h + ((const u32 *)(const void *)(h + 6))[0]), (u16 *)(void *)big_buf); a = (u16 *)(void *)big_buf; for (j = 0; j < 20; j++) { plane_put(VRAM_PLANE_B, 63, j, (u16)(a[j * 40] + T_PIC)); plane_put(VRAM_PLANE_B, 40, j, (u16)(a[j * 40 + 39] + T_PIC)); if (!j) { u16 i; for (i = 0; i < 40; i++) plane_put(VRAM_PLANE_B, i, 31, (u16)(a[i] + T_PIC)); } } }
     pic_fx(fx); pal_fade(18); while (pal_busy()) { spr_begin(); pic_draw(); frame_end(); }
 }

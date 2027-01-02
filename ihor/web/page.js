@@ -137,7 +137,7 @@ const go = p => { gpStick = false; if (acts.length) later = { x: p.x, y: p.y }; 
 const btnDown = (bit, p) => { mb |= bit; press.set(bit, { x: p.x, y: p.y, seen: 0 }); };
 const btnUp = (bit, p) => { mb &= ~bit; const q = press.get(bit); press.delete(bit); if (!q || bit === MM) return; if (q.seen) act(p.x, p.y, { n: 1, gap: 1 }); else act(q.x, q.y, { mb: bit }); };      // отпускание — тоже в своей точке, иначе щелчок с рывком станет рамкой
 const act = (x, y, o) => acts.push({ x: clampX(x), y: clampY(y), n: 3, gap: 2, w: 0, t: 0, ...o });
-const icon = i => act(224 + 12 + (i & 3) * 24, 168 + 12 + (i >> 2) * 24, { mb: ML, home: true });
+const icon = i => act(216 + 12 + (i & 3) * 24, 160 + 12 + (i >> 2) * 24, { mb: ML, home: true });
 function feed() {                                           // ввод перед каждым кадром
   if (!live) { M.pad(0, 0); M.mouse(1, 0, 0, 0); return; }
   M.ram_w16(C.tv_pad, gpStick ? 1 : 0);                      // курсор ведёт стик, а не мышь: подсказки остаются про пад, край поля двигает карту
@@ -349,7 +349,7 @@ cv0.addEventListener('pointerup', mouseUp); cv0.addEventListener('pointercancel'
 let tch = null;
 function touchDown(e) {
   e.preventDefault(); if (tch) return; try { cv.setPointerCapture(e.pointerId); } catch { /* палец уже ушёл */ }
-  const p = spot(e), war = inBattle(), panel = p.y >= 160, place = war && r8(C.place_bt) !== 255;
+  const p = spot(e), war = inBattle(), panel = p.y >= 152, place = war && r8(C.place_bt) !== 255;
   tch = { id: e.pointerId, p, x: e.clientX, y: e.clientY, war, kind: !war || panel ? 'press' : place ? 'ghost' : 'maybe' };
   if (tch.kind === 'press') { go(p); if (war && p.x < 64) btnDown(ML, p); }
   else if (tch.kind === 'ghost') go(p);

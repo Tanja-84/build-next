@@ -55,11 +55,13 @@ def run(name, scr, n, keys, mouse=None):
         if not H[i] or H[i][-1][0] != h: H[i].append((h, pic, t[i]))
     while min(t) < n and max(V) < n * 4 + 400: step(0 if t[0] <= t[1] else 1)
     # у каждого нашего кадра должен найтись точно такой же чужой рядом по времени игры
-    bad = []; trip = []; seen = 0; Q = [q for q in H[1] if q[1].shape == (224, 320, 3)]; T2 = [q[2] for q in Q]; import bisect
+    bad = []; mix = []; trip = []; seen = 0; Q = [q for q in H[1] if q[1].shape == (224, 320, 3)]; T2 = [q[2] for q in Q]; import bisect
     for h, x, k in H[0]:
         if k < 8 or k > min(t) - 8: continue
         seen += 1; w = Q[bisect.bisect_left(T2, k - 4):bisect.bisect_right(T2, k + 4)]
         if any(v[0] == h for v in w) or not w: continue
+        # шаг мира не поместился в кадр, и луч застал его на середине: такой кадр целиком склеен из соседних чужих, точка к точке
+        if np.logical_or.reduce([(x == v[1]).all(2) for v in w]).all(): mix.append(k); continue
         c, y, d = min(((int((x != v[1]).any(2).sum()), v[1], (x != v[1]).any(2)) for v in w), key=lambda v: v[0]); bad.append((k, c))
         if len(trip) < 8 and (not trip or k - trip[-1][0] > 25): trip.append((k, x, y, d))
     f = os.path.join(BUILD, 'xcheck', name.replace(' ', '_') + '.png')
@@ -70,7 +72,7 @@ def run(name, scr, n, keys, mouse=None):
                 if s.shape[:2] == (h, w): o[r * (h + 2):r * (h + 2) + h, c * (w + 2):c * (w + 2) + w] = np.clip(s, 0, 255)
         Image.fromarray(o).save(f)
     elif os.path.exists(f): os.remove(f)
-    return '%-12s картин %4d, без пары %3d%s | обратных ходов %d/%d, сбои %d, мимо шины %d' % (name, seen, len(bad), ' худшие ' + str(sorted(bad, key=lambda v: -v[1])[:3]) + ' первые ' + str(bad[:6]) if bad else '', V[0], V[1], m.info()['faults'], m.info()['unmapped'])
+    return '%-12s картин %4d, без пары %3d%s | склеек %d | обратных ходов %d/%d, сбои %d, мимо шины %d' % (name, seen, len(bad), ' худшие ' + str(sorted(bad, key=lambda v: -v[1])[:3]) + ' первые ' + str(bad[:6]) if bad else '', len(mix), V[0], V[1], m.info()['faults'], m.info()['unmapped'])
 if __name__ == '__main__':
     q = sys.argv[1:]
     if q[:1] == ['-s']: print(run('своя', (int(q[1]), int(q[2], 0)), int(q[3]), q[4:]))

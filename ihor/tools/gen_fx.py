@@ -429,17 +429,22 @@ def main():
     for f in (top, left, cor, inn): sh.append(np.where(f < bay * .92 + .06, 15, 0).astype(np.uint8))
     res['SHROUD_TILES'] = b''.join(tiles_of(np.concatenate(sh, 1)))
     # рамка и фон нижней панели: палитра панели (1 чёрный, 2-3 тёмный камень, 5-7 кожа, 10 золото, 14 серый)
-    rng = np.random.default_rng(7); ui = {}
-    fill = np.where(rng.random((8, 8)) < .16, 3, 2).astype(np.uint8); ui['FILL'] = fill; ui['FLAT'] = np.full((8, 8), 2, np.uint8)
-    v = fill.copy(); v[:, 0] = 1; v[:, 1] = 7; v[:, 2] = 6; v[:, 3] = 6; v[:, 4] = 5; v[:, 5] = 1; v[:, 6:] = 2; ui['VBAR'] = v
-    v2 = v.copy(); v2[2:6, 1:5] = [[1, 1, 1, 1], [10, 4, 10, 1], [10, 10, 6, 1], [1, 1, 1, 1]]; ui['VRIVET'] = v2
-    e = fill.copy(); e[0] = 14; e[1] = 3; ui['TOP'] = e
-    sl = np.full((8, 8), 1, np.uint8); ui['BLACK'] = sl
-    g = np.full((8, 8), 1, np.uint8); g[0, :] = 5; g[:, 0] = 5; ui['SLOT_TL'] = g; g = np.full((8, 8), 1, np.uint8); g[0, :] = 5; ui['SLOT_T'] = g; g = np.full((8, 8), 1, np.uint8); g[:, 0] = 5; ui['SLOT_L'] = g
+    ui = {'FLAT': np.full((8, 8), 2, np.uint8)}
+    # Золотая рейка по всему краю области со словами. Сечение одно — чёрный, золото, два коричневых, тень, чёрный, свет всегда слева сверху,
+    # поэтому правая и нижняя рейки — не зеркала левой и верхней. Рисуем рамку целиком, на плитки режем потом.
+    bar = np.array([1, 7, 6, 6, 5, 1], np.uint8); fr = np.full((48, 48), 2, np.uint8); j, k = np.mgrid[0:6, 0:6]; cut = k <= 5 - j
+    fr[6:-6, :6] = fr[6:-6, -6:] = bar; fr[:6, 6:-6] = fr[-6:, 6:-6] = bar[:, None]
+    fr[:6, :6] = bar[np.minimum(j, k)]; fr[-6:, -6:] = bar[np.maximum(j, k)]; fr[:6, -6:] = np.where(cut, bar[j], bar[k]); fr[-6:, :6] = np.where(cut, bar[k], bar[j])      # углы сходятся по косой
+    vr = np.array([[1, 1, 1, 1], [10, 4, 10, 1], [10, 10, 6, 1], [1, 1, 1, 1]], np.uint8)      # кольцо на стойке и на перекладине
+    fr[18:22, 1:5] = fr[18:22, -5:-1] = vr; fr[1:5, 18:22] = fr[-5:-1, 18:22] = vr.T
+    for n, r, c in (('FTL', 0, 0), ('FT', 0, 3), ('FTO', 0, 2), ('FTR', 0, 5), ('FL', 3, 0), ('FLO', 2, 0), ('FR', 3, 5), ('FRO', 2, 5), ('FB', 5, 3), ('FBL', 5, 0), ('FBO', 5, 2), ('FBR', 5, 5)): ui[n] = fr[r * 8:r * 8 + 8, c * 8:c * 8 + 8]
+    c = ui['FT'].copy(); c[:, 2:] = 2; c[0:6, 2:6] = 1; c[1:5, 3:5] = vr.T[:, 1:3]; ui['FCAP'] = c                 # рейка обрывается кольцом: дальше врезана надпись
+    c = ui['FLAT'].copy(); c[1:7, 1:7] = art('.1111.\n17A611\n1A4A51\n16A651\n115511\n.1111.', 6, 6); c[c == 0] = 2; ui['BULL'] = c   # гвоздь перед целью задания
     for k in range(9):                                    # полоска панели: здоровье / мана / прогресс, по 8 точек на тайл
         for nm, c, c2 in (('HP', 9, 8), ('MP', 12, 11), ('PR', 10, 6)):
             a = np.full((8, 8), 1, np.uint8); a[1:7, :] = 5; a[2:6, :] = 1; a[2:6, :k] = c; a[5, :k] = c2; ui['%s%d' % (nm, k)] = a
-    names = list(ui); names.sort(key=lambda n: (n[:2] in ('HP', 'MP', 'PR'), n[:2] if n[:2] in ('HP', 'MP', 'PR') else '', n if n[:2] in ('HP', 'MP', 'PR') else 0) if n[:2] in ('HP', 'MP', 'PR') else (False, '', 0))
+    del ui['MP0'], ui['PR0']                              # пустая полоска у всех одна: HP0
+    names = ['FLAT'] + ['HP%d' % k for k in range(9)] + ['%s%d' % (c, k) for c in ('MP', 'PR') for k in range(1, 9)]; names += [n for n in ui if n not in names]
     res['UI_TILES'] = b''.join(b''.join(tiles_of(ui[n])) for n in names); res['UI_NT'] = len(names); res['_u'] = 'enum UiTile { ' + ', '.join('UIT_%s = %d' % (n, i) for i, n in enumerate(names)) + ' };'
     # значки 24×24 на плашке (палитра стороны игрока)
     exe = os.path.join(BUILD, 'icons'); raw = os.path.join(BUILD, 'icons.raw')

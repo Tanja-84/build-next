@@ -123,15 +123,15 @@ void page_wait(void) { pad_down = 0; mouse_down = 0; for (;;) { page_idle(); ptr
 static u8 menu_run(const char *title, const MenuIt *it, u8 n, u8 cur) { /* до трёх — в ряд, больше — в два ряда */
     u8 i, was = 255, cols = (u8)(n <= 3 ? n : (n + 1) >> 1), w = (u8)(36 / cols), r0 = (u8)(n <= 3 ? 23 : 22); pg_calm = talk_open ? HASTE : 8; talk_hush();      /* листали речь, а она кончилась: лишнее нажатие не должно открыть ту же дверь снова */
     pal_panel[48 + 4] = 0x0CE; ptr_load(); port_forget();
-#define MX(k) ((u16)(2 + (k) % cols * w))
+#define MX(k) ((u16)(1 + (k) % cols * w))
 #define MY(k) ((u16)(r0 + (k) / cols * 2))
 #define MP(k, on) (it[k].off ? 2 : (on))
-    plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FLAT)); txt8n(VRAM_WINDOW, 2, 20, title, 3, 37); pad_down = 0; mouse_down = 0;
+    rail_box(0); rail_tag(0, 2, title, 3); pad_down = 0; mouse_down = 0;
     for (i = 0; i < n; i++) txt8(VRAM_WINDOW, MX(i) + 1, MY(i), it[i].name, MP(i, 0));
     for (;;) {
         if (cur != was) {
             if (was != 255) { txt8n(VRAM_WINDOW, MX(was), MY(was), " ", 0, 1); txt8(VRAM_WINDOW, MX(was) + 1, MY(was), it[was].name, MP(was, 0)); }
-            txt8n(VRAM_WINDOW, MX(cur), MY(cur), ">", 3, 1); txt8(VRAM_WINDOW, MX(cur) + 1, MY(cur), it[cur].name, MP(cur, 3)); txt8n(VRAM_WINDOW, 2, 26, it[cur].hint ? it[cur].hint : "", 0, 38); was = cur;
+            txt8n(VRAM_WINDOW, MX(cur), MY(cur), ">", 3, 1); txt8(VRAM_WINDOW, MX(cur) + 1, MY(cur), it[cur].name, MP(cur, 3)); txt8n(VRAM_WINDOW, 2, 26, it[cur].hint ? it[cur].hint : "", 0, 37); was = cur;
         }
         spr_begin(); ptr_draw(); idle_draw(); frame_end(); calm();
         if (pad_down & K_LEFT) { cur = (u8)((cur + n - 1) % n); sfx(SFX_CLICK); } if (pad_down & K_RIGHT) { cur = (u8)((cur + 1) % n); sfx(SFX_CLICK); }

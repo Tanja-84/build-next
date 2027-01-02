@@ -39,7 +39,7 @@ class Eye(Bot):
                 if dx <= 9 and dy <= 4: h += (3 if v.side in f else 1) + (3 if v.type % 9 >= 7 and v.type < 54 else 2 if v.type >= 54 else 0)
             top = max(top, (h, c))
         if top[1] and top[0] > self.best and not m.r16('sub_text') and not m.r16('talk_ask') >> 8:
-            m.w16('cam_x', max(0, min(64 * 16 - 320, top[1][0] * 16 - 152))); m.w16('cam_y', max(0, min(64 * 16 - 160, top[1][1] * 16 - 72))); m.frame(14); self.best = top[0]; self.img = np.array(m.fb())
+            m.w16('cam_x', max(0, min(64 * 16 - 320, top[1][0] * 16 - 152))); m.w16('cam_y', max(0, min(64 * 16 - 152, top[1][1] * 16 - 68))); m.frame(14); self.best = top[0]; self.img = np.array(m.fb())
         return r
 def battle(name, key, sec, ship=0):
     k, ch, fl = CMP.RUNS[key]; b = Eye(k, ch, fl, shots=False); b.limit = int(sec * 60); b.ship = ship

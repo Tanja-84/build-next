@@ -33,14 +33,14 @@ class ByHand(Bot):
     def look(s, c, far=16):
         """показать клетку: если она уже видна, карту не дёргаем"""
         x, y = s.on_scr(c)
-        if far <= x < 320 - far and far <= y < 160 - far: return
+        if far <= x < 320 - far and far <= y < 152 - far: return
         s.click(*s.on_mini(c))
     def slot(s, act, arg=None):
         d = s.m.mem('btn', 0, 32)
         for i in range(8):
             if d[4 * i] == act and (arg is None or d[4 * i + 1] == arg): return i, d[4 * i + 3]
         return None
-    def icon(s, i): s.click(236 + (i & 3) * 24, 180 + (i >> 2) * 24)
+    def icon(s, i): s.click(228 + (i & 3) * 24, 172 + (i >> 2) * 24)
     # ---- выбрать
     def pick_bld(s, b):
         if s.m.r8('sel_bld') == b.i: return 1
@@ -105,7 +105,7 @@ class ByHand(Bot):
                 elif any(bl[c] or un[c] or ps[c] & 2 for c in f) or not 2 < sum(not ps[c] & 32 for c in f) < 8: continue
                 tight = any(ps[cell(x + i, y + h)] & 2 for i in range(-1, w + 1)) or any(ps[cell(x + i, y + j)] & 2 for i in (-1, w) for j in range(h))        # не замуровать выход
                 sx, sy = s.on_scr(cell(x + (w >> 1), y + (h >> 1)))
-                if 6 < sx < 314 and 6 < sy < 154: spots.append((tight, max(abs(x - x0), abs(y - y0)), sx, sy))
+                if 6 < sx < 314 and 6 < sy < 146: spots.append((tight, max(abs(x - x0), abs(y - y0)), sx, sy))
         spots.sort(); k = 0
         for *_, x, y in spots:
             if m.r8('place_bt') == NOPLACE or s.busy() or k > 14: break
@@ -162,7 +162,7 @@ class ByPad(ByHand):
             for i in range(n): s.hold(1, dx * (i + 1) // n - dx * i // n, dy * (i + 1) // n - dy * i // n)
             s.hold(2)
     def click(s, x, y, b=1): s.goto(x, y); s.key(A)
-    def inview(s, c, far): x, y = s.on_scr(c); return far <= x < 320 - far and far <= y < 154 - far
+    def inview(s, c, far): x, y = s.on_scr(c); return far <= x < 320 - far and far <= y < 146 - far
     def look(s, c, far=16):
         if s.inview(c, far): return
         if s.m.r8('place_bt') == NOPLACE and max(abs(v) for v in s.off(c)) > 300: return s.mini(c, A)
@@ -174,7 +174,7 @@ class ByPad(ByHand):
             if s.cam() == cam: s.hold(2)
             if s.cam() == cam: break                       # край карты
         s.hold(3)
-    def off(s, c): x, y = s.on_scr(c); return x - 160, y - 80
+    def off(s, c): x, y = s.on_scr(c); return x - 160, y - 76
     def mini(s, c, k):
         """мини-карта с пада: в значки, влево за край, курсор на место, кнопка"""
         for _ in range(8):

@@ -21,15 +21,15 @@ static void map_draw(void) {
     if (trail >= 64 || map_to == map_from) { x = mpt[map_to][0]; y = mpt[map_to][1]; spr_put(x - 7, y - 7, SPR_SIZE(2, 2), ATTR(3, 1, T_META + 52)); if (map_t & 16) spr_put(x - 8, y - 8, SPR_SIZE(2, 2), ATTR(3, 1, T_META + 48)); }
     for (i = 0; i < sizeof flags / sizeof *flags; i++) { char c = flags[i].own[map_stage]; u8 f = c == 'D' ? 0 : c == 'E' ? 1 : c == 'H' ? 2 : c == 'C' ? 3 : c == 'L' ? 4 : c == 'V' ? 5 : 9; if (f < 9) spr_put((s16)(mpt[flags[i].pt][0] - 1), (s16)(mpt[flags[i].pt][1] - 15), SPR_SIZE(2, 2), ATTR(3, 1, T_META + f * 8 + (((map_t + i * 5) >> 4) & 1) * 4)); }
 }
-static void map_load_pic(u8 stage) { cine_open(); talk_hush(); pic_out(); pic_top = 160; pic_load(SC_MAP, 0, 20, VRAM_PLANE_B, 0, 0, T_PIC, 0); pal_set(3, A16(META_PAL)); map_stage = stage; }
+static void map_load_pic(u8 stage) { cine_open(); talk_hush(); pic_out(); pic_top = FIELD_H; pic_load(SC_MAP, 0, 20, VRAM_PLANE_B, 0, 0, T_PIC, 0); pal_set(3, A16(META_PAL)); map_stage = stage; }
 static void meta_tiles(void) {
     u16 v = T_META * 32; while (dma_room() < 1000) { spr_begin(); frame_end(); } dma_push(A16(META_FLAG), v, 768); dma_push(A16(META_RING), (u16)(v + 48 * 32), 64); dma_push(A16(META_CROSS), (u16)(v + 52 * 32), 64); dma_push(A16(META_DOT), (u16)(v + 56 * 32), 32); spr_begin(); frame_end();
 }
 void map_screen(u8 m) {
     const Mission *q = &missions[m]; char t[48], *d; u16 k;
     mus_play(MUS_WORLD); map_load_pic(m); meta_tiles(); map_from = m ? missions[m - 1].pt : missions[0].pt; map_to = q->pt; trail = 0; map_t = 0;
-    plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FLAT)); pal_panel[48 + 4] = 0x0CE; pic_fx(0); idle_draw = map_draw; pal_fade(20); while (pal_busy()) { spr_begin(); map_draw(); frame_end(); }
-    d = fmt_s(t, "МИССИЯ "); d = fmt_u(d, (u32)m + 1); d = fmt_s(d, ". "); fmt_s(d, q->title); txt8n(VRAM_WINDOW, 5, 21, t, 3, 34); txt8n(VRAM_WINDOW, 5, 23, q->place, 0, 34);
+    rail_box(0); pal_panel[48 + 4] = 0x0CE; pic_fx(0); idle_draw = map_draw; pal_fade(20); while (pal_busy()) { spr_begin(); map_draw(); frame_end(); }
+    d = fmt_s(t, "МИССИЯ "); d = fmt_u(d, (u32)m + 1); d = fmt_s(d, ". "); fmt_s(d, q->title); rail_tag(0, 5, t, 3); txt8n(VRAM_WINDOW, 5, 22, q->place, 0, 33);
     for (k = 0; k < 130 && trail < 64; k++) { spr_begin(); map_draw(); frame_end(); if (k & 1) trail++; if (!(k & 15)) sfx(SFX_CLICK); if (hit()) trail = 64; } trail = 64; sfx(SFX_STAMP);
     talk_cap = t; say(NARR, q->line); talk_cap = NULL; talk_hush(); idle_draw = pic_draw; cine_skip = 0;
 }

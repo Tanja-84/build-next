@@ -22,6 +22,8 @@ void copy_words(u16 *d, const u16 *s, u16 n); void fill_words(u16 *d, u16 v, u16
 #define VRAM_PLANE_A 0xC000  /* 64x32 */
 #define VRAM_PLANE_B 0xE000  /* 64x32 */
 #define VRAM_WINDOW  0xD000  /* 64x32, H40 */
+#define FIELD_H      152     /* поле боя, точек: 19 рядов. Ниже — панель */
+#define PAN_Y        19      /* верхний ряд панели: рейка рамки. Слова — с двадцатого */
 #define VRAM_HSCROLL 0xF000  /* 896 байт */
 #define VRAM_SAT     0xF400  /* 640 байт */
 
@@ -67,7 +69,7 @@ void vram_fill(u16 vram, u16 val, u16 words);
 void plane_put(u16 plane, u16 x, u16 y, u16 v);
 void plane_rect(u16 plane, u16 x, u16 y, u16 w, u16 h, u16 v);   /* залить одним словом */
 void plane_map(u16 plane, u16 x, u16 y, u16 w, u16 h, const u16 *map, u16 base);
-void win_row(u16 x, u16 y, u16 w, const u16 *src, u16 base); void win_reset(void);      /* панель (VRAM_WINDOW, ряды 20..27) пишется в копию, frame_end отправляет изменённое */
+void win_row(u16 x, u16 y, u16 w, const u16 *src, u16 base); void win_reset(void);      /* панель (VRAM_WINDOW, ряды 19..27) пишется в копию, frame_end отправляет изменённое */
 
 /* Спрайты: список собирается заново каждый кадр; первый — самый верхний */
 typedef struct { u16 y, size, attr, x; } SprEnt;

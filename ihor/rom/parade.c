@@ -167,7 +167,7 @@ static void event(void) { /* что случается на этом кадре.
 static void faces(void) { /* портрет и имя: каждому виду — своя доля времени */
     u16 q; u8 t; if (!roll_n) return;
     q = (s16)(clk - roll_t) < 0 ? 0 : (u16)(clk - roll_t) / roll_len; if (q >= roll_n) q = (u16)(roll_n - 1);
-    t = roll_list ? roll_list[q] : (u8)(roll_fac * 9 + face_ord[q]); if (t != shown && port_load(t, (u8)(t < 54 ? t / 9 : FC_NEUT))) { shown = t; txt8n(VRAM_WINDOW, 10, 20, utype[t].name, 3, 29); }
+    t = roll_list ? roll_list[q] : (u8)(roll_fac * 9 + face_ord[q]); if (t != shown && port_load(t, (u8)(t < 54 ? t / 9 : FC_NEUT))) { shown = t; rail_top(8); rail_tag(8, 10, utype[t].name, 3); }
 }
 static void still(void) { spr_begin(); scene_draw(); frame_end(); }
 static void tick(void) {
@@ -189,7 +189,7 @@ static void setup(void) {
     u16 i; for (i = 0; i < MCELLS; i++) m_fog[i] = FOG_SEEN + 1; for (i = 0; i < NSIDE; i++) side[i].share = 1;
     put_b(BT_HQ, SD_ALLY, 15, 4); put_b(BT_CHURCH, SD_NEUT, 11, 4); put_b(BT_HOUSE, SD_NEUT, 8, 4); put_b(BT_STATUE, SD_NEUT, 13, 6); put_b(BT_STATUE, SD_NEUT, 19, 6); put_b(BT_MILL, SD_NEUT, 21, 4); put_b(BT_HOUSE, SD_NEUT, 24, 4);
     cam_x = X0; cam_y = Y0; clk = due_at = show_t = 0; pages = hot = boom = fw_t = nbow = halt = own_clk = roll_n = 0; act_on[0] = act_on[1] = bearer[0] = bearer[1] = 0; flag[0] = flag[1] = NULL; hen_dir = 0; scene = SCENE_MARCH; shown = 255; crowd_in();
-    plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FILL));
+    panel_side(T_SHROUD); rail_box(8);
 }
 static void wait(u16 n) { while (n-- && !b_result) tick(); }
 static void script(void) {

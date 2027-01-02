@@ -48,7 +48,7 @@ def job(a):
         m.L.md_frame(); f += 1; k = U('md_trap_n').value; still = still + 1 if k == last else 0; last = k
         if still > 20: m.L.md_pad(0, A if still % 24 < 3 else 0)
     n = min(U('md_trap_n').value, 65536); log = list((C.c_uint32 * 65536).in_dll(L, 'md_trap_log')[:n]); ram = bytes((C.c_uint8 * 65536).in_dll(L, 'md_trap_ram')); inf = m.info()
-    return log, [ram[v] for v in lst] if at != 0xFFFFFFFF else None, names, inf['faults'], (m.r16('cam_x') + 160 >> 4) + 64 * (m.r16('cam_y') + 80 >> 4), f
+    return log, [ram[v] for v in lst] if at != 0xFFFFFFFF else None, names, inf['faults'], (m.r16('cam_x') + 160 >> 4) + 64 * (m.r16('cam_y') + 76 >> 4), f
 def cmp(ex, x, y, key, steps):                            # эмулятор держит состояние в самой библиотеке: каждому прогону — свой процесс
     cell = ex.submit(job, (x, key, 700, 0xFFFFFFFF, 0)).result()[4] if key.endswith('с') else 0          # где стоит камера, туда и высадим
     P, Q = [ex.submit(job, (w, key, steps, 0xFFFFFFFF, cell)) for w in (x, y)]

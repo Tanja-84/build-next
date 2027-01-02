@@ -81,29 +81,30 @@ void vram_fill(u16 vram, u16 val, u16 words) {
         irq_restore(s); vram += (u16)(n * 2); words -= n;
     }
 }
-/* Нижняя панель, ряды 20..27: клетки копятся в копии и уходят в гашение последними, вслед за своими тайлами. Луч не застаёт
+/* Нижняя панель, ряды 19..27: клетки копятся в копии и уходят в гашение последними, вслед за своими тайлами. Луч не застаёт
  * ни полстроки, ни старый рисунок в новой рамке. Пишется только то, что изменилось. */
-static u16 win[8][40]; static u8 win_a[8], win_b[8];          /* a..b — изменённые столбцы ряда; a > b — ряд чист */
+#define WROWS (28 - PAN_Y)
+static u16 win[WROWS][40]; static u8 win_a[WROWS], win_b[WROWS];          /* a..b — изменённые столбцы ряда; a > b — ряд чист */
 static void win_mark(u16 r, u16 a, u16 b) {
     if (win_a[r] > win_b[r]) { win_cost += (u16)(b - a + 1 + DMA_COST); win_a[r] = (u8)a; win_b[r] = (u8)b; return; }
     if (a < win_a[r]) { win_cost += (u16)(win_a[r] - a); win_a[r] = (u8)a; } if (b > win_b[r]) { win_cost += (u16)(b - win_b[r]); win_b[r] = (u8)b; }
 }
 void win_row(u16 x, u16 y, u16 w, const u16 *src, u16 base) { /* ряд клеток: base + src[i] */
-    u16 *p = &win[y - 20][x], i, a = 99, b = 0; if (frame_ready) frame_sync(); if (x + w > 40) w = (u16)(40 - x);
+    u16 *p = &win[y - PAN_Y][x], i, a = 99, b = 0; if (frame_ready) frame_sync(); if (x + w > 40) w = (u16)(40 - x);
     for (i = 0; i < w; i++, p++) { u16 v = (u16)(*src++ + base); if (*p != v) { *p = v; if (a == 99) a = i; b = i; } }
-    if (a != 99) win_mark(y - 20, x + a, x + b);
+    if (a != 99) win_mark(y - PAN_Y, x + a, x + b);
 }
-void win_reset(void) { vram_fill(VRAM_WINDOW, 0, 0x800); memset(win, 0, sizeof win); memset(win_a, 1, 8); memset(win_b, 0, 8); win_cost = 0; }
+void win_reset(void) { vram_fill(VRAM_WINDOW, 0, 0x800); memset(win, 0, sizeof win); memset(win_a, 1, WROWS); memset(win_b, 0, WROWS); win_cost = 0; }
 static void win_send(void) {
     u16 r, have = hs_mode ? DMA_BUDGET - 450 : DMA_BUDGET;
-    for (r = 0; r < 8; r++) { u16 a = win_a[r], b = win_b[r], n = (u16)(b - a + 1); if (a > b) continue; if (dmaq_words + n + DMA_COST > have) return; push((u32)&win[r][a], (u16)(VRAM_WINDOW + (20 + r) * 128 + a * 2), n, 2); win_cost -= (u16)(n + DMA_COST); win_a[r] = 1; win_b[r] = 0; }
+    for (r = 0; r < WROWS; r++) { u16 a = win_a[r], b = win_b[r], n = (u16)(b - a + 1); if (a > b) continue; if (dmaq_words + n + DMA_COST > have) return; push((u32)&win[r][a], (u16)(VRAM_WINDOW + (PAN_Y + r) * 128 + a * 2), n, 2); win_cost -= (u16)(n + DMA_COST); win_a[r] = 1; win_b[r] = 0; }
 }
 void plane_put(u16 plane, u16 x, u16 y, u16 v) {
-    if (plane == VRAM_WINDOW) { u16 *p = &win[y - 20][x]; if (*p != v) { if (frame_ready) frame_sync(); *p = v; win_mark(y - 20, x, x); } return; }
+    if (plane == VRAM_WINDOW) { u16 *p = &win[y - PAN_Y][x]; if (*p != v) { if (frame_ready) frame_sync(); *p = v; win_mark(y - PAN_Y, x, x); } return; }
     u16 s = irq_save(); vdp_ctrl32(CMD_VRAM_W(plane + (y & 31) * 128 + (x & 63) * 2)); vdp_data(v); irq_restore(s);
 }
 void plane_rect(u16 plane, u16 x, u16 y, u16 w, u16 h, u16 v) {
-    if (plane == VRAM_WINDOW) { if (frame_ready) frame_sync(); for (; h; h--, y++) { u16 *p = &win[y - 20][x], i, a = 99, b = 0; for (i = 0; i < w; i++, p++) if (*p != v) { *p = v; if (a == 99) a = i; b = i; } if (a != 99) win_mark(y - 20, x + a, x + b); } return; }
+    if (plane == VRAM_WINDOW) { if (frame_ready) frame_sync(); for (; h; h--, y++) { u16 *p = &win[y - PAN_Y][x], i, a = 99, b = 0; for (i = 0; i < w; i++, p++) if (*p != v) { *p = v; if (a == 99) a = i; b = i; } if (a != 99) win_mark(y - PAN_Y, x + a, x + b); } return; }
     while (h--) { u16 s = vdp_lock(), n = w; vdp_ctrl32(CMD_VRAM_W(plane + (y & 31) * 128 + x * 2)); while (n--) vdp_data(v); irq_restore(s); y++; }
 }
 void plane_map(u16 plane, u16 x, u16 y, u16 w, u16 h, const u16 *map, u16 base) {
@@ -129,7 +130,7 @@ static void cursor_put(void) {
     s16 x = cur_x, y = cur_y; u16 o = (u16)(129 - cur_live);
     if (!(mouse_held & MB_M) && (mouse_dx | mouse_dy)) {
         u16 pad = ptr_on ? 0 : 6;                             /* курсор под стиком дальше поля не ходит */
-        x += mouse_dx; y += mouse_dy; if (x < (s16)pad) x = (s16)pad; if (x > 319 - (s16)pad) x = (s16)(319 - pad); if (y < (s16)pad) y = (s16)pad; if (y > (pad ? 153 : 223)) y = pad ? 153 : 223;
+        x += mouse_dx; y += mouse_dy; if (x < (s16)pad) x = (s16)pad; if (x > 319 - (s16)pad) x = (s16)(319 - pad); if (y < (s16)pad) y = (s16)pad; if (y > (pad ? FIELD_H - 7 : 223)) y = pad ? FIELD_H - 7 : 223;
     }
     vdp_ctrl32(CMD_VRAM_W(VRAM_SAT)); vdp_data((u16)(y + o)); vdp_ctrl32(CMD_VRAM_W(VRAM_SAT + 6)); vdp_data((u16)(x + o));
 }
