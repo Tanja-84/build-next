@@ -3,6 +3,8 @@
 ДО и ПОСЛЕ — каталоги сборки (ihor.bin и ihor.elf); без второго берётся build/. Нужна, когда код переписан ради скорости,
 а правила трогать нельзя: одинаковые нажатия, поиск пути получает одинаковые порции (см. patched в frames.py), и в начале
 каждого шага эмулятор снимает отпечаток бойцов, построек, снарядов, карты, тумана, сторон и состояния случайности.
+Отклик бойца голосом тянет случайное число, только если прошлая реплика дозвучала, а это уже время, не шаги, — поэтому
+голос в обеих сборках считается свободным всегда.
 Разошлось — печатаются номер шага и первые отличия по полям."""
 import ctypes as C, os, random, re, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor
@@ -18,7 +20,9 @@ def job(a):
     import importlib, mdpy, xemu; importlib.reload(mdpy); importlib.reload(xemu)
     from mdpy import MD, A, B, CC, X, Y, Z, LEFT, RIGHT, UP, DOWN
     import frames; importlib.reload(frames)
-    tmp = os.path.join(frames.BUILD, 'world_%d.bin' % os.getpid()); open(tmp, 'wb').write(frames.patched()); m = MD(rom=tmp, lib=os.path.join(mdpy.ROOT, 'build', 'libmd.so')); os.remove(tmp)
+    rom = bytearray(frames.patched()); nm = subprocess.check_output(['m68k-linux-gnu-nm', os.path.join(build, 'ihor.elf')]).decode().split('\n')
+    vb = int(next(l for l in nm if l.endswith(' voice_busy')).split()[0], 16); rom[vb:vb + 4] = bytes.fromhex('70004e75')      # moveq #0,d0; rts
+    tmp = os.path.join(frames.BUILD, 'world_%d.bin' % os.getpid()); open(tmp, 'wb').write(rom); m = MD(rom=tmp, lib=os.path.join(mdpy.ROOT, 'build', 'libmd.so')); os.remove(tmp)
     L = m.L; U = lambda n: C.c_uint32.in_dll(L, n); sy = m.sym; big = sy['big_buf'] & 0xFFFF; lst = []; names = []
     def add(nm, base, n, st=1, skip=()):
         for i in range(n):

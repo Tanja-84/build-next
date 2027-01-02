@@ -406,6 +406,9 @@ void field_sprites(void) { /* поверх поля: разметка строй
 void ctrl_init(void) { if (reel_tick) return; pad_down = pad_up = 0; mouse_dx = mouse_dy = 0; mouse_down = mouse_up = 0; }
 volatile s16 tv_pad[3];                                       /* геймпад на странице: [0] — курсор ведёт стик, а не мышь; [1], [2] — сдвиг карты правым стиком. На приставке здесь нули */
 volatile u16 ctrl_vbl;                                        /* страница смотрит сюда: управление боем живо, жесты — боевые */
+#define MINI_X0 (u16)((64 - map_w) >> 1)
+#define MINI_Y0 (u16)(160 + ((64 - map_h) >> 1))
+static void mini_in(void) { in_panel = 2; hot = 255; speed_t = 0; cur_kind = 0; cur_x = (s16)(MINI_X0 + ((cam_x + 160) >> 4)); cur_y = (s16)(MINI_Y0 + ((cam_y + 80) >> 4)); sfx(SFX_CLICK); }
 static void show_sel(void) { /* C ещё раз: выбранный за краем экрана — карта едет к нему */
     const Bld *b = &blds[sel_bld]; const Unit *u = first_sel(); u16 c; s16 x, y; if (!sel_bld && !u) return;
     c = sel_bld ? CELL(b->x + (b->w >> 1), b->y + (b->h >> 1)) : u->cell; x = (s16)(CX(c) * 16 - cam_x); y = (s16)(CY(c) * 16 - cam_y);
@@ -421,11 +424,10 @@ void ctrl_tick(void) {
     if (drag) { if (mx || my) { cam_x -= mx; cam_y -= my; cam_clamp(); } held_a = 0; dragging = 0; }     /* средняя кнопка (или палец): карта едет за рукой */
     if (d & K_A) smart_a = 1; if (md & MB_L) smart_a = 0;                                                                          /* А после движения указателя — всё равно приказ, как с пада */
     if (k & 15) use_mouse = 0;
-    if (in_panel && (d & (K_X | K_Y | K_MODE) || !(sel_n | sel_bld))) icons_out();      /* рота, герой и место боя — прямо из значков; а если выбранного не стало, значкам взяться неоткуда */
+    if (in_panel && (d & (K_X | K_Y | K_MODE) || (in_panel == 1 && !(sel_n | sel_bld)))) icons_out();      /* рота, герой и место боя — прямо из значков; а если выбранного не стало, значкам взяться неоткуда */
     if (in_panel) { /* пад ходит по кнопкам */
-        const u16 mx0 = (u16)((64 - map_w) >> 1), my0 = (u16)(160 + ((64 - map_h) >> 1));
         if (in_panel == 2) { /* левее значков — карта: A смотреть туда, Z идти туда с боем, вправо за край — обратно к значкам */
-            s16 v = 1; if (k & 15) { if (speed_t < 30) speed_t++; v = (s16)(1 + (speed_t >> 4)); } else speed_t = 0;
+            const u16 mx0 = MINI_X0, my0 = MINI_Y0; s16 v = 1; if (k & 15) { if (speed_t < 30) speed_t++; v = (s16)(1 + (speed_t >> 4)); } else speed_t = 0;
             if (d & K_RIGHT && cur_x >= (s16)(mx0 + map_w - 2)) { in_panel = 1; sfx(SFX_CLICK); return; }
             if (k & K_LEFT) cur_x -= v; if (k & K_RIGHT) cur_x += v; if (k & K_UP) cur_y -= v; if (k & K_DOWN) cur_y += v;
             if (cur_x < (s16)mx0 + 1) cur_x = (s16)(mx0 + 1); if (cur_x > (s16)(mx0 + map_w - 2)) cur_x = (s16)(mx0 + map_w - 2);
@@ -436,7 +438,7 @@ void ctrl_tick(void) {
             return;
         }
         if (d & K_LEFT) {
-            if (!(pslot & 3)) { in_panel = 2; hot = 255; speed_t = 0; cur_x = (s16)(mx0 + ((cam_x + 160) >> 4)); cur_y = (s16)(my0 + ((cam_y + 80) >> 4)); sfx(SFX_CLICK); return; }
+            if (!(pslot & 3)) { mini_in(); return; }
             pslot--;
         }
         if (d & K_RIGHT) pslot = (pslot & 4) | ((pslot + 1) & 3);
@@ -472,7 +474,7 @@ void ctrl_tick(void) {
     if (released) { if (held_a == 1) { if (dragging) sel_box(dx0, dy0, cur_x + cam_x, cur_y + cam_y); else click(0); } held_a = 0; dragging = 0; }
     if (md & MB_R) click(1);
     if (d & K_B) { if (place_bt != 255 || cmd_wait) { place_bt = 255; cmd_wait = 0; sfx(SFX_BACK); } else if (sel_n || sel_bld) { sel_clear(); sfx(SFX_BACK); } }
-    if (d & K_C) { if (btn[0].act || btn[5].act || btn[7].act) { drop(); icons_in(btn[0].act ? 0 : btn[5].act ? 5 : 7); sfx(SFX_CLICK); } else { u16 q = bld_near(CELL(cam_x >> 4, cam_y >> 4), SD_ME, BT_HQ); if (q) { sel_clear(); sel_bld = (u8)q; icons_in(0); sfx(SFX_SELECT); } } }      /* никто не выбран — стройка; карта остаётся где была, домой везёт второе C */
+    if (d & K_C) { if (btn[0].act || btn[5].act || btn[7].act) { drop(); icons_in(btn[0].act ? 0 : btn[5].act ? 5 : 7); sfx(SFX_CLICK); } else { u16 q = bld_near(CELL(cam_x >> 4, cam_y >> 4), SD_ME, BT_HQ); if (q) { sel_clear(); sel_bld = (u8)q; icons_in(0); sfx(SFX_SELECT); } else { icons_in(0); mini_in(); } } }      /* никто не выбран — стройка, а без базы — мини-карта; карта остаётся где была, домой везёт второе C */
     if (d & K_X) sel_army();
     if (d & K_Y) next_hero();
     if (d & K_Z && sel_n && cur_y < 160) { cmd_wait = PA_AMOVE; click(0); }

@@ -271,7 +271,7 @@ addEventListener('blur', () => { held.clear(); keyBits = 0; mb = 0; press.clear(
 const GPB = [[PAD.A, PAD.B, PAD.X, PAD.Y], [PAD.A, PAD.B, PAD.X, PAD.Y], [PAD.B, PAD.A, PAD.Y, PAD.X]].map(a => [...a, PAD.Z, PAD.C, PAD.Z, PAD.C, PAD.MODE, PAD.START, 0, 0, PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT]);
 const GPN = [{ A: 'A', B: 'B', X: 'X', Y: 'Y', L: 'LB', R: 'RB', M: 'Back', S: 'Start' }, { A: 'крестик', B: 'кружок', X: 'квадрат', Y: 'треугольник', L: 'L1', R: 'R1', M: 'Share', S: 'Options' }, { A: 'A', B: 'B', X: 'X', Y: 'Y', L: 'L', R: 'R', M: 'минус', S: 'плюс' }];
 const LESSON = [['A — ПРИКАЗ', PAD.A], ['B — ОТМЕНА', PAD.B], ['C — ПАНЕЛЬ', PAD.C], ['X — ВСЯ РОТА', PAD.X], ['Y — ГЕРОЙ', PAD.Y], ['Z — В АТАКУ', PAD.Z], ['MODE — ГДЕ БОЙ', PAD.MODE], ['START — ПАУЗА', PAD.START], ['ВВЕРХ', PAD.UP], ['ВНИЗ', PAD.DOWN], ['ВЛЕВО', PAD.LEFT], ['ВПРАВО', PAD.RIGHT]];
-let gp = null, gpKind = 0, gpOwn = null, gpRaw = 0, gpSt = [0, 0, 0, 0], gpMute = true, gpStick = false, gpHand = false, gpV = [0, 0, 0, 0], gpRun = [0, 0, 0, 0], lesson = null;
+let gp = null, gpKind = 0, gpOwn = null, gpRaw = 0, gpSt = [0, 0, 0, 0], gpMute = true, gpBan = false, gpStick = false, gpHand = false, gpV = [0, 0, 0, 0], gpRun = [0, 0, 0, 0], lesson = null;
 const dz = v => Math.abs(v || 0) < .16 ? 0 : (v - Math.sign(v) * .16) / .84;
 const gpTell = () => { const n = GPN[gpKind]; $('gonote').textContent = gpOwn || gp.mapping === 'standard' ? `Геймпад готов, ${n.S} начинает. Панель — ${n.R}, атака — ${n.L}.` : 'Геймпад незнакомый: кнопки назначаются в «Настройке».'; };
 function gpMeet(g) {
@@ -280,7 +280,7 @@ function gpMeet(g) {
   $('learn').hidden = false; gpTell(); keysTable(); names(); osd(gpOwn || g.mapping === 'standard' ? 'ГЕЙМПАД НАШЁЛСЯ' : 'ГЕЙМПАД НЕЗНАКОМЫЙ: ОТКРОЙТЕ НАСТРОЙКУ');
 }
 function gpPoll() {                                         // каждый показ экрана: и до включения, и пока страница пролистнута к описанию кнопок
-  let g = null; try { g = [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length > 5) || null; } catch { /* рамка не пускает */ }
+  if (gpBan) return; let g = null; try { g = [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length > 5) || null; } catch { gpBan = true; $('gonote').textContent = 'Геймпад в это окно браузер не пускает. Мышь и клавиши работают.'; }
   if (!g) { if (gp) { gp = lesson = null; gpHand = gpStick = false; names(); gpRaw = 0; gpSt = [0, 0, 0, 0]; light(); $('learn').hidden = true; osd('ГЕЙМПАД ОТКЛЮЧИЛСЯ'); if (live && inBattle()) tap(PAD.START); } return; }      // села батарейка — пауза, а не разгром
   if (!gp || gp.id !== g.id) gpMeet(g); gp = g;
   const dn = g.buttons.map(b => b.pressed || b.value > .5), was = gpRaw; let bits = 0;
@@ -292,7 +292,7 @@ function gpPoll() {                                         // каждый по
 }
 function gamepad() {                                        // перед кадрами приставки
   gpBits = gpRaw; const [x, y, u, w] = gpSt, war = inBattle(), field = war && !r8(C.in_panel);
-  gpV = [field ? x * Math.abs(x) * 7 : 0, field ? y * Math.abs(y) * 7 : 0, war ? u * 8 : 0, war ? w * 8 : 0];               // точек за кадр: чуть тронул — точка за точкой, до упора — весь экран меньше чем за секунду
+  gpV = [field ? x * Math.abs(x) * 7 : 0, field ? y * Math.abs(y) * 7 : 0, war ? u * Math.abs(u) * 12 : 0, war ? w * Math.abs(w) * 12 : 0];               // точек за кадр: чуть тронул — точка за точкой, до упора — весь экран меньше чем за секунду
   if (!x && !y) return; if (field) { gpStick = true; want = null; } else gpBits |= (x < -.5 ? PAD.LEFT : x > .5 ? PAD.RIGHT : 0) | (y < -.5 ? PAD.UP : y > .5 ? PAD.DOWN : 0);
 }
 /* Игра зовёт кнопки так, как они подписаны у игрока: в подсказках «RB — СТРОЙКА», а не «C». Имена лежат в прошивке таблицей, страница их туда и вписывает. */
@@ -381,8 +381,10 @@ const KEYS4 = [
   ['Двигать карту', '[W] [A] [S] [D], край экрана, средняя кнопка', 'правый стик или край', 'потянуть одним пальцем'],
   ['Вся армия, герой', '[Q] или [X], [E] или [Y]', '{X} и {Y}', 'X и Y'],
   ['Значки приказов', 'щелчок или [1]–[8] по порядку', '{R}, крестовина, {A}', 'тап по значку'],
-  ['К цитадели, строить', '[C], если никто не выбран', '{R}, если никто не выбран', 'C'],
+  ['Строить и нанимать', '[C], если никто не выбран; [Z] листает дома', '{R}, если никто не выбран; {L} листает дома', 'C; Z листает дома'],
   ['Умения другого героя', 'щелчок по его строке в составе отряда', '{L}, пока открыты значки', 'тап по его строке'],
+  ['Мини-карта', 'щелчок — смотреть, правый — идти туда', '{R} и влево за значки: {A} — смотреть, {L} — идти туда с боем', 'тап'],
+  ['Домой или к отряду', '[C] дважды', '{R} дважды', 'C дважды'],
   ['Отменить', '[Esc]', '{B}', 'B'],
   ['К событию, пауза', '[F] и [Enter]', '{M} и {S}', 'MODE и START']
 ];

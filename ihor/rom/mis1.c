@@ -119,7 +119,7 @@ void m2_brief(void) {
 }
 static void m2_setup(void) {
     hero_at(HR_VELENA, M2_START + 4 + MW); hero_must = 1 << HR_VELENA; base_put(SD_ME, M2_START, "HRMB", "IIRRM");
-    base_put(SD_E1, M2_ORC, "HMBRT", "IIIRRR"); side[SD_E1].ichor = 700; ai_side(SD_E1, 260, 130, 4); ai_cap(SD_E1, 14); put_b(BT_CAGE, SD_NEUT, XY(M2_CAGE)); put_wall(SD_E1, XYD(M2_CAGE, -2, -2), XYD(M2_CAGE, 2, -2)); squad(SD_E1, "IIR", XYD(M2_CAGE, 0, 3), 40); put_b(BT_TOTEM, SD_NEUT, XYD(M2_CAGE, -2, 1));
+    base_put(SD_E1, M2_ORC, difficulty > 1 ? "HMBRT" : "HMBR", difficulty > 1 ? "IIIRRR" : "IIIRR"); side[SD_E1].ichor = 600; ai_side(SD_E1, 260, 130, 4); ai_cap(SD_E1, 12);      /* башня прямо над клеткой вторую главу превращала в одиннадцатую: её ставят только под «Мясо» */ put_b(BT_CAGE, SD_NEUT, XY(M2_CAGE)); put_wall(SD_E1, XYD(M2_CAGE, -2, -2), XYD(M2_CAGE, 2, -2)); squad(SD_E1, "IIR", XYD(M2_CAGE, 0, 3), 40); put_b(BT_TOTEM, SD_NEUT, XYD(M2_CAGE, -2, 1));
     maggot_put(M2_FIELD); put_b(BT_WELL, SD_NEUT, XY(M2_WELL)); put_b(BT_HUT, SD_NEUT, XYD(M2_WELL, 2, -1)); put_b(BT_CARAVAN, SD_NEUT, XY(M2_RUIN)); herd(UG_N_SPIDER, XYD(M2_RUIN, 1, 2), 4); item_put(M2_RUIN + 2 * MW + 1, IT_RELIC, RL_TOOTH); item_put(M2_RUIN - 2, IT_FOOD, 6);
     herd(UG_N_BOAR, 22, 20, 3); herd(UG_N_CROW, 30, 44, 3); item_put(CELL(25, 12), IT_HEAL, 0); item_put(CELL(6, 30), IT_FOOD, 8); item_put(CELL(50, 30), IT_ICHOR, 40);
 }

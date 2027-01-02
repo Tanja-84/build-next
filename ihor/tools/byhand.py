@@ -162,9 +162,9 @@ class ByPad(ByHand):
             for i in range(n): s.hold(1, dx * (i + 1) // n - dx * i // n, dy * (i + 1) // n - dy * i // n)
             s.hold(2)
     def click(s, x, y, b=1): s.goto(x, y); s.key(A)
-    def seen(s, c, far): x, y = s.on_scr(c); return far <= x < 320 - far and far <= y < 154 - far
+    def inview(s, c, far): x, y = s.on_scr(c); return far <= x < 320 - far and far <= y < 154 - far
     def look(s, c, far=16):
-        if s.seen(c, far): return
+        if s.inview(c, far): return
         if s.m.r8('place_bt') == NOPLACE and max(abs(v) for v in s.off(c)) > 300: return s.mini(c, A)
         for _ in range(200):                               # правый стик, пока не встанет посередине
             dx, dy = s.off(c); cam = s.cam()
@@ -209,28 +209,32 @@ class ByPad(ByHand):
         return super().pick_bld(b)
     def at_mini(s, c, b=1): s.look(c, 24); s.click(*s.on_scr(c))
     def strike(s, c):
-        if s.seen(c, 8): s.goto(*s.on_scr(c)); s.key(Z)
+        if s.inview(c, 8): s.goto(*s.on_scr(c)); s.key(Z)
         else: s.mini(c, Z)
     def twice(s): s.hold(2, pad=A); s.hold(3); s.hold(2, pad=A); s.hold(4)
 
 def run(a):
-    key, head, log, S = K.run(a); b = LAST[0]; f = max(1, b.m.frames)
+    SEED[0] = a[2] if len(a) > 2 else 0; key, head, log, S = K.run(a[:2]); b = LAST[0]; f = max(1, b.m.frames)
     return key, head, log + ['  рука: %d нажатий, %.0f в минуту; промахи: %s' % (b.acts, b.acts * 3600 / f, ', '.join('%s %d' % q for q in b.miss.items()) or 'нет')], S
-LAST = [None]
+LAST = [None]; SEED = [0]
 def kept(kind):
     class Kept(kind):
-        def __init__(s, *a, **k): LAST[0] = s; super().__init__(*a, **k)
+        def __init__(s, *a, **k):
+            LAST[0] = s; super().__init__(*a, **k)
+            if SEED[0]: s.m.w16('rnd_state', SEED[0] * 0x9E37 & 65535); s.m.w16('rnd_state', SEED[0] * 0x3C6F & 65535, 2)
     return Kept
 Kept = K.Bot = kept(ByHand)
 if __name__ == '__main__':
-    diff = 1; ks = []
+    diff = 1; ks = []; n = 1
     for a in sys.argv[1:]:
         if a == '-p': K.Bot = kept(ByPad)
         elif a.startswith('-m'): Bot.limit = int(a[2:]) * 3600
         elif a.startswith('-d'): diff = int(a[2:])
+        elif a.startswith('-s'): n = int(a[2:])
         elif a != '-v': ks += [k for k in RUNS if k == a or re.match(a + r'[a-z]$', k)]
-    won = 0; ks = ks or list(RUNS)
+    won = 0; ks = ks or list(RUNS); by = {}
     with Pool(4) as p:
-        for key, head, log, S in p.imap_unordered(run, [(k, diff) for k in ks], chunksize=1):
-            won += 'ПОБЕДА' in head; print(head); print('\n'.join(log if '-v' in sys.argv or len(ks) < 5 else log[-1:]), flush=True)
-    print('побед %d из %d' % (won, len(ks)))
+        for key, head, log, S in p.imap_unordered(run, [(k, diff, i) for k in ks for i in range(n)], chunksize=1):
+            by[key] = by.get(key, 0) + ('ПОБЕДА' in head); print(head); print('\n'.join(log if '-v' in sys.argv or len(ks) * n < 5 else log[-1:]), flush=True)
+    if n > 1: print('побед из %d: ' % n + '  '.join('%s %d' % (k, by[k]) for k in ks if k in by))
+    print('побед %d из %d' % (sum(by.values()), len(ks) * n))
