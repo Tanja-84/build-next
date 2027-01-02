@@ -261,7 +261,7 @@ void quest_run(u8 id) { /* старшие пять бит — узел, с ко�
         const char *it[4]; u8 map[4], k = 0, c, r0; u16 y; const QOpt *o; p = &q[n];
         if (!first) { page_swap(p->pic == SC_SAME || p->pic == on ? NOPIC : (on = p->pic), p->row, p->fx); if (p->mus == HUSH) mus_fade(); else if (p->mus) mus_play(p->mus); if (p->snd) sfx(p->snd); }
         vwf_pitch = 11; y = page_para(4, 2, p->text, 7); r0 = (u8)((y + 9) >> 3); for (i = 0; i < NO && k < 4; i++) if (p->o[i].t && can(&p->o[i], loc, score)) { it[k] = p->o[i].t; map[k++] = i; }
-        if (r0 + k * 2 > pg_h) r0 = (u8)(pg_h - k * 2); page_list(it, k, r0, 0, 2); if (first) { page_show(); first = 0; } else page_ready();
+        if (r0 + k * 2 > pg_h) r0 = (u8)(pg_h - k * 2); page_list(it, k, r0, 0, 2); if (first) { page_show(); first = 0; } else page_ready(); pg_calm = HASTE;
         do c = page_menu(k, r0, 0, 2); while (c == 255);
         o = &p->o[map[c]]; n = o->to; score += o->add; if (o->once) loc |= (u16)(1 << (o->once - 1)); if (o->tale) tale = o->tale;
         switch (o->eff) {

@@ -1,5 +1,5 @@
 """mdpy.py — стенд: эмулятор из build/libmd.so под управлением Python (кадры, ввод, снимки, звук, переменные ROM)."""
-import ctypes as C, os, subprocess, wave
+import bisect, ctypes as C, os, subprocess, wave
 import numpy as np
 from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -77,6 +77,37 @@ class MD:
         """кто первым обратился мимо памяти: функция и возможные вызывавшие"""
         i = self.info(); self.L.md_dbg_stack.restype = C.c_uint32; st = [self.L.md_dbg_stack(k) for k in range(16)]
         return '%06X из %s' % (i['un_a'], self.func_at(i['un_pc'])), [self.func_at(x) for x in st if 0x200 < x < 0x80000]
+    def chain(self):
+        """кто кого вызвал, от самой глубокой функции до main. В стеке вперемешку адреса возврата и данные; настоящий адрес стоит сразу за
+        командой вызова, и звала она ту функцию, что уже найдена: прямо или через регистр, куда вызывающая кладёт её адрес"""
+        d = self.rom; w = lambda a: d[a] << 8 | d[a + 1]; l = lambda a: w(a) << 16 | w(a + 2)
+        if not hasattr(self, '_fa'):
+            q = sorted((a, n) for n, a in self.sym.items() if 0x200 <= a < 0x80000 and not n.startswith('.')); self._fa, self._fn, self._via, self._at = [a for a, _ in q], [n for _, n in q], {}, dict(q); self.L.md_dbg_sp.restype = C.c_uint32
+        at = lambda a: max(0, bisect.bisect_right(self._fa, a) - 1); fn = lambda a: self._fn[at(a)]
+        def via(a):                             # чьи адреса лежат в теле этой функции: их она и зовёт через регистр
+            i = at(a)
+            if i not in self._via:
+                body = range(self._fa[i], self._fa[i + 1] if i + 1 < len(self._fa) else self._fa[i] + 4096, 2)
+                self._via[i] = {self._at[t] for p in body for t in (l(p), p + 2 + w(p + 2) - (w(p + 2) >> 15 << 16) if w(p) & 0xF1FF == 0x41FA else 0) if t in self._at}
+            return self._via[i]
+        def target(r):                          # кого звала команда перед r: множество имён, пусто — неизвестно, None — это не вызов
+            if w(r - 6) == 0x4EB9: return {fn(l(r - 4))} if l(r - 4) < 0x80000 else None
+            if w(r - 4) in (0x4EBA, 0x6100): return {fn(r - 2 + w(r - 2) - (w(r - 2) >> 15 << 16))}
+            if w(r - 2) >> 8 == 0x61 and w(r - 2) & 255 not in (0, 255): return {fn(r + (w(r - 2) & 255) - ((w(r - 2) & 128) << 1))}
+            return via(r) if w(r - 2) & 0xFFF8 == 0x4E90 else set() if w(r - 4) & 0xFFF8 in (0x4EA8, 0x4EB0) else None
+        sp = self.L.md_dbg_sp(); st = self.mem(sp, 0, min(0x1000000 - sp, 4096)); out = [fn(self.info()['pc'])]; best = []
+        ret = [(fn(r), t) for k in range(0, len(st) - 3, 2) if 0x206 < (r := int.from_bytes(st[k:k + 4], 'big')) < 0x80000 and not r & 1 and (t := target(r)) is not None]
+        def step(f, i):                         # самый дешёвый путь до main: известный вызов даром, по указателю дороже, прыжок из хвоста ещё дороже
+            o = (99, None); skip = 0
+            for j in range(i, len(ret)):
+                own = f in ret[j][1]; c = skip + (0 if own else 1 if len(ret[j][1]) != 1 else 1.5); skip += 0.6 if own else 0.05
+                if best[j] is not None and c + best[j][0] < o[0]: o = (c + best[j][0], j)
+            return o
+        best = [None] * len(ret)
+        for i in range(len(ret) - 1, -1, -1): best[i] = (0, None) if ret[i][0] == 'main' else step(ret[i][0], i + 1)
+        j = step(out[0], 0)[1]
+        while j is not None: out.append(ret[j][0]); j = best[j][1]
+        return out
     def func_at(self, pc):
         best = None
         for n, a in self.sym.items():

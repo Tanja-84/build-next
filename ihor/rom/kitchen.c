@@ -103,10 +103,10 @@ u8 cauldron(void) {
 again:
     talk_hush(); cine_skip = 0; plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FLAT)); pal_panel[48 + 4] = 0x0CE;
     copy_words(&pal_panel[32], uni, 14);
-    for (i = 0; i < 12; i++) { while (dma_room() < 144) { spr_begin(); idle_draw(); frame_end(); } dma_push(A16(ICONS + (u32)(IC_IN_EYE + i) * 288), (u16)(ic_tile(i) * 32), 144); } spr_begin(); idle_draw(); frame_end(); ptr_load(); n = 0; dr = 1;
+    for (i = 0; i < 12; i++) { while (dma_room() < 144) { spr_begin(); idle_draw(); frame_end(); } dma_push(A16(ICONS + (u32)(IC_IN_EYE + i) * 288), (u16)(ic_tile(i) * 32), 144); } spr_begin(); idle_draw(); frame_end(); ptr_load(); n = 0; dr = 1; pad_down = 0; mouse_down = 0; pg_calm = HASTE;
     for (;;) {
         if (dr) { kit_draw(cur, pot, n); dr = 0; }
-        spr_begin(); ptr_draw(); idle_draw(); frame_end();
+        spr_begin(); ptr_draw(); idle_draw(); frame_end(); calm();
         if (pad_down & K_LEFT) { cur = (u8)((cur + 11) % 12); dr = 1; sfx(SFX_CLICK); } if (pad_down & K_RIGHT) { cur = (u8)((cur + 1) % 12); dr = 1; sfx(SFX_CLICK); }
         { int go = (pad_down & (K_A | K_C | K_START)) != 0; if (ptr_move() || mouse_down) { if (cur_y >= 168 && cur_y < 200 && cur_x >= 16 && cur_x < 304) { u8 q = (u8)((cur_x - 16) / 24); if (q != cur) { cur = q; dr = 1; } if (mouse_down & MB_L) go = 1; } }
           if (go) { if (!ingr[cur]) sfx(SFX_DENY); else { pot[n++] = cur; ingr[cur]--; sfx(SFX_PICK); fly_go(cur, 0); dr = 1; } } }

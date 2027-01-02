@@ -6,8 +6,7 @@
 
 
 static const Seg seg_battle[4] = {{T_ICON, 72}, {T_MINI, 80}, {T_FREE2, 16}, {T_FREE3, 40}};
-static u8 talk_open, cvx = 10; u8 cine_skip, talk_ask;
-#define HASTE 24                                              /* окно открылось под занесённой рукой: столько кадров щелчок ещё предназначен полю, а не словам */
+u8 talk_open; static u8 cvx = 10; u8 cine_skip, talk_ask;
 static u16 talk_t0;
 static void talk_port(u8 who, u8 fr) { if (who < CH_N) port_char(who, fr); }
 /* страница читает это прямо из памяти: крупные субтитры и кнопки ответов для телефона */

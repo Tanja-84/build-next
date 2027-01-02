@@ -24,6 +24,8 @@ void goal_set(u8 i, const char *s); void goal_done(u8 i); void goal_fail(u8 i); 
 void say(u8 who, const char *text);
 u8   ask(u8 who, const char *text, const char *a, const char *b, const char *c);     /* выбор: 0, 1, 2 */
 void talk_hush(void); void talk_sweep(void); void panel_pal_reset(void); extern u8 cine_skip; extern const char *talk_cap;                  /* кино: замолчать; START пропускает сцену */
+extern u8 talk_open;
+#define HASTE 24                                              /* окно открылось под занесённой рукой: столько кадров нажатие ещё предназначено тому, что было до него */
 extern u16 say_auto; extern u8 say_page; void talk_drop(void);     /* кинохроника (reel.c): слова листаются сами; какая страница реплики на экране */
 #define CH_CAST 200                                           /* диктор парада говорит за кадром: портрет и имя в рамке ставит сам парад (parade.c) */
 extern u8 say_turn, say_tap; extern void (*say_page_cb)(void);     /* парад: пора листать; нажали «дальше»; началась новая страница */

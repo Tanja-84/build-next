@@ -55,14 +55,15 @@ void opts_load(void) { Opts o; sram_read(0, (u8 *)&o, sizeof o); if (o.magic != 
 void opts_save(void) { Opts o; o.magic = 0x5A; o.music = opt_music; o.sfx = opt_sfx; o.voice = opt_voice; o.diff = difficulty; o.chk = (u8)(o.music + o.sfx * 3 + o.voice * 7 + o.diff * 11 + 5); sram_write(0, (const u8 *)&o, sizeof o); }
 static const char *const diff_name[3] = {"Турист", "Наёмник", "Мясо"};
 static char *two(char *d, u16 v) { *d++ = (char)('0' + v / 10 % 10); *d++ = (char)('0' + v % 10); *d = 0; return d; }
-int slot_screen(int load) { /* → 1, если выбрана ячейка */
-    static char ln[3][56]; const char *it[3]; u8 i, c; Save s;
+int slot_screen(int load) { /* → 1, если выбрана ячейка. Курсор сразу на нужной: новой игре — пустая, продолжению — занятая */
+    static char ln[3][56]; const char *it[3]; u8 i, c, full = 255, none = 255, at = g_slot; Save s;
     page_open(SC_TAVERN, 4, 9, PF_FIRE | PF_FLAME, load ? "Какую из своих жизней вы хотите продолжить?" : "Куда записать эту глупость?");
     for (i = 0; i < 3; i++) {
         char *d = fmt_s(ln[i], ""); *d++ = (char)('1' + i); d = fmt_s(d, ".  ");
-        if (save_ok(i, &s)) { d = fmt_s(d, s.mission >= NMIS ? "Всё кончено" : missions[s.mission].title); d = fmt_s(d, "  ·  "); d = fmt_s(d, diff_name[s.diff]); d = fmt_s(d, "  ·  "); d = fmt_u(d, s.time / 3600); *d++ = ':'; two(d, (u16)(s.time / 60 % 60)); } else fmt_s(d, "пусто"); it[i] = ln[i]; }
+        if (!save_ok(i, &s)) { if (none == 255) none = i; fmt_s(d, "пусто"); if (load && at == i) at = 255; } else { if (full == 255) full = i; d = fmt_s(d, s.mission >= NMIS ? "Всё кончено" : missions[s.mission].title); d = fmt_s(d, "  ·  "); d = fmt_s(d, diff_name[s.diff]); d = fmt_s(d, "  ·  "); d = fmt_u(d, s.time / 3600); *d++ = ':'; two(d, (u16)(s.time / 60 % 60)); } it[i] = ln[i]; }
+    if (!load && none != 255) at = none; if (at == 255) at = full == 255 ? 0 : full;
     page_str(10, 132 - 24, load ? "Пустая ячейка — тоже чья-то жизнь. Не ваша." : "Занятая ячейка будет стёрта. Как и всё."); page_pal(13, 2, PP_DIM);
-    page_list(it, 3, 4, i = g_slot, 2); page_show();
+    page_list(it, 3, 4, i = at, 2); page_show();
     for (;;) { c = page_menu(3, 4, i, 2); if (c == 255) break; if (load && !save_ok(c, &s)) { sfx(SFX_DENY); i = c; continue; } g_slot = c; break; }
     page_close(); return c != 255;
 }

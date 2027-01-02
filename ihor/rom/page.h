@@ -17,6 +17,7 @@ void page_pal(u8 row, u8 n, u8 pal); void page_rect(u8 x, u8 row, u8 w, u8 h, u8
 void page_str(u16 x, u16 y, const char *s); void page_right(u16 x, u16 y, const char *s); void page_mid(u16 y, const char *s, int big);
 u16  page_para(u16 x, u16 y, const char *s, u8 lines);        /* абзац с координат; → y после него */
 void page_rule(u8 row);
+extern u8 pg_calm; void calm(void);                            /* только что открылось: «да» и «назад» не в счёт, крестовина работает */
 void page_idle(void);
 extern const char *const *pg_hint; extern u16 pg_hint_y; extern u8 pg_cols;      /* слово о выбранном пункте и строка для него; 1 или 2 колонки. Чистый лист забывает и то и другое */
 void page_list(const char *const *it, u8 n, u8 row, u8 cur, u8 pitch); void page_line(u8 row, const char *a, const char *b);

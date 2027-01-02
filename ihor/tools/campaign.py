@@ -12,9 +12,9 @@ def cell(x, y): return y << 6 | x
 def dist(a, b): ax, ay = xy(a); bx, by = xy(b); return max(abs(ax - bx), abs(ay - by))
 class U: pass
 class Bot:
-    def __init__(s, k, choice=(), flags=0, seed=16, skill=1.0, shots=True, diff=1):
-        s.m = m = MD(); s.k = k; s.choice = list(choice); s.log = []; s.S = []; s.fr = s.lf = 0; s.slow = 1; s.shots = shots; s.skill = skill; s.note = []
-        for _ in range(seed): m.w16('dbg_boot', 3); m.w16('dbg_arg', k - 1 | (128 | diff << 5 | flags) << 8); m.frame(1)
+    def __init__(s, k, choice=(), flags=0, seed=16, skill=1.0, shots=True, diff=1, m=None):
+        s.m = m = m or MD(); s.k = k; s.choice = list(choice); s.log = []; s.S = []; s.fr = s.lf = 0; s.slow = 1; s.shots = shots; s.skill = skill; s.note = []
+        for _ in range(0 if m.frames else seed): m.w16('dbg_boot', 3); m.w16('dbg_arg', k - 1 | (128 | diff << 5 | flags) << 8); m.frame(1)
         s.diff = diff; s.t0 = 0; s.lastcmd = 0; s.asked = 0; s.t = 0; s.seen = 0; s.trail = {}; s.mill = 0; s.mills = {}; s.millx = []
         for _ in range(300):
             m.frame(2)

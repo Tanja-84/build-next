@@ -25,7 +25,9 @@ void ptr_load(void) { /* два облика: в красках картины �
 int ptr_move(void) { if (!mouse_dx && !mouse_dy) return 0; cur_x += mouse_dx; cur_y += mouse_dy; mouse_dx = mouse_dy = 0; cur_x = cur_x < 0 ? 0 : cur_x > 319 ? 319 : cur_x; cur_y = cur_y < 0 ? 0 : cur_y > 223 ? 223 : cur_y; ptr_on = 1; return 1; }
 void ptr_draw(void) { if (ptr_on) spr_put(cur_x, cur_y, SPR_SIZE(2, 2), !pal_split || cur_y >= (s16)(cine_on ? 160 : pg_y * 8) ? pa1 : pa0); }
 /* ---------- лист ---------- */
-void page_idle(void) { spr_begin(); ptr_draw(); if (idle_draw != scene_draw) idle_draw(); frame_end(); }
+u8 pg_calm;
+void calm(void) { if (pg_calm) { pg_calm--; pad_down &= K_UP | K_DOWN | K_LEFT | K_RIGHT; mouse_down = 0; } }
+void page_idle(void) { spr_begin(); ptr_draw(); if (idle_draw != scene_draw) idle_draw(); frame_end(); calm(); }
 static void sheet(void) {
     u16 x, y; const u16 F = ATTR(0, 1, T_FRAME); u8 h = (u8)(28 - pg_y);
     for (y = 0; y < h; y++) {
@@ -52,7 +54,7 @@ void page_head(const char *t, const char *sub) { /* под заголовком 
 }
 void page_show(void) { /* картина и лист проявляются вместе */
     page_flush(); if (pal_split) { u16 m; memset(pal_cur, 0, 128); display_on(); pal_fade(12); for (m = 1; m < 8; m++) { pal_dim(pal_panel, paper[0], m); page_idle(); page_idle(); } }
-    else { display_on(); pal_fade(12); } while (pal_busy()) page_idle(); pad_down = 0; mouse_down = 0;
+    else { display_on(); pal_fade(12); } while (pal_busy()) page_idle(); pad_down = 0; mouse_down = 0; pg_calm = HASTE;
 }
 /* чернила выцветают до бумаги и проступают снова: слова на листе меняются без полос и без темноты. Рамка своими красками стоит на месте */
 static void ink(u8 on) {
@@ -119,18 +121,19 @@ u8 page_menu(u8 n, u8 row, u8 cur, u8 pitch) { /* pitch — рядов на пу
 void page_wait(void) { pad_down = 0; mouse_down = 0; for (;;) { page_idle(); ptr_move(); if (hit()) { sfx(SFX_PAGE); return; } } }
 /* ---------- меню в панели ---------- */
 static u8 menu_run(const char *title, const MenuIt *it, u8 n, u8 cur) { /* до трёх — в ряд, больше — в два ряда */
-    u8 i, was = 255, cols = (u8)(n <= 3 ? n : (n + 1) >> 1), w = (u8)(36 / cols), r0 = (u8)(n <= 3 ? 23 : 22); talk_hush(); pal_panel[48 + 4] = 0x0CE; ptr_load(); port_forget();
+    u8 i, was = 255, cols = (u8)(n <= 3 ? n : (n + 1) >> 1), w = (u8)(36 / cols), r0 = (u8)(n <= 3 ? 23 : 22); pg_calm = talk_open ? HASTE : 8; talk_hush();      /* листали речь, а она кончилась: лишнее нажатие не должно открыть ту же дверь снова */
+    pal_panel[48 + 4] = 0x0CE; ptr_load(); port_forget();
 #define MX(k) ((u16)(2 + (k) % cols * w))
 #define MY(k) ((u16)(r0 + (k) / cols * 2))
 #define MP(k, on) (it[k].off ? 2 : (on))
-    plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FLAT)); txt8n(VRAM_WINDOW, 2, 20, title, 3, 37);
+    plane_rect(VRAM_WINDOW, 0, 20, 40, 8, ATTR(0, 1, T_UI + UIT_FLAT)); txt8n(VRAM_WINDOW, 2, 20, title, 3, 37); pad_down = 0; mouse_down = 0;
     for (i = 0; i < n; i++) txt8(VRAM_WINDOW, MX(i) + 1, MY(i), it[i].name, MP(i, 0));
     for (;;) {
         if (cur != was) {
             if (was != 255) { txt8n(VRAM_WINDOW, MX(was), MY(was), " ", 0, 1); txt8(VRAM_WINDOW, MX(was) + 1, MY(was), it[was].name, MP(was, 0)); }
             txt8n(VRAM_WINDOW, MX(cur), MY(cur), ">", 3, 1); txt8(VRAM_WINDOW, MX(cur) + 1, MY(cur), it[cur].name, MP(cur, 3)); txt8n(VRAM_WINDOW, 2, 26, it[cur].hint ? it[cur].hint : "", 0, 38); was = cur;
         }
-        spr_begin(); ptr_draw(); idle_draw(); frame_end();
+        spr_begin(); ptr_draw(); idle_draw(); frame_end(); calm();
         if (pad_down & K_LEFT) { cur = (u8)((cur + n - 1) % n); sfx(SFX_CLICK); } if (pad_down & K_RIGHT) { cur = (u8)((cur + 1) % n); sfx(SFX_CLICK); }
         if ((pad_down & (K_UP | K_DOWN)) && n > 3) { u8 q = (u8)(cur < cols ? cur + cols : cur - cols); if (q >= n) q = (u8)(n - 1); if (q != cur) { cur = q; sfx(SFX_CLICK); } }
         if (ptr_move() || mouse_down) { for (i = 0; i < n; i++) { s16 dx = (s16)(cur_x - (s16)MX(i) * 8), dy = (s16)(cur_y - (s16)MY(i) * 8 + 4); if (dx >= 0 && dx < w * 8 && dy >= 0 && dy < 16) { if (i != cur) { cur = i; sfx(SFX_CLICK); } if (mouse_down & MB_L) { mouse_down = 0; if (it[cur].off) sfx(SFX_DENY); else { sfx(SFX_OK); return cur; } } } } }
